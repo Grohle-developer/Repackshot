@@ -1110,6 +1110,9 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
+| Unreleased | P7 | The **Linux package** (`.deb`): it has no window of its own; the application, the menu entry and the icon are those of the portable. |
+| Unreleased | P8 | **repackshot-cli** and its **MCP server**: a terminal and an assistant's conversation, not the interface (`docs/CLI.md`). |
 | v0.1.27 | — | The update window's **What changed**, **Skip this version** and the **install followed in the window** (progress, *Cancel the update*, *Restart now*, a failure with *Try again*): as with the window itself (v0.1.26), it shows only when the releases feed reports a newer version, which the screenshot tools cannot arrange on demand. |
 | v0.1.26 | — | The **update window at startup** (*Install and restart*, *Release notes*, *Later*): it shows only when the releases feed reports a newer version than the one running, which the screenshot tools cannot arrange on demand. |
 | v0.1.25 | — | The **Open project** button in the empty viewport, and a project file opened at startup (a desktop behaviour: the launcher hands the file to the page, which asks for it on load, so there is nothing new to show on the page itself). |

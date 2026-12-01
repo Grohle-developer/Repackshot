@@ -18,8 +18,9 @@
 // write the checksums. Archives use one fixed time (SOURCE_DATE_EPOCH, else the
 // last commit's), so the same tree gives the same bytes.
 //
-// The Linux packages also carry `rt`, the command line renderer (RSB scene →
-// image), for automated renders on a machine without a window.
+// Every package also carries `rt`, the command line renderer (RSB scene →
+// image), and `repackshot-cli` (P8: renders .repack projects and serves them as
+// MCP tools; needs Node.js 22), for automated renders without a window.
 //
 // Options: --skip-build (reuse dist/ and the engine builds), --no-installer,
 // --linux-only (the Linux portable and the .deb, without mingw-w64 or NSIS).
@@ -47,6 +48,13 @@ const OUT = join(ROOT, 'out', 'release');
 const BUILD = join(OUT, 'build');
 const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const NAME = `Repackshot-${VERSION}`;
+/** The command line (P8), built by `npm run cli:build`. */
+const CLI = join(ROOT, 'dist-cli', 'repackshot-cli.mjs');
+/** The command line's launcher beside a portable's program: `cli/repackshot-cli.mjs` finds `rt` one folder up. */
+const cliFiles = (win) =>
+  win
+    ? { 'repackshot-cli.cmd': { text: '@echo off\r\nnode "%~dp0cli\\repackshot-cli.mjs" %*\r\n' } }
+    : { 'repackshot-cli': { text: '#!/bin/sh\nexec node "$(dirname "$(readlink -f "$0")")/cli/repackshot-cli.mjs" "$@"\n' } };
 const WIN = 'x86_64-pc-windows-gnu';
 const LINUX = 'x86_64-unknown-linux-musl';
 const args = new Set(process.argv.slice(2));
@@ -120,6 +128,8 @@ function readme(os, portable = true) {
     ? 'Abre Repackshot en su propia ventana, dibujada por el Microsoft Edge\nWebView2 Runtime que Windows 10 y 11 mantienen al día (sin él, en una\nventana de aplicación de Microsoft Edge o Google Chrome),'
     : `Abre Repackshot en una ventana de aplicación de ${navegador}`;
   const data = win ? '%LOCALAPPDATA%\\Repackshot' : '~/.local/share/repackshot';
+  const cliName = win ? 'repackshot-cli' : portable ? './repackshot-cli' : 'repackshot-cli';
+  const rtName = win ? 'rt.exe' : portable ? './rt' : 'repackshot-rt';
   const text = `Repackshot ${VERSION} (${win ? 'Windows x64' : 'Linux x86_64'}${portable ? ', portable' : ''})
 https://github.com/Grohle-developer/Repackshot
 
@@ -127,8 +137,10 @@ Run ${exe}. ${opens} and renders with
 every core of the computer. Close the window to quit.
 ${win ? '\nThe program is not signed: the first time, Windows SmartScreen may warn\n("More info", then "Run anyway").\n' : portable ? `\nTo add it to the applications menu: ./install-desktop-entry.sh
 (it installs icon.png and a copy of repackshot.desktop pointing here).\n` : '\nIt is in the applications menu; from a terminal: repackshot.\n'}
-${win ? '' : `Automated renders: ${portable ? './rt' : 'repackshot-rt'} renders a scene exported from Repackshot
-(Export scene, .rsb) to an image, with no window: ${portable ? './rt' : 'repackshot-rt'} --help.
+${win && !portable ? '' : `Automated renders, with no window: ${cliName} render project.repack -o out.png
+renders a project with its own settings (--camera all, --size, --samples...);
+${cliName} mcp serves it to an assistant as MCP tools (needs Node.js 22).
+${rtName} renders a scene exported from Repackshot (.rsb). Each has --help.
 `}
 ${portable ? `Portable: settings, AI models and logs stay in the "data" folder next to the
 program, because portable.txt is here. Delete portable.txt to keep them in
@@ -144,8 +156,10 @@ Third-party licences: THIRD-PARTY-NOTICES.txt.
 Ejecuta ${exe}. ${abre}
 y renderiza con todos los núcleos del equipo. Cierra la ventana para salir.
 ${win ? '\nEl programa no está firmado: la primera vez, Windows SmartScreen puede\navisar ("Más información" y luego "Ejecutar de todas formas").\n' : portable ? '\nPara añadirlo al menú de aplicaciones: ./install-desktop-entry.sh\n' : '\nEstá en el menú de aplicaciones; desde un terminal: repackshot.\n'}
-${win ? '' : `Renders automáticos: ${portable ? './rt' : 'repackshot-rt'} renderiza una escena exportada desde Repackshot
-(Exportar escena, .rsb) a una imagen, sin ventana: ${portable ? './rt' : 'repackshot-rt'} --help.
+${win && !portable ? '' : `Renders automáticos, sin ventana: ${cliName} render proyecto.repack -o salida.png
+renderiza un proyecto con sus ajustes (--camera all, --size, --samples...);
+${cliName} mcp lo sirve a un asistente como herramientas MCP (necesita Node.js 22).
+${rtName} renderiza una escena exportada desde Repackshot (.rsb). Cada uno tiene --help.
 `}
 ${portable ? `Portable: los ajustes, los modelos de IA y los registros se quedan en la carpeta
 "data" junto al programa, porque está portable.txt. Bórralo para guardarlos en
@@ -167,7 +181,7 @@ function touchAll(dir, t) {
   utimesSync(dir, t, t);
 }
 
-function stage(dir, files, mtime) {
+function stage(dir, files, mtime, withCli = true) {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
   for (const [name, from] of Object.entries(files)) {
@@ -175,6 +189,10 @@ function stage(dir, files, mtime) {
     else writeFileSync(join(dir, name), from.text);
   }
   cpSync(join(ROOT, 'dist'), join(dir, 'app'), { recursive: true });
+  if (withCli) {
+    mkdirSync(join(dir, 'cli'), { recursive: true });
+    copyFileSync(CLI, join(dir, 'cli', 'repackshot-cli.mjs'));
+  }
   touchAll(dir, mtime);
 }
 
@@ -195,12 +213,15 @@ function windows(icon, notices, licence, mtime) {
   mkdirSync(join(BUILD, 'webview2'), { recursive: true });
   writeFileSync(loaderDll, webview2.dll);
   const exe = cargoBuild(WIN, { REPACKSHOT_ICON: icon.ico });
+  const rtExe = cargoBuildRt(WIN);
   const winNotices = { text: notices.text + crlf(`\n${webview2Notice(webview2.licence)}`) };
 
   // Windows portable.
   const winDir = join(BUILD, 'windows', NAME);
   stage(winDir, {
     'repackshot.exe': exe,
+    'rt.exe': rtExe,
+    ...cliFiles(true),
     'WebView2Loader.dll': loaderDll,
     'portable.txt': { text: crlf('Portable mode: Repackshot keeps its data in the "data" folder next to repackshot.exe.\nDelete this file to keep it in %LOCALAPPDATA%\\Repackshot instead.\n') },
     LICENSE: licence,
@@ -220,8 +241,8 @@ function windows(icon, notices, licence, mtime) {
       LICENSE: licence,
       'THIRD-PARTY-NOTICES.txt': winNotices,
       'README.txt': { text: readme('windows', false) },
-      'licence.txt': { text: `﻿${crlf(readFileSync(licence, 'utf8'))}` },
-    }, mtime);
+      'licence.txt': { text: `\uFEFF${crlf(readFileSync(licence, 'utf8'))}` },
+    }, mtime, false);
     const setup = join(OUT, `${NAME}-windows-x64-setup.exe`);
     const v4 = [...VERSION.split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0), 0].join('.');
     run('makensis', [
@@ -269,13 +290,14 @@ function debian({ bin, rt, icon, notices, licence, mtime }) {
   };
   put('usr/bin/repackshot', { text: wrapper('repackshot') });
   put('usr/bin/repackshot-rt', { text: wrapper('rt') });
+  put('usr/bin/repackshot-cli', { text: '#!/bin/sh\nexec node /opt/repackshot/cli/repackshot-cli.mjs "$@"\n' });
   put('usr/share/applications/repackshot.desktop', join(ROOT, 'packaging', 'linux', 'repackshot.desktop'));
   put('usr/share/icons/hicolor/256x256/apps/repackshot.png', icon.png);
   put('usr/share/doc/repackshot/copyright', {
     text: `Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Repackshot\nSource: https://github.com/Grohle-developer/Repackshot\n\nFiles: *\nCopyright: 2026 Grohle\nLicense: PolyForm-Noncommercial-1.0.0\n See /opt/repackshot/LICENSE; third-party licences in /opt/repackshot/THIRD-PARTY-NOTICES.txt.\n`,
   });
   touchAll(root, mtime);
-  const exec = new Set(['./opt/repackshot/repackshot', './opt/repackshot/rt', './usr/bin/repackshot', './usr/bin/repackshot-rt']);
+  const exec = new Set(['./opt/repackshot/repackshot', './opt/repackshot/rt', './usr/bin/repackshot', './usr/bin/repackshot-rt', './usr/bin/repackshot-cli']);
   const pkg = join(OUT, `repackshot_${VERSION}_amd64.deb`);
   writeFileSync(
     pkg,
@@ -292,7 +314,8 @@ function debian({ bin, rt, icon, notices, licence, mtime }) {
         Priority: 'optional',
         Homepage: 'https://github.com/Grohle-developer/Repackshot',
         Recommends: 'chromium | chromium-browser | google-chrome-stable | microsoft-edge-stable | brave-browser, zenity | kdialog',
-        Description: 'Product renderer: product type, materials, light setup, render\nRepackshot imports a model, assigns materials, lights it with a studio and\nrenders it with its own path tracer, on every core of the computer.\nIncludes repackshot-rt, the command line renderer for automated renders.\nFree for noncommercial use (PolyForm Noncommercial 1.0.0).',
+        Suggests: 'nodejs (>= 22)',
+        Description: 'Product renderer: product type, materials, light setup, render\nRepackshot imports a model, assigns materials, lights it with a studio and\nrenders it with its own path tracer, on every core of the computer.\nIncludes repackshot-rt (renders an exported scene) and repackshot-cli\n(renders .repack projects and serves them as MCP tools; needs Node.js 22).\nFree for noncommercial use (PolyForm Noncommercial 1.0.0).',
       },
     }),
   );
@@ -304,10 +327,12 @@ async function main() {
   if (!args.has('--skip-build')) {
     run('npm', ['run', 'engine:build']);
     run('npm', ['run', 'build']);
+    run('npm', ['run', 'cli:build']);
   }
   for (const f of ['index.html', 'engine/rt.wasm', 'engine/rt-simd.wasm']) {
     if (!existsSync(join(ROOT, 'dist', f))) throw new Error(`dist/${f} is missing: run npm run engine:build and npm run build`);
   }
+  if (!existsSync(CLI)) throw new Error('dist-cli/repackshot-cli.mjs is missing: run npm run cli:build');
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(BUILD, { recursive: true });
   const icon = await makeIcon();
@@ -323,6 +348,7 @@ async function main() {
   stage(linDir, {
     repackshot: bin,
     rt,
+    ...cliFiles(false),
     'portable.txt': { text: 'Portable mode: Repackshot keeps its data in the "data" folder next to repackshot.\nDelete this file to keep it in ~/.local/share/repackshot instead.\n' },
     LICENSE: licence,
     'THIRD-PARTY-NOTICES.txt': { text: notices.text.replace(/\r\n/g, '\n') },
@@ -333,8 +359,9 @@ async function main() {
   }, mtime);
   chmodSync(join(linDir, 'repackshot'), 0o755);
   chmodSync(join(linDir, 'rt'), 0o755);
+  chmodSync(join(linDir, 'repackshot-cli'), 0o755);
   chmodSync(join(linDir, 'install-desktop-entry.sh'), 0o755);
-  const exec = new Set([`${NAME}/repackshot`, `${NAME}/rt`, `${NAME}/install-desktop-entry.sh`]);
+  const exec = new Set([`${NAME}/repackshot`, `${NAME}/rt`, `${NAME}/repackshot-cli`, `${NAME}/install-desktop-entry.sh`]);
   const linTar = join(OUT, `${NAME}-linux-x64-portable.tar.gz`);
   writeFileSync(linTar, targz(collect(linDir, NAME, (rel) => (exec.has(rel) ? 0o755 : 0o644)), mtime));
   artifacts.push(linTar);

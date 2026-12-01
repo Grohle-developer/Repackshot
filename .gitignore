@@ -30,6 +30,7 @@ render-output/
 # Build / tooling artifacts
 node_modules
 dist/
+dist-cli/
 out/
 .vite/
 *.local

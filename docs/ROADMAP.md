@@ -10153,6 +10153,53 @@ opt-in for the licence reason at the top of `release.mjs`. The package is
 not signed. The `Maintainer` field has no e-mail: the project publishes
 none.
 
+## P8 · Headless command line and MCP server — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): renders without a window, for
+automation, and an MCP access so an assistant can render. `repackshot-cli`
+opens `.repack` projects with no browser, writes the engine scene of a camera
+exactly as *Export engine scene* does and runs `rt` on it; `repackshot-cli mcp`
+serves that as MCP tools on stdio. User documentation: `docs/CLI.md`.
+
+**Acceptance.** A project saved by the application renders from the command
+line with its own cameras, materials, studio and settings, or with the size,
+samples, time, camera (`all` included) asked; several projects in one call; the
+MCP server answers `initialize`, `tools/list` and `tools/call` as the protocol
+says, and a render comes back to the assistant; the packages carry it and find
+`rt` by themselves.
+
+**Done.** `src/cli/` (a new layer, a composition root of its own built apart
+for Node 22 by `vite.cli.config.ts` into one file, `dist-cli/repackshot-cli.mjs`,
+with no npm dependency at run time; `tests/boundaries.test.ts` knows it:
+`cli → core, data, io`, nothing imports it). `project-job.ts`: `openProject`
+(`readProjectFile` with an own decoder: `decodePngRgba`, the PNG reader of
+`png-rgb.ts` now keeping alpha and `tRNS`), `projectInfo`, `resolveCameras`
+(name or id, case aside, `all`), `sceneBytes` (the options of Export scene),
+`rtArguments`, `cameraOutput`. `mcp.ts`: JSON-RPC 2.0 on stdio, one message
+per line, written from the public specification (versions 2024-11-05,
+2025-03-26 and 2025-06-18; batches; a failing tool is a result with
+`isError`); tools `project_info`, `render_project` (a PNG up to 4 MB also
+returned inline as an image), `export_scene`, `render_scene`. `main.ts`: the
+commands `render`, `scene`, `info`, `mcp`. Packages (`release.mjs`): the
+`.deb` puts it in `/opt/repackshot/cli` with `/usr/bin/repackshot-cli`
+(`Suggests: nodejs (>= 22)`); the portables carry `cli/`, `repackshot-cli`
+(`.cmd` on Windows) and `rt`. Checked in this container: the example bottle
+saved by the application (Ctrl S) rendered from the command line with its
+studio, 640×360, 64 samples and denoised, in 12.6 s; `--camera all` over two
+projects; the MCP session of a client (initialize, initialized, tools/list, a
+render with its image, an error as `isError`); the installed `.deb` and the
+unpacked portable both rendered without being told where `rt` is.
+`tests/cli.test.ts` (12 tests).
+
+What did not fit the plan: JPEG and WebP textures and backplates render
+without their picture (no JPEG decoder outside the browser; the command names
+each one); animations, passes, the queue's batches and AI post-processing stay
+in the application; importing a model and building a studio from the command
+line is not there (the FBX, 3DM and other readers need the browser's DOM or
+workers). The Windows installer does not carry the command line (its file list
+is the NSIS script's); the Windows portable does. Needs Node.js 22, which the
+packages do not install.
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more

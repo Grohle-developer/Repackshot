@@ -1,5 +1,6 @@
 // The few Node modules the test shims use (tests/worker-shim.ts, and tests/ai-desktop.test.ts, which starts the
-// launcher). The project does not depend on @types/node, so only what is called is declared here.
+// launcher), and the command line (src/cli/main.ts, P8). The project does not depend on @types/node, so only what is
+// called is declared here.
 
 declare module 'node:fs' {
   export function readFileSync(path: string): Uint8Array<ArrayBuffer>;
@@ -17,6 +18,18 @@ declare module 'node:fs' {
 declare module 'node:path' {
   export function join(...parts: string[]): string;
   export function resolve(...parts: string[]): string;
+  export function basename(path: string): string;
+  export function dirname(path: string): string;
+  export const delimiter: string;
+}
+declare module 'node:url' {
+  export function fileURLToPath(url: string | URL): string;
+}
+declare module 'node:readline' {
+  export function createInterface(options: { input: unknown }): {
+    on(event: 'line', fn: (line: string) => void): unknown;
+    on(event: 'close', fn: () => void): unknown;
+  };
 }
 declare module 'node:zlib' {
   export function inflateSync(data: Uint8Array): Uint8Array;
@@ -31,12 +44,23 @@ declare module 'node:child_process' {
     stdout: { on(event: 'data', fn: (chunk: Uint8Array) => void): void } | null;
     stderr: { on(event: 'data', fn: (chunk: Uint8Array) => void): void } | null;
     on(event: 'exit', fn: (code: number | null) => void): this;
+    on(event: 'error', fn: (err: Error) => void): this;
     kill(signal?: string): boolean;
   }
   export function spawn(command: string, args: readonly string[], options?: { stdio?: readonly string[] }): ChildProcess;
   export function spawnSync(command: string, args: readonly string[], options?: { encoding?: 'utf8'; cwd?: string; env?: Record<string, string | undefined>; timeout?: number }): { status: number | null; stdout: string; stderr: string };
 }
-declare const process: { env: Record<string, string | undefined>; platform: string; arch: string; execPath: string };
+declare const process: {
+  env: Record<string, string | undefined>;
+  platform: string;
+  arch: string;
+  execPath: string;
+  argv: string[];
+  exitCode: number | undefined;
+  stdin: unknown;
+  stdout: { write(text: string): boolean };
+  stderr: { write(text: string): boolean };
+};
 declare module 'node:buffer' {
   export function resolveObjectURL(url: string): Blob | undefined;
 }

@@ -105,6 +105,13 @@ jobs:
       - name: Smoke test (Linux portable; the .exe needs Windows or Wine)
         run: node packaging/smoke.mjs out/release/build/linux/Repackshot-*/repackshot
 
+      - name: The Debian package installs, and its command line renders
+        run: |
+          sudo dpkg -i out/release/repackshot_*_amd64.deb
+          repackshot-rt --example -o /tmp/example.png --samples 2 --size 64x36
+          repackshot-cli render tests/fixtures/project-v2.json -o /tmp/project.png --samples 2 --size 64x80
+          sudo dpkg -r repackshot
+
       - name: Checksums
         working-directory: out/release
         run: sha256sum -c SHA256SUMS.txt
@@ -115,6 +122,7 @@ jobs:
           path: |
             out/release/*.zip
             out/release/*.tar.gz
+            out/release/*.deb
             out/release/*-setup.exe
             out/release/SHA256SUMS.txt
           if-no-files-found: error
@@ -142,4 +150,4 @@ jobs:
             fi
           fi
           gh release upload "$tag" --clobber \
-            out/release/*.zip out/release/*.tar.gz out/release/*-setup.exe out/release/SHA256SUMS.txt
+            out/release/*.zip out/release/*.tar.gz out/release/*.deb out/release/*-setup.exe out/release/SHA256SUMS.txt

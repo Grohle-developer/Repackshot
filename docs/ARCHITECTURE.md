@@ -197,6 +197,10 @@ src/
     post-wasm.ts            typed wrapper of public/engine/post.wasm (plan, conditioning, accept) and the runGuarded driver; worker and Node
     prompt.ts               the scene prompt (materials, lights, style) and the fixed negative; the guard's material table
     synthetic.ts            X4's synthetic service (no model, deterministic, measured report); not-built.ts, that of a version without a pipeline
+  cli/                      THE COMMAND LINE (P8, docs/CLI.md): repackshot-cli for Node 22, built apart by vite.cli.config.ts into dist-cli/. A composition root of its own: it depends on core, data and io; nothing imports it
+    project-job.ts          open a .repack with no browser (own PNG decoder for the images), its cameras and info, the RSB of a camera as Export scene writes it, rt's arguments
+    mcp.ts                  the MCP server (JSON-RPC 2.0 on stdio, one message per line): initialize, ping, tools/list, tools/call; own, from the public specification
+    main.ts                 the commands (render, scene, info, mcp), the file system, finding and running rt
   plugins/                  PLUGINS (P6, §9). They depend on core and data; the interface sees them through ui/ports.ts, like io
     rpk.ts                  the .rpk format: header, AES-256-GCM, container, key; shared by the page and the tools
     abi.ts                  the ABI v1 messages between the host and a plugin
