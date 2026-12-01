@@ -1,0 +1,18 @@
+// The Android tablet app (phase P9): a full-screen WebView that carries the interface and the engine (dist/)
+// inside the APK. Built by `npm run release` (packaging/release.mjs) or by hand: see README.md here.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'repackshot-android'
+include ':app'

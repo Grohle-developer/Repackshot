@@ -5,6 +5,25 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Import
+
+- **Files of other programs say what to export.** A SolidWorks part or assembly (`.sldprt`, `.sldasm`) dropped or chosen no longer just says it is not a model file: it names SolidWorks and recommends saving it as STEP (AP214) or IGES, which bring every part, face and colour. Fusion, Inventor, CATIA, Solid Edge, Creo, NX, Parasolid, ACIS and JT files recommend the same; Blender, Nomad and KeyShot files recommend glTF, SketchUp, 3ds Max, Maya, Cinema 4D, ZBrush and Modo files FBX, and Houdini files USD (I4).
+- **The faces of a Rhino model.** Each face of a surface or polysurface in a `.3dm` saved with its render meshes stays a face of its own, as in STEP and IGES: *Faces* selects it whole and *Separate parts ▸ By CAD face* makes a part of each (I4).
+- **Vertex colours are reported.** A file with painted colour on its vertices (Nomad, ZBrush polypaint, scans) says so in the import sheet whatever its format (glTF, FBX, OBJ, DAE, USD, 3MF, 3DM, PLY); the colours are not used yet (I4).
+
+### Linux
+
+- **A Debian package** (`.deb`) for Debian, Ubuntu, Mint and the like: Repackshot in the applications menu and `repackshot` on the `PATH`, with no dependency. New versions come as a new `.deb`; the in-app updater leaves the package manager's copy alone (P7).
+
+### Android tablets
+
+- **Repackshot for Android tablets** (`.apk`, Android 10 or later): the whole application, its engine included, in a full-screen app that needs no network. Models and projects open with the system's file picker; renders, projects and exports are saved to *Downloads/Repackshot*. One finger turns the camera, two zoom and pan (P9).
+
+### Automation
+
+- **Renders without a window.** `repackshot-cli render project.repack -o image.png` renders a project with its own cameras, materials, studio and settings, or with the size, samples, time and camera you give (`--camera all`, several projects at once); `scene` writes the engine scene and `info` lists the cameras. It needs Node.js 22. `rt`, which renders an exported scene, now ships with the Linux packages and the Windows portable (P7, P8).
+- **MCP server.** `repackshot-cli mcp` lets an assistant (Claude Desktop, Claude Code and other MCP clients) look into projects and render them; a render comes back to it as an image (P8).
+
 ## v0.1.28 — 2026-10-23
 
 ### Scene and ambient

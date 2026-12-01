@@ -26,12 +26,17 @@ From newest to oldest: Unreleased and 29 versions, 22 of the versions with new s
 
 ### Unreleased
 
-Native files of other programs say what to export (I4).
+Native files of other programs say what to export (I4); Repackshot on an Android tablet (P9).
 
 #### I4 · Import fidelity and native files
 
 <a id="c-import-native-solidworks"></a><img src="ui/import-native-solidworks.png" width="720" alt="The empty viewport after dropping bracket.SLDPRT: under Drop a model here the message says it is a SolidWorks file Repackshot cannot read, and to save it in SolidWorks as STEP (AP214) or IGES and import that, since every part, face and colour comes through; the same message in a toast."><br>
 `import-native-solidworks.png` · A SolidWorks part dropped on the window: instead of "not a model file", the program it comes from and the export that brings it in whole (STEP AP214 or IGES). Blender, Nomad, SketchUp, Fusion and the other programs whose own files are not read name their best export the same way.
+
+#### P9 · Android tablets
+
+<a id="c-android-tablet"></a><img src="ui/android-tablet.png" width="720" alt="Repackshot at an Android tablet's size, 1280 by 800, with the example bottle loaded and turned by a finger; a toast says Saved untitled.repack."><br>
+`android-tablet.png` · The interface as the Android tablet app shows it (1280 × 800, touch only), in the same Chromium as the app's WebView: the example bottle turned with one finger and the project saved from the menu with taps, to *Downloads/Repackshot* through the app. `tools/tablet-check.mjs`.
 
 ### v0.1.28 · 2026-10-23
 
@@ -1081,6 +1086,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`desktop-linux.png`](#c-desktop-linux) (v0.1.0): the desktop application with the native engine (4 threads, AVX2) in the Full viewport.
 
+- [`android-tablet.png`](#c-android-tablet) · Unreleased · P9
 - [`u15-settings-sliders.png`](#c-u15-settings-sliders) · v0.1.17 · U15
 - [`settings-plugins.png`](#c-settings-plugins) · v0.1.6 · P6
 - [`render-plugins-film.png`](#c-render-plugins-film) · v0.1.6 · P6
@@ -1112,6 +1118,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 | --- | --- | --- |
 | Unreleased | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
 | Unreleased | P7 | The **Linux package** (`.deb`): it has no window of its own; the application, the menu entry and the icon are those of the portable. |
+| Unreleased | P9 | The **Android app on a device**: the system's file picker and the toast of a file saved to Downloads (the capture is the interface at a tablet's size in Chromium). |
 | Unreleased | P8 | **repackshot-cli** and its **MCP server**: a terminal and an assistant's conversation, not the interface (`docs/CLI.md`). |
 | v0.1.27 | — | The update window's **What changed**, **Skip this version** and the **install followed in the window** (progress, *Cancel the update*, *Restart now*, a failure with *Try again*): as with the window itself (v0.1.26), it shows only when the releases feed reports a newer version, which the screenshot tools cannot arrange on demand. |
 | v0.1.26 | — | The **update window at startup** (*Install and restart*, *Release notes*, *Later*): it shows only when the releases feed reports a newer version than the one running, which the screenshot tools cannot arrange on demand. |

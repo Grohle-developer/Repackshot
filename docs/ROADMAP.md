@@ -10200,6 +10200,59 @@ workers). The Windows installer does not carry the command line (its file list
 is the NSIS script's); the Windows portable does. Needs Node.js 22, which the
 packages do not install.
 
+## P9 · Android tablets — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): a release for Android tablets.
+The same interface and engine as the browser, in an app of its own: an APK
+whose full-screen WebView shows the built interface (`dist/`, the wasm engine
+included), carried inside it and served under an https origin of its own, so
+it needs no network and works as the page does in a browser.
+
+**Acceptance.** `npm run release` writes
+`Repackshot-<v>-android-tablet.apk` when an Android SDK is at hand (CI's
+runner has one); it installs on Android 10 and later and asks for no
+permission; a model or project opens with the system's file picker; a render,
+project or export is saved to *Downloads/Repackshot*; one finger turns the
+camera; the release CI checks the APK's signature and its minimum Android.
+
+**Done.** `packaging/android/`: a Gradle project with no library (the Android
+Gradle Plugin, Apache-2.0, only builds it), one activity
+(`MainActivity.java`): the WebView with the page's files served from the
+APK's assets at `https://appassets.androidplatform.net/` (Android's own
+convention for app assets: no network answers there), the system's document
+picker for `<input type="file">` (one file or several, every type: a model's
+extension has no MIME type Android knows), `RepackshotAndroid` for saving
+(begin, append base64 pieces, finish, abort; written with MediaStore to
+`Downloads/Repackshot`, no permission; a toast says the name Android gave),
+links out to the system's browser, Back as the page's Escape (twice in two
+seconds leaves), the page restarted when Android stops its renderer, the
+system bars kept clear (Android 15 draws apps edge to edge), and a warning
+when the tablet's WebView is older than Chromium 105. `src/ui/dom.ts`:
+`downloadBlob` saves through the app when it is there (`androidSaver`,
+`saveThroughAndroid`), the one place every save of the browser version goes
+through. Version name from `package.json`, code from its numbers (0.1.29 →
+129). Signed with a release key from the environment (CI secrets
+`REPACKSHOT_ANDROID_KEYSTORE_BASE64` and the three passwords) or, without one,
+Android's debug key. `tests/android-saver.test.ts` (4 tests);
+`tools/tablet-check.mjs`: the built interface in Chromium with an Android
+tablet's profile (1280 × 800 at 2×, touch only, no file system pickers, the
+app's saver given to the page): a tap loads the example, a finger dragged
+across the viewport turns the camera, the menu ▸ *Save project* with taps
+reaches the saver with the whole project and no browser download, no console
+error (capture `android-tablet.png`). Built in this container with Gradle
+8.14.3 and the SDK's platform 35: `apksigner verify` and `aapt2 dump
+badging` read it (`app.repackshot`, minSdk 29, targetSdk 35, the interface,
+engine and rhino3dm inside). Not yet run on an Android device or emulator in this container (no hardware acceleration).
+
+What did not fit the plan: no Play Store listing (an APK installed by hand);
+without the release key the APK is signed with the debug key, and Android
+updates an app only with one signed by the same key (the owner can add the
+secrets); the AI post-processing and its models are not offered (no launcher
+on Android: the browser version's limits apply); importing by dragging from
+another app in split screen is not handled; the tablet layout is the desktop
+one (UI.md's 1280 px minimum fits a 10" tablet in landscape; portrait and
+phones are not designed for).
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more

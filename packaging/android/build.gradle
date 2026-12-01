@@ -1,0 +1,4 @@
+plugins {
+    // The Android Gradle Plugin (Apache-2.0): a build tool only, nothing of it ships in the APK.
+    id 'com.android.application' version '8.9.1' apply false
+}

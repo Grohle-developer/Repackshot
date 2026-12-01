@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version of package.json (passed by release.mjs), its code from the numbers: 0.1.29 → 129.
+def appVersion = (project.findProperty('repackshotVersion') ?: '0.0.0').toString()
+def parts = appVersion.tokenize('.-+').take(3).collect { it.isInteger() ? it.toInteger() : 0 }
+while (parts.size() < 3) parts << 0
+def code = parts[0] * 10000 + parts[1] * 100 + parts[2]
+
+// The interface: a folder holding app/ (dist/ copied by release.mjs), packed as the APK's assets.
+def assetsDir = (project.findProperty('repackshotAssets') ?: "${rootDir}/build-assets").toString()
+
+android {
+    namespace 'app.repackshot'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'app.repackshot'
+        // Android 10: Downloads through MediaStore without a storage permission; WebView updated from the store.
+        minSdk 29
+        targetSdk 35
+        versionCode Math.max(1, code)
+        versionName appVersion
+    }
+
+    sourceSets {
+        main.assets.srcDirs = [assetsDir]
+    }
+
+    // A release key from the environment (CI secrets); without one, the debug key: installs, but a later
+    // version signed with another key needs the earlier one removed first.
+    def keystore = System.getenv('REPACKSHOT_ANDROID_KEYSTORE')
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('REPACKSHOT_ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('REPACKSHOT_ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('REPACKSHOT_ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    // wasm, the engine's files and the images are already compressed or must be read as they are.
+    androidResources {
+        noCompress += ['wasm', 'png', 'jpg', 'hdr', 'exr', 'glb', 'woff2']
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

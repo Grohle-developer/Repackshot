@@ -4,6 +4,7 @@
 //   out/release/Repackshot-<v>-windows-x64-portable.zip
 //   out/release/Repackshot-<v>-linux-x64-portable.tar.gz
 //   out/release/repackshot_<v>_amd64.deb          (Debian, Ubuntu, Mint, Pop!_OS…)
+//   out/release/Repackshot-<v>-android-tablet.apk  (P9: Android 10+ tablets; with an Android SDK)
 //   out/release/Repackshot-<v>-windows-x64-setup.exe
 //   out/release/SHA256SUMS.txt
 //
@@ -23,7 +24,11 @@
 // MCP tools; needs Node.js 22), for automated renders without a window.
 //
 // Options: --skip-build (reuse dist/ and the engine builds), --no-installer,
-// --linux-only (the Linux portable and the .deb, without mingw-w64 or NSIS).
+// --linux-only (the Linux portable and the .deb, without mingw-w64 or NSIS),
+// --no-android. The APK is built when ANDROID_HOME (or ANDROID_SDK_ROOT) names
+// an Android SDK and `gradle` is on the PATH (packaging/android/README.md); it
+// is signed with REPACKSHOT_ANDROID_KEYSTORE and its passwords when they are
+// set, else with Android's debug key.
 //
 // AppImage: opt-in, only when APPIMAGETOOL points at appimagetool (MIT). It is
 // not part of the default release: appimagetool embeds the type-2 AppImage
@@ -322,6 +327,25 @@ function debian({ bin, rt, icon, notices, licence, mtime }) {
   return pkg;
 }
 
+/** The Android tablet app (P9): the interface in a WebView, built with Gradle when an SDK is at hand; or null. */
+function android() {
+  if (args.has('--no-android')) return null;
+  const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
+  if (!sdk || output('gradle', ['--version']) === null) {
+    console.log('Android: skipped (set ANDROID_HOME to an Android SDK and put gradle on the PATH; see packaging/android/README.md)');
+    return null;
+  }
+  const project = join(ROOT, 'packaging', 'android');
+  const assets = join(project, 'build-assets');
+  rmSync(assets, { recursive: true, force: true });
+  mkdirSync(assets, { recursive: true });
+  cpSync(join(ROOT, 'dist'), join(assets, 'app'), { recursive: true });
+  run('gradle', ['--no-daemon', '-p', project, 'assembleRelease', `-PrepackshotVersion=${VERSION}`, `-PrepackshotAssets=${assets}`]);
+  const apk = join(OUT, `${NAME}-android-tablet.apk`);
+  copyFileSync(join(project, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), apk);
+  return apk;
+}
+
 async function main() {
   checkTools();
   if (!args.has('--skip-build')) {
@@ -368,6 +392,10 @@ async function main() {
 
   // Debian and Ubuntu.
   artifacts.push(debian({ bin, rt, icon, notices, licence, mtime }));
+
+  // Android tablets.
+  const apk = android();
+  if (apk) artifacts.push(apk);
 
   // AppImage, when the tool is at hand.
   const appimagetool = process.env.APPIMAGETOOL;
