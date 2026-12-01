@@ -1,6 +1,6 @@
 {
   "name": "repackshot",
-  "version": "0.1.28",
+  "version": "0.1.29",
   "private": true,
   "type": "module",
   "description": "A clean-room, browser-based 3D product renderer, free for noncommercial use.",
@@ -19,10 +19,11 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "screenshot": "node tools/screenshot.mjs",
-    "qa": "npm run check && npm run build && npm run test",
+    "qa": "npm run check && npm run build && npm run cli:build && npm run test",
     "engine:build": "node tools/engine-build.mjs",
     "engine:test": "cargo test --manifest-path engine/Cargo.toml --workspace",
-    "release": "node packaging/release.mjs"
+    "release": "node packaging/release.mjs",
+    "cli:build": "vite build --config vite.cli.config.ts"
   },
   "dependencies": {
     "occt-import-js": "0.0.23",

@@ -18,6 +18,9 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   // P6: the plugin host (install, store, workers) is wired into the interface through ui/ports.ts, like io.
   plugins: ['core', 'data'],
   ui: ['core', 'data'],
+  // P8: the command line (repackshot-cli, MCP) is a composition root of its own, built apart for Node
+  // (vite.cli.config.ts): it opens projects with io and writes the engine's scene; nothing imports it.
+  cli: ['core', 'data', 'io'],
 };
 
 /** Layers whose code is plain TypeScript: no package may be imported (no three.js, no DOM-bound libraries). */

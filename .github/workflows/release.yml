@@ -1,9 +1,11 @@
-# Release: on a `v*` tag, build the desktop release exactly as `npm run release` does locally
-# (packaging/release.mjs, phase P2) and attach the three packages and their checksums to the
+# Release: on a `v*` tag, build the release exactly as `npm run release` does locally
+# (packaging/release.mjs, phases P2, P7 and P9) and attach the packages and their checksums to the
 # GitHub release of that tag:
 #
 #   Repackshot-<v>-windows-x64-portable.zip
 #   Repackshot-<v>-linux-x64-portable.tar.gz
+#   repackshot_<v>_amd64.deb
+#   Repackshot-<v>-android-tablet.apk
 #   Repackshot-<v>-windows-x64-setup.exe
 #   SHA256SUMS.txt
 #
@@ -83,6 +85,27 @@ jobs:
           makensis -VERSION
           x86_64-w64-mingw32-windres --version | head -1
 
+      # P9: the Android tablet app. The runner has an Android SDK (ANDROID_HOME); Java 17 and Gradle are set here.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.14.3
+
+      - name: The Android release key, when the repository has one
+        env:
+          KEYSTORE_BASE64: ${{ secrets.REPACKSHOT_ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "REPACKSHOT_ANDROID_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::warning::no REPACKSHOT_ANDROID_KEYSTORE_BASE64 secret: the APK is signed with the debug key"
+          fi
+
       - name: The tag is the version in package.json
         if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
         env:
@@ -100,10 +123,29 @@ jobs:
         env:
           # The icon is rendered by a Chromium; the runner image has Google Chrome.
           REPACKSHOT_CHROMIUM: /usr/bin/google-chrome
+          REPACKSHOT_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.REPACKSHOT_ANDROID_KEYSTORE_PASSWORD }}
+          REPACKSHOT_ANDROID_KEY_ALIAS: ${{ secrets.REPACKSHOT_ANDROID_KEY_ALIAS }}
+          REPACKSHOT_ANDROID_KEY_PASSWORD: ${{ secrets.REPACKSHOT_ANDROID_KEY_PASSWORD }}
         run: npm run release
 
       - name: Smoke test (Linux portable; the .exe needs Windows or Wine)
         run: node packaging/smoke.mjs out/release/build/linux/Repackshot-*/repackshot
+
+      - name: The Debian package installs, and its command line renders
+        run: |
+          sudo dpkg -i out/release/repackshot_*_amd64.deb
+          repackshot-rt --example -o /tmp/example.png --samples 2 --size 64x36
+          repackshot-cli render tests/fixtures/project-v2.json -o /tmp/project.png --samples 2 --size 64x80
+          sudo dpkg -r repackshot
+
+      - name: The Android app is there, signed, for Android 10 and later
+        run: |
+          apk=$(ls out/release/*-android-tablet.apk)
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$bt/apksigner" verify "$apk"
+          "$bt/aapt2" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='app.repackshot'" "$RUNNER_TEMP/badging.txt"
+          grep "^minSdkVersion:'29'" "$RUNNER_TEMP/badging.txt"
 
       - name: Checksums
         working-directory: out/release
@@ -115,6 +157,8 @@ jobs:
           path: |
             out/release/*.zip
             out/release/*.tar.gz
+            out/release/*.deb
+            out/release/*.apk
             out/release/*-setup.exe
             out/release/SHA256SUMS.txt
           if-no-files-found: error
@@ -142,4 +186,4 @@ jobs:
             fi
           fi
           gh release upload "$tag" --clobber \
-            out/release/*.zip out/release/*.tar.gz out/release/*-setup.exe out/release/SHA256SUMS.txt
+            out/release/*.zip out/release/*.tar.gz out/release/*.deb out/release/*.apk out/release/*-setup.exe out/release/SHA256SUMS.txt

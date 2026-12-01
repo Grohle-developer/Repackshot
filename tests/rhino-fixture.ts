@@ -19,6 +19,11 @@ export interface RhinoFixtureOptions {
   noBrep?: boolean;
   /** Add a mesh "Spare" hidden on its own (the object is hidden, its layer Cap is not). */
   hiddenObject?: boolean;
+  /**
+   * Add "Housing": a box B-rep whose six faces carry render meshes, as Rhino saves a meshed brep. Face i gets a
+   * strip of i + 1 quads (2, 4, … 12 triangles), so each face is told apart by its size.
+   */
+  meshedBrep?: boolean;
 }
 
 type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
@@ -85,6 +90,25 @@ export async function buildRhinoFile(options: RhinoFixtureOptions = {}): Promise
   add(boxMesh(r, [100, 0, 0], [5, 5, 5]), 'Guide', construction);
   if (options.hiddenObject) add(boxMesh(r, [200, 0, 0], [5, 5, 5]), 'Spare', cap, 'Mesh', true);
   if (!options.noBrep) add(r.Brep.createFromSphere(new r.Sphere([0, 0, 0], 5)), 'Sphere', body, 'Brep');
+  if (options.meshedBrep) {
+    // The typings call it CreateFromBox and the binding createFromBox.
+    const fromBox = (r.Brep as unknown as { createFromBox(box: unknown): InstanceType<Rhino['Brep']> }).createFromBox;
+    const Box = r.Box as unknown as new (bounds: unknown) => unknown;
+    const brep = fromBox(new Box(new r.BoundingBox([300, 0, 0], [310, 10, 10])));
+    const faces = brep.faces();
+    for (let i = 0; i < faces.count; i++) {
+      const strip = new r.Mesh();
+      for (let k = 0; k <= i + 1; k++) {
+        strip.vertices().add(300 + k, 0, i);
+        strip.vertices().add(300 + k, 1, i);
+      }
+      for (let k = 0; k <= i; k++) strip.faces().addQuadFace(2 * k, 2 * k + 2, 2 * k + 3, 2 * k + 1);
+      strip.normals().computeNormals();
+      // The typings list (type, mesh); the binding takes (mesh, type).
+      (faces.get(i).setMesh as unknown as (m: unknown, t: unknown) => boolean)(strip, r.MeshType.Render);
+    }
+    add(brep, 'Housing', cap, 'Brep');
+  }
 
   const bytes = doc.toByteArray();
   const out = new ArrayBuffer(bytes.byteLength);

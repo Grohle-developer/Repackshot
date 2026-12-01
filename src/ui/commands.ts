@@ -167,6 +167,53 @@ export const MODEL_ACCEPT = READ_FORMATS.map((f) => `.${f}`).join(',');
 export const COMPANION_FORMATS = ['mtl', 'bin', 'png', 'jpg', 'jpeg', 'tga', 'bmp', 'gif', 'webp', 'tif', 'tiff', 'ktx2', 'dds'];
 const IMPORT_ACCEPT = [...READ_FORMATS, ...COMPANION_FORMATS].map((f) => `.${f}`).join(',');
 const extOf = (name: string): string => name.split('.').pop()?.toLowerCase() ?? '';
+/**
+ * Native files of other programs, which are not read (SPEC.md §5: proprietary, no public specification): the
+ * program and the export that brings the model in best. CAD programs export STEP or IGES (every part, CAD face
+ * and colour comes through); the others the one format that keeps most (objects, materials, vertex paint).
+ */
+export const NATIVE_FORMATS: Readonly<Record<string, { app: string; cad: true } | { app: string; format: string }>> = {
+  sldprt: { app: 'SolidWorks', cad: true },
+  sldasm: { app: 'SolidWorks', cad: true },
+  slddrw: { app: 'SolidWorks', cad: true },
+  f3d: { app: 'Fusion', cad: true },
+  f3z: { app: 'Fusion', cad: true },
+  ipt: { app: 'Inventor', cad: true },
+  iam: { app: 'Inventor', cad: true },
+  catpart: { app: 'CATIA', cad: true },
+  catproduct: { app: 'CATIA', cad: true },
+  par: { app: 'Solid Edge', cad: true },
+  psm: { app: 'Solid Edge', cad: true },
+  prt: { app: 'Creo / NX', cad: true },
+  asm: { app: 'Creo / Solid Edge', cad: true },
+  x_t: { app: 'Parasolid', cad: true },
+  x_b: { app: 'Parasolid', cad: true },
+  sat: { app: 'ACIS', cad: true },
+  sab: { app: 'ACIS', cad: true },
+  jt: { app: 'JT', cad: true },
+  blend: { app: 'Blender', format: 'glTF 2.0 (.glb)' },
+  nomad: { app: 'Nomad Sculpt', format: 'glTF (.glb)' },
+  skp: { app: 'SketchUp', format: 'FBX (.fbx)' },
+  max: { app: '3ds Max', format: 'FBX (.fbx)' },
+  ma: { app: 'Maya', format: 'FBX (.fbx)' },
+  mb: { app: 'Maya', format: 'FBX (.fbx)' },
+  c4d: { app: 'Cinema 4D', format: 'FBX (.fbx)' },
+  ztl: { app: 'ZBrush', format: 'FBX (.fbx)' },
+  zpr: { app: 'ZBrush', format: 'FBX (.fbx)' },
+  lxo: { app: 'Modo', format: 'FBX (.fbx)' },
+  hip: { app: 'Houdini', format: 'USD (.usd)' },
+  hiplc: { app: 'Houdini', format: 'USD (.usd)' },
+  bip: { app: 'KeyShot', format: 'glTF (.glb)' },
+  ksp: { app: 'KeyShot', format: 'glTF (.glb)' },
+};
+
+/** What to do with a native file of another program (the export to use), or null for any other file. */
+export function nativeFormatAdvice(name: string): string | null {
+  const native = name.includes('.') ? NATIVE_FORMATS[extOf(name)] : undefined;
+  if (!native) return null;
+  return 'cad' in native ? t('import.nativeCad', { name, app: native.app }) : t('import.nativeMesh', { name, app: native.app, format: native.format });
+}
+
 /** The files that came with the model of each queued file. */
 const companionsOf = new WeakMap<File, ReadonlyMap<string, Blob>>();
 
@@ -241,7 +288,7 @@ async function readNext(ctx: Ctx, q: ImportQueue): Promise<void> {
     return;
   }
   if (!READ_FORMATS.includes(ext)) {
-    const msg = t('import.unknown', { name: file.name });
+    const msg = nativeFormatAdvice(file.name) ?? t('import.unknown', { name: file.name });
     ctx.ui.set({ importMessage: msg });
     ctx.ui.toast(msg);
     return;

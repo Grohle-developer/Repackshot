@@ -30,6 +30,7 @@ render-output/
 # Build / tooling artifacts
 node_modules
 dist/
+dist-cli/
 out/
 .vite/
 *.local
@@ -38,3 +39,9 @@ engine/target/
 public/engine/
 public/vendor/
 public/licences/
+# The Android tablet app's build (P9): the interface copied in, Gradle's output.
+packaging/android/build-assets/
+packaging/android/.gradle/
+packaging/android/build/
+packaging/android/app/build/
+packaging/android/local.properties

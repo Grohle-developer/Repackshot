@@ -101,12 +101,19 @@ export function parseObj(text: string, fileName: string): ParsedModel {
     }
   };
   const xyz = [0, 0, 0];
+  // Vertex colours: `v x y z r g b` (Nomad, MeshLab, scans) or ZBrush's `#MRGB` polypaint; not used yet, but said.
+  let colourChecked = false;
+  let painted = false;
 
   for (const raw of splitLines(text)) {
     const c0 = raw.charCodeAt(0);
     const c1 = raw.charCodeAt(1);
     // Fast paths for the statements that make up almost every file.
     if (c0 === 118 /* v */ && c1 === 32) {
+      if (!colourChecked) {
+        colourChecked = true;
+        if (/^v(?:\s+\S+){6}/.test(raw)) painted = true;
+      }
       read3(raw, 1, xyz);
       v.push3(xyz[0], xyz[1], xyz[2]);
       continue;
@@ -117,7 +124,10 @@ export function parseObj(text: string, fileName: string): ParsedModel {
       continue;
     }
     const line = raw.trim();
-    if (line === '' || line.charCodeAt(0) === 35 /* # */) continue;
+    if (line === '' || line.charCodeAt(0) === 35 /* # */) {
+      if (!painted && line.startsWith('#MRGB ')) painted = true;
+      continue;
+    }
     const sp = line.search(/\s/);
     const key = sp < 0 ? line : line.slice(0, sp);
     const rest = sp < 0 ? '' : line.slice(sp + 1).trim();
@@ -220,6 +230,7 @@ export function parseObj(text: string, fileName: string): ParsedModel {
 
   if (badFaces > 0) warnings.push({ code: 'badFace', params: { count: badFaces } });
   if (libraries.length > 0) notes.push({ code: 'mtlIgnored', params: { files: libraries.join(', ') } });
+  if (painted) notes.push({ code: 'vertexColors', params: {} });
 
   const out: ParsedPart[] = [];
   for (const part of parts.values()) {

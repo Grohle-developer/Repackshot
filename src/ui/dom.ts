@@ -104,8 +104,52 @@ export function isTyping(e: Event): boolean {
   return false;
 }
 
-/** Downloads a blob under a file name. */
+/**
+ * The Android tablet app's saving (P9, packaging/android): a WebView has no downloads, so the app gives the page
+ * `RepackshotAndroid`, which writes a file to Downloads/Repackshot in base64 pieces. Null in a browser and on the desktop.
+ */
+export interface AndroidSaver {
+  begin(name: string, mime: string): number;
+  append(id: number, base64: string): void;
+  /** The name the file got (Android numbers a name that is taken). */
+  finish(id: number): string;
+  abort(id: number): void;
+}
+
+export function androidSaver(win: unknown = globalThis): AndroidSaver | null {
+  const b = (win as { RepackshotAndroid?: Partial<AndroidSaver> } | null)?.RepackshotAndroid;
+  return b && typeof b.begin === 'function' && typeof b.append === 'function' && typeof b.finish === 'function' ? (b as AndroidSaver) : null;
+}
+
+/** Bytes per piece sent to the app: a multiple of 3, so each piece is whole base64. */
+const ANDROID_PIECE = 3 * 256 * 1024;
+
+/** Writes a blob through the Android app; resolves with the name it got. */
+export async function saveThroughAndroid(saver: AndroidSaver, blob: Blob, name: string): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  const id = saver.begin(name, blob.type || 'application/octet-stream');
+  try {
+    for (let at = 0; at < bytes.length; at += ANDROID_PIECE) {
+      const piece = bytes.subarray(at, Math.min(bytes.length, at + ANDROID_PIECE));
+      let text = '';
+      for (let i = 0; i < piece.length; i += 0x8000) text += String.fromCharCode(...piece.subarray(i, i + 0x8000));
+      saver.append(id, btoa(text));
+    }
+    return saver.finish(id);
+  } catch (err) {
+    saver.abort(id);
+    throw err;
+  }
+}
+
+/** Downloads a blob under a file name (in the Android app, to its Downloads folder). */
 export function downloadBlob(blob: Blob, name: string): void {
+  const saver = androidSaver();
+  if (saver) {
+    // The app says where it went (or that it failed) itself.
+    void saveThroughAndroid(saver, blob, name).catch((err: unknown) => console.error(`could not save ${name}: ${err instanceof Error ? err.message : String(err)}`));
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const a = h('a', { href: url, download: name, style: 'display:none' });
   document.body.appendChild(a);

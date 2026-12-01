@@ -498,6 +498,52 @@ not scanned; FBX with X up is not offered; Phong materials with
 roughness derived from shininess. `rhino3dm` is copied to `public/vendor/`
 in `predev` and `prebuild` (`tools/vendor.mjs`).
 
+## I4 · Import fidelity and native files — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): every file arrives "as in a
+native viewer" (parts, faces, names, hierarchy), and a native file of
+another program says what to export instead of only "not a model file".
+Audit of every reader with real files from the owner (an FBX, a 3DM with two
+B-reps, a binary STL, two SolidWorks files) and the fixtures; the research
+note `docs/research/native-formats.md` on reading the native formats of
+SolidWorks, Rhino, Blender, Nomad and the rest, with the export path of
+each and the options ◆ for the session lead.
+
+**Acceptance.** A `.sldprt`/`.sldasm` dropped or chosen names SolidWorks and
+recommends STEP (AP214) or IGES, in English and Spanish; the faces of a
+meshed 3DM B-rep arrive as `faceRanges`, so *Faces* selects a whole face and
+*Separate parts ▸ By CAD face* works as for STEP; a file with vertex colours
+says so in the sheet whatever its format.
+
+**Done.** `nativeFormatAdvice` (`src/ui/commands.ts`): SolidWorks, Fusion,
+Inventor, CATIA, Solid Edge, Creo/NX, Parasolid, ACIS and JT recommend STEP
+or IGES (`import.nativeCad`); Blender, Nomad, KeyShot (glTF), SketchUp, 3ds
+Max, Maya, Cinema 4D, ZBrush, Modo (FBX) and Houdini (USD) their best export
+(`import.nativeMesh`). 3DM: three's `3DMLoader` appends the render mesh of
+each face of a brep into one mesh, and each face's mesh shares no vertex
+with another's, so the faces are the connected groups of triangles by vertex
+index, one run each (`brepFaceRanges`, `src/io/rhino.ts`); checked on the
+owner's file triangle by triangle against rhino3dm (75 and 8 faces, all
+26,872 and 7,078 triangles in place), and in the tests with a box B-rep
+whose six faces carry render meshes (`meshedBrep` fixture). `convertScene`
+takes `faceRangesOf` and carries the runs through `buildMesh` with
+`remapTriangleRanges`; the sheet enables *By CAD face* for any file with CAD
+faces. Vertex colours: `convertScene` notes a mesh with a colour attribute
+(glTF `COLOR_0`, FBX, DAE, USD, 3MF, 3DM), and the OBJ reader notes
+`v x y z r g b` and ZBrush's `#MRGB` polypaint; before, only PLY said so and
+the rest dropped them quietly.
+
+What did not fit the plan: vertex colours are still not *used*: the model,
+the project file, RSB and the engine have no per-vertex colour, which is an
+architecture change (◆ V1 in the research note). The audit found the other
+readers faithful on the files at hand (one object and one material in the
+FBX, whose three textures are external files that did not come with it;
+one part for a binary STL, which has no parts). Two Rhino materials with
+the same name and values become one instance, as for every format. Per-face
+colours of a 3DM need rhino3dm 9 (beta). Nothing of a native format is read:
+the decision in *Pending Fable decisions* stands (no public specification or
+permissive reader has appeared).
+
 ## E1 · Rust engine scaffolding — **Sonnet** — done
 
 **What.** The Cargo workspace in `engine/` with the three *crates* of
@@ -10064,6 +10110,157 @@ or speed; on Windows `--version` is only seen
 redirected (graphical subsystem); untested on a real Windows (Edge via
 App Paths, VRAM with real drivers, the installer clicked through by hand,
 SmartScreen: the `.exe` is not signed).
+
+## P7 · Linux package (.deb) — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): a Linux distribution besides
+the portable `tar.gz`: a Debian package (Debian, Ubuntu, Mint, Pop!_OS…)
+that installs into the applications menu and the `PATH`, and the command
+line renderer `rt` in the Linux packages, for automated renders.
+
+**Acceptance.** `npm run release -- --linux-only` writes
+`repackshot_<v>_amd64.deb` without dpkg, mingw-w64 or NSIS; `dpkg -i`
+installs it cleanly; `repackshot` starts the launcher from `/opt/repackshot`
+with its data in `~/.local/share/repackshot`; `repackshot-rt` renders; the
+launcher does not try to replace files the package manager owns; `dpkg -r`
+removes it all.
+
+**Done.** `packaging/lib/deb.mjs`: the `.deb` written with Node only, like
+the other archives (an `ar` of `debian-binary`, `control.tar.gz` with the
+control file, computed `Installed-Size` and `md5sums`, and `data.tar.gz`),
+with one fixed time so the same files give the same bytes; `archive.mjs`'s
+tar takes entries written in place. Contents: `/opt/repackshot` (the static
+musl launcher, `rt`, `app/`, licences, `package.txt`), `/usr/bin/repackshot`
+and `/usr/bin/repackshot-rt`, the menu entry and the icon, and
+`/usr/share/doc/repackshot/copyright`. No dependency (static binaries);
+`Recommends` a Chromium-family browser (the window) and zenity or kdialog
+(the dialogs). `package.txt` beside the program makes the updater refuse
+with "installed by the system's package manager: install the new .deb"
+(`update::PACKAGE_MARK`), with its test. The portable `tar.gz` carries `rt`
+too, and both READMEs say how to render without a window.
+`release.mjs --linux-only` builds just the Linux packages. Checked in this
+container: `dpkg-deb --info/--contents` read it, `dpkg -i` installs it (the
+icon theme trigger runs), the launcher served `/opt/repackshot/app` and
+answered `mode: null` to `GET /api/update`, `repackshot-rt --example`
+rendered, `dpkg -r` removed `/opt/repackshot`. `tests/packaging-deb.test.ts`
+(6 tests: members and order, control fields, modes and paths, same bytes,
+and `dpkg-deb` itself where the machine has it).
+
+What did not fit the plan: no `.rpm` (its header is a binary format of its
+own; the portable `tar.gz` runs on any distribution meanwhile), no APT
+repository (releases are downloaded from GitHub), and the AppImage stays
+opt-in for the licence reason at the top of `release.mjs`. The package is
+not signed. The `Maintainer` field has no e-mail: the project publishes
+none.
+
+## P8 · Headless command line and MCP server — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): renders without a window, for
+automation, and an MCP access so an assistant can render. `repackshot-cli`
+opens `.repack` projects with no browser, writes the engine scene of a camera
+exactly as *Export engine scene* does and runs `rt` on it; `repackshot-cli mcp`
+serves that as MCP tools on stdio. User documentation: `docs/CLI.md`.
+
+**Acceptance.** A project saved by the application renders from the command
+line with its own cameras, materials, studio and settings, or with the size,
+samples, time, camera (`all` included) asked; several projects in one call; the
+MCP server answers `initialize`, `tools/list` and `tools/call` as the protocol
+says, and a render comes back to the assistant; the packages carry it and find
+`rt` by themselves.
+
+**Done.** `src/cli/` (a new layer, a composition root of its own built apart
+for Node 22 by `vite.cli.config.ts` into one file, `dist-cli/repackshot-cli.mjs`,
+with no npm dependency at run time; `tests/boundaries.test.ts` knows it:
+`cli → core, data, io`, nothing imports it). `project-job.ts`: `openProject`
+(`readProjectFile` with an own decoder: `decodePngRgba`, the PNG reader of
+`png-rgb.ts` now keeping alpha and `tRNS`), `projectInfo`, `resolveCameras`
+(name or id, case aside, `all`), `sceneBytes` (the options of Export scene),
+`rtArguments`, `cameraOutput`. `mcp.ts`: JSON-RPC 2.0 on stdio, one message
+per line, written from the public specification (versions 2024-11-05,
+2025-03-26 and 2025-06-18; batches; a failing tool is a result with
+`isError`); tools `project_info`, `render_project` (a PNG up to 4 MB also
+returned inline as an image), `export_scene`, `render_scene`. `main.ts`: the
+commands `render`, `scene`, `info`, `mcp`. Packages (`release.mjs`): the
+`.deb` puts it in `/opt/repackshot/cli` with `/usr/bin/repackshot-cli`
+(`Suggests: nodejs (>= 22)`); the portables carry `cli/`, `repackshot-cli`
+(`.cmd` on Windows) and `rt`. Checked in this container: the example bottle
+saved by the application (Ctrl S) rendered from the command line with its
+studio, 640×360, 64 samples and denoised, in 12.6 s; `--camera all` over two
+projects; the MCP session of a client (initialize, initialized, tools/list, a
+render with its image, an error as `isError`); the installed `.deb` and the
+unpacked portable both rendered without being told where `rt` is.
+`tests/cli.test.ts` (12 tests).
+
+What did not fit the plan: JPEG and WebP textures and backplates render
+without their picture (no JPEG decoder outside the browser; the command names
+each one); animations, passes, the queue's batches and AI post-processing stay
+in the application; importing a model and building a studio from the command
+line is not there (the FBX, 3DM and other readers need the browser's DOM or
+workers). The Windows installer does not carry the command line (its file list
+is the NSIS script's); the Windows portable does. Needs Node.js 22, which the
+packages do not install.
+
+## P9 · Android tablets — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): a release for Android tablets.
+The same interface and engine as the browser, in an app of its own: an APK
+whose full-screen WebView shows the built interface (`dist/`, the wasm engine
+included), carried inside it and served under an https origin of its own, so
+it needs no network and works as the page does in a browser.
+
+**Acceptance.** `npm run release` writes
+`Repackshot-<v>-android-tablet.apk` when an Android SDK is at hand (CI's
+runner has one); it installs on Android 10 and later and asks for no
+permission; a model or project opens with the system's file picker; a render,
+project or export is saved to *Downloads/Repackshot*; one finger turns the
+camera; the release CI checks the APK's signature and its minimum Android.
+
+**Done.** `packaging/android/`: a Gradle project with no library (the Android
+Gradle Plugin, Apache-2.0, only builds it), one activity
+(`MainActivity.java`): the WebView with the page's files served from the
+APK's assets at `https://appassets.androidplatform.net/` (Android's own
+convention for app assets: no network answers there), the system's document
+picker for `<input type="file">` (one file or several, every type: a model's
+extension has no MIME type Android knows), `RepackshotAndroid` for saving
+(begin, append base64 pieces, finish, abort; written with MediaStore to
+`Downloads/Repackshot`, no permission; a toast says the name Android gave),
+links out to the system's browser, Back as the page's Escape (twice in two
+seconds leaves), the page restarted when Android stops its renderer, the
+system bars kept clear (Android 15 draws apps edge to edge), at most three
+restarts of the page's renderer in a minute (then a message), and a warning
+when the tablet's WebView is older than Chromium 105. `src/ui/dom.ts`:
+`downloadBlob` saves through the app when it is there (`androidSaver`,
+`saveThroughAndroid`), the one place every save of the browser version goes
+through. Version name from `package.json`, code from its numbers (0.1.29 →
+129). Signed with a release key from the environment (CI secrets
+`REPACKSHOT_ANDROID_KEYSTORE_BASE64` and the three passwords) or, without one,
+Android's debug key. `tests/android-saver.test.ts` (4 tests);
+`tools/tablet-check.mjs`: the built interface in Chromium with an Android
+tablet's profile (1280 × 800 at 2×, touch only, no file system pickers, the
+app's saver given to the page): a tap loads the example, a finger dragged
+across the viewport turns the camera, the menu ▸ *Save project* with taps
+reaches the saver with the whole project and no browser download, no console
+error (capture `android-tablet.png`). Built in this container with Gradle
+8.14.3 and the SDK's platform 35: `apksigner verify` and `aapt2 dump
+badging` read it (`app.repackshot`, minSdk 29, targetSdk 35, the interface,
+engine and rhino3dm inside). On an Android 15 tablet emulator in this container (software CPU, no
+hardware acceleration) the APK installed and its activity started, with the
+system's WebView 124; but that WebView's renderer crashed there (SIGTRAP) on a
+ten-line test page as well, with the whole system answering slowly (ANRs of
+its own apps), so the interface itself could not be seen running on Android
+here: **the first check on a real tablet is pending**. What that emulator did
+show: after the renderer went, the app started it again, which is why the
+restarts are now limited (more than three in a minute: a message instead of a
+loop).
+
+What did not fit the plan: no Play Store listing (an APK installed by hand);
+without the release key the APK is signed with the debug key, and Android
+updates an app only with one signed by the same key (the owner can add the
+secrets); the AI post-processing and its models are not offered (no launcher
+on Android: the browser version's limits apply); importing by dragging from
+another app in split screen is not handled; the tablet layout is the desktop
+one (UI.md's 1280 px minimum fits a 10" tablet in landscape; portrait and
+phones are not designed for).
 
 ## Q1 · Section view — **Sonnet** — done
 

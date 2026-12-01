@@ -30,7 +30,7 @@ import { checkTextureFile, textureImageId } from '../core/texture-images';
 import { defaultMapping, newSlot, sharedMapping, type TextureMapping, type TextureSlot, type TextureSlotKey, type TextureWrap } from '../core/textures';
 import { payloadSize } from '../core/import-options';
 import { defaultInstance, plainInstance, type MaterialId, type MaterialInstance } from '../core/materials';
-import { registerMesh, type MeshData } from '../core/meshes';
+import { registerMesh, remapTriangleRanges, type MeshData, type TriangleRange } from '../core/meshes';
 import type { FaceRange, NodeId, SceneNode } from '../core/scene';
 import type { MaterialParams } from '../data/types';
 import { buildMesh, findCompanion, companionKey, roughnessFromShininess, type Companions, type RawMesh } from './mesh-common';
@@ -58,6 +58,11 @@ export interface ConvertOptions {
   flipV?: boolean;
   /** More of what makes two materials the same (glTF: the file's definition, whose maps the loader may not have loaded). */
   materialKey?(m: THREE.Material): string;
+  /**
+   * The CAD faces of a mesh as runs of its triangles in the loader's order (3DM: the faces of a brep), or
+   * undefined. The part keeps them as `faceRanges`, so Faces selects a whole face, as for STEP and IGES.
+   */
+  faceRangesOf?(mesh: THREE.Mesh): TriangleRange[] | undefined;
 }
 
 export interface ConvertedScene {
@@ -68,6 +73,8 @@ export interface ConvertedScene {
   /** Parts hidden in the file (themselves or through a parent). */
   hiddenParts: number;
   warnings: ImportMessage[];
+  /** What the file has that does not come in, for the sheet's notes (vertex colours). */
+  notes: ImportMessage[];
   /** The three material behind each instance, to collect its textures. */
   sources: Map<MaterialId, THREE.Material>;
 }
@@ -113,6 +120,8 @@ interface PartGeometry {
   /** For each triangle of `mesh`, the index into the material list of the three mesh. */
   materialOf: Uint16Array;
   dropped: number;
+  /** For each triangle of `mesh`, the triangle of the three geometry it came from. */
+  source: ArrayLike<number>;
 }
 
 const _v = new THREE.Vector3();
@@ -178,7 +187,7 @@ function readGeometry(mesh: THREE.Mesh, ignoreNormals: boolean, flipV: boolean):
   if (!built) return null;
   const materialOf = new Uint16Array(built.source.length);
   for (let k = 0; k < materialOf.length; k++) materialOf[k] = slot[built.source[k]];
-  return { mesh: built.data, materialOf, dropped: built.dropped };
+  return { mesh: built.data, materialOf, dropped: built.dropped, source: built.source };
 }
 
 // --- The tree ----------------------------------------------------------------------------------
@@ -287,6 +296,8 @@ export function convertScene(source: THREE.Object3D, o: ConvertOptions): Convert
     const id = newId();
     const node: SceneNode = { ...base(id, label, 'PART'), mesh: registerMesh(`${o.format.toLowerCase()}:${run}:${id}`, geometry.mesh), material: initial, smooth: true };
     if (ranges.length > 0) node.faceMaterials = ranges;
+    const cadFaces = o.faceRangesOf?.(mesh);
+    if (cadFaces && cadFaces.length > 0) node.faceRanges = remapTriangleRanges(cadFaces, geometry.source);
     node.transform.position = c;
     nodes[id] = node;
     if (!mesh.name) autoNamed.add(id);
@@ -341,7 +352,14 @@ export function convertScene(source: THREE.Object3D, o: ConvertOptions): Convert
     for (const c of node.children) count(c, h);
   };
   count(modelId, false);
-  return { nodes, roots: [modelId], materials, layers, hiddenParts, warnings, sources };
+  // Vertex colours (painted in Nomad or ZBrush, scans) have no place in the model yet: said, never dropped quietly.
+  const notes: ImportMessage[] = [];
+  let painted = false;
+  root.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh && ((obj as THREE.Mesh).geometry as THREE.BufferGeometry).getAttribute('color')) painted = true;
+  });
+  if (painted) notes.push({ code: 'vertexColors', params: {} });
+  return { nodes, roots: [modelId], materials, layers, hiddenParts, warnings, notes, sources };
 }
 
 /** The payload of a converted scene, with what the reader detected. */

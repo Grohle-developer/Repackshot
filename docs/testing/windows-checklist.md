@@ -1,12 +1,23 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 232) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 236) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 233.
+Nothing yet: the next points start at 237.
+
+## v0.1.29
+
+**The checklists of v0.1.2 to v0.1.28 still apply in full** (points 1 to 232). In addition:
+
+For files of other programs (I4) and renders without a window (P8).
+
+233. [ ] **A SolidWorks file says what to do.** Drag a `.sldprt` or `.sldasm` onto the window, and choose one with *Import model* (*All files*): neither closes or freezes the application, nothing is imported, and the message names SolidWorks and recommends STEP (AP214) or IGES. Saved from SolidWorks as STEP and imported, the parts come in separate, with their colours.
+234. [ ] **The faces of a Rhino model.** Import a `.3dm` with a polysurface saved with its render meshes: with *Faces* (left panel) a click selects one whole face of it, and *Separate parts ▸ By CAD face* in the import sheet makes a part of each face.
+235. [ ] **Rendering from the command line.** In the portable's folder, in a terminal: `repackshot-cli.cmd render <a project>.repack -o test.png --size 640x360 --samples 32` writes `test.png` like a render of the same project in the application (Node.js 22 must be installed); `rt.exe --help` answers.
+236. [ ] **What to record when reporting.** The message of 233 verbatim, and the terminal's output of 235 if it failed.
 
 ## v0.1.28
 

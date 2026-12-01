@@ -111,7 +111,7 @@ export async function readGltf(file: GltfSource, companions?: Companions): Promi
     materialKey: (m) => JSON.stringify(assets.materials[gltfIndex(gltf, m) ?? -1] ?? null),
   });
   const textures = applyGltfMaterials(converted, (m) => gltfIndex(gltf, m), assets);
-  const notes = textureNotes(textures);
+  const notes = [...converted.notes, ...textureNotes(textures)];
   // glTF is Y up and in metres by definition.
   const payload = toPayload(converted, { units: 'm', upAxis: 'Y', upAxisDeclared: true }, textures);
   return { ...payload, warnings: converted.warnings, notes };

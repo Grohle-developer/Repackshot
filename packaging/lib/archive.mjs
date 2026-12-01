@@ -149,7 +149,8 @@ export function targz(entries, mtime) {
       blocks.push(tarHeader(e.name, 0, e.mode, mtime, '5'));
       continue;
     }
-    const data = readFileSync(e.path);
+    // A file from disk (`path`) or written in place (`text`).
+    const data = e.text !== undefined ? Buffer.from(e.text, 'utf8') : readFileSync(e.path);
     blocks.push(tarHeader(e.name, data.length, e.mode, mtime, '0'), data);
     const pad = (512 - (data.length % 512)) % 512;
     if (pad) blocks.push(Buffer.alloc(pad));

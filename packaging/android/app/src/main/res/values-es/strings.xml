@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="saved">Guardado en Descargas: %1$s</string>
+    <string name="save_failed">No se pudo guardar %1$s</string>
+    <string name="no_webview">El WebView del sistema Android de esta tableta es demasiado antiguo para Repackshot: actualízalo desde Play Store.</string>
+    <string name="renderer_gone">Android detuvo la página de Repackshot varias veces seguidas (memoria, o un WebView en el que esta versión no funciona). Cierra la app y vuelve a abrirla; si sigue pasando, actualiza el WebView del sistema Android desde Play Store.</string>
+</resources>
