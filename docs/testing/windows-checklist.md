@@ -6,6 +6,12 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 240.
+
+## v0.1.30
+
+**The checklists of v0.1.2 to v0.1.29 still apply in full** (points 1 to 236). In addition:
+
 For the application closing after a file dialog (B2) and CLI and MCP in Settings (P8b).
 
 237. [ ] **A file dialog leaves the application open.** With the application just started (nothing unsaved), *Import model*, choose any model and open it: the application stays open and the import sheet shows. Again with *Cancel* in the dialog, with *Open project*, and with *Save project as…*: it stays open every time.

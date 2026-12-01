@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.1.30 — 2026-12-01
+
 ### Desktop
 
 - **The application no longer closes after a file dialog.** On Windows, choosing a file to import or open (or cancelling the dialog) closed the whole application: the dialog's helper left behind a request to close the window. Fixed; and if the application ever closes by itself, its log now says why (B2).
