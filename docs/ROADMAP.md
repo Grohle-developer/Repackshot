@@ -10226,7 +10226,8 @@ extension has no MIME type Android knows), `RepackshotAndroid` for saving
 `Downloads/Repackshot`, no permission; a toast says the name Android gave),
 links out to the system's browser, Back as the page's Escape (twice in two
 seconds leaves), the page restarted when Android stops its renderer, the
-system bars kept clear (Android 15 draws apps edge to edge), and a warning
+system bars kept clear (Android 15 draws apps edge to edge), at most three
+restarts of the page's renderer in a minute (then a message), and a warning
 when the tablet's WebView is older than Chromium 105. `src/ui/dom.ts`:
 `downloadBlob` saves through the app when it is there (`androidSaver`,
 `saveThroughAndroid`), the one place every save of the browser version goes
@@ -10242,7 +10243,15 @@ reaches the saver with the whole project and no browser download, no console
 error (capture `android-tablet.png`). Built in this container with Gradle
 8.14.3 and the SDK's platform 35: `apksigner verify` and `aapt2 dump
 badging` read it (`app.repackshot`, minSdk 29, targetSdk 35, the interface,
-engine and rhino3dm inside). Not yet run on an Android device or emulator in this container (no hardware acceleration).
+engine and rhino3dm inside). On an Android 15 tablet emulator in this container (software CPU, no
+hardware acceleration) the APK installed and its activity started, with the
+system's WebView 124; but that WebView's renderer crashed there (SIGTRAP) on a
+ten-line test page as well, with the whole system answering slowly (ANRs of
+its own apps), so the interface itself could not be seen running on Android
+here: **the first check on a real tablet is pending**. What that emulator did
+show: after the renderer went, the app started it again, which is why the
+restarts are now limited (more than three in a minute: a message instead of a
+loop).
 
 What did not fit the plan: no Play Store listing (an APK installed by hand);
 without the release key the APK is signed with the debug key, and Android

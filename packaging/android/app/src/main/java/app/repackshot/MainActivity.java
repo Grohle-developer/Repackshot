@@ -58,6 +58,11 @@ public class MainActivity extends Activity {
     private FrameLayout root;
     private ValueCallback<Uri[]> pending;
     private long backAt;
+    /** When the page's renderer last went, and how many times in a row within a minute. */
+    private long goneAt;
+    private int goneCount;
+    /** More restarts than this within a minute and the app stops trying (a page that cannot run here). */
+    private static final int MAX_RESTARTS = 3;
 
     @Override
     @SuppressWarnings("deprecation")
@@ -191,10 +196,19 @@ public class MainActivity extends Activity {
         public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
             // Android stopped the page (memory): a new WebView takes its place; the project autosaved by the page
             // comes back as it does after any reload.
-            Log.w(TAG, "the page's renderer is gone (crashed: " + detail.didCrash() + "); starting it again");
+            if (view != web) return true;
+            long now = System.currentTimeMillis();
+            goneCount = now - goneAt < 60_000 ? goneCount + 1 : 1;
+            goneAt = now;
             root.removeView(web);
             web.destroy();
             createWebView();
+            if (goneCount > MAX_RESTARTS) {
+                Log.e(TAG, "the page's renderer is gone " + goneCount + " times in a minute; not starting it again");
+                web.loadDataWithBaseURL(ORIGIN + "/", "<body style='background:#000;color:#ddd;font:18px sans-serif;padding:32px'>" + android.text.Html.escapeHtml(getString(R.string.renderer_gone)) + "</body>", "text/html", "utf-8", null);
+                return true;
+            }
+            Log.w(TAG, "the page's renderer is gone (crashed: " + detail.didCrash() + "); starting it again");
             web.loadUrl(ORIGIN + "/index.html");
             return true;
         }
