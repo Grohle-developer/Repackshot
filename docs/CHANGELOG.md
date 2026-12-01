@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.1.29 — 2026-12-01
+
 ### Import
 
 - **Files of other programs say what to export.** A SolidWorks part or assembly (`.sldprt`, `.sldasm`) dropped or chosen no longer just says it is not a model file: it names SolidWorks and recommends saving it as STEP (AP214) or IGES, which bring every part, face and colour. Fusion, Inventor, CATIA, Solid Edge, Creo, NX, Parasolid, ACIS and JT files recommend the same; Blender, Nomad and KeyShot files recommend glTF, SketchUp, 3ds Max, Maya, Cinema 4D, ZBrush and Modo files FBX, and Houdini files USD (I4).

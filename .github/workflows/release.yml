@@ -1,9 +1,11 @@
-# Release: on a `v*` tag, build the desktop release exactly as `npm run release` does locally
-# (packaging/release.mjs, phase P2) and attach the three packages and their checksums to the
+# Release: on a `v*` tag, build the release exactly as `npm run release` does locally
+# (packaging/release.mjs, phases P2, P7 and P9) and attach the packages and their checksums to the
 # GitHub release of that tag:
 #
 #   Repackshot-<v>-windows-x64-portable.zip
 #   Repackshot-<v>-linux-x64-portable.tar.gz
+#   repackshot_<v>_amd64.deb
+#   Repackshot-<v>-android-tablet.apk
 #   Repackshot-<v>-windows-x64-setup.exe
 #   SHA256SUMS.txt
 #

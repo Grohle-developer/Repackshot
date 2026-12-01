@@ -6,6 +6,12 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 237.
+
+## v0.1.29
+
+**The checklists of v0.1.2 to v0.1.28 still apply in full** (points 1 to 232). In addition:
+
 For files of other programs (I4) and renders without a window (P8).
 
 233. [ ] **A SolidWorks file says what to do.** Drag a `.sldprt` or `.sldasm` onto the window, and choose one with *Import model* (*All files*): neither closes or freezes the application, nothing is imported, and the message names SolidWorks and recommends STEP (AP214) or IGES. Saved from SolidWorks as STEP and imported, the parts come in separate, with their colours.
