@@ -55,6 +55,13 @@ pub const INSTALLER_ARGS: [&str; 2] = ["/S", "/LAUNCH"];
 /// The uninstaller the installer writes beside the program: what tells an installed copy.
 pub const UNINSTALLER: &str = "uninstall.exe";
 
+/// The file the Linux package (`.deb`) puts beside the program: the system's package manager owns
+/// this copy, so the launcher does not replace its files.
+pub const PACKAGE_MARK: &str = "package.txt";
+/// Why a copy installed by the package manager is not updated from within the application.
+pub const PACKAGED: &str =
+    "this copy was installed by the system's package manager: install the new .deb from the releases page";
+
 /// What kind of copy this is, and so how it is updated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -87,6 +94,9 @@ impl Mode {
 
     /// The mode of the running launcher.
     pub fn detect(paths: &Paths) -> Mode {
+        if !paths.portable && paths.exe_dir.join(PACKAGE_MARK).is_file() {
+            return Mode::Unsupported(PACKAGED);
+        }
         Mode::of(
             std::env::consts::OS,
             std::env::consts::ARCH,
@@ -728,6 +738,31 @@ pub fn route(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_copy_of_the_package_manager_is_not_replaced() {
+        let dir = std::env::temp_dir().join(format!("rt-app-packaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths = |portable: bool| Paths {
+            exe_dir: dir.clone(),
+            app_dir: dir.join("app"),
+            data_dir: dir.join("data"),
+            portable,
+        };
+        // Without the mark, a copy that is neither installed nor portable says so.
+        assert!(matches!(Mode::detect(&paths(false)), Mode::Unsupported(w) if w != PACKAGED));
+        std::fs::write(dir.join(PACKAGE_MARK), "deb\n").unwrap();
+        assert_eq!(Mode::detect(&paths(false)), Mode::Unsupported(PACKAGED));
+        // A portable folder stays portable, whatever else is beside it.
+        if cfg!(target_os = "linux") && cfg!(target_arch = "x86_64") {
+            assert_eq!(
+                Mode::detect(&paths(true)),
+                Mode::Portable(Kind::LinuxPortable)
+            );
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_mode_follows_what_the_copy_is() {

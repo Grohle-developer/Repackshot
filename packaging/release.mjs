@@ -3,6 +3,7 @@
 //
 //   out/release/Repackshot-<v>-windows-x64-portable.zip
 //   out/release/Repackshot-<v>-linux-x64-portable.tar.gz
+//   out/release/repackshot_<v>_amd64.deb          (Debian, Ubuntu, Mint, Pop!_OS…)
 //   out/release/Repackshot-<v>-windows-x64-setup.exe
 //   out/release/SHA256SUMS.txt
 //
@@ -17,7 +18,11 @@
 // write the checksums. Archives use one fixed time (SOURCE_DATE_EPOCH, else the
 // last commit's), so the same tree gives the same bytes.
 //
-// Options: --skip-build (reuse dist/ and the engine builds), --no-installer.
+// The Linux packages also carry `rt`, the command line renderer (RSB scene →
+// image), for automated renders on a machine without a window.
+//
+// Options: --skip-build (reuse dist/ and the engine builds), --no-installer,
+// --linux-only (the Linux portable and the .deb, without mingw-w64 or NSIS).
 //
 // AppImage: opt-in, only when APPIMAGETOOL points at appimagetool (MIT). It is
 // not part of the default release: appimagetool embeds the type-2 AppImage
@@ -31,6 +36,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect, targz, zip } from './lib/archive.mjs';
+import { deb } from './lib/deb.mjs';
 import { ico, isAchromatic, renderIcon } from './lib/icon.mjs';
 import { thirdPartyNotices } from './lib/notices.mjs';
 import { webview2Loader, webview2Notice } from './lib/webview2.mjs';
@@ -44,6 +50,7 @@ const NAME = `Repackshot-${VERSION}`;
 const WIN = 'x86_64-pc-windows-gnu';
 const LINUX = 'x86_64-unknown-linux-musl';
 const args = new Set(process.argv.slice(2));
+const linuxOnly = args.has('--linux-only');
 
 function run(cmd, argv, opts = {}) {
   console.log(`$ ${cmd} ${argv.join(' ')}`);
@@ -61,11 +68,11 @@ function checkTools() {
   const missing = [];
   if (output('cargo', ['--version']) === null) missing.push('cargo (Rust)');
   const targets = output('rustup', ['target', 'list', '--installed']) ?? '';
-  for (const t of [WIN, LINUX, 'wasm32-unknown-unknown']) if (!targets.split('\n').includes(t)) missing.push(`rustup target ${t}`);
-  if (output('x86_64-w64-mingw32-gcc', ['--version']) === null) missing.push('x86_64-w64-mingw32-gcc (mingw-w64)');
-  if (!args.has('--no-installer') && output('makensis', ['-VERSION']) === null) missing.push('makensis (NSIS 3)');
+  for (const t of [...(linuxOnly ? [] : [WIN]), LINUX, 'wasm32-unknown-unknown']) if (!targets.split('\n').includes(t)) missing.push(`rustup target ${t}`);
+  if (!linuxOnly && output('x86_64-w64-mingw32-gcc', ['--version']) === null) missing.push('x86_64-w64-mingw32-gcc (mingw-w64)');
+  if (!linuxOnly && !args.has('--no-installer') && output('makensis', ['-VERSION']) === null) missing.push('makensis (NSIS 3)');
   if (missing.length) throw new Error(`missing tools:\n  ${missing.join('\n  ')}`);
-  if (output('x86_64-w64-mingw32-windres', ['--version']) === null) console.warn('warning: x86_64-w64-mingw32-windres not found: repackshot.exe gets no icon or version information');
+  if (!linuxOnly && output('x86_64-w64-mingw32-windres', ['--version']) === null) console.warn('warning: x86_64-w64-mingw32-windres not found: repackshot.exe gets no icon or version information');
 }
 
 function sourceDate() {
@@ -93,6 +100,12 @@ function cargoBuild(target, env = {}) {
   return join(ENGINE, 'target', target, 'release', target.includes('windows') ? 'repackshot.exe' : 'repackshot');
 }
 
+/** `rt`, the command line renderer, for a target. */
+function cargoBuildRt(target) {
+  run('cargo', ['build', '--manifest-path', join(ENGINE, 'Cargo.toml'), '--release', '-p', 'rt-cli', '--bin', 'rt', '--target', target]);
+  return join(ENGINE, 'target', target, 'release', target.includes('windows') ? 'rt.exe' : 'rt');
+}
+
 const crlf = (s) => s.replace(/\r?\n/g, '\r\n');
 
 function readme(os, portable = true) {
@@ -112,11 +125,15 @@ https://github.com/Grohle-developer/Repackshot
 
 Run ${exe}. ${opens} and renders with
 every core of the computer. Close the window to quit.
-${win ? '\nThe program is not signed: the first time, Windows SmartScreen may warn\n("More info", then "Run anyway").\n' : `\nTo add it to the applications menu: ./install-desktop-entry.sh
-(it installs icon.png and a copy of repackshot.desktop pointing here).\n`}
+${win ? '\nThe program is not signed: the first time, Windows SmartScreen may warn\n("More info", then "Run anyway").\n' : portable ? `\nTo add it to the applications menu: ./install-desktop-entry.sh
+(it installs icon.png and a copy of repackshot.desktop pointing here).\n` : '\nIt is in the applications menu; from a terminal: repackshot.\n'}
+${win ? '' : `Automated renders: ${portable ? './rt' : 'repackshot-rt'} renders a scene exported from Repackshot
+(Export scene, .rsb) to an image, with no window: ${portable ? './rt' : 'repackshot-rt'} --help.
+`}
 ${portable ? `Portable: settings, AI models and logs stay in the "data" folder next to the
 program, because portable.txt is here. Delete portable.txt to keep them in
-${data} instead.` : `Settings, AI models and logs: ${data}. Uninstall from Settings > Apps.`}
+${data} instead.` : win ? `Settings, AI models and logs: ${data}. Uninstall from Settings > Apps.` : `Settings, AI models and logs: ${data}. Uninstall with the package manager
+(sudo apt remove repackshot); new versions: install the new .deb.`}
 
 Requirements: ${win ? 'Windows 10 or 11, x64, with the WebView2 Runtime (or Edge or Chrome)' : 'Linux x86_64 (any distribution: the program is static), and one of those browsers'}.
 Licence: PolyForm Noncommercial 1.0.0 (LICENSE): free for noncommercial use.
@@ -126,10 +143,14 @@ Third-party licences: THIRD-PARTY-NOTICES.txt.
 
 Ejecuta ${exe}. ${abre}
 y renderiza con todos los núcleos del equipo. Cierra la ventana para salir.
-${win ? '\nEl programa no está firmado: la primera vez, Windows SmartScreen puede\navisar ("Más información" y luego "Ejecutar de todas formas").\n' : '\nPara añadirlo al menú de aplicaciones: ./install-desktop-entry.sh\n'}
+${win ? '\nEl programa no está firmado: la primera vez, Windows SmartScreen puede\navisar ("Más información" y luego "Ejecutar de todas formas").\n' : portable ? '\nPara añadirlo al menú de aplicaciones: ./install-desktop-entry.sh\n' : '\nEstá en el menú de aplicaciones; desde un terminal: repackshot.\n'}
+${win ? '' : `Renders automáticos: ${portable ? './rt' : 'repackshot-rt'} renderiza una escena exportada desde Repackshot
+(Exportar escena, .rsb) a una imagen, sin ventana: ${portable ? './rt' : 'repackshot-rt'} --help.
+`}
 ${portable ? `Portable: los ajustes, los modelos de IA y los registros se quedan en la carpeta
 "data" junto al programa, porque está portable.txt. Bórralo para guardarlos en
-${data}.` : `Ajustes, modelos de IA y registros: ${data}. Se desinstala desde Configuración > Aplicaciones.`}
+${data}.` : win ? `Ajustes, modelos de IA y registros: ${data}. Se desinstala desde Configuración > Aplicaciones.` : `Ajustes, modelos de IA y registros: ${data}. Se desinstala con el gestor de paquetes
+(sudo apt remove repackshot); versiones nuevas: instala el nuevo .deb.`}
 
 Licencia: PolyForm Noncommercial 1.0.0 (LICENSE): gratis para uso no comercial.
 `;
@@ -165,30 +186,16 @@ function mib(path) {
   return `${(statSync(path).size / 1048576).toFixed(1)} MiB`;
 }
 
-async function main() {
-  checkTools();
-  if (!args.has('--skip-build')) {
-    run('npm', ['run', 'engine:build']);
-    run('npm', ['run', 'build']);
-  }
-  for (const f of ['index.html', 'engine/rt.wasm', 'engine/rt-simd.wasm']) {
-    if (!existsSync(join(ROOT, 'dist', f))) throw new Error(`dist/${f} is missing: run npm run engine:build and npm run build`);
-  }
-  rmSync(OUT, { recursive: true, force: true });
-  mkdirSync(BUILD, { recursive: true });
-  const icon = await makeIcon();
+/** The Windows portable and installer; returns the packages written. */
+function windows(icon, notices, licence, mtime) {
+  const artifacts = [];
   // The loader of the Windows window (WebView2), pinned by SHA-256, and its licence for the notices.
   const webview2 = webview2Loader(join(ROOT, 'out', 'cache'));
   const loaderDll = join(BUILD, 'webview2', 'WebView2Loader.dll');
   mkdirSync(join(BUILD, 'webview2'), { recursive: true });
   writeFileSync(loaderDll, webview2.dll);
   const exe = cargoBuild(WIN, { REPACKSHOT_ICON: icon.ico });
-  const bin = cargoBuild(LINUX);
-  const notices = { text: thirdPartyNotices(ROOT, VERSION) };
   const winNotices = { text: notices.text + crlf(`\n${webview2Notice(webview2.licence)}`) };
-  const licence = join(ROOT, 'LICENSE');
-  const mtime = sourceDate();
-  const artifacts = [];
 
   // Windows portable.
   const winDir = join(BUILD, 'windows', NAME);
@@ -204,25 +211,6 @@ async function main() {
   writeFileSync(winZip, zip(collect(winDir, NAME), mtime));
   artifacts.push(winZip);
 
-  // Linux portable.
-  const linDir = join(BUILD, 'linux', NAME);
-  stage(linDir, {
-    repackshot: bin,
-    'portable.txt': { text: 'Portable mode: Repackshot keeps its data in the "data" folder next to repackshot.\nDelete this file to keep it in ~/.local/share/repackshot instead.\n' },
-    LICENSE: licence,
-    'THIRD-PARTY-NOTICES.txt': { text: notices.text.replace(/\r\n/g, '\n') },
-    'README.txt': { text: readme('linux') },
-    'repackshot.desktop': join(ROOT, 'packaging', 'linux', 'repackshot.desktop'),
-    'install-desktop-entry.sh': join(ROOT, 'packaging', 'linux', 'install-desktop-entry.sh'),
-    'icon.png': icon.png,
-  }, mtime);
-  chmodSync(join(linDir, 'repackshot'), 0o755);
-  chmodSync(join(linDir, 'install-desktop-entry.sh'), 0o755);
-  const exec = new Set([`${NAME}/repackshot`, `${NAME}/install-desktop-entry.sh`]);
-  const linTar = join(OUT, `${NAME}-linux-x64-portable.tar.gz`);
-  writeFileSync(linTar, targz(collect(linDir, NAME, (rel) => (exec.has(rel) ? 0o755 : 0o644)), mtime));
-  artifacts.push(linTar);
-
   // Windows installer.
   if (!args.has('--no-installer')) {
     const instDir = join(BUILD, 'installer');
@@ -232,7 +220,7 @@ async function main() {
       LICENSE: licence,
       'THIRD-PARTY-NOTICES.txt': winNotices,
       'README.txt': { text: readme('windows', false) },
-      'licence.txt': { text: `\uFEFF${crlf(readFileSync(licence, 'utf8'))}` },
+      'licence.txt': { text: `﻿${crlf(readFileSync(licence, 'utf8'))}` },
     }, mtime);
     const setup = join(OUT, `${NAME}-windows-x64-setup.exe`);
     const v4 = [...VERSION.split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0), 0].join('.');
@@ -251,6 +239,108 @@ async function main() {
     ]);
     artifacts.push(setup);
   }
+  return artifacts;
+}
+
+/** A program in /usr/bin that runs the one in /opt/repackshot (the launcher finds `app/` beside its real path). */
+const wrapper = (target) => `#!/bin/sh\nexec /opt/repackshot/${target} "$@"\n`;
+
+/**
+ * The Debian package: the program in /opt/repackshot (with `package.txt`, so the launcher leaves updates to the
+ * package manager), `repackshot` and `repackshot-rt` in /usr/bin, the menu entry and the icon. Static binaries:
+ * no dependency; a Chromium-family browser draws the window and zenity or kdialog the file dialogs.
+ */
+function debian({ bin, rt, icon, notices, licence, mtime }) {
+  const root = join(BUILD, 'deb');
+  const opt = join(root, 'opt', 'repackshot');
+  stage(opt, {
+    repackshot: bin,
+    rt,
+    'package.txt': { text: 'deb\nInstalled by the system\'s package manager: updates come as a new .deb.\n' },
+    LICENSE: licence,
+    'THIRD-PARTY-NOTICES.txt': { text: notices.text.replace(/\r\n/g, '\n') },
+    'README.txt': { text: readme('linux', false) },
+  }, mtime);
+  const put = (rel, from) => {
+    const p = join(root, rel);
+    mkdirSync(dirname(p), { recursive: true });
+    if (typeof from === 'string') copyFileSync(from, p);
+    else writeFileSync(p, from.text);
+  };
+  put('usr/bin/repackshot', { text: wrapper('repackshot') });
+  put('usr/bin/repackshot-rt', { text: wrapper('rt') });
+  put('usr/share/applications/repackshot.desktop', join(ROOT, 'packaging', 'linux', 'repackshot.desktop'));
+  put('usr/share/icons/hicolor/256x256/apps/repackshot.png', icon.png);
+  put('usr/share/doc/repackshot/copyright', {
+    text: `Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Repackshot\nSource: https://github.com/Grohle-developer/Repackshot\n\nFiles: *\nCopyright: 2026 Grohle\nLicense: PolyForm-Noncommercial-1.0.0\n See /opt/repackshot/LICENSE; third-party licences in /opt/repackshot/THIRD-PARTY-NOTICES.txt.\n`,
+  });
+  touchAll(root, mtime);
+  const exec = new Set(['./opt/repackshot/repackshot', './opt/repackshot/rt', './usr/bin/repackshot', './usr/bin/repackshot-rt']);
+  const pkg = join(OUT, `repackshot_${VERSION}_amd64.deb`);
+  writeFileSync(
+    pkg,
+    deb({
+      root,
+      mtime,
+      modeOf: (rel) => (exec.has(rel) ? 0o755 : 0o644),
+      control: {
+        Package: 'repackshot',
+        Version: VERSION,
+        Architecture: 'amd64',
+        Maintainer: 'Grohle <https://github.com/Grohle-developer/Repackshot>',
+        Section: 'graphics',
+        Priority: 'optional',
+        Homepage: 'https://github.com/Grohle-developer/Repackshot',
+        Recommends: 'chromium | chromium-browser | google-chrome-stable | microsoft-edge-stable | brave-browser, zenity | kdialog',
+        Description: 'Product renderer: product type, materials, light setup, render\nRepackshot imports a model, assigns materials, lights it with a studio and\nrenders it with its own path tracer, on every core of the computer.\nIncludes repackshot-rt, the command line renderer for automated renders.\nFree for noncommercial use (PolyForm Noncommercial 1.0.0).',
+      },
+    }),
+  );
+  return pkg;
+}
+
+async function main() {
+  checkTools();
+  if (!args.has('--skip-build')) {
+    run('npm', ['run', 'engine:build']);
+    run('npm', ['run', 'build']);
+  }
+  for (const f of ['index.html', 'engine/rt.wasm', 'engine/rt-simd.wasm']) {
+    if (!existsSync(join(ROOT, 'dist', f))) throw new Error(`dist/${f} is missing: run npm run engine:build and npm run build`);
+  }
+  rmSync(OUT, { recursive: true, force: true });
+  mkdirSync(BUILD, { recursive: true });
+  const icon = await makeIcon();
+  const bin = cargoBuild(LINUX);
+  const rt = cargoBuildRt(LINUX);
+  const notices = { text: thirdPartyNotices(ROOT, VERSION) };
+  const licence = join(ROOT, 'LICENSE');
+  const mtime = sourceDate();
+  const artifacts = linuxOnly ? [] : windows(icon, notices, licence, mtime);
+
+  // Linux portable.
+  const linDir = join(BUILD, 'linux', NAME);
+  stage(linDir, {
+    repackshot: bin,
+    rt,
+    'portable.txt': { text: 'Portable mode: Repackshot keeps its data in the "data" folder next to repackshot.\nDelete this file to keep it in ~/.local/share/repackshot instead.\n' },
+    LICENSE: licence,
+    'THIRD-PARTY-NOTICES.txt': { text: notices.text.replace(/\r\n/g, '\n') },
+    'README.txt': { text: readme('linux') },
+    'repackshot.desktop': join(ROOT, 'packaging', 'linux', 'repackshot.desktop'),
+    'install-desktop-entry.sh': join(ROOT, 'packaging', 'linux', 'install-desktop-entry.sh'),
+    'icon.png': icon.png,
+  }, mtime);
+  chmodSync(join(linDir, 'repackshot'), 0o755);
+  chmodSync(join(linDir, 'rt'), 0o755);
+  chmodSync(join(linDir, 'install-desktop-entry.sh'), 0o755);
+  const exec = new Set([`${NAME}/repackshot`, `${NAME}/rt`, `${NAME}/install-desktop-entry.sh`]);
+  const linTar = join(OUT, `${NAME}-linux-x64-portable.tar.gz`);
+  writeFileSync(linTar, targz(collect(linDir, NAME, (rel) => (exec.has(rel) ? 0o755 : 0o644)), mtime));
+  artifacts.push(linTar);
+
+  // Debian and Ubuntu.
+  artifacts.push(debian({ bin, rt, icon, notices, licence, mtime }));
 
   // AppImage, when the tool is at hand.
   const appimagetool = process.env.APPIMAGETOOL;

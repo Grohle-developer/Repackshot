@@ -10111,6 +10111,48 @@ redirected (graphical subsystem); untested on a real Windows (Edge via
 App Paths, VRAM with real drivers, the installer clicked through by hand,
 SmartScreen: the `.exe` is not signed).
 
+## P7 · Linux package (.deb) — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): a Linux distribution besides
+the portable `tar.gz`: a Debian package (Debian, Ubuntu, Mint, Pop!_OS…)
+that installs into the applications menu and the `PATH`, and the command
+line renderer `rt` in the Linux packages, for automated renders.
+
+**Acceptance.** `npm run release -- --linux-only` writes
+`repackshot_<v>_amd64.deb` without dpkg, mingw-w64 or NSIS; `dpkg -i`
+installs it cleanly; `repackshot` starts the launcher from `/opt/repackshot`
+with its data in `~/.local/share/repackshot`; `repackshot-rt` renders; the
+launcher does not try to replace files the package manager owns; `dpkg -r`
+removes it all.
+
+**Done.** `packaging/lib/deb.mjs`: the `.deb` written with Node only, like
+the other archives (an `ar` of `debian-binary`, `control.tar.gz` with the
+control file, computed `Installed-Size` and `md5sums`, and `data.tar.gz`),
+with one fixed time so the same files give the same bytes; `archive.mjs`'s
+tar takes entries written in place. Contents: `/opt/repackshot` (the static
+musl launcher, `rt`, `app/`, licences, `package.txt`), `/usr/bin/repackshot`
+and `/usr/bin/repackshot-rt`, the menu entry and the icon, and
+`/usr/share/doc/repackshot/copyright`. No dependency (static binaries);
+`Recommends` a Chromium-family browser (the window) and zenity or kdialog
+(the dialogs). `package.txt` beside the program makes the updater refuse
+with "installed by the system's package manager: install the new .deb"
+(`update::PACKAGE_MARK`), with its test. The portable `tar.gz` carries `rt`
+too, and both READMEs say how to render without a window.
+`release.mjs --linux-only` builds just the Linux packages. Checked in this
+container: `dpkg-deb --info/--contents` read it, `dpkg -i` installs it (the
+icon theme trigger runs), the launcher served `/opt/repackshot/app` and
+answered `mode: null` to `GET /api/update`, `repackshot-rt --example`
+rendered, `dpkg -r` removed `/opt/repackshot`. `tests/packaging-deb.test.ts`
+(6 tests: members and order, control fields, modes and paths, same bytes,
+and `dpkg-deb` itself where the machine has it).
+
+What did not fit the plan: no `.rpm` (its header is a binary format of its
+own; the portable `tar.gz` runs on any distribution meanwhile), no APT
+repository (releases are downloaded from GitHub), and the AppImage stays
+opt-in for the licence reason at the top of `release.mjs`. The package is
+not signed. The `Maintainer` field has no e-mail: the project publishes
+none.
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more
