@@ -26,7 +26,12 @@ From newest to oldest: Unreleased and 29 versions, 22 of the versions with new s
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.28).
+Native files of other programs say what to export (I4).
+
+#### I4 · Import fidelity and native files
+
+<a id="c-import-native-solidworks"></a><img src="ui/import-native-solidworks.png" width="720" alt="The empty viewport after dropping bracket.SLDPRT: under Drop a model here the message says it is a SolidWorks file Repackshot cannot read, and to save it in SolidWorks as STEP (AP214) or IGES and import that, since every part, face and colour comes through; the same message in a toast."><br>
+`import-native-solidworks.png` · A SolidWorks part dropped on the window: instead of "not a model file", the program it comes from and the export that brings it in whole (STEP AP214 or IGES). Blender, Nomad, SketchUp, Fusion and the other programs whose own files are not read name their best export the same way.
 
 ### v0.1.28 · 2026-10-23
 
@@ -866,6 +871,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`import-step.png`](#c-import-step) (v0.1.0): the only import screenshot: a STEP assembly with its CAD colours.
 
 - [`import-step.png`](#c-import-step) · v0.1.0 · I2 **← proposal**
+- [`import-native-solidworks.png`](#c-import-native-solidworks) · Unreleased · I4
 
 ### Materials and nodes
 

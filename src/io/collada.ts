@@ -41,7 +41,7 @@ export async function readCollada(name: string, text: string, companions?: Compa
   const textures = await collectTextures(converted);
   files.dispose();
 
-  const notes: ImportMessage[] = [];
+  const notes: ImportMessage[] = [...converted.notes];
   let units: ImportDetected['units'] = null;
   let unsupportedUnit: string | undefined;
   if (asset.meter !== null) {

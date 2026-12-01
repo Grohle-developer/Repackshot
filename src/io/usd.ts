@@ -93,7 +93,7 @@ export async function readUsd(name: string, buffer: ArrayBuffer, companions?: Co
   const textures = await collectTextures(converted);
   files.dispose();
 
-  const notes: ImportMessage[] = [];
+  const notes: ImportMessage[] = [...converted.notes];
   if (unsupported.length > 0) notes.push({ code: 'usdUnsupported', params: { features: unsupported.join(', ') } });
   let units: ImportDetected['units'] = null;
   let unsupportedUnit: string | undefined;

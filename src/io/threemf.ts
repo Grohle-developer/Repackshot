@@ -29,7 +29,7 @@ export async function readThreeMf(name: string, buffer: ArrayBuffer): Promise<Re
   // A build item is a group around its mesh: it is the part. Base materials carry a colour and no roughness.
   const converted = convertScene(root, { fileName: name, format: '3MF', collapseSingleParts: true, roughnessWhenDefault: 0.5 });
   const textures = await collectTextures(converted);
-  const notes: ImportMessage[] = [];
+  const notes: ImportMessage[] = [...converted.notes];
   const units = UNITS[unit] ?? null;
   let unsupportedUnit: string | undefined;
   if (!units) {

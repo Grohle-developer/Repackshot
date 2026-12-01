@@ -79,6 +79,27 @@ describe('3DM: the file as it comes', () => {
     expect((await read({ noBrep: true })).notes).toEqual([]);
   });
 
+  it('keeps every face of a meshed B-rep as a run of triangles, as STEP does; a mesh object has none', async () => {
+    const r = await read({ meshedBrep: true, noBrep: true });
+    const part = (name: string) => Object.values(r.nodes).find((n) => n.kind === 'PART' && n.name === name)!;
+    const housing = part('Housing');
+    expect(housing.mesh).toMatchObject({ triangles: 42 });
+    expect(housing.faceRanges).toEqual([
+      { start: 0, count: 2 },
+      { start: 2, count: 4 },
+      { start: 6, count: 6 },
+      { start: 12, count: 8 },
+      { start: 20, count: 10 },
+      { start: 30, count: 12 },
+    ]);
+    // A mesh object's pieces are not faces.
+    expect(part('Body').faceRanges).toBeUndefined();
+    // "Separate parts ▸ By CAD face" makes one part per face of the brep.
+    const opts = { ...defaultImportOptions(r.detected, false), separate: 'face' as const };
+    const applied = applyImportOptions(r, opts);
+    expect(Object.values(applied.nodes).filter((n) => n.kind === 'PART' && n.name.startsWith('Housing')).length).toBe(6);
+  });
+
   it('is found by its extension and by the header', async () => {
     const bytes = new Uint8Array(await buildRhinoFile());
     expect(detectFormat('bottle.3DM', encode('nothing'))).toBe('3DM');

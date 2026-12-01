@@ -7,7 +7,8 @@
 // What comes in: the render meshes saved in the file (meshes, and the render
 // meshes of breps, extrusions and SubD), the layers as groups (a layer inside a
 // layer is a group inside a group) with their visibility, and the materials of
-// the file as SIMPLE instances. A brep saved without render meshes cannot be
+// the file as SIMPLE instances. Each face of a brep stays a run of triangles
+// (`faceRanges`, as STEP and IGES keep theirs; `brepFaceRanges`). A brep saved without render meshes cannot be
 // shown: the loader skips it and this reader counts them in a note that tells
 // the person to save the file with render meshes (or to export STEP). The
 // model's unit system is read from the document settings; Rhino models are Z up.
@@ -15,6 +16,7 @@
 import * as THREE from 'three';
 import { Rhino3dmLoader } from 'three/examples/jsm/loaders/3DMLoader.js';
 import type { ImportDetected, ImportMessage, ImportUnit } from '../core/import-options';
+import type { TriangleRange } from '../core/meshes';
 import type { ReadResult } from './gltf';
 import { collectTextures, textureNotes, convertScene, toPayload } from './three-scene';
 
@@ -50,6 +52,46 @@ interface RhinoAttributes {
 }
 
 const ZERO_ID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * The faces of a brep in the mesh the loader made of it, as runs of triangles. The loader appends the render
+ * mesh of every face of the brep in order, and a face's mesh shares no vertex with another face's, so the
+ * faces are the connected groups of triangles by vertex index, one run each. Null when that does not hold
+ * (a mesh without an index, or a group that is not one run): the part then simply has no CAD faces.
+ */
+export function brepFaceRanges(index: ArrayLike<number>): TriangleRange[] | null {
+  const triangles = Math.floor(index.length / 3);
+  if (triangles === 0) return null;
+  let vertices = 0;
+  for (let i = 0; i < 3 * triangles; i++) vertices = Math.max(vertices, index[i] + 1);
+  const parent = new Int32Array(vertices);
+  for (let v = 0; v < vertices; v++) parent[v] = v;
+  const find = (x: number): number => {
+    while (parent[x] !== x) x = parent[x] = parent[parent[x]];
+    return x;
+  };
+  for (let t = 0; t < triangles; t++) {
+    const a = find(index[3 * t]);
+    parent[find(index[3 * t + 1])] = a;
+    parent[find(index[3 * t + 2])] = a;
+  }
+  const ranges: TriangleRange[] = [];
+  const seen = new Set<number>();
+  let last = -1;
+  for (let t = 0; t < triangles; t++) {
+    const root = find(index[3 * t]);
+    if (root === last) {
+      ranges[ranges.length - 1].count++;
+      continue;
+    }
+    // A face that comes back after another one: not the loader's layout.
+    if (seen.has(root)) return null;
+    seen.add(root);
+    ranges.push({ start: t, count: 1 });
+    last = root;
+  }
+  return ranges;
+}
 
 /** The unit the document declares, with the note for one the sheet does not offer. */
 export function rhinoUnits(settings: { modelUnitSystem?: { name?: string } | string } | undefined): { units: ImportUnit | null; unsupported?: string } {
@@ -109,10 +151,16 @@ export async function readRhino(name: string, buffer: ArrayBuffer): Promise<Read
     srgbColors: true,
     roughnessWhenDefault: 0.5,
     layerOf: (mesh) => layerOfIndex((mesh.userData as { attributes?: RhinoAttributes }).attributes?.layerIndex)?.fullPath,
+    // Breps only: a mesh object's connected pieces are not faces.
+    faceRangesOf: (mesh) => {
+      if ((mesh.userData as { objectType?: string }).objectType !== 'Brep') return undefined;
+      const index = (mesh.geometry as THREE.BufferGeometry).index;
+      return (index && brepFaceRanges(index.array)) ?? undefined;
+    },
   });
   const textures = await collectTextures(converted);
 
-  const notes: ImportMessage[] = [];
+  const notes: ImportMessage[] = [...converted.notes];
   const missing = (userData.warnings ?? []).filter((w) => w.type === 'missing mesh').length;
   if (missing > 0) notes.push({ code: 'brepNoMesh', params: { count: missing } });
   const { units, unsupported } = rhinoUnits(userData.settings);

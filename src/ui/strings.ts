@@ -288,6 +288,14 @@ const TABLE = {
   'empty.example': ['Load example part', 'Cargar pieza de ejemplo'],
   'import.busy': ['Importing {name}…', 'Importando {name}…'],
   'import.failed': ['Could not import {name}: {reason}', 'No se pudo importar {name}: {reason}'],
+  'import.nativeCad': [
+    '{name} is a {app} file, which Repackshot cannot read. In {app}, save it as STEP (.step, AP214) or IGES (.igs) and import that: every part, face and colour comes through',
+    '{name} es un archivo de {app}, que Repackshot no puede leer. En {app}, guárdalo como STEP (.step, AP214) o IGES (.igs) e importa ese: llegan todas las piezas, caras y colores',
+  ],
+  'import.nativeMesh': [
+    '{name} is a {app} file, which Repackshot cannot read. In {app}, export it as {format} and import that',
+    '{name} es un archivo de {app}, que Repackshot no puede leer. En {app}, expórtalo como {format} e importa ese',
+  ],
   'import.unknown': ['{name} is not a model file this version reads', '{name} no es un archivo de modelo que esta versión lea'],
   'import.done': ['Imported {name}', 'Importado {name}'],
   'import.noParts': [
@@ -357,7 +365,7 @@ const TABLE = {
   'import.aux.hidden': ['Hidden in the file: {n}', 'Ocultas en el archivo: {n}'],
   'import.aux.noHidden': ['Nothing is hidden in the file', 'No hay nada oculto en el archivo'],
   'import.aux.noLayers': ['This file has no layers', 'Este archivo no tiene capas'],
-  'import.aux.cadSoon': ['Needs STEP or IGES', 'Necesita STEP o IGES'],
+  'import.aux.cadSoon': ['Needs STEP, IGES or a 3DM with surfaces', 'Necesita STEP, IGES o un 3DM con superficies'],
   'import.aux.cadOnly': ['Only STEP and IGES use it', 'Solo lo usan STEP e IGES'],
   'import.aux.cadFaces': ['CAD faces in the file: {n}', 'Caras CAD del archivo: {n}'],
   'import.aux.cadFacesSoon': ['Each CAD face is kept: counted once the file is read', 'Se conserva cada cara CAD: se cuentan al leer el archivo'],
@@ -390,8 +398,8 @@ const TABLE = {
     '{name} dice que {axis} es arriba, y la hoja no lo ofrece: se preseleccionó Y.',
   ],
   'import.msg.vertexColors': [
-    'Vertex colours are not used yet: the part starts with the Default material.',
-    'Los colores de vértice aún no se usan: la pieza empieza con el material predeterminado.',
+    'The file has vertex colours (painted colour), which are not used yet: the parts come in with their materials, without the paint.',
+    'El archivo tiene colores de vértice (color pintado), que aún no se usan: las piezas llegan con sus materiales, sin la pintura.',
   ],
   'import.msg.usdUnsupported': [
     '{name} has features this version does not read ({features}). The rest was imported.',

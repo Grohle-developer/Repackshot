@@ -12,7 +12,7 @@ import { boundsOf, ownParts, partsUnder } from '../src/core/scene';
 import { createInitialState, createStore, type ProjectState } from '../src/core/store';
 import { buildExample } from '../src/core/example';
 import { importFile, READ_EXTENSIONS } from '../src/io/import';
-import { CAD_FORMATS, cancelImport, confirmImport, importFiles, MODEL_ACCEPT, READ_FORMATS, setImportOptions } from '../src/ui/commands';
+import { CAD_FORMATS, cancelImport, confirmImport, importFiles, MODEL_ACCEPT, NATIVE_FORMATS, nativeFormatAdvice, READ_FORMATS, setImportOptions } from '../src/ui/commands';
 import type { AppServices } from '../src/ui/ports';
 import type { Ctx } from '../src/ui/reactive';
 import { setLang, STRINGS, t } from '../src/ui/strings';
@@ -94,6 +94,26 @@ describe('the sheet opens with what the file says and imports nothing yet', () =
     expect(ctx.ui.get().importSheet).toBeNull();
     expect(ctx.ui.get().importMessage).toContain('broken.fbx');
     expect(ctx.ui.get().toasts.length).toBeGreaterThan(0);
+  });
+
+  it('tells what to export for a native file of another program: STEP or IGES for SolidWorks', async () => {
+    const ctx = makeCtx();
+    await importFiles(ctx, [file('PATA-WAVVY.SLDPRT', 'not ours')]);
+    const msg = ctx.ui.get().importMessage ?? '';
+    expect(msg).toBe(t('import.nativeCad', { name: 'PATA-WAVVY.SLDPRT', app: 'SolidWorks' }));
+    expect(msg).toMatch(/STEP/);
+    expect(msg).toMatch(/IGES/);
+    expect(ctx.ui.get().importSheet).toBeNull();
+    expect(ctx.ui.get().toasts.at(-1)?.text).toBe(msg);
+    await importFiles(ctx, [file('MESA-WAVVY.sldasm', 'not ours')]);
+    expect(ctx.ui.get().importMessage).toContain('SolidWorks');
+    // A mesh program: its best export; nothing else is mistaken for a native file.
+    expect(nativeFormatAdvice('head.blend')).toBe(t('import.nativeMesh', { name: 'head.blend', app: 'Blender', format: 'glTF 2.0 (.glb)' }));
+    expect(nativeFormatAdvice('notes.txt')).toBeNull();
+    expect(nativeFormatAdvice('max')).toBeNull();
+    // No native extension is one the importer reads, and both languages name the export.
+    for (const ext of Object.keys(NATIVE_FORMATS)) expect(READ_FORMATS).not.toContain(ext);
+    expect(STRINGS.es['import.nativeCad']).toMatch(/STEP.*IGES/);
   });
 
   it('lists the same formats as the importer', () => {

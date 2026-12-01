@@ -173,6 +173,6 @@ export async function readFbx(name: string, buffer: ArrayBuffer, companions?: Co
   const textures = await collectTextures(converted);
   files.dispose();
   const found = fbxDetected(globals);
-  const notes = [...found.notes, ...textureNotes(textures)];
+  const notes = [...found.notes, ...converted.notes, ...textureNotes(textures)];
   return { ...toPayload(converted, found.detected, textures), warnings: converted.warnings, notes };
 }

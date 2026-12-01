@@ -118,6 +118,9 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
   const counts = describePayload(sheet.payload);
   const num = (n: number) => formatNumber(n, getLang(), 0);
   const cad = sheet.cad !== undefined;
+  /** The file's CAD faces (STEP, IGES, the breps of a 3DM): what "By CAD face" separates. */
+  const cadFaces = Object.values(sheet.payload.nodes).reduce((a, n) => a + (n.faceRanges?.length ?? 0), 0);
+  const faces = cad || cadFaces > 0;
   /** The file has been read (always, except a CAD file the first time). */
   const read = !cad || (sheet.rev ?? 0) > 0;
 
@@ -202,7 +205,7 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
     [
       { value: 'none' as const, label: t('import.separate.none') },
       { value: 'material' as const, label: t('import.separate.material') },
-      { value: 'face' as const, label: t('import.separate.face'), disabled: !cad, title: cad ? undefined : t('import.aux.cadSoon') },
+      { value: 'face' as const, label: t('import.separate.face'), disabled: !faces, title: faces ? undefined : t('import.aux.cadSoon') },
     ],
     o.separate,
     (v) => set({ separate: v }),
@@ -215,7 +218,7 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
     ...(detected.hasLayers ? [] : [aux(t('import.aux.noLayers'))]),
     wide(t('import.materials'), materials.el),
     wide(t('import.separate'), separate.el),
-    aux(cad ? (read ? t('import.aux.cadFaces', { n: num(Object.values(sheet.payload.nodes).reduce((a, n) => a + (n.faceRanges?.length ?? 0), 0)) }) : t('import.aux.cadFacesSoon')) : `${t('import.separate.face')}: ${t('import.aux.cadSoon')}`),
+    aux(faces ? (read ? t('import.aux.cadFaces', { n: num(cadFaces) }) : t('import.aux.cadFacesSoon')) : `${t('import.separate.face')}: ${t('import.aux.cadSoon')}`),
   );
 
   // Mesh: the tessellation is live for STEP and IGES (presets and the two values behind them), off for the rest.

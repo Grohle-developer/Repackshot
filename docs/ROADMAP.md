@@ -498,6 +498,52 @@ not scanned; FBX with X up is not offered; Phong materials with
 roughness derived from shininess. `rhino3dm` is copied to `public/vendor/`
 in `predev` and `prebuild` (`tools/vendor.mjs`).
 
+## I4 · Import fidelity and native files — **Opus** — done
+
+**What.** Requested by the owner (2026-12-01): every file arrives "as in a
+native viewer" (parts, faces, names, hierarchy), and a native file of
+another program says what to export instead of only "not a model file".
+Audit of every reader with real files from the owner (an FBX, a 3DM with two
+B-reps, a binary STL, two SolidWorks files) and the fixtures; the research
+note `docs/research/native-formats.md` on reading the native formats of
+SolidWorks, Rhino, Blender, Nomad and the rest, with the export path of
+each and the options ◆ for the session lead.
+
+**Acceptance.** A `.sldprt`/`.sldasm` dropped or chosen names SolidWorks and
+recommends STEP (AP214) or IGES, in English and Spanish; the faces of a
+meshed 3DM B-rep arrive as `faceRanges`, so *Faces* selects a whole face and
+*Separate parts ▸ By CAD face* works as for STEP; a file with vertex colours
+says so in the sheet whatever its format.
+
+**Done.** `nativeFormatAdvice` (`src/ui/commands.ts`): SolidWorks, Fusion,
+Inventor, CATIA, Solid Edge, Creo/NX, Parasolid, ACIS and JT recommend STEP
+or IGES (`import.nativeCad`); Blender, Nomad, KeyShot (glTF), SketchUp, 3ds
+Max, Maya, Cinema 4D, ZBrush, Modo (FBX) and Houdini (USD) their best export
+(`import.nativeMesh`). 3DM: three's `3DMLoader` appends the render mesh of
+each face of a brep into one mesh, and each face's mesh shares no vertex
+with another's, so the faces are the connected groups of triangles by vertex
+index, one run each (`brepFaceRanges`, `src/io/rhino.ts`); checked on the
+owner's file triangle by triangle against rhino3dm (75 and 8 faces, all
+26,872 and 7,078 triangles in place), and in the tests with a box B-rep
+whose six faces carry render meshes (`meshedBrep` fixture). `convertScene`
+takes `faceRangesOf` and carries the runs through `buildMesh` with
+`remapTriangleRanges`; the sheet enables *By CAD face* for any file with CAD
+faces. Vertex colours: `convertScene` notes a mesh with a colour attribute
+(glTF `COLOR_0`, FBX, DAE, USD, 3MF, 3DM), and the OBJ reader notes
+`v x y z r g b` and ZBrush's `#MRGB` polypaint; before, only PLY said so and
+the rest dropped them quietly.
+
+What did not fit the plan: vertex colours are still not *used*: the model,
+the project file, RSB and the engine have no per-vertex colour, which is an
+architecture change (◆ V1 in the research note). The audit found the other
+readers faithful on the files at hand (one object and one material in the
+FBX, whose three textures are external files that did not come with it;
+one part for a binary STL, which has no parts). Two Rhino materials with
+the same name and values become one instance, as for every format. Per-face
+colours of a 3DM need rhino3dm 9 (beta). Nothing of a native format is read:
+the decision in *Pending Fable decisions* stands (no public specification or
+permissive reader has appeared).
+
 ## E1 · Rust engine scaffolding — **Sonnet** — done
 
 **What.** The Cargo workspace in `engine/` with the three *crates* of
