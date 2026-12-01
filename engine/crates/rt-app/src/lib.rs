@@ -17,6 +17,7 @@
 
 pub mod ai;
 pub mod appdata;
+pub mod automation;
 pub mod browser;
 pub mod cli;
 pub mod client;

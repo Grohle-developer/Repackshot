@@ -1,12 +1,16 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 236) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 239) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 237.
+For the application closing after a file dialog (B2) and CLI and MCP in Settings (P8b).
+
+237. [ ] **A file dialog leaves the application open.** With the application just started (nothing unsaved), *Import model*, choose any model and open it: the application stays open and the import sheet shows. Again with *Cancel* in the dialog, with *Open project*, and with *Save project as…*: it stays open every time.
+238. [ ] **Dragging a model onto the window** (STL, FBX, 3DM): the import sheet shows and the application stays open. If it closes, attach `<data>\logs\repackshot.log`: its last lines say why.
+239. [ ] **Settings ▸ CLI and MCP.** In the portable, it shows the path of `repackshot-cli.cmd` and of `rt.exe`, and Node.js with its version (or that it is not found). *Copy* on the render command, then paste it in PowerShell in a folder with a `.repack`: the images are written to `renders`. In the installed copy, the section says which downloads carry the command line.
 
 ## v0.1.29
 

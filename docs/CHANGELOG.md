@@ -5,6 +5,14 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Desktop
+
+- **The application no longer closes after a file dialog.** On Windows, choosing a file to import or open (or cancelling the dialog) closed the whole application: the dialog's helper left behind a request to close the window. Fixed; and if the application ever closes by itself, its log now says why (B2).
+
+### Automation
+
+- **CLI and MCP in Settings.** A new section shows where this copy keeps `repackshot-cli` and `rt`, which Node.js it would run with, and the commands to copy with this computer's paths: a render of the project, the Claude Code command and the configuration of Claude Desktop and other MCP clients (P8b).
+
 ## v0.1.29 — 2026-12-01
 
 ### Import

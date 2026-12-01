@@ -9,6 +9,7 @@
 // browser may keep or delete (P3e).
 
 import { msaaSamples, PIXEL_FILTERS, type FastAa } from '../../core/antialias';
+import { claudeCodeCommand, mcpConfig, nodeIsRecent, renderCommand, type AutomationPaths } from '../../core/automation';
 import { allItems } from '../../core/library';
 import { formatBytes } from '../../core/models';
 import type { RowMeta, SectionId, SettingMeta } from '../../core/settings';
@@ -475,6 +476,99 @@ export const MODEL_LICENCE_PATHS: Readonly<Record<string, string>> = {
   'CreativeML-OpenRAIL-M': 'licences/CreativeML-OpenRAIL-M.txt',
 };
 
+// --- CLI and MCP (P8) ----------------------------------------------------------------------
+
+const CLI_DOCS = 'https://github.com/Grohle-developer/Repackshot/blob/main/docs/CLI.md';
+
+/** What the launcher says this copy has, asked once per Settings window (null in the browser, or a launcher that cannot say). */
+const automationAsked = new WeakMap<object, Promise<{ paths: AutomationPaths | null; node: string | null; asked: boolean }>>();
+function automationInfo(ctx: Ctx): Promise<{ paths: AutomationPaths | null; node: string | null; asked: boolean }> {
+  let p = automationAsked.get(ctx.ui);
+  if (!p) {
+    const ask = ctx.ui.get().desktop ? ctx.services.desktop?.automation?.() : undefined;
+    p = (ask ?? Promise.resolve(null)).then(
+      (a) => ({ paths: a ? { cli: a.cli, script: a.script, rt: a.rt } : null, node: a?.node ?? null, asked: a !== null && a !== undefined }),
+      () => ({ paths: null, node: null, asked: false }),
+    );
+    automationAsked.set(ctx.ui, p);
+    // Asked again the next time Settings opens (Node.js may have been installed meanwhile).
+    void p.finally(() => setTimeout(() => automationAsked.delete(ctx.ui), 0));
+  }
+  return p;
+}
+
+/** Copies a text, with the button saying so; the selection is the fallback where the clipboard is refused. */
+async function copyText(ctx: Ctx, text: string, button: HTMLButtonElement): Promise<void> {
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    const area = h('textarea', { style: 'position:fixed;left:-9999px;top:0', 'aria-hidden': 'true' }) as HTMLTextAreaElement;
+    area.value = text;
+    document.body.appendChild(area);
+    area.select();
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    area.remove();
+  }
+  if (!ok) {
+    ctx.ui.toast(t('set.au.copyFailed'));
+    return;
+  }
+  button.textContent = t('set.au.copied');
+  setTimeout(() => (button.textContent = t('set.au.copy')), 1500);
+}
+
+/** A command or a configuration to copy: the text in the monospace style, whole, and Copy. */
+function codeRow(ctx: Ctx, id: string, text: string, aux: string): HTMLElement {
+  const code = h('pre', { class: 'sw-code', 'data-code': id, translate: 'no' }, text);
+  const copy = h('button', { type: 'button', class: 'btn sm', 'data-copy': id }, t('set.au.copy')) as HTMLButtonElement;
+  copy.addEventListener('click', () => void copyText(ctx, code.textContent ?? '', copy));
+  const parts = rowShell(id, { aux, control: copy, stacked: true });
+  parts.el.insertBefore(h('div', { class: 'sw-value-block' }, code), parts.ctrlEl);
+  return parts.el;
+}
+
+/** A row drawn once the launcher has answered (a placeholder until then). */
+function laterRow(ctx: Ctx, id: string, draw: (a: Awaited<ReturnType<typeof automationInfo>>) => HTMLElement | null): HTMLElement {
+  const host = h('div', { style: 'display:contents', 'data-later': id });
+  host.append(infoRow(id, rowLabel(id), t('set.au.looking')));
+  void automationInfo(ctx).then((a) => {
+    const el = draw(a);
+    host.replaceChildren(...(el ? [el] : []));
+  });
+  return host;
+}
+
+function automationRows(): SettingsHooks['rows'] {
+  return {
+    'automation.where': (ctx) =>
+      laterRow(ctx, 'automation.where', (a) => {
+        if (!ctx.ui.get().desktop) return valueRow('automation.where', rowLabel('automation.where'), { text: t('set.au.web') });
+        if (!a.paths?.cli) return valueRow('automation.where', rowLabel('automation.where'), { text: t('set.au.none') });
+        return valueRow('automation.where', rowLabel('automation.where'), { text: t('set.au.here'), path: a.paths.cli, aux: a.paths.rt ? t('set.au.rt', { path: a.paths.rt }) : undefined });
+      }),
+    'automation.node': (ctx) =>
+      laterRow(ctx, 'automation.node', (a) => {
+        if (!ctx.ui.get().desktop || !a.asked) return null;
+        const text = !a.node ? t('set.au.nodeNone') : nodeIsRecent(a.node) ? t('set.au.nodeOk', { version: a.node }) : t('set.au.nodeOld', { version: a.node });
+        return infoRow('automation.node', rowLabel('automation.node'), text);
+      }),
+    'automation.render': (ctx) => laterRow(ctx, 'automation.render', (a) => codeRow(ctx, 'automation.render', renderCommand(a.paths, ctx.store.get().meta.name), t('set.au.renderAux'))),
+    'automation.claudeCode': (ctx) => laterRow(ctx, 'automation.claudeCode', (a) => codeRow(ctx, 'automation.claudeCode', claudeCodeCommand(a.paths), t('set.au.claudeCodeAux'))),
+    'automation.mcpConfig': (ctx) => laterRow(ctx, 'automation.mcpConfig', (a) => codeRow(ctx, 'automation.mcpConfig', mcpConfig(a.paths), t('set.au.mcpAux'))),
+    'automation.docs': (ctx) => {
+      const open = h('button', { type: 'button', class: 'btn sm' }, t('set.au.open'));
+      open.addEventListener('click', () => void ctx.services.openExternal?.(CLI_DOCS)?.catch(() => undefined));
+      return valueRow('automation.docs', rowLabel('automation.docs'), { text: t('set.au.docsText'), actions: [open] });
+    },
+  };
+}
+
 function aboutRows(): SettingsHooks['rows'] {
   return {
     'about.version': () => infoRow('about.version', rowLabel('about.version'), t('set.ab.version', { version: VERSION })),
@@ -545,6 +639,7 @@ export const SECTION_HOOKS: SettingsHooks = {
     'storage.persist': persistRow,
     'storage.folder': dataFolderRow,
     ...desktopRows(),
+    ...automationRows(),
     ...aboutRows(),
   },
   blocks: { list: shortcutsBlock },
