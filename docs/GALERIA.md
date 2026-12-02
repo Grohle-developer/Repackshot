@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 195 files: 193 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 197 files: 195 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,16 +22,24 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 73 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 74 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-The workspaces of the top bar (WS1).
+The workspaces of the top bar (WS1) and the product animator (WS2).
 
 #### WS1 · The workspaces of the top bar
 
 <a id="c-workspaces"></a><img src="ui/workspaces.png" width="480" alt="The Animation workspace with the example bottle: the top bar with the tabs Render, Animation (selected), Physics and Queue left of undo and redo, then Fast · Full and Denoise, search, the guide and, last, Render…; the scene panel, the viewport and the inspector; and under them the timeline of the hero sequence, with the tree of what is animated, the camera track, the bars and the presets. No bar under it but the status bar."><br>
 `workspaces.png` · `8a51b5a` · The *Animation* workspace (`tools/workspaces-check.mjs`), with the timeline's top edge dragged up: the tabs of the top bar change the workspace, each with the window to itself (the timeline here; the physics bar in *Physics*; the queue and the history over the whole window in *Queue*), and *Render…* is the last control of the bar. The bar that sat under the viewport is gone.
+
+#### WS2 · The product animator and the project's results
+
+<a id="c-animator"></a><img src="ui/animator.png" width="480" alt="The Animation workspace with the example bottle's cap swung open about a hinge on its back edge, the hinge line and the arc of its swing drawn over it. On the right, the product animator: the quick moves (Fade out, Fade in; Turntable, Explode, Assemble; Orbit, Push in, Rise, Pan; More kinds…) and under them the properties of the animation, Cap · Hinge, with Angle −90°, Axis X pressed, Hinge on with one of nine places filled, and Open the other way. Below, the timeline with the bar opens 90° · 2 s · smooth, the playhead at its end, and the empty box of the project's results."><br>
+`animator.png` · `fe3fd69` · The cap of the example bottle opened with one click on *Open* (`tools/animator-check.mjs`), the playhead at the end of its bar: the hinge sits on the edge the animator guessed, the viewport draws its line and the swing, and the properties place it on another edge with the grid of nine places.
+
+<a id="c-project-results"></a><img src="ui/project-results.png" width="480" alt="The same workspace after rendering: the box of the project's results, at the right of the timeline, lists one video, Untitled_Camera 1_0001.webm, 0.5 s · 12 frames · 160 × 90, and plays it in its monitor above the list; its thumbnail is also the last result in the top bar."><br>
+`project-results.png` · `fe3fd69` · A 12-frame video rendered by the engine from the Animation workspace (`tools/animator-check.mjs`): it lands in the project's results, where a click plays it.
 
 ### v0.1.32 · 2026-12-02
 
@@ -1071,6 +1079,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-inspector.png`](#c-cloth-inspector) · v0.1.23 · S9
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`workspaces.png`](#c-workspaces) · Unreleased · WS1
+- [`animator.png`](#c-animator) · Unreleased · WS2
+- [`project-results.png`](#c-project-results) · Unreleased · WS2
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7

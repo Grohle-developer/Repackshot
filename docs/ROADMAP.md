@@ -7753,6 +7753,75 @@ the tabs where they clicked the drawer buttons. Capture
 first; the Queue taking the whole window; the last result reduced to its
 thumbnail.
 
+### WS2 · The product animator and the project's results — **Fable** — done
+
+**Done.**
+
+- **Three joints**, new kinds of the catalogue (appended: `HINGE`, `SLIDE`,
+  `SCREW`), for one part or group. A joint is a line kept in the node's own
+  space (`core/joints.ts`, `MotionClip.joint`), so it travels with the part
+  and with what carries it; the evaluation (`jointMove` in
+  `core/animation.ts`) turns the node about it, moves it along it, or both.
+  Only TypeScript: the engine receives posed scenes, as with every kind.
+- **The product animator**, the Animation workspace's right panel
+  (`panels/animator.ts`, in place of the inspector there): thirteen **quick
+  moves** in three groups (the selected part, the product, the camera), each
+  one click, one undo step, at the playhead, with the bar selected and drawn
+  in the viewport; *More kinds…* is N1's wizard. A joint starts where the
+  part most likely has it and opens or leaves **away from the rest of the
+  product** (`defaultJoint`, `openingSign`).
+- **Placing a joint**: the axis (X, Y, Z of the world) and a grid of nine
+  places, the part's box seen along the axis (`panels/anim-joint.ts`);
+  *Open the other way*; a screw's travel. The viewport draws the line across
+  the part and the swing (`core/motion-hint.ts`).
+- **There and back** (`bounce`) for every kind with a curve, and **Add the
+  way back** for a joint.
+- **The project's results**: the right zone of the Animation dock
+  (`panels/project-results.ts`), where the properties were (they moved to the
+  animator). The project gets an identity the first time it renders
+  (`meta.id`, not an edit) and its results are filed under it. **A finished
+  video is kept as the result it is** (its first frame is its picture), so it
+  plays in the box's monitor; the desktop launcher keeps `mp4` and `webm`
+  results (`appdata.rs`, the only change in the engine's tree, with its
+  test).
+
+Tests: `tests/ws2-animator.test.ts` (22: the hinge's line stays still while
+the part swings, a slide's millimetres, a screw's turn and travel, the joint
+following a part moved or carried by a sliding group, the guesses, there and
+back, the split, the quick moves and the joint's edits as undo steps, the
+viewport's hint, the identity and the results; mutations checked: the opening
+sign ignored, the turn made about the node's origin).
+`engine/crates/rt-app/tests/appdata.rs` (a video replaces its first frame and
+keeps it as its picture). `tools/animator-check.mjs` in the built app
+(Chromium): the panel and its quick moves, the hinge's controls and the
+picture of the cap opening (pixels compared), **a 12-frame WebM rendered by
+the engine, listed and played in the results box**, achromatic and in
+Spanish. Captures `docs/ui/animator.png` and `docs/ui/project-results.png`.
+
+**What did not fit the plan.**
+
+- **The joint is a clip's, not the part's**: two bars of the same hinge each
+  carry their line (the way back copies it). A joint defined once on the part
+  and reused by its animations, with limits, is not here.
+- **The axis is one of the world's three**, through one of nine places of the
+  part's box as it stands. A hinge along a slanted edge needs the part turned
+  so, or its line typed in the project file; there is no picking of an edge
+  on the model yet.
+- **A project's identity is saved with the project**: results rendered from a
+  project that is then closed without saving are in the Queue's history, not
+  in the box of the file opened again.
+- **A video that is stopped leaves its first frame** as the result, as
+  before; only a finished one is kept as a video.
+- The older captures of the timeline still show the properties in the dock
+  and the bottom bar; `animator.png` and `project-results.png` are the
+  current look.
+- Splitting a clip that goes there and back is refused.
+
+**For the verdict** (rule 11, ◆): the list of quick moves and their defaults
+(2 s to open, 8 s a turntable, two turns to unscrew); the guess of where a
+hinge is; the nine places instead of picking an edge; the results box in the
+dock.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

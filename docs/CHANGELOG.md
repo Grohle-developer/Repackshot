@@ -5,6 +5,13 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Animation
+
+- **The product animator.** The Animation workspace's right panel makes an animation in one click, at the playhead: select a part and **Open** (it swings about a hinge), **Slide**, **Unscrew**, **Spin**, **Fade out** or **Fade in**; **Turntable**, **Explode** and **Assemble** for the whole product; **Orbit**, **Push in**, **Rise** and **Pan** for the camera (WS2).
+- **Hinges, slides and screws.** A hinge is placed on the part: its axis and one of nine places (an edge, the middle of a face, the centre), drawn in the viewport with the swing the part will make. It opens away from the rest of the product, and *Open the other way* turns it round. A screw also has how far it travels (WS2).
+- **There and back.** Any animation can play to its end and return in one bar; a joint can also get *the way back* as a second bar (WS2).
+- **The project's results.** What you render from a project is listed in the Animation workspace, and a finished video plays right there (WS2).
+
 ### Interface
 
 - **Workspaces in the top bar.** *Render*, *Animation*, *Physics* and *Queue* are now tabs at the top, left of undo and redo, and each one has the window to itself: the timeline under the viewport, as tall as you drag it; the physics bar; the queue and the results history over the whole window. The bar under the viewport is gone (WS1).
