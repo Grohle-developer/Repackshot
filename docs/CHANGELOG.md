@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Android tablets
+
+- **The app updates itself.** *Settings ▸ Updates* and the notice at startup now work in the Android app: *Install and restart* downloads the new version, checks it and hands it to Android's installer, which asks to confirm. Before, the app could not reach the network, and each version was signed with a different key, so Android refused every update. From this version the releases are signed with one key. **Coming from 0.1.31 or earlier, uninstall Repackshot once and install this version by hand**; your files in *Downloads/Repackshot* stay (P9b).
+
 ### Desktop
 
 - **Project files open with a double-click.** The Windows installer registers `.repack` for your user: a double-click opens the project in Repackshot, and the files show their own icon, a white sheet with the sphere. The Linux package and the portable's menu script do the same. With Repackshot already open, the project opens in a new window (P10).

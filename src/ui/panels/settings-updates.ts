@@ -12,7 +12,7 @@ import { h } from '../dom';
 import { showConfirmIn } from '../components/widgets';
 import { shallowEq, type Ctx, type Scope } from '../reactive';
 import { formatDateTime, getLang, t } from '../strings';
-import { availableText, cancelInstall, checkForUpdates, downloadChoice, downloadUpdate, faultText, installFaultText, installRequestFor, installText, installUpdate, openReleaseNotes, restartNow, retryInstall, updateSummary } from '../updates';
+import { availableText, cancelInstall, checkForUpdates, downloadChoice, downloadUpdate, faultText, installFaultText, installRequestFor, installText, installsOnAndroid, installUpdate, openReleaseNotes, restartNow, retryInstall, updateSummary } from '../updates';
 import { infoRow, rowLabel, rowShell } from './settings-rows';
 import type { SettingsHooks } from './settings-sections';
 
@@ -57,10 +57,10 @@ function checkRow(ctx: Ctx, scope: Scope): HTMLElement {
       const status = install.status;
       if (installActive(status)) {
         const ready = status.state === 'INSTALLING' && status.ready;
-        lines.push(h('div', { class: 'sw-update-line sw-update-progress', 'data-state': status.state }, ready && install.deferred ? t('up.restartWaiting') : installText(status)), bar(status));
+        lines.push(h('div', { class: 'sw-update-line sw-update-progress', 'data-state': status.state }, ready && install.deferred ? t('up.restartWaiting') : installText(status, installsOnAndroid(ctx))), bar(status));
         const actions = h('div', { class: 'sw-update-actions' });
         if (ready && install.deferred) actions.appendChild(h('button', { type: 'button', class: 'btn btn-primary sw-update-restart', onclick: () => restartNow(ctx) }, t('up.restartNow')));
-        else if (status.state !== 'INSTALLING') actions.appendChild(h('button', { type: 'button', class: 'btn sw-update-cancel', onclick: () => void cancelInstall(ctx) }, t('up.cancelInstall')));
+        else if (status.state !== 'INSTALLING' || installsOnAndroid(ctx)) actions.appendChild(h('button', { type: 'button', class: 'btn sw-update-cancel', onclick: () => void cancelInstall(ctx) }, t('up.cancelInstall')));
         if (actions.childNodes.length) lines.push(actions);
       } else if (status.state === 'FAILED') {
         const reason = installFaultText(status.error);
@@ -79,7 +79,7 @@ function checkRow(ctx: Ctx, scope: Scope): HTMLElement {
           : h('button', { type: 'button', class: 'btn btn-primary sw-update-download', 'data-tip': tip, onclick: () => downloadUpdate(ctx, release) }, t('up.download'));
         lines.push(h('div', { class: 'sw-update-actions' }, main, notes));
         // In the web version Download only opens the release page, and the row says so.
-        if (!ctx.ui.get().desktop) lines.push(h('div', { class: 'sw-update-line sw-update-web-note' }, t('up.webNote')));
+        if (!ctx.ui.get().desktop && !installsOnAndroid(ctx)) lines.push(h('div', { class: 'sw-update-line sw-update-web-note' }, t('up.webNote')));
       }
     }
     out.replaceChildren(...lines);

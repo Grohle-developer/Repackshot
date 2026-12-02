@@ -194,9 +194,11 @@ export interface UpdateTarget {
   arch?: string;
   /** Running from a portable folder rather than installed. */
   portable?: boolean;
+  /** The Android tablet app (P9): its package is the APK, whatever `desktop` says. */
+  android?: boolean;
 }
 
-export type PackageKind = 'WINDOWS_SETUP' | 'WINDOWS_PORTABLE' | 'LINUX_PORTABLE';
+export type PackageKind = 'WINDOWS_SETUP' | 'WINDOWS_PORTABLE' | 'LINUX_PORTABLE' | 'ANDROID_APK';
 
 /** The file name packaging/release.mjs gives each package of a version. */
 export function packageName(version: string, kind: PackageKind): string {
@@ -207,11 +209,15 @@ export function packageName(version: string, kind: PackageKind): string {
       return `Repackshot-${version}-windows-x64-portable.zip`;
     case 'LINUX_PORTABLE':
       return `Repackshot-${version}-linux-x64-portable.tar.gz`;
+    case 'ANDROID_APK':
+      return `Repackshot-${version}-android-tablet.apk`;
   }
 }
 
 /** The package that replaces what runs here, or null (the browser, another system, another architecture). */
 export function packageFor(target: UpdateTarget): PackageKind | null {
+  // One APK for every Android tablet.
+  if (target.android) return 'ANDROID_APK';
   if (!target.desktop) return null;
   // Only x64 packages are built.
   if (target.arch !== undefined && !['x86_64', 'x64', 'amd64'].includes(target.arch.toLowerCase())) return null;
@@ -314,9 +320,10 @@ export function installRequest(release: ReleaseInfo, target: UpdateTarget, feed:
 export type InstallState = 'IDLE' | 'DOWNLOADING' | 'VERIFYING' | 'INSTALLING' | 'FAILED';
 
 /** The launcher's codes for a failed update (`error` of `GET /api/update`, and of a refused request). */
-export type InstallErrorCode = 'download' | 'disk-full' | 'sums' | 'checksum' | 'extract' | 'install' | 'not-updatable' | 'busy' | 'bad-url' | 'bad-asset' | 'bad-tag' | 'lost' | 'other';
+export type InstallErrorCode = 'download' | 'disk-full' | 'sums' | 'checksum' | 'extract' | 'install' | 'not-updatable' | 'busy' | 'bad-url' | 'bad-asset' | 'bad-tag' | 'lost' | 'signature' | 'other';
 
-const ERROR_CODES: readonly string[] = ['download', 'disk-full', 'sums', 'checksum', 'extract', 'install', 'not-updatable', 'busy', 'bad-url', 'bad-asset', 'bad-tag', 'lost'];
+// `signature`: the Android app's own (Android refuses a package signed with another key than the copy installed).
+const ERROR_CODES: readonly string[] = ['download', 'disk-full', 'sums', 'checksum', 'extract', 'install', 'not-updatable', 'busy', 'bad-url', 'bad-asset', 'bad-tag', 'lost', 'signature'];
 
 /** `GET /api/update`, as the page keeps it. */
 export interface InstallStatus {

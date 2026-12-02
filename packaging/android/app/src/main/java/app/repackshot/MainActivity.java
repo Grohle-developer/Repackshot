@@ -3,7 +3,8 @@
 // works as it does in a browser (workers, wasm, storage) with no network at all. What a browser gives and a WebView
 // does not is supplied here: the file chooser of <input type="file"> (import, open project, images), saving
 // (`RepackshotAndroid`, which the page's downloadBlob uses: renders, projects and exports go to Downloads/Repackshot),
-// links that leave the app (the system browser), and a renderer that is restarted if Android stops it.
+// links that leave the app (the system browser), a renderer that is restarted if Android stops it, and updating the
+// app from inside it (Updater.java: the one thing the app uses the network for, besides what the page itself asks).
 
 package app.repackshot;
 
@@ -56,6 +57,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private FrameLayout root;
+    private Updater updater;
     private ValueCallback<Uri[]> pending;
     private long backAt;
     /** When the page's renderer last went, and how many times in a row within a minute. */
@@ -81,6 +83,7 @@ public class MainActivity extends Activity {
             return insets.consumeSystemWindowInsets();
         });
         setContentView(root);
+        updater = new Updater(this);
         if (chromiumMajor() < MIN_CHROMIUM) {
             Toast.makeText(this, R.string.no_webview, Toast.LENGTH_LONG).show();
         }
@@ -292,6 +295,22 @@ public class MainActivity extends Activity {
                 this.out = out;
                 this.name = name;
             }
+        }
+
+        // Updating from inside the app (src/io/android-update.ts); each answers a JSON text.
+        @JavascriptInterface
+        public String updateStatus() {
+            return updater.status();
+        }
+
+        @JavascriptInterface
+        public String updateInstall(String tag, String assetUrl, String sumsUrl, double size) {
+            return updater.install(tag, assetUrl, sumsUrl, size);
+        }
+
+        @JavascriptInterface
+        public String updateCancel() {
+            return updater.cancel();
         }
 
         @JavascriptInterface

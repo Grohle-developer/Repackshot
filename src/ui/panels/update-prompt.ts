@@ -14,7 +14,7 @@ import { h } from '../dom';
 import { showConfirmIn } from '../components/widgets';
 import { shallowEq, type Ctx, type Scope } from '../reactive';
 import { getLang, t } from '../strings';
-import { availableText, cancelInstall, dismissUpdatePrompt, downloadChoice, downloadUpdate, installFaultText, installRequestFor, installText, installUpdate, openReleaseNotes, restartNow, retryInstall, skipUpdate } from '../updates';
+import { availableText, cancelInstall, dismissUpdatePrompt, downloadChoice, downloadUpdate, installFaultText, installRequestFor, installText, installsOnAndroid, installUpdate, openReleaseNotes, restartNow, retryInstall, skipUpdate } from '../updates';
 
 /** The download's thin bar, drawn as in Settings ▸ Updates (the same classes, so the same look). */
 function bar(status: InstallStatus): HTMLElement {
@@ -63,10 +63,10 @@ export function updatePrompt(ctx: Ctx, scope: Scope): HTMLElement {
     const lines: Node[] = [];
     if (installActive(status)) {
       const ready = status.state === 'INSTALLING' && status.ready;
-      lines.push(h('div', { class: 'update-window-line sw-update-progress', 'data-state': status.state }, ready && install.deferred ? t('up.restartWaiting') : installText(status)), bar(status));
+      lines.push(h('div', { class: 'update-window-line sw-update-progress', 'data-state': status.state }, ready && install.deferred ? t('up.restartWaiting') : installText(status, installsOnAndroid(ctx))), bar(status));
       const actions = h('div', { class: 'update-window-actions' });
       if (ready && install.deferred) actions.appendChild(btn('btn btn-primary', t('up.restartNow'), 'data-update-restart', () => restartNow(ctx)));
-      else if (status.state !== 'INSTALLING') actions.appendChild(btn('btn', t('up.cancelInstall'), 'data-update-cancel', () => void cancelInstall(ctx)));
+      else if (status.state !== 'INSTALLING' || installsOnAndroid(ctx)) actions.appendChild(btn('btn', t('up.cancelInstall'), 'data-update-cancel', () => void cancelInstall(ctx)));
       actions.appendChild(laterBtn());
       lines.push(actions);
     } else if (status.state === 'FAILED') {
@@ -111,7 +111,7 @@ export function updatePrompt(ctx: Ctx, scope: Scope): HTMLElement {
           );
       lines.push(h('div', { class: 'update-window-actions' }, main, notesBtn(), btn('btn', t('up.skip'), 'data-update-skip', () => skipUpdate(ctx)), laterBtn()));
       // In the web version Download only opens the release page, and the window says so, as the section does.
-      if (!ctx.ui.get().desktop) lines.push(h('div', { class: 'update-window-line sw-update-web-note' }, t('up.webNote')));
+      if (!ctx.ui.get().desktop && !installsOnAndroid(ctx)) lines.push(h('div', { class: 'update-window-line sw-update-web-note' }, t('up.webNote')));
     }
     body.replaceChildren(...lines);
   };
