@@ -154,3 +154,50 @@ export const CONTAINER_PRIORITY = 2;
 
 /** Longest a run with a liquid goes before it stops by itself: simulated seconds (liquids do not fall asleep). */
 export const MAX_LIQUID_SECONDS = 20;
+
+// ---------------------------------------------------------------------------
+// Sources (phase S7b): a part the liquid comes out of over time
+// ---------------------------------------------------------------------------
+
+/** Where a source's liquid goes, along a world axis (the model is Z up). Stable keys. */
+export const SOURCE_DIRECTIONS = ['DOWN', 'UP', 'X_POS', 'X_NEG', 'Y_POS', 'Y_NEG'] as const;
+export type SourceDirection = (typeof SOURCE_DIRECTIONS)[number];
+
+export const SOURCE_DIRECTION_VECTORS: Record<SourceDirection, readonly [number, number, number]> = {
+  DOWN: [0, 0, -1],
+  UP: [0, 0, 1],
+  X_POS: [1, 0, 0],
+  X_NEG: [-1, 0, 0],
+  Y_POS: [0, 1, 0],
+  Y_NEG: [0, -1, 0],
+};
+
+export const SOURCE_DIRECTION_LABELS: Record<SourceDirection, Label> = {
+  DOWN: { en: 'Down', es: 'Abajo' },
+  UP: { en: 'Up', es: 'Arriba' },
+  X_POS: { en: '+X', es: '+X' },
+  X_NEG: { en: '−X', es: '−X' },
+  Y_POS: { en: '+Y', es: '+Y' },
+  Y_NEG: { en: '−Y', es: '−Y' },
+};
+
+/** What a new source starts with (◆): a gentle tap, 3 L/min leaving at about 1 m/s for three seconds. */
+export const SOURCE_DEFAULTS = { flowLpm: 3, pressureKpa: 0.5, direction: 'DOWN' as SourceDirection, spreadDeg: 0, seconds: 3 } as const;
+
+/** The ranges of a source's fields (◆): litres a minute, kilopascals at the mouth, degrees of cone, seconds open. */
+export const SOURCE_LIMITS = {
+  flowLpm: { min: 0.1, max: 30 },
+  pressureKpa: { min: 0.02, max: 50 },
+  spreadDeg: { min: 0, max: 120 },
+  seconds: { min: 0.1, max: MAX_LIQUID_SECONDS },
+} as const;
+
+/** The particles a source's automatic size aims at, for everything it pours (◆): detail against the time a run takes. */
+export const SOURCE_TARGET_PARTICLES = 6000;
+
+/**
+ * The simulator's constants the page repeats to say what a source will do (rt_phys::liquid: `MAX_SPEED`, `SMOOTHING`,
+ * `MAX_SUBSTEPS`, the step of 1/240 s, `MIN_EXIT_SPEED`); tests/s7b-liquid-source.test.ts checks them against the
+ * engine's fixture.
+ */
+export const SOURCE_ENGINE = { maxSpeed: 0.4, smoothing: 2, maxSubsteps: 8, stepsPerSecond: 240, minExitSpeed: 50 } as const;

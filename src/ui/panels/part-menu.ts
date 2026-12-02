@@ -8,7 +8,7 @@ import { primitivesUnder } from '../../core/primitive-ops';
 import * as anim from '../anim-commands';
 import * as cmd from '../commands';
 import * as phys from '../physics';
-import { convertToLiquid } from '../liquid';
+import { convertToLiquid, convertToSource } from '../liquid';
 import { convertible } from '../../core/liquid';
 import { LIQUID_PRESETS } from '../../data/liquids';
 import type { MenuEntry, MenuItems } from '../components/widgets';
@@ -100,6 +100,10 @@ export function partMenu(ctx: Ctx, ids: NodeId[], opts: PartMenuOptions = {}): M
     convertible(s, nodes).length > 0
       ? { label: t('ops.toLiquid'), icon: 'drop', note: t('ops.toLiquidAux'), submenu: LIQUID_PRESETS.map((p) => ({ label: lbl(p.label), run: () => convertToLiquid(ctx, nodes, p.key) })) }
       : { label: t('ops.toLiquid'), icon: 'drop', disabled: true },
+    // S7b: the part stays and becomes what a liquid pours from (a tap): its flow and pressure are in the liquid's section.
+    convertible(s, nodes).length > 0
+      ? { label: t('ops.toSource'), icon: 'drop', note: t('ops.toSourceAux'), submenu: LIQUID_PRESETS.map((p) => ({ label: lbl(p.label), run: () => convertToSource(ctx, nodes, p.key) })) }
+      : { label: t('ops.toSource'), icon: 'drop', disabled: true },
     { label: t('ops.reset'), disabled: fixed, run: () => cmd.resetTransform(ctx, nodes) },
     { label: t('ops.pivot'), disabled: none, submenu: pivot },
     { label: t('ops.cameraTarget'), disabled: none, run: () => cmd.setCameraTarget(ctx, nodes) },

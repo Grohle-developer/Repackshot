@@ -516,6 +516,17 @@ record by the page's own engine, the same function). *Reset* takes the liquid's
 clip away. The same scene gives the same particles on any machine, with any
 number of threads and in wasm (pinned hashes).
 
+**Liquid sources (S7b).** A liquid part may have an `emitter` instead of a
+shape to fill: `{ flowLpm, pressureKpa, direction, spreadDeg, seconds }` (0.1 to
+30 L/min; 0.02 to 50 kPa; `DOWN`, `UP`, `X_POS`, `X_NEG`, `Y_POS`, `Y_NEG`; 0 to
+120°; 0.1 to 20 s; out of range is brought within it on open, an unknown
+direction is `DOWN`). The part it was made from (`source`) is not hidden: it is
+the tap, and the liquid leaves from its tip along the direction, wherever the
+tap is when the run starts. The pressure is what gives the speed (√(2P/ρ) with
+the preset's density); the flow over that speed is the jet's cross-section. A
+source's recorded frames grow as it pours: its liquid track carries `lengths`,
+the bytes of each frame record. A project without sources is saved as before.
+
 **Nested dielectrics (S7).** A GLASS material has a **priority** (`priority`,
 0–9, engine only; 0: automatic). Where two clear solids overlap, the one of higher
 priority is the inside, and a ray that crosses from one into the other refracts

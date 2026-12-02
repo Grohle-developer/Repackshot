@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Physics
+
+- **Liquid sources.** Right-click a part ▸ **Convert to liquid source** ▸ a liquid: the part stays where it is, as the tap, and the liquid pours from its tip when you press *Start*. Its *Liquid* section sets the **flow** (L/min), the **pressure** at the mouth (kPa), the **direction**, the **cone** and how long it runs, and says what those give: the speed the liquid leaves at and the width of the jet. Move the tap and the liquid follows. The run is recorded on the timeline like any other (S7b).
+- **Faster water from a source.** A source's liquid is simulated in as many substeps as its speed needs, so a jet under pressure and water that has fallen a while keep their speed (up to about 4.6 m/s for 3 mm particles; the section says when a particle size cannot go as fast as the pressure asks) (S7b).
+
 ### Android tablets
 
 - **The app updates itself.** *Settings ▸ Updates* and the notice at startup now work in the Android app: *Install and restart* downloads the new version, checks it and hands it to Android's installer, which asks to confirm. Before, the app could not reach the network, and each version was signed with a different key, so Android refused every update. From this version the releases are signed with one key. **Coming from 0.1.31 or earlier, uninstall Repackshot once and install this version by hand**; your files in *Downloads/Repackshot* stay (P9b).

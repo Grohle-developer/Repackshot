@@ -415,8 +415,12 @@ describe('S7: the record of a run (the cache) and the surface of a frame', () =>
     expect(isLiquidTrack({ ...t, data: 'A'.repeat(t.data.length) })).toBe(false);
     const w = new LiquidTrackWriter(24, 'k', 'n1');
     w.push(frameRecord(7, 2));
-    expect(() => w.push(frameRecord(12, 2))).toThrow(/another length/);
     expect(() => w.push(new Uint8Array(48))).toThrow(/not a frame record/);
+    // Frames of one length carry no lengths (the track every project has kept); S7b: a frame of another length is a
+    // source's, and the track then says each one's (tests/s7b-liquid-source.test.ts).
+    expect(w.track().lengths).toBeUndefined();
+    w.push(frameRecord(12, 2));
+    expect(w.track().lengths).toEqual([frameLength(7), frameLength(12)]);
   });
 
   it('the pose says the frame a liquid shows; the frame’s surface is its mesh in the render, its own mesh without one', () => {

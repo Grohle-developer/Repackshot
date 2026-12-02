@@ -43,6 +43,15 @@
 //! the same scene gives the same particles, bit for bit, natively and in WebAssembly, whatever
 //! the number of chunks or threads ([`LiquidWorld::hash`] is the check).
 //!
+//! **Sources** (phase S7b). A liquid may also come out of a mouth over time instead of filling a
+//! part: an [`Emitter`] is a point, a direction, a flow (mm³/s), an exit speed (mm/s, what the
+//! page derives from the pressure at the mouth by Torricelli's `v = √(2P/ρ)`), a cone and the
+//! seconds it runs. The jet's cross-section is the flow over the speed; its particles are born a
+//! layer at a time on a sunflower lattice of that area, each layer turned by the golden angle,
+//! at the period that makes the particles' volume the flow's exactly ([`Emitter::period`]). A
+//! source's liquid takes as many substeps as its fastest particle needs, up to
+//! [`MAX_SUBSTEPS`] (a filled liquid keeps its two, so every earlier run is what it was).
+//!
 //! **What the page gets.** Each frame, per liquid, the particles quantised to 16 bits in the
 //! world box ([`LiquidWorld::frame`], the `LQF1` record) and the surface rebuilt from that record
 //! by marching cubes ([`surface`], [`mesh_from_frame`]): the page records the first and renders
@@ -52,20 +61,26 @@ pub mod example;
 pub mod fill;
 pub mod surface;
 
+use crate::math::above;
 use crate::scene::SceneMesh;
 use crate::world::Transform;
 use rt_core::math::Vec3;
 
 /// The magic number of a liquid scene.
 pub const MAGIC: &[u8; 4] = b"LIQ1";
-/// The version this reader understands.
+/// The version of a scene without sources (what every scene was before S7b, byte for byte).
 pub const VERSION: u32 = 1;
+/// The version of a scene with sources: the same, then the emitters.
+pub const VERSION_SOURCES: u32 = 2;
 /// The magic number of a frame record.
 pub const FRAME_MAGIC: &[u8; 4] = b"LQF1";
 /// Bytes of a frame record before its particles.
 pub const FRAME_HEADER: usize = 36;
 /// Substeps per step of 1/240 s.
 pub const SUBSTEPS: u32 = 2;
+/// Most substeps per step of a source's liquid (S7b): it takes as many as its fastest particle
+/// needs to move no more than [`MAX_SPEED`] kernel radii in each.
+pub const MAX_SUBSTEPS: u32 = 8;
 /// Density iterations per substep.
 pub const ITERATIONS: u32 = 3;
 /// The settled liquid's kernel sum over the close packing's (the solver's particles settle
@@ -92,6 +107,11 @@ pub const CONTACTS: usize = 3;
 const CONTACT_FLOATS: usize = 1 + 6 * CONTACTS;
 /// Gravity, mm/s², along −Z.
 pub const GRAVITY: f32 = 9810.0;
+/// The golden angle, radians: each layer of a source is turned by it, and so is each particle of
+/// a layer (Vogel's sunflower).
+pub const GOLDEN_ANGLE: f32 = 2.399_963_2;
+/// The slowest a source's liquid leaves its mouth, mm/s (a flow with no pressure still comes out).
+pub const MIN_EXIT_SPEED: f32 = 50.0;
 /// Most particles in a scene (every liquid together).
 pub const MAX_PARTICLES: usize = 400_000;
 /// The box around the liquid reaches this many times its size beyond it (and at least
@@ -160,6 +180,84 @@ pub struct StaticPiece {
     pub transform: Transform,
 }
 
+/// A source of liquid (S7b): a mouth the liquid comes out of over time.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Emitter {
+    /// The centre of the mouth, mm.
+    pub origin: Vec3,
+    /// Where the liquid goes (any length; a zero vector is straight down).
+    pub direction: Vec3,
+    /// The flow, mm³/s (a litre a minute is 16,666.7).
+    pub flow: f32,
+    /// The speed the liquid leaves at, mm/s (at least [`MIN_EXIT_SPEED`]).
+    pub speed: f32,
+    /// The cone's full angle, radians: the rim of the jet leaves tilted out by half of it.
+    pub spread: f32,
+    /// When it opens and when it closes, seconds from the start of the run.
+    pub start: f32,
+    /// See `start`.
+    pub stop: f32,
+    /// The particle spacing, mm.
+    pub spacing: f32,
+    /// What the liquid is like.
+    pub params: LiquidParams,
+}
+
+impl Emitter {
+    /// The exit speed in use, mm/s.
+    pub fn exit_speed(&self) -> f32 {
+        self.speed.max(MIN_EXIT_SPEED)
+    }
+
+    /// The radius of the jet at the mouth, mm: the flow over the speed is its cross-section.
+    pub fn jet_radius(&self) -> f32 {
+        (self.flow.max(0.0) / (std::f32::consts::PI * self.exit_speed())).sqrt()
+    }
+
+    /// Particles per layer: the jet's cross-section in squares of the spacing, at least one.
+    pub fn per_layer(&self) -> u32 {
+        let area = self.flow.max(0.0) / self.exit_speed();
+        ((area / (self.spacing * self.spacing) + 0.5) as u32).max(1)
+    }
+
+    /// Seconds between layers: what makes the particles' volume (a cube of the spacing each) the
+    /// flow's, whatever the rounding of [`Emitter::per_layer`].
+    pub fn period(&self) -> f32 {
+        let s = self.spacing;
+        self.per_layer() as f32 * s * s * s / self.flow.max(1.0e-6)
+    }
+
+    /// Layers born by `t` seconds into the run (the first at `start`, none from `stop` on).
+    pub fn layers_by(&self, t: f32) -> u32 {
+        if !above(self.flow, 0.0) || !above(self.stop, self.start) {
+            return 0;
+        }
+        let open = t.min(self.stop) - self.start.max(0.0);
+        if !above(open, 0.0) {
+            return 0;
+        }
+        // The layer at k × period exists once t is past it; the last one before `stop`.
+        let k = (open / self.period()).ceil();
+        k.clamp(0.0, 4.0e9) as u32
+    }
+
+    /// The fastest a liquid of this `spacing` moves in the simulator, mm/s (with every substep
+    /// a source's liquid may take).
+    pub fn speed_limit(spacing: f32) -> f32 {
+        MAX_SPEED * SMOOTHING * spacing * MAX_SUBSTEPS as f32 / crate::world::STEP
+    }
+
+    /// The unit direction (straight down for a zero or broken vector).
+    fn dir(&self) -> Vec3 {
+        let l = self.direction.length();
+        if self.direction.is_finite() && above(l, 1.0e-9) {
+            self.direction * (1.0 / l)
+        } else {
+            Vec3::new(0.0, 0.0, -1.0)
+        }
+    }
+}
+
 /// `LIQ1`, the scene the page hands the liquid simulator. Little-endian, 4-byte words:
 ///
 /// ```text
@@ -169,7 +267,13 @@ pub struct StaticPiece {
 /// u32 floor (0 none, 1 yes), f32 z
 /// u32 liquids; per liquid: u32 mesh, f32 rows[12], f32 spacing (mm), f32 density (kg/m³),
 ///             f32 viscosity, f32 cohesion, f32 surface_tension, f32 adhesion
+/// version 2 only (S7b), after the liquids:
+/// u32 emitters; per emitter: f32 origin[3], f32 direction[3], f32 flow (mm³/s), f32 speed (mm/s),
+///             f32 spread (rad), f32 start (s), f32 stop (s), f32 spacing (mm), f32 density,
+///             f32 viscosity, f32 cohesion, f32 surface_tension, f32 adhesion
 /// ```
+///
+/// A scene without emitters is written as version 1, byte for byte what it was before them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiquidSpec {
     /// The meshes.
@@ -180,6 +284,8 @@ pub struct LiquidSpec {
     pub floor: Option<f32>,
     /// The liquids.
     pub liquids: Vec<LiquidSource>,
+    /// The sources (S7b), each a liquid of its own after the filled ones.
+    pub emitters: Vec<Emitter>,
 }
 
 struct Reader<'a> {
@@ -244,9 +350,9 @@ impl LiquidSpec {
             return Err("LIQ1: not a liquid scene".into());
         }
         let version = r.u32()?;
-        if version != VERSION {
+        if version != VERSION && version != VERSION_SOURCES {
             return Err(format!(
-                "LIQ1: version {version}, this simulator reads {VERSION}"
+                "LIQ1: version {version}, this simulator reads {VERSION} and {VERSION_SOURCES}"
             ));
         }
         let mut spec = LiquidSpec::default();
@@ -305,6 +411,40 @@ impl LiquidSpec {
                 params,
             });
         }
+        if version == VERSION_SOURCES {
+            let emitters = r.count(68)?;
+            for _ in 0..emitters {
+                let origin = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+                let direction = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+                let (flow, speed, spread) = (r.f32()?, r.f32()?, r.f32()?);
+                let (start, stop) = (r.f32()?, r.f32()?);
+                let spacing = r.f32()?;
+                if !above(spacing, 0.0) {
+                    return Err(format!("LIQ1: a spacing of {spacing} mm"));
+                }
+                if flow < 0.0 || speed < 0.0 || spread < 0.0 || start < 0.0 || stop < start {
+                    return Err("LIQ1: a source with a negative flow, speed, cone or time".into());
+                }
+                let params = LiquidParams {
+                    density: r.f32()?,
+                    viscosity: r.f32()?,
+                    cohesion: r.f32()?,
+                    surface_tension: r.f32()?,
+                    adhesion: r.f32()?,
+                };
+                spec.emitters.push(Emitter {
+                    origin,
+                    direction,
+                    flow,
+                    speed,
+                    spread,
+                    start,
+                    stop,
+                    spacing,
+                    params,
+                });
+            }
+        }
         if r.at != bytes.len() {
             return Err(format!("LIQ1: {} bytes after the end", bytes.len() - r.at));
         }
@@ -324,7 +464,14 @@ impl LiquidSpec {
             }
         };
         out.extend_from_slice(MAGIC);
-        u(&mut out, VERSION);
+        u(
+            &mut out,
+            if self.emitters.is_empty() {
+                VERSION
+            } else {
+                VERSION_SOURCES
+            },
+        );
         u(&mut out, self.meshes.len() as u32);
         for m in &self.meshes {
             u(&mut out, m.positions.len() as u32);
@@ -359,6 +506,33 @@ impl LiquidSpec {
                 p.adhesion,
             ] {
                 f(&mut out, v);
+            }
+        }
+        if !self.emitters.is_empty() {
+            u(&mut out, self.emitters.len() as u32);
+            for e in &self.emitters {
+                let p = &e.params;
+                for v in [
+                    e.origin.x,
+                    e.origin.y,
+                    e.origin.z,
+                    e.direction.x,
+                    e.direction.y,
+                    e.direction.z,
+                    e.flow,
+                    e.speed,
+                    e.spread,
+                    e.start,
+                    e.stop,
+                    e.spacing,
+                    p.density,
+                    p.viscosity,
+                    p.cohesion,
+                    p.surface_tension,
+                    p.adhesion,
+                ] {
+                    f(&mut out, v);
+                }
             }
         }
         out
@@ -699,6 +873,80 @@ struct Fluid {
     list: Vec<u32>,
     /// The walls near each particle at the end of the last substep (`CONTACT_FLOATS` each).
     contacts: Vec<f32>,
+    /// The source this liquid comes out of (S7b), if it is one.
+    source: Option<Source>,
+}
+
+/// A source at work: its emitter, its frame and how far it has got.
+#[derive(Clone, Debug)]
+struct Source {
+    emitter: Emitter,
+    dir: Vec3,
+    /// Two unit vectors across the jet.
+    across: [Vec3; 2],
+    per_layer: u32,
+    period: f32,
+    /// Layers born so far.
+    layers: u32,
+    /// Seconds simulated.
+    time: f32,
+}
+
+impl Source {
+    fn new(emitter: Emitter) -> Source {
+        let dir = emitter.dir();
+        // Across the jet: from the world axis the direction is least along.
+        let a = dir.abs();
+        let axis = if a.x <= a.y && a.x <= a.z {
+            Vec3::new(1.0, 0.0, 0.0)
+        } else if a.y <= a.z {
+            Vec3::new(0.0, 1.0, 0.0)
+        } else {
+            Vec3::new(0.0, 0.0, 1.0)
+        };
+        let u = dir.cross(axis).normalize();
+        let w = dir.cross(u);
+        Source {
+            emitter,
+            dir,
+            across: [u, w],
+            per_layer: emitter.per_layer(),
+            period: emitter.period(),
+            layers: 0,
+            time: 0.0,
+        }
+    }
+
+    /// The particles of layer `layer`, `age` seconds after it left the mouth: where each is and
+    /// how it moves. A sunflower of `per_layer` points over the jet's cross-section, turned by
+    /// the golden angle from the layer before; the rim tilted out by half the cone.
+    fn layer(&self, layer: u32, age: f32, out: &mut Vec<(Vec3, Vec3)>) {
+        let e = &self.emitter;
+        let n = self.per_layer;
+        let speed = e.exit_speed();
+        // The disc that holds n squares of the spacing.
+        let radius = e.spacing * (n as f32 / std::f32::consts::PI).sqrt();
+        let (sin_half, cos_half) = rt_core::fmath::sin_cos(0.5 * e.spread.min(3.0));
+        let tilt = if above(cos_half, 1.0e-3) {
+            sin_half / cos_half
+        } else {
+            0.0
+        };
+        // The turn of a layer, kept small: the sine and cosine of a few turns, not of thousands.
+        let turn = (layer % 1024) as f32 * GOLDEN_ANGLE;
+        for k in 0..n {
+            let (r, across) = if n == 1 {
+                (0.0, Vec3::ZERO)
+            } else {
+                let r = ((k as f32 + 0.5) / n as f32).sqrt();
+                let (s, c) = rt_core::fmath::sin_cos(k as f32 * GOLDEN_ANGLE + turn);
+                (r, self.across[0] * c + self.across[1] * s)
+            };
+            let v = (self.dir + across * (r * tilt)).normalize() * speed;
+            let p = e.origin + across * (r * radius) + v * age;
+            out.push((p, v));
+        }
+    }
 }
 
 impl Fluid {
@@ -736,7 +984,61 @@ impl Fluid {
             start: vec![0; n + 1],
             list: Vec::new(),
             contacts: Vec::new(),
+            source: None,
         }
+    }
+
+    /// The substeps this step takes: a filled liquid its two; a source's liquid as many as its
+    /// fastest particle (or the jet, while it runs) needs, up to [`MAX_SUBSTEPS`].
+    fn substeps(&self) -> u32 {
+        let Some(source) = &self.source else {
+            return SUBSTEPS;
+        };
+        let mut fastest2 = 0.0f32;
+        for v in &self.v {
+            fastest2 = fastest2.max(v.length_squared());
+        }
+        let mut fastest = fastest2.sqrt();
+        if source.time < source.emitter.stop {
+            fastest = fastest.max(source.emitter.exit_speed());
+        }
+        let need = fastest + GRAVITY * crate::world::STEP;
+        // What two substeps let a particle do.
+        let two = MAX_SPEED * self.h * SUBSTEPS as f32 / crate::world::STEP;
+        let n = (SUBSTEPS as f32 * need / two).ceil();
+        (n as u32).clamp(SUBSTEPS, MAX_SUBSTEPS)
+    }
+
+    /// The layers of the source due by the end of a substep of `dt`, born where they are by
+    /// then; at most `room` particles. True when any were born (the neighbours are then stale).
+    fn emit(&mut self, walls: &Walls, dt: f32, room: usize) -> bool {
+        let Some(source) = self.source.as_mut() else {
+            return false;
+        };
+        source.time += dt;
+        let due = source.emitter.layers_by(source.time);
+        let gap = MIN_GAP * self.spacing;
+        let mut born = Vec::new();
+        let mut any = false;
+        while source.layers < due {
+            if self.x.len() + source.per_layer as usize > room {
+                // Full: the layers that did not fit are not owed later.
+                source.layers = due;
+                break;
+            }
+            let left = source.emitter.start.max(0.0) + source.layers as f32 * source.period;
+            born.clear();
+            source.layer(source.layers, (source.time - left).max(0.0), &mut born);
+            for &(p, v) in &born {
+                let mut q = p;
+                walls.clamp(&mut q, gap);
+                self.x.push(q);
+                self.v.push(v);
+            }
+            source.layers += 1;
+            any = true;
+        }
+        any
     }
 
     /// The wall's share of a particle's density at distance `d`, and its derivative.
@@ -1085,6 +1387,12 @@ impl LiquidWorld {
             total += points.len();
             fluids.push(Fluid::new(points, spacing, l.params));
         }
+        // The sources: liquids of their own, empty until they run.
+        for e in &spec.emitters {
+            let mut f = Fluid::new(Vec::new(), e.spacing, e.params);
+            f.source = Some(Source::new(*e));
+            fluids.push(f);
+        }
         // The box: the liquid's, grown by its size (at least DOMAIN_MIN_SPACINGS spacings), down
         // to the floor.
         let mut lo = Vec3::splat(f32::MAX);
@@ -1099,14 +1407,56 @@ impl LiquidWorld {
             spacing = spacing.max(f.spacing);
             h = h.max(f.h);
         }
-        if total == 0 {
+        // Where a source's liquid goes: its jet's flight down to the floor (or as far below the
+        // mouth as the lowest container, or half a metre), and room for what it pours to lie.
+        let mut pool = 0.0f32;
+        let lowest = spec.floor.unwrap_or_else(|| {
+            let mut z = f32::MAX;
+            for st in &spec.statics {
+                let mesh = &spec.meshes[st.mesh as usize];
+                for p in &mesh.positions {
+                    let q = st.transform.apply(*p);
+                    if q.is_finite() {
+                        z = z.min(q.z);
+                    }
+                }
+            }
+            z
+        });
+        for e in &spec.emitters {
+            let ground = if lowest < e.origin.z {
+                lowest
+            } else {
+                e.origin.z - 500.0
+            };
+            let v = e.dir() * e.exit_speed();
+            // The flight in steps of 1/60 s, three seconds at most.
+            let mut p = e.origin;
+            let mut u = v;
+            let rim = Vec3::splat(e.jet_radius() + e.spacing);
+            for _ in 0..180 {
+                lo = lo.min(p - rim);
+                hi = hi.max(p + rim);
+                if p.z <= ground {
+                    break;
+                }
+                u.z -= GRAVITY / 60.0;
+                p += u * (1.0 / 60.0);
+            }
+            // The pour lying a few particles deep.
+            let volume = e.flow * (e.stop - e.start).max(0.0);
+            pool = pool.max((volume / (std::f32::consts::PI * 3.0 * e.spacing)).sqrt());
+        }
+        if total == 0 && spec.emitters.is_empty() {
             lo = Vec3::ZERO;
             hi = Vec3::ONE;
             spacing = 1.0;
             h = SMOOTHING;
         }
         let size = (hi - lo).max_component();
-        let margin = (DOMAIN_MARGIN * size).max(DOMAIN_MIN_SPACINGS * spacing);
+        let margin = (DOMAIN_MARGIN * size)
+            .max(DOMAIN_MIN_SPACINGS * spacing)
+            .max(pool);
         let mut dlo = lo - Vec3::splat(margin);
         let mut dhi = hi + Vec3::splat(margin);
         // Grown to hold the containers it touches (a tank wider than the liquid), within
@@ -1220,15 +1570,26 @@ impl LiquidWorld {
 
     /// Simulates `n` steps, the chunks of each pass run by `runner`.
     pub fn step_with(&mut self, n: u32, runner: &dyn Runner) {
-        let dt = crate::world::STEP / SUBSTEPS as f32;
         for _ in 0..n {
+            let mut total: usize = self.fluids.iter().map(|f| f.x.len()).sum();
             for f in &mut self.fluids {
                 if self.steps == 0 && f.list.is_empty() {
                     let x = f.x.clone();
                     f.neighbours(&x, self.walls.lo, self.walls.hi, runner, self.workers);
                 }
-                for _ in 0..SUBSTEPS {
+                let substeps = f.substeps();
+                let dt = crate::world::STEP / substeps as f32;
+                for _ in 0..substeps {
                     f.substep(&self.walls, dt, runner, self.workers);
+                    // A source's layers due by now are born after the substep, where they are
+                    // by its end: beyond the mouth, never behind it.
+                    let before = f.x.len();
+                    let room = MAX_PARTICLES - (total - before);
+                    if f.emit(&self.walls, dt, room) {
+                        total += f.x.len() - before;
+                        let x = f.x.clone();
+                        f.neighbours(&x, self.walls.lo, self.walls.hi, runner, self.workers);
+                    }
                 }
             }
             self.steps += 1;
@@ -1263,6 +1624,11 @@ impl LiquidWorld {
     /// The box around the liquid that keeps it, and the frames' quantisation box.
     pub fn domain(&self) -> (Vec3, Vec3) {
         (self.walls.lo, self.walls.hi)
+    }
+
+    /// The liquids that are sources (the last ones).
+    pub fn sources(&self) -> usize {
+        self.fluids.iter().filter(|f| f.source.is_some()).count()
     }
 
     /// Every particle of every liquid.

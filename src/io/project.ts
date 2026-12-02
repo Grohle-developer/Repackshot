@@ -135,7 +135,7 @@ import { withNormalFocus } from '../core/focus';
 import { migrateRender, syncOutputSize } from '../core/render';
 import { isAnchor, isTrack, type PhysicsProps } from '../core/physics';
 import { isGlassTrack } from '../core/wet';
-import { isLiquidTrack, type LiquidProps } from '../core/liquid';
+import { isLiquidTrack, sanitizeEmitter, type LiquidEmitter, type LiquidProps } from '../core/liquid';
 import { LIQUID_SPACING_LIMITS } from '../data/liquids';
 import { isPartsTrack } from '../core/wet-parts';
 import { isClothTrack, sanitizeClothProps } from '../core/cloth';
@@ -396,6 +396,8 @@ function checkState(raw: RawState): ProjectState {
         const props: LiquidProps = { preset: lq.preset };
         if (typeof lq.spacingMm === 'number' && Number.isFinite(lq.spacingMm) && lq.spacingMm > 0) props.spacingMm = Math.min(LIQUID_SPACING_LIMITS.max, Math.max(LIQUID_SPACING_LIMITS.min, lq.spacingMm));
         props.source = typeof lq.source === 'string' && isObject(nodes[lq.source]) && lq.source !== id ? lq.source : null;
+        // S7b: a source's fields, each within its range (a file from before has none: a filled liquid).
+        if (isObject(lq.emitter)) props.emitter = sanitizeEmitter(lq.emitter as Partial<LiquidEmitter>);
         fixed.liquid = props;
       }
       emptied[id] = fixed;
