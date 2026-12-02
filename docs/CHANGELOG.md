@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.1.32 — 2026-12-02
+
 ### Physics
 
 - **Cloth from the material.** A fabric, leather, rubber or paper material now has **Simulate physics** in its own section: switch it on and every part that wears the material becomes cloth, moving like that fabric (denim like denim, satin like silk). Next to it are how it moves: the fabric, its **weight**, its **stiffness** and how easily it **folds** (S9c).

@@ -22,9 +22,15 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 32 versions, 25 of the versions with new screenshots; the screenshots are spread over 72 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 72 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.32).
+
+### v0.1.32 · 2026-12-02
+
+Liquid sources (S7b) and cloth from the material (S9c).
 
 #### S7b · Liquid sources: flow, pressure and a tap that pours
 
@@ -1058,11 +1064,11 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-drape.png`](#c-cloth-drape) · v0.1.23 · S9
 - [`cloth-sheet.png`](#c-cloth-sheet) · v0.1.23 · S9
 - [`cloth-inspector.png`](#c-cloth-inspector) · v0.1.23 · S9
-- [`cloth-material.png`](#c-cloth-material) · Unreleased · S9c
+- [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
-- [`liquid-source.png`](#c-liquid-source) · Unreleased · S7b
+- [`liquid-source.png`](#c-liquid-source) · v0.1.32 · S7b
 - [`rain-bottle.png`](#c-rain-bottle) · v0.1.28 · S3g
 - [`cloth-cap.png`](#c-cloth-cap) · v0.1.28 · S9
 - [`cloth-cusick.png`](#c-cloth-cusick) · v0.1.28 · S9

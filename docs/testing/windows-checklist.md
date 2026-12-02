@@ -6,6 +6,14 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 245.
+
+## v0.1.32
+
+**The checklists of v0.1.2 to v0.1.31 still apply in full** (points 1 to 240). In addition:
+
+For project files that open with a double-click (P10), liquid sources (S7b) and cloth from the material (S9c).
+
 241. [ ] **A project opens with a double-click.** Install with the installer (or let the application update itself). In Explorer, a `.repack` shows the white sheet with the sphere and the type *Repackshot project*. With Repackshot closed, double-click one: it opens with that project. With Repackshot open on another project, double-click a second `.repack`: a new window opens with it and the first window keeps its own. A path with spaces and accents must open too.
 242. [ ] **Uninstalling takes the file type away.** Uninstall: `.repack` files go back to the blank icon and a double-click asks which program to use.
 243. [ ] **A liquid source.** Import or build a small part above a glass or a bowl (a *Box* primitive will do). Right-click it ▸ *Convert to liquid source* ▸ *Water*: the part stays, a liquid part named after it appears, selected, and its *Liquid* section has *Flow*, *Pressure*, *Direction*, *Cone* and *Runs for* with the line *Leaves at … m/s as a jet … mm across*. *Start* in the physics bar: water comes out under the part, falls into the glass and stays in it; the bar counts the particles as they pour. Move the part and *Start* again: the water comes from where it is now. Raise *Pressure*: the jet is thinner and faster. Record the time a three-second run takes.
