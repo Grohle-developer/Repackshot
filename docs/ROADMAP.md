@@ -9941,7 +9941,9 @@ assets downloadable on demand and never in the base package, a
 selection from Poly Haven (furniture models, CC0) and ambientCG
 (textures, CC0) with **licence and origin recorded per file** in an
 `assets.json`; **no third-party HDRI** (owner's decision,
-`STUDIO-TOOLS.md` §2: the environments are recipes of our own); nothing from Quaternius or 3D Warehouse;
+`STUDIO-TOOLS.md` §2: the environments are recipes of our own; *superseded on
+2026-12-02 for the preloaded library only*: eight CC0 panoramas ship in
+`public/hdris/`, see the same section); nothing from Quaternius or 3D Warehouse;
 attribution for Khronos if used. Interiors contact sheet in CI
 with `rt`.
 

@@ -705,6 +705,10 @@ kbd,
   aspect-ratio: 1;
   background: transparent;
 }
+/* The HDRI library's panoramas: the 2:1 preview the tool makes from the file itself. */
+.thumb.pano img {
+  aspect-ratio: 2 / 1;
+}
 .thumb.sphere .thumb-ph {
   border-radius: 50%;
   background: var(--bg-2);
