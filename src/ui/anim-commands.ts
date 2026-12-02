@@ -21,6 +21,7 @@ import {
 import { activeCamera } from '../core/camera';
 import { DEFAULT_CURVE } from '../core/curve';
 import { explodeParts, newExplode } from '../core/explode';
+import { defaultJoint, isJointMove } from '../core/joints';
 import { motionHint, type MotionHint } from '../core/motion-hint';
 import { partsUnder, selectedNodes, type NodeId } from '../core/scene';
 import type { ProjectState } from '../core/store';
@@ -125,6 +126,8 @@ export function animateTargetName(state: ProjectState): string | null {
 export function wizardAmount(state: ProjectState, target: ClipTarget | null, move: MotionClip['move']): number {
   if (move === 'INTENSITY') return Math.round((state.studio.lights.find((l) => target?.kind === 'LIGHT' && l.id === target.id)?.power ?? 50) * 2);
   if (move === 'ZOOM') return Math.round(activeCamera(state).focalMm * 1.5);
+  // WS2: a joint's amount is sized to the part, and signed so it opens or leaves away from the product.
+  if (isJointMove(move) && target?.kind === 'NODE') return defaultJoint(state, target.id, move)?.amount ?? defaultAmount(move);
   return defaultAmount(move);
 }
 
@@ -174,6 +177,11 @@ export function finishWizard(ctx: Ctx): string | null {
   if (w.move === 'MATERIAL_COLOR') clip.color = w.color ?? wizardColor(ctx.store.get(), w.target);
   if (w.easing === 'CUSTOM') clip.curve = [...DEFAULT_CURVE];
   if (w.move === 'EXPLODE') clip.explode = newExplode();
+  // WS2: a joint starts where the part most likely has it (the properties place it).
+  if (isJointMove(w.move) && w.target.kind === 'NODE') {
+    const d = defaultJoint(ctx.store.get(), w.target.id, w.move);
+    if (d) clip.joint = d.joint;
+  }
   const before = new Set(ctx.store.get().animation.clips.map((c) => c.id));
   ctx.store.dispatch({ type: 'anim/addClip', clip, label: L('undo.addClip') });
   const id = ctx.store.get().animation.clips.find((c) => !before.has(c.id))?.id ?? null;

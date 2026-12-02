@@ -23,6 +23,8 @@ import {
   type MotionClip,
 } from '../../core/animation';
 import { DEFAULT_CURVE } from '../../core/curve';
+import { isJointMove } from '../../core/joints';
+import * as animator from '../animator';
 import { curveEditor } from '../components/curve-editor';
 import {
   EXPLODE_AXES,
@@ -45,6 +47,7 @@ import { cameraName, dyn, lightName, materialName } from '../names';
 import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
 import { clipHeader, clipSentence, clipTargetName } from '../sentence';
 import { L, formatNumber, getLang, lbl, t } from '../strings';
+import { jointKnobs } from './anim-joint';
 import { clipIcon } from './anim-tree';
 import type { WizardState } from '../ui-state';
 
@@ -304,6 +307,8 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   // N1: a rotation of a part or a group about a pivot (another part, a point).
   if ((c0.move === 'SPIN' || c0.move === 'TUMBLE') && c0.target.kind === 'NODE') move.push(...pivotKnobs(ctx, scope, id));
   if (c0.move === 'FADE') move.push(h('p', { class: 'note', style: 'margin:0' }, t('anim.fadeNote')));
+  // WS2: a joint: where its line is on the part, and which way it goes.
+  if (isJointMove(c0.move) && c0.target.kind === 'NODE') move.push(...jointKnobs(ctx, scope, id));
   if (c0.target.kind === 'CAMERA' && store.get().animation.shots.length > 0) {
     const shots = store.get().animation.shots;
     move.push(field(t('anim.inShot'), select([{ value: '', label: t('anim.allShots') }, ...shots.map((_, i) => ({ value: String(i), label: t('anim.shot', { n: i + 1 }) }))], c0.shot === null ? '' : String(c0.shot), (v) => patch({ shot: v === '' ? null : Number(v) }), t('anim.inShot')).el));
@@ -318,6 +323,11 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   const repeat = numberField({ value: clipRepeat(c0), min: 1, max: 100, step: 1, digits: 0, unit: '×', ariaLabel: t('anim.repeat'), onChange: (v, g) => patch({ repeat: Math.max(1, Math.round(v)) }, g) });
   const reverse = toggle(c0.reverse === true, (v) => patch({ reverse: v }), t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'));
   reverse.el.setAttribute('data-tip', t('anim.reverseTip'));
+  // WS2: there and back in one bar (a lid opens and closes); not for a recorded simulation or an on-off change.
+  const canBounce = !physics && c0.move !== 'VISIBILITY';
+  const bounce = toggle(c0.bounce === true, (v) => patch({ bounce: v }), t('anim.bounce'));
+  bounce.el.setAttribute('data-tip', t('anim.bounceTip'));
+  bounce.el.setAttribute('data-field', 'anim.bounce');
 
   const curveHost = h('div', { class: 'anim-curve-host' });
   const curve: HTMLElement[] = [];
@@ -369,6 +379,7 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
       end.set(clipEnd(c));
       repeat.set(clipRepeat(c));
       reverse.set(c.reverse === true);
+      bounce.set(c.bounce === true);
       easing?.set(c.easing);
       smooth?.set(Math.round((c.smoothness ?? smoothnessOf(c.easing)) * 100));
       curveHost.replaceChildren(curvePreview(c));
@@ -382,12 +393,14 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   const body: HTMLElement[] = [header, sentence];
   if (move.length) body.push(section(ctx, 'anim-move', t('anim.secMove'), h('div', { class: 'stack' }, ...move)));
   if (c0.move === 'EXPLODE') body.push(section(ctx, 'anim-parts', t('ex.pinned'), exceptions(ctx, scope, id)));
-  body.push(section(ctx, 'anim-time', t('anim.secTime'), h('div', { class: 'stack' }, field(t('anim.start'), start.el), field(t('anim.duration'), dur.el), field(t('anim.end'), end.el), field(t('anim.repeat'), repeat.el), field(t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'), reverse.el))));
+  body.push(section(ctx, 'anim-time', t('anim.secTime'), h('div', { class: 'stack' }, field(t('anim.start'), start.el), field(t('anim.duration'), dur.el), field(t('anim.end'), end.el), field(t('anim.repeat'), repeat.el), field(t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'), reverse.el), canBounce ? field(t('anim.bounce'), bounce.el) : null)));
   if (!physics) body.push(section(ctx, 'anim-curve', t('anim.secCurve'), h('div', { class: 'stack' }, ...curve)));
   body.push(
     h(
       'div',
       { class: 'row anim-props-actions' },
+      // WS2: a joint's way back as its own bar, right after this one (close what was opened).
+      isJointMove(c0.move) ? h('button', { type: 'button', class: 'btn', 'data-action': 'joint.return', 'data-tip': t('joint.returnTip'), onclick: () => animator.addReturn(ctx, id) }, icon('undo', 14), t('joint.return')) : null,
       h('button', { type: 'button', class: 'btn', onclick: () => anim.duplicateClips(ctx, [id]) }, icon('duplicate', 14), t('common.duplicate')),
       h('button', { type: 'button', class: 'btn', onclick: () => anim.deleteClips(ctx, [id]) }, icon('trash', 14), t('common.delete')),
     ),

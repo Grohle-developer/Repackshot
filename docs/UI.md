@@ -1519,7 +1519,9 @@ each one has the window to itself.
 - **Animation**: the scene and the viewport stay, and the **timeline**
   below fills a dock under them, 340 px tall and as tall as its top edge is
   dragged (200 to 720 px, never more than 62 % of the window; `↑` `↓` with
-  the focus on the edge).
+  the focus on the edge). The right panel is the **product animator**
+  (WS2, below) instead of the inspector: here the selection is what gets
+  animated, not what is edited.
 - **Physics**: the scene and the viewport stay, with the **physics bar**
   in the dock, only as tall as it needs.
 - **Queue**: the jobs and the results history take the whole window under
@@ -1541,10 +1543,71 @@ for the results) and puts back the workspace the person was in.
 In the paragraphs below, written when these were drawers, *drawer* reads
 as the workspace's dock.
 
+**Animation workspace, the product animator** (WS2; the right panel). Made
+so that a product animation takes a click and reads like one made by hand.
+
+- **Quick moves**, on top, in three groups of small cards (icon and word).
+  One click makes a finished animation **at the playhead**, selected, in one
+  undo step (*Undo: Add move*), and the viewport draws it:
+  - *the selected part* (the group is named after it: *Cap*; with several
+    parts, *3 parts*, one bar each): **Open** (about a hinge), **Slide**,
+    **Unscrew**, **Spin**, **Fade out**, **Fade in**. With nothing selected
+    they are disabled and say *Select a part or a group in the scene first*,
+    and one line above the groups says what they need;
+  - *The product*: **Turntable** (one turn at a constant speed, it loops),
+    **Explode**, **Assemble** (an exploded view played backwards);
+  - *The camera*: **Orbit**, **Push in**, **Rise**, **Pan**.
+  **More kinds…** is the three-step wizard with every kind (below).
+- **The joints** (`HINGE`, `SLIDE`, `SCREW`; `SPEC.md` §3.7). *Open* puts the
+  hinge where the part most likely has it (a flat lid: the long edge at its
+  back, under it; a door standing thin: a vertical edge at its side) and
+  opens **away from the rest of the product**; *Slide* leaves by the part's
+  own length, away from the product (up when it is centred); *Unscrew* turns
+  twice while it lifts a little more than its height. Then, in the
+  properties under the moves (section *Movement*):
+  - **Angle** (a hinge, a screw's turn, in degrees) or **Distance** (a slide,
+    in the interface's length units);
+  - **Axis**: *X* · *Y* · *Z*, the world's (X right, Y depth, Z up);
+  - **Hinge on** (a hinge) or **Line through** (a screw): a grid of **nine
+    places**, the part's box seen along the axis: its four edges, the middles
+    of its faces and its centre, with *→ Y · ↑ Z* beside it saying which way
+    the grid runs. A click moves the line, the viewport draws it across the
+    part with the swing the part will make, and a hinge keeps opening away
+    from the product (the sign of its angle follows). One undo step, *Undo:
+    Place the joint*. A slide has no place: only a direction;
+  - **Direction**: *Open the other way* (a hinge) / *The other way*;
+  - **Travel** (a screw): how far it moves along the axis while it turns.
+  The line is the part's own: move, turn or scale the part, or animate what
+  carries it, and the hinge is still on its edge.
+- Under *Time*, next to *Reverse*: **There and back**, which plays to the end
+  over the first half and returns over the second (a lid opens and closes in
+  one bar; the row says *· there and back*). A joint's actions add **Add the
+  way back**: a second bar right after it that takes the part back.
+- The rest of the panel is the selected animation's properties, as below.
+
+![the product animator: the Cap opened about its hinge, the quick moves and the hinge's place on the part](ui/animator.png)
+
+**Animation workspace, the project's results** (WS2; the right zone of the
+dock). What is rendered from this project lands here: **Render animation…**
+on top (the render window in *Animation* mode), then the list, newest first:
+each result with its picture, its name and what it is (*0.5 s · 12 frames ·
+160 × 90* for a video, its size for an image), *Save again* and *Delete*. A
+click on a **video plays it** in the box's monitor, in a loop (another click
+closes it); on an image, it opens in the results viewer (§2.8). A finished
+video is kept as the result it is, so it plays here (and is what the Video
+workspace will cut); until it finishes, and for a video of before WS2, the
+result is its first frame. The results of other projects are in the Queue's
+history, with these. With nothing rendered: *Nothing rendered from this
+project yet…*.
+
+![the project's results: the rendered video playing in the box](ui/project-results.png)
+
 **Animation workspace, the timeline** (N6): a timeline of **three zones**, like the
 animation space of KeyShot and the strips of Blender or After Effects
 (copying nothing), so that it is clear **what** is animated (left),
-**when** (centre) and **how** (right). It fills the dock (§2.5 above);
+**when** (centre) and **how** (right; since WS2 the *how* is in the product
+animator, the workspace's right panel, and the dock's right zone is the
+project's results). It fills the dock (§2.5 above);
 the U1 version with shots and cards is superseded.
 
 - **Header** (transport): *Play / Pause* (`Space`), *Back to
@@ -1556,8 +1619,8 @@ the U1 version with shots and cards is superseded.
   horizontally under the tree, which does not move); on the right **+ Animate…**
   (primary button, contextual: *Animate Cap…* with a part selected in
   the scene, *Animate…* with nothing), **Presets ▾** (`SEQUENCE_PRESETS`, which
-  replace the animation in one go; undo brings it back),
-  *Render animation…* (the render window in *Animation* mode).
+  replace the animation in one go; undo brings it back). *Render
+  animation…* is in the project's results (WS2).
 - **Left, the tree of what is animated** (*what*). One row per target,
   in this order: the **camera track** (always, even without shots),
   the model, its groups and parts in the order of the scene tree, the

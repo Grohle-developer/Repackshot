@@ -144,7 +144,7 @@ import { isPrimitiveKind } from '../data/primitives';
 import { isWettabilityFamily } from '../data/wettability';
 import { cleanSelection, meshIdsInUse, type SceneNode } from '../core/scene';
 import { emptyBox } from '../core/math';
-import { createInitialState, type EnvironmentState, type ImageState, type ProjectState } from '../core/store';
+import { createInitialState, isProjectId, type EnvironmentState, type ImageState, type ProjectState } from '../core/store';
 import { baseMeshId } from '../core/transform';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { glbToMesh, meshToGlb, packUint32, unpackUint32 } from './glb';
@@ -516,6 +516,12 @@ function checkState(raw: RawState): ProjectState {
   return withInteriorCamera(s);
 }
 
+/** The meta of a loaded project: saved (not dirty), and its identity only when it is one (WS2). */
+function cleanMeta(meta: ProjectState['meta']): ProjectState['meta'] {
+  const { id, ...rest } = meta;
+  return { ...rest, dirty: false, ...(isProjectId(id) ? { id } : {}) };
+}
+
 /**
  * A blank block (`want`) completed with what `have` says, the kinds checked: what `checkState` does with each block of
  * the state. Throws a `ProjectError` when a field has the wrong kind of value.
@@ -667,7 +673,7 @@ function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; im
   // A file is the saved state, and nothing plays or renders after a load.
   const loaded: ProjectState = {
     ...checked,
-    meta: { ...checked.meta, dirty: false },
+    meta: cleanMeta(checked.meta),
     animation: { ...checked.animation, playing: false },
   };
   return { state: loaded, meshes: body.meshes, images: body.images };

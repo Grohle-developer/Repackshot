@@ -17,8 +17,9 @@ import type {
 // interpolation to surprise anyone.
 
 /**
- * The 22 move kinds (PHYSICS, phase S2, is made by Record as animation; SECTION is phase Q1's; FADE, PAN,
- * MATERIAL_COLOR, SUN_ARC and the reserved PATH are N1's). `amountLabel` says what the clip's single amount means.
+ * The 25 move kinds (PHYSICS, phase S2, is made by Record as animation; SECTION is phase Q1's; FADE, PAN,
+ * MATERIAL_COLOR, SUN_ARC and the reserved PATH are N1's; HINGE, SLIDE and SCREW, the joints of the product animator,
+ * are WS2's). `amountLabel` says what the clip's single amount means.
  */
 export const MOVE_KINDS: readonly MoveItem[] = [
   {
@@ -189,6 +190,33 @@ export const MOVE_KINDS: readonly MoveItem[] = [
       en: 'The camera follows a curve through points. Reserved: it comes in a later phase',
     },
   },
+  {
+    key: 'HINGE',
+    label: { es: 'Bisagra', en: 'Hinge' },
+    description: {
+      es: 'Abre o cierra girando sobre una arista: una tapa, una puerta, una pantalla',
+      en: 'Opens or closes turning about an edge: a lid, a door, a screen',
+    },
+    amountLabel: { es: 'Ángulo', en: 'Angle' },
+  },
+  {
+    key: 'SLIDE',
+    label: { es: 'Deslizar', en: 'Slide' },
+    description: {
+      es: 'Se desliza a lo largo de un eje: un cajón, una bandeja, una funda',
+      en: 'Slides along an axis: a drawer, a tray, a sleeve',
+    },
+    amountLabel: { es: 'Distancia', en: 'Distance' },
+  },
+  {
+    key: 'SCREW',
+    label: { es: 'Desenroscar', en: 'Unscrew' },
+    description: {
+      es: 'Gira sobre su eje mientras avanza por él: un tapón, una tuerca',
+      en: 'Turns about its axis while it travels along it: a cap, a nut',
+    },
+    amountLabel: { es: 'Giro', en: 'Turn' },
+  },
 ];
 
 /** Fallback meaning of a clip's amount for moves without an `amountLabel`. */
@@ -344,6 +372,8 @@ export const VECTOR_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['TRACK', '
 export const COLOR_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['TINT', 'MATERIAL_COLOR']);
 /** N1: moves that act on a material (every part that wears it). */
 export const MATERIAL_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['MATERIAL_COLOR']);
+/** WS2: the joints of the product animator: moves of one part or group about or along the line of its `joint`. */
+export const JOINT_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['HINGE', 'SLIDE', 'SCREW']);
 /** N1: kinds the catalogue names but nothing makes or plays yet (the wizard does not offer them). */
 export const RESERVED_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['PATH']);
 
@@ -352,7 +382,7 @@ export const RESERVED_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['PATH'])
  * may sit in two groups (a fade is a part's and a material's); the wizard shows the groups of the target's kinds.
  */
 export const MOVE_GROUPS: readonly { key: 'PARTS' | 'CAMERA' | 'LIGHT' | 'MATERIAL'; label: Label; moves: readonly MoveKind[] }[] = [
-  { key: 'PARTS', label: { es: 'Piezas', en: 'Parts' }, moves: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'FADE', 'EXPLODE', 'VISIBILITY', 'PHYSICS'] },
+  { key: 'PARTS', label: { es: 'Piezas', en: 'Parts' }, moves: ['HINGE', 'SLIDE', 'SCREW', 'SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'FADE', 'EXPLODE', 'VISIBILITY', 'PHYSICS'] },
   { key: 'CAMERA', label: { es: 'Cámara', en: 'Camera' }, moves: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'PAN', 'ZOOM', 'FOCUS', 'PATH'] },
   { key: 'LIGHT', label: { es: 'Luz y entorno', en: 'Light and environment' }, moves: ['INTENSITY', 'TINT', 'HDRI', 'SUN_ARC', 'SECTION'] },
   { key: 'MATERIAL', label: { es: 'Materiales', en: 'Materials' }, moves: ['MATERIAL_COLOR', 'FADE'] },

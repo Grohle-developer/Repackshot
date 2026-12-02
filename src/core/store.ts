@@ -99,7 +99,12 @@ export interface ImageState {
 }
 
 export interface ProjectState {
-  meta: { name: string; version: string; dirty: boolean; lang: Lang; theme: ThemeSetting };
+  /**
+   * `id` (WS2): what the project's results are filed under (the Animation workspace's results box, the Video
+   * workspace's footage). Given the first time something is rendered from the project (`meta/id`) and saved with it;
+   * absent until then, and in every project of before.
+   */
+  meta: { name: string; version: string; dirty: boolean; lang: Lang; theme: ThemeSetting; id?: string };
   scene: {
     nodes: Record<NodeId, SceneNode>;
     roots: NodeId[];
@@ -143,6 +148,8 @@ export type MetaAction =
   | ({ type: 'meta/rename'; name: string } & ActionBase)
   | ({ type: 'meta/lang'; lang: Lang } & ActionBase)
   | ({ type: 'meta/theme'; theme: ThemeSetting } & ActionBase)
+  /** WS2: the project's identity for its results; it is not an edit (no undo step, the project stays as saved as it was). */
+  | ({ type: 'meta/id'; id: string } & ActionBase)
   /**
    * The project was written to a file. `revision` is the store's revision when the file's content was taken
    * (default: now): changes made while the file was being written leave the project dirty.
@@ -194,6 +201,7 @@ export const VOLATILE_ACTIONS: ReadonlySet<ActionType> = new Set<ActionType>([
   'scene/selectFaces',
   'meta/lang',
   'meta/theme',
+  'meta/id',
   'meta/saved',
   'anim/playhead',
   'anim/play',
@@ -262,6 +270,11 @@ export function createInitialState(opts: { lang?: Lang; theme?: ThemeSetting } =
   return { ...built, doctor: { results: runDoctor(built), stamp: 0 } };
 }
 
+/** What a project's identity may be: a short word of letters, digits, dashes and underscores. */
+export function isProjectId(id: unknown): id is string {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(id);
+}
+
 function reduceMeta(state: ProjectState, action: MetaAction): ProjectState {
   const m = state.meta;
   switch (action.type) {
@@ -271,6 +284,8 @@ function reduceMeta(state: ProjectState, action: MetaAction): ProjectState {
       return m.lang === action.lang ? state : { ...state, meta: { ...m, lang: action.lang } };
     case 'meta/theme':
       return m.theme === action.theme ? state : { ...state, meta: { ...m, theme: action.theme } };
+    case 'meta/id':
+      return m.id === action.id || !isProjectId(action.id) ? state : { ...state, meta: { ...m, id: action.id } };
     case 'meta/saved':
       return m.dirty ? { ...state, meta: { ...m, dirty: false } } : state;
     default:
@@ -420,10 +435,11 @@ export const HISTORY_LIMIT = 200;
 
 /** Keeps the interface-only parts of `current` when jumping to a snapshot; `dirty` is the jump's own. */
 function carryVolatile(snapshot: ProjectState, current: ProjectState, dirty: boolean): ProjectState {
+  // The project's identity (WS2) is not an edit either: a snapshot of before it was given takes it along.
   const meta =
-    snapshot.meta.lang === current.meta.lang && snapshot.meta.theme === current.meta.theme && snapshot.meta.dirty === dirty
+    snapshot.meta.lang === current.meta.lang && snapshot.meta.theme === current.meta.theme && snapshot.meta.dirty === dirty && snapshot.meta.id === current.meta.id
       ? snapshot.meta
-      : { ...snapshot.meta, lang: current.meta.lang, theme: current.meta.theme, dirty };
+      : { ...snapshot.meta, lang: current.meta.lang, theme: current.meta.theme, dirty, ...(current.meta.id ? { id: current.meta.id } : {}) };
   const anim =
     snapshot.animation.playhead === current.animation.playhead && snapshot.animation.playing === current.animation.playing
       ? snapshot.animation

@@ -277,7 +277,7 @@ try {
 
   // (d) Render the animation as a WebM VP9: 48 frames (2 s at 24 fps) of the engine (--no-render skips it).
   if (args.includes('--no-render')) throw new Error('SKIP');
-  await page.locator('.anim-head button', { hasText: 'Render animation…' }).click();
+  await page.locator('.results-box button', { hasText: 'Render animation…' }).click();
   await page.waitForSelector('.rw');
   await page.waitForFunction(() => {
     const b = [...document.querySelectorAll('.rw .seg button')].find((x) => x.textContent === 'Video');

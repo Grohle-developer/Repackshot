@@ -110,6 +110,13 @@ function verb(clip: MotionClip, lang: Lang): string {
     }
     case 'TINT':
       return tIn(lang, 'say.TINT');
+    // WS2: the joints.
+    case 'HINGE':
+      return tIn(lang, 'say.HINGE', { amount: amount(clip.amount) });
+    case 'SLIDE':
+      return tIn(lang, 'say.SLIDE', { amount: tIn(lang, 'say.amount.MM', { n: amount(clip.amount) }) });
+    case 'SCREW':
+      return tIn(lang, 'say.SCREW', { amount: amount(clip.amount) });
     case 'SECTION':
       // Q1: along the normal, towards what is cut away (uncovers) or back into what is kept (cuts deeper).
       return tIn(lang, clip.amount < 0 ? 'say.SECTION.neg' : 'say.SECTION', { amount: tIn(lang, 'say.amount.SIZE', { n: amount(clip.amount) }) });
@@ -150,6 +157,8 @@ export function clipSentence(state: ProjectState, clip: MotionClip, lang: Lang):
   const n = clipRepeat(clip);
   if (n > 1) s += ` ${tIn(lang, 'say.repeat', { n })}`;
   if (clip.reverse) s += `, ${tIn(lang, 'say.reversed')}`;
+  // WS2: there and back in one bar.
+  if (clip.bounce) s += `, ${tIn(lang, 'say.bounce')}`;
   if (clip.target.kind === 'CAMERA' && clip.shot !== null) s += ` (${tIn(lang, 'say.inShot', { n: clip.shot + 1 })})`;
   return s;
 }
@@ -161,6 +170,7 @@ export function clipShort(clip: MotionClip, lang: Lang): string {
   // A recorded simulation (S2) has no curve.
   if (clip.move !== 'PHYSICS') parts.push(easingText(clip, lang));
   if (clip.reverse) parts.push(tIn(lang, 'say.reversed'));
+  if (clip.bounce) parts.push(tIn(lang, 'say.bounce'));
   return parts.join(' · ');
 }
 

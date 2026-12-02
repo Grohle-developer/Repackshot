@@ -46,6 +46,8 @@ export async function recordPluginResult(ctx: Ctx, a: PluginApply, now: () => nu
   const meta: ResultMeta = {
     id: resultId(at),
     jobId: a.source.jobId,
+    // WS2: filed under the project of the result it was made from.
+    ...(a.source.project ? { project: a.source.project } : {}),
     name,
     createdAt: at,
     width: a.run.width,

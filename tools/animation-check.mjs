@@ -128,7 +128,7 @@ try {
     tree: document.querySelectorAll('.anim-rows .atr').length,
     ruler: document.querySelectorAll('.anim-rows .tl-ruler').length,
     lanes: document.querySelectorAll('.anim-rows .tl-lane').length,
-    props: document.querySelectorAll('.anim .anim-props').length,
+    props: document.querySelectorAll('.animator .anim-props').length,
     camera: document.querySelector('.atr[data-target="CAMERA"]')?.textContent ?? '',
   }));
   check('three_zones', zones.tree >= 1 && zones.ruler === 1 && zones.lanes >= 1 && zones.props === 1 && zones.camera.includes('Camera'), zones);

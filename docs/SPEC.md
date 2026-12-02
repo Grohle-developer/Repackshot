@@ -1746,6 +1746,9 @@ and the missing ones are added), grouped as the wizard groups them:
 | Parts | **Turntable** (`SPIN` on the model) | The whole model turns about its vertical axis |
 | | **Rotation** (`SPIN`, `TUMBLE` and free axis) | A part or group turns about an axis around a **pivot** (N1, `MotionClip.pivot`): its own origin (without a pivot, as before), the **centre of another part** or group (a lid on its hinge) or **a point** in mm. The axis is the target's own: Z in the spin (`SPIN`), X in the tumble (`TUMBLE`); the free axis (any direction) belongs to a later phase. With a pivot, the target describes an arc at constant distance from it |
 | | **Translation** (`MOVE`, `TRACK`) | Moves a distance along an axis, local or global |
+| | **Hinge** (`HINGE`, WS2) | A part or group turns about a **line of its own** (`MotionClip.joint`: a point and a direction in the node's space), by the angle: a lid, a door, a screen |
+| | **Slide** (`SLIDE`, WS2) | Moves along its joint's line, in millimetres: a drawer, a tray |
+| | **Unscrew** (`SCREW`, WS2) | Turns about its joint's line by the angle while it travels `joint.travel` millimetres along it: a cap, a nut |
 | | **Scale** (`SCALE`) | Changes size by a factor |
 | | **Fade** (`FADE`, N1) | Opacity drops to the **final opacity** (the amount, 0–100 %; 0 % by default, it disappears); **inverted**, it appears from it. The fades of a node and of its groups are multiplied; in the engine, a part that fades is a stochastic cutout of that coverage (with its shadow), an emitter lowers its emission, and at 0 % the part is not there |
 | | **Explode** (`EXPLODE`) | The parts of the model or of a group separate: linear, radial, spherical or by levels, with exceptions (see below) |
@@ -1963,6 +1966,35 @@ sequence** (PNG or JPEG with numbering, always available), with the
 sample or time budget **per frame** and the estimate of the
 total; the job enters the queue like any other and a video is **one
 file**. A video has an even size (4:2:0).
+
+**Joints** (WS2, `core/joints.ts`). `HINGE`, `SLIDE` and `SCREW` act on one
+node (a part, a group or a model as a node; never the whole product or a
+light) through `MotionClip.joint`: `point` and `axis`, in the node's **own
+space**. The world line is the node's world matrix applied to them *as the
+node stands before the clip*, so the joint follows the part when it is moved,
+turned or scaled, and whatever a parent or an earlier clip does to it; the
+move is made in the world and brought back to the node's parent. `anchor`
+(`axis` X, Y or Z of the world; `u`, `v` −1, 0 or 1 across the two axes after
+it) records how the interface placed the line on the part's box, for its
+control; a line without it was typed by hand. A new joint is guessed from the
+part's box and the rest of the product (`defaultJoint`): where the hinge is,
+and the sign that takes the part's centre away from the product
+(`openingSign`). A clip of a joint kind without a valid joint moves nothing.
+
+**There and back** (WS2, `MotionClip.bounce`): the clip's phase goes up over
+the first half of each repeat and down over the second (`clipPhase`), for
+every kind with a curve; it ends where it started. A clip with it is not
+split.
+
+**The project's results** (WS2). A project has an identity, `meta.id`, given
+the first time something is rendered from it (`meta/id`: not an edit, no undo
+step, the project is as saved as it was) and saved with it. Every result is
+filed under it (`ResultMeta.project`). A video job records its first frame
+while it renders and, once the video is encoded, replaces it under the same id
+with **the video as the result's file** and the first frame as its picture
+(`video.kept`, with its `fps` and `frames`): the browser's store and the
+desktop launcher's (`mp4` and `webm` among the result types) keep it like any
+other result, within the same limits.
 
 ### 3.8 · Render
 
