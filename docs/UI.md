@@ -419,6 +419,17 @@ no slot*), *The file brings no texture images* when there are none, or
 with the limits. A model is chosen or dropped **with its files**
 (images, `.mtl`, `.bin`): they are not imported on their own, the model's reader
 finds in them what it names (*Import model…* allows choosing several).
+A model that names files it did not come with (its `.mtl`, its images)
+shows **Missing files: N** under the summary, with the list and three
+buttons: *Choose files…* (the system's open dialog, or the browser's file
+input), *Search a folder…* (desktop only: every file of the folder and its
+subfolders is matched by name, any case) and *Ignore*. Whatever is found
+goes with the model, which is read again with it; the sheet keeps its
+options and a toast says *Found N of M missing files* (a library found may
+name images of its own, which the list then shows). *Ignore* hides the
+section, and *Import* always brings the model without what is missing.
+With *Open the import sheet: Only when unsure*, a model with missing files
+is never imported without the sheet.
 
 **Label tool** (phase M2a): after *Add label…* the viewport
 says *Press on a part with Paint where the label goes and drag out its

@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Import
+
+- **Missing files can be found or ignored.** A model chosen without the files it names (an OBJ's `.mtl`, the images of its materials) lists them in the import sheet under *Missing files*, with *Choose files…*, *Search a folder…* (desktop: the folder and its subfolders are searched by name) and *Ignore*. Whatever is found is read with the model, the sheet keeps its options, and a message says how many were found. With *Open the import sheet: Only when unsure*, such a model always shows the sheet.
+
 ### Fixes
 
 - **Choosing a file no longer closes the Windows app.** Opening a project, importing a model or choosing any file or folder in a system dialog closed Repackshot's window as soon as the dialog went away: the dialog's helper process asked the window to close when it ended. It now lets go of the window first.

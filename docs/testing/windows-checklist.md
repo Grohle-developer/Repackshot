@@ -7,6 +7,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 ## Unreleased
 
 237. [ ] **Choosing a file keeps the window open.** In the installed build, with a project that has unsaved changes: *Import model* and choose a model, *Open project* and choose a `.repack`, then *Save as…* and choose a name. After each dialog the window must stay open, with no question about unsaved changes, and the log must not say `the window closed` until you close it yourself.
+238. [ ] **Missing files of a model.** Put an OBJ, its `.mtl` and the images the `.mtl` names in a folder with a subfolder for the images. *Import model* and choose the OBJ alone: the sheet must show *Missing files: 1* with the `.mtl`. *Search a folder…* and choose the folder: the window stays open, a message says *Found 1 of 1 missing files*, and the section goes away, because the images in the subfolder were found in the same search. *Import* brings the materials with their images. Choose the OBJ alone again and press *Ignore*: the section goes away and *Import* brings the model grey.
 
 ## v0.1.29
 
