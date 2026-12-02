@@ -779,6 +779,7 @@ function Say([string]$tag, [string]$text) {
   [Console]::Out.WriteLine($tag + ' ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)))
 }
 $form = $null
+$owner = $null
 try {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing

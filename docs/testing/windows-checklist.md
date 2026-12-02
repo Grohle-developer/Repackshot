@@ -1,12 +1,20 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 239) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 240) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 240.
+Nothing yet: the next points start at 241.
+
+## v0.1.31
+
+**The checklists of v0.1.2 to v0.1.30 still apply in full** (points 1 to 239). In addition:
+
+For the missing files of a model in the import sheet.
+
+240. [ ] **Missing files of a model.** Put an OBJ, its `.mtl` and the images the `.mtl` names in a folder with a subfolder for the images. *Import model* and choose the OBJ alone: the sheet must show *Missing files: 1* with the `.mtl`. *Search a folder…* and choose the folder: the window stays open, a message says *Found 1 of 1 missing files*, and the section goes away, because the images in the subfolder were found in the same search. *Import* brings the materials with their images. Choose the OBJ alone again and press *Ignore*: the section goes away and *Import* brings the model grey.
 
 ## v0.1.30
 

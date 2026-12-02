@@ -235,6 +235,11 @@ after each *commit* (or the lead does).
    - **P8b: CLI and MCP in Settings** (`GET /api/automation`, `src/core/automation.ts`).
    - Public notes in `docs/release-notes/v0.1.30.md`; the Windows checklist is points 237 to 239 (**the next one starts at 240**).
 
+4y. **Release v0.1.31** (2026-12-02; the same six *assets* as v0.1.30):
+   - **Missing files of a model** in the import sheet: *Choose files…*, *Search a folder…* and *Ignore* (PRs #94 and #93; the owner's request, no ROADMAP phase).
+   - **B2 checked on Windows**: the closing was reproduced with the installed v0.1.29, and a build with `ReleaseHandle` stayed open after the import, folder and project dialogs. `a_dialogs_process_ending_does_not_close_its_owner` runs the real script against a real window.
+   - Public notes in `docs/release-notes/v0.1.31.md`; the Windows checklist is point 240 (**the next one starts at 241**).
+
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload

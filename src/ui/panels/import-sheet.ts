@@ -110,6 +110,43 @@ function texturesBlock(ctx: Ctx, scope: Scope): HTMLElement {
   return el;
 }
 
+/**
+ * Missing files: what the model names (its material library, its images) and did not come with it, with the ways to
+ * find them (choose the files, or a folder to search; the folder only on the desktop, whose dialogs can list one) and
+ * to go on without them. Empty when nothing is missing, after Ignore, and for CAD files.
+ */
+function missingBlock(ctx: Ctx, scope: Scope): HTMLElement {
+  const el = h('div', { class: 'stack import-missing', 'data-import-missing': '' });
+  scope.watch(
+    (_s, u) => [u.importSheet?.payload, u.importSheet?.missingIgnored] as const,
+    () => {
+      const sheet = ctx.ui.get().importSheet;
+      const names = sheet && cmd.canLocateMissing(ctx) && !sheet.missingIgnored ? cmd.missingFiles(sheet) : [];
+      if (names.length === 0) {
+        el.replaceChildren();
+        el.hidden = true;
+        return;
+      }
+      el.hidden = false;
+      const buttons = h(
+        'div',
+        { class: 'import-missing-actions' },
+        h('button', { type: 'button', class: 'btn', 'data-missing': 'files', onclick: () => void cmd.locateMissing(ctx, 'files') }, t('import.missing.files')),
+        ctx.services.dialogs ? h('button', { type: 'button', class: 'btn', 'data-missing': 'folder', onclick: () => void cmd.locateMissing(ctx, 'folder') }, t('import.missing.folder')) : null,
+        h('button', { type: 'button', class: 'btn', 'data-missing': 'ignore', onclick: () => cmd.ignoreMissing(ctx) }, t('import.missing.ignore')),
+      );
+      el.replaceChildren(
+        h('div', { class: 'import-missing-title' }, t('import.missing.title', { n: formatNumber(names.length, getLang(), 0) })),
+        h('ul', { class: 'import-missing-list' }, ...names.map((n) => h('li', { class: 'note tabular', 'data-missing-file': n }, n))),
+        aux(t('import.missing.hint')),
+        buttons,
+      );
+    },
+    (a, b) => a[0] === b[0] && a[1] === b[1],
+  );
+  return el;
+}
+
 export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
   const sheet = ctx.ui.get().importSheet!;
   const { detected } = sheet.payload;
@@ -134,8 +171,12 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
     read ? h('div', { class: 'note tabular', 'data-import-summary': '' }, t('import.sheet.summary', { parts: num(counts.parts), groups: num(counts.groups), triangles: num(counts.triangles), materials: num(counts.materials) })) : null,
     cad ? status : null,
     // What became of the textures has its own section below.
-    ...[...sheet.warnings, ...sheet.notes].filter((m) => !TEXTURE_NOTES.has(m.code)).map((m) => h('div', { class: 'note import-note' }, cmd.importMessageText(sheet.name, m))),
+    // The libraries not found are listed under Missing files, with what to do about them.
+    ...[...sheet.warnings, ...sheet.notes]
+      .filter((m) => !TEXTURE_NOTES.has(m.code) && !(m.code === 'mtlIgnored' && cmd.canLocateMissing(ctx)))
+      .map((m) => h('div', { class: 'note import-note' }, cmd.importMessageText(sheet.name, m))),
     queued,
+    missingBlock(ctx, scope),
   );
 
   // Placement.

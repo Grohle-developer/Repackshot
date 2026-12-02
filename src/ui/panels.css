@@ -1243,6 +1243,38 @@
 .import-keys {
   margin-left: auto;
 }
+/* Missing files: what the model names and did not come with it, and how to find it or go on without it. */
+.import-missing {
+  gap: 6px;
+  margin-top: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+/* `.stack` lays it out with display: flex, which would keep an empty box on screen. */
+.import-missing[hidden] {
+  display: none;
+}
+.import-missing-title {
+  font-weight: 600;
+  color: var(--ink-0);
+}
+.import-missing-list {
+  margin: 0;
+  padding-left: 16px;
+  max-height: 120px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.import-missing .import-aux {
+  margin-top: 0;
+  padding-left: 0;
+}
+.import-missing-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 
 /* Right click ▸ Scale… (phase U9): an inline panel, like a confirmation with fields. */
 .scale-panel {

@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 187 files: 185 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 192 files: 190 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,20 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 31 versions, 24 of the versions with new screenshots; the screenshots are spread over 70 ROADMAP phases and two groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 32 versions, 25 of the versions with new screenshots; the screenshots are spread over 70 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.30).
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.31).
+
+### v0.1.31 · 2026-12-02
+
+The missing files of a model in the import sheet.
+
+#### No phase · Missing files in the import sheet (reported on 2026-12-02)
+
+<a id="c-import-missing-files"></a><img src="ui/import-missing-files.png" width="440" alt="The import sheet of quad.obj chosen alone, light theme, English: under the summary a box Missing files: 1 lists quad.mtl, says the model names these files and they did not come with it, and offers Choose files… and Ignore."> <img src="ui/import-missing-files-dark.png" width="440" alt="The same sheet in the dark theme and in Spanish: Archivos que faltan: 1, quad.mtl, Elegir archivos… and Ignorar."><br>
+`import-missing-files.png`, `import-missing-files-dark.png` · `b995f7a` · A model chosen without the files it names: the sheet lists them under *Missing files*, with *Choose files…*, *Ignore* and, on the desktop, *Search a folder…* (the browser, where these were taken, has no folder search). What is found goes with the model, which is read again with it. `tools/missing-files-check.mjs`.
 
 ### v0.1.30 · 2026-12-01
 
@@ -890,6 +899,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 - [`import-step.png`](#c-import-step) · v0.1.0 · I2 **← proposal**
 - [`import-native-solidworks.png`](#c-import-native-solidworks) · v0.1.29 · I4
+- [`import-missing-files.png`, `import-missing-files-dark.png`](#c-import-missing-files) · v0.1.31 · no phase
 
 ### Materials and nodes
 

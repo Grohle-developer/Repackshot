@@ -770,4 +770,55 @@ mod tests {
         pump();
         uninstall();
     }
+
+    /// The file dialogs' PowerShell script borrows the window as the dialog's owner. When that
+    /// process ended, .NET's `NativeWindow` posted `WM_CLOSE` to every window it still held
+    /// (`ForceExitMessageLoop`), so choosing any file closed the application. The real script
+    /// runs here with this window as its owner (an unknown kind ends it through its error path,
+    /// with no dialog shown) and the window must not be asked to close.
+    #[test]
+    fn a_dialogs_process_ending_does_not_close_its_owner() {
+        let exe = crate::process::system32(&["WindowsPowerShell", "v1.0", "powershell.exe"]);
+        if !exe.is_file() {
+            eprintln!("no Windows PowerShell here (Wine?): skipped");
+            return;
+        }
+        let dir = crate::test_dir("frame-dialog-owner");
+        let f = fake(&dir);
+        install(f.clone());
+        let hwnd = f.frame.create().expect("the window");
+        let mut cmd = std::process::Command::new(&exe);
+        cmd.args(crate::dialogs::POWERSHELL_ARGS)
+            .arg(crate::dialogs::encoded_command(
+                crate::dialogs::POWERSHELL_SCRIPT,
+            ))
+            .env("RPX_KIND", "none")
+            .env("RPX_OWNER", (hwnd as usize).to_string())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        crate::process::no_window(&mut cmd);
+        let out = cmd.output().expect("powershell runs");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            said.starts_with("ERROR "),
+            "the script's error path: {said}"
+        );
+        // A posted WM_CLOSE waits in this thread's queue: give it time to arrive, then pump.
+        let t0 = std::time::Instant::now();
+        while t0.elapsed() < std::time::Duration::from_millis(500) {
+            pump();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(
+            f.asked.get(),
+            0,
+            "the dialog's process asked the window to close"
+        );
+        // SAFETY: a window of this test, on this thread.
+        assert_ne!(unsafe { IsWindow(hwnd) }, 0);
+        f.frame.destroy(&*f);
+        pump();
+        uninstall();
+    }
 }
