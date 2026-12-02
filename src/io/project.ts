@@ -110,6 +110,7 @@ import type { LightInstance, SavedStudio } from '../core/lighting';
 import { embeddedImageRefs, type EmbeddedStudio } from '../core/job-studios';
 import { normalizeEffects } from '../core/effects';
 import { normalizeSection } from '../core/section';
+import { sanitizeVideo } from '../core/video-edit';
 import { normalizeSceneType, normalizeTypeBase } from '../core/scene-type';
 import { buildExample } from '../core/example';
 import {
@@ -501,6 +502,8 @@ function checkState(raw: RawState): ProjectState {
   s.effects = normalizeEffects(s.effects, s);
   // Q1: the section view's plane (a project saved before it has none; a plane that cannot be one is none).
   s.section = normalizeSection(s.section);
+  // WS3: the Video workspace's edit, every number where it can be (a project of before has an empty one).
+  s.video = sanitizeVideo(s.video);
   // K1: the scene type (a project saved before it has none and opens as Product; a name this version does not know is
   // Product too) and what it replaced, the writes of the slots this version knows (core/scene-type.ts).
   const sceneType = normalizeSceneType((raw.scene as { type?: unknown } | undefined)?.type);

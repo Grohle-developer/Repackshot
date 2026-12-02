@@ -96,7 +96,7 @@ but *Render*, a **dock** (phase WS1, §2.5):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ HEADER  44 px   menu · name · [Render|Animation|Physics|Queue] · …   │
+│ HEADER  44 px   menu · name · [Render|Animation|Physics|Video|Queue] │
 ├──────────┬──────────────────────────────────────────┬────────────────┤
 │ SCENE    │ VIEWPORT                                  │ INSPECTOR      │
 │ 260 px   │ (takes everything that is left)           │ 340 px         │
@@ -137,7 +137,8 @@ From left to right:
 2. **Project name**, editable on click (plain text, no box
    until it is edited). A dot in front when there are unsaved changes.
 3. Centre, first: the **workspaces** (phase WS1; §2.5), a row of tabs with
-   icon and word: **Render**, **Animation**, **Physics** and **Queue**. One
+   icon and word: **Render**, **Animation**, **Physics**, **Video** (WS3)
+   and **Queue**. One
    is on screen at a time (inverted); `←` `→` `Home` `End` move between them
    with the focus on the row. *Physics* shows, while a simulation runs, how
    many bodies are still awake. *Queue* shows a counter of pending jobs and,
@@ -1524,6 +1525,8 @@ each one has the window to itself.
   animated, not what is edited.
 - **Physics**: the scene and the viewport stay, with the **physics bar**
   in the dock, only as tall as it needs.
+- **Video** (WS3, below): where the project's results are **assembled and
+  edited**. Like the Queue, it takes the whole window under the header.
 - **Queue**: the jobs and the results history take the whole window under
   the header. The scene waits behind, untouched: the viewport keeps its
   size, so it neither resizes nor starts again when coming back.
@@ -1532,7 +1535,7 @@ What opened a drawer opens its workspace: *Drop*, *Drape over the part*,
 *Simulate as cloth* and the liquids open **Physics**; *Animate…* in the
 scene tree and the palette open **Animation**; *Open the queue* and
 starting it open **Queue**. *Back to the Render workspace* is in the
-palette. The URL parameter is `workspace=animation|physics|queue` (and
+palette. The URL parameter is `workspace=animation|physics|video|queue` (and
 `drawer=`, as it was called). The render configuration **does not live
 here**: it lives in the **render window** (§2.7), which *Render…* opens
 from any workspace. The guided tour shows its steps in *Render* (*Queue*
@@ -1601,6 +1604,64 @@ history, with these. With nothing rendered: *Nothing rendered from this
 project yet…*.
 
 ![the project's results: the rendered video playing in the box](ui/project-results.png)
+
+**Video workspace** (WS3). Animations are *made* in the Animation
+workspace; here what the project rendered is *cut together*: an edit of its
+videos and images, with transitions, titles and an export. Four zones, the
+way an editing suite lays them out (copying none):
+
+- **Left, the footage**: the project's results that can be cut, newest
+  first: its rendered videos (*0.5 s · 12 frames · 160 × 90*) and its images,
+  each with its picture and, when it is on the track, *on the track ×2*. A
+  click on its **+**, or a double click, adds it at the end of the track. A
+  video still rendering, or one of before WS2 (its first frame alone), is not
+  footage. With nothing rendered: *The project has nothing to cut yet…* and
+  **Go to Animation**.
+- **Centre, the monitor**: the frame of the edit under the playhead, drawn
+  from the same recipe an export draws, as large as the zone allows. Under
+  it, the transport: *Back to start*, *Play / Pause* (`Space`), *Go to the
+  end*, the playhead and the total (*0:01.00 / 0:01.80*), the frame, and the
+  picture (*160 × 90 · 24 fps*). A clip whose result is no longer in the
+  history shows the background, and a line under the monitor names it.
+- **Right, the inspector**:
+  - of the **clip** selected: its name and *0.5 s on screen of 0.5 s · 160 ×
+    90*; **From** and **To** (the part of its source, seconds), **Speed**
+    (0.25 to 4 ×), **Reverse**, **Fit** (*Whole*, with bars of the background,
+    or *Fill*); for an image, **On screen**. Then **Transition in**: *Cut*,
+    *Cross dissolve*, *Dip to black*, *Dip to white*, *Wipe*, *Push*, *Slide*,
+    its **Duration** and, for the last three, its **Direction**; one line
+    says what it does. A transition that mixes two clips starts its clip that
+    much earlier (the edit is that much shorter); a dip does not. The first
+    clip offers *Cut*, *Cross dissolve* (from the background) and the dips
+    (a fade in). *Split* (`S`), *Duplicate*, *Delete*;
+  - of the **title** selected: **Text**, **Start**, **Duration**, **Place**
+    (*Top*, *Centre*, *Bottom*), **Size** (percent of the picture's height),
+    **Colour** (*White* / *Black*), **Fade**;
+  - with nothing selected, the **video** as a whole: **Picture** (a size of
+    the list or *Custom*, width and height, fps, **Background** black or
+    white: the first clip put on an empty track gives the edit its size and
+    its rate), **Ending** (*On the last frame*, *Fade to black*, *Fade to
+    white*, and its seconds), and **Export**: the **Format** (*MP4 H.264*,
+    *WebM VP9*: the ones this system encodes), the file it will write
+    (*Bottle_video.mp4 · 1.8 s · 43 frames*) and **Export video**. While it
+    exports: *Exporting … frame 12 of 43*, a bar and *Cancel*. The file is
+    saved where renders go and **added to the project's results**, so it
+    plays there and can be cut again.
+- **Bottom, the track**: a bar with *Split*, *Duplicate*, *Delete*, *+
+  Title*, the zoom, what the edit is (*3 clips · 1.8 s · 43 frames*) and
+  **Export video**; a ruler (a click or a drag moves the playhead); the
+  **clips**, one after another with no gap, each with its picture, its name
+  and its seconds, hatched over the seconds it shares with the clip before it
+  (or at the cut, for a dip); and the **titles'** lane. A clip's **edges
+  trim** it; its body, dragged past the middle of another, takes that place
+  when it is let go; a title's body moves it and its end edge sets how long
+  it stays. The selected clip is over its neighbours. Every edit is one undo
+  step (*Undo: Split clip*, *Edit clip*, *Move clip*, *Change transition*…).
+- **Keyboard**, with the focus in the workspace: `Space`, `Home`, `End`,
+  `←` `→` (a frame; with `⇧`, ten), `S` (split at the playhead), `Delete`,
+  `Ctrl/⌘ D`.
+
+![the Video workspace: the footage, the monitor in the middle of a cross dissolve with a title, the clip's inspector and the track](ui/video-workspace.png)
 
 **Animation workspace, the timeline** (N6): a timeline of **three zones**, like the
 animation space of KeyShot and the strips of Blender or After Effects

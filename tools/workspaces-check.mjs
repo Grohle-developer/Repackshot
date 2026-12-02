@@ -6,7 +6,7 @@
 //
 // Without --url it serves dist/ with `vite preview` on port 4199 and stops it at the end.
 //
-//   bar     the top bar: the four tabs (Render, Animation, Physics, Queue) left of undo and redo, Render… the last
+//   bar     the top bar: the five tabs (Render, Animation, Physics, Video, Queue) left of undo and redo, Render… the last
 //           control of the bar and the tallest button in it, no theme button, and no bar under the viewport. A session
 //           starts in Render with nothing under the viewport; → and ← move between the tabs.
 //   dock    each tab puts its tools on screen: Animation the timeline under the viewport (its top edge dragged makes it
@@ -147,7 +147,7 @@ async function barCheck(browser) {
       tablist: hdr.querySelector('.ws-tabs')?.getAttribute('role'),
     };
   });
-  ok(JSON.stringify(log.bar.tabs) === JSON.stringify(['Render', 'Animation', 'Physics', 'Queue']), `the tabs: ${JSON.stringify(log.bar.tabs)}`, f);
+  ok(JSON.stringify(log.bar.tabs) === JSON.stringify(['Render', 'Animation', 'Physics', 'Video', 'Queue']), `the tabs: ${JSON.stringify(log.bar.tabs)}`, f);
   ok(log.bar.tabsRight <= log.bar.undoX, `the tabs are not left of Undo: ${log.bar.tabsRight} > ${log.bar.undoX}`, f);
   ok(/render-btn/.test(log.bar.last) && log.bar.lastText === 'Render…', `the last control of the bar: ${log.bar.last} "${log.bar.lastText}"`, f);
   ok(log.bar.tallest, 'Render… is not the tallest control of the bar', f);
@@ -267,7 +267,7 @@ async function narrowCheck(browser) {
     };
   });
   ok(log.bar.overflow <= 0, `the top bar overflows by ${log.bar.overflow} px at 1000 px`, f);
-  ok(log.bar.words === 0 && log.bar.icons === 4 && log.bar.tips === 4, `the tabs at 1000 px: ${JSON.stringify(log.bar)}`, f);
+  ok(log.bar.words === 0 && log.bar.icons === 5 && log.bar.tips === 5, `the tabs at 1000 px: ${JSON.stringify(log.bar)}`, f);
   ok(log.bar.render <= log.bar.width, `Render… is cut at 1000 px: ${log.bar.render}`, f);
   await tab(page, 'queue').click();
   await settle(page, 300);
@@ -285,9 +285,9 @@ async function chromeCheck(browser) {
   for (const theme of ['dark', 'light']) {
     const { page, context, errors } = await open(browser, `theme=${theme}&lang=es&mode=fast&tour=0&example=1&sequence=HERO`);
     log[`${theme}Tabs`] = await page.locator('.ws-tab').allTextContents();
-    ok(JSON.stringify(log[`${theme}Tabs`].map((x) => x.trim())) === JSON.stringify(['Render', 'Animación', 'Físicas', 'Cola']), `${theme}: the tabs in Spanish: ${JSON.stringify(log[`${theme}Tabs`])}`, f);
+    ok(JSON.stringify(log[`${theme}Tabs`].map((x) => x.trim())) === JSON.stringify(['Render', 'Animación', 'Físicas', 'Vídeo', 'Cola']), `${theme}: the tabs in Spanish: ${JSON.stringify(log[`${theme}Tabs`])}`, f);
     const bad = [];
-    for (const w of ['render', 'animation', 'physics', 'queue']) {
+    for (const w of ['render', 'animation', 'physics', 'video', 'queue']) {
       await tab(page, w).click();
       await settle(page, 250);
       bad.push(...(await chromatic(page, '.hdr')), ...(await chromatic(page, '.dock')));

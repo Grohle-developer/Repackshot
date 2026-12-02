@@ -14,8 +14,9 @@ import { DOCK_MAX, DOCK_MIN, WORKSPACES, type Workspace } from '../ui-state';
 import { animationDrawer } from './animation';
 import { physicsDrawer } from './physics';
 import { queueDrawer } from './queue';
+import { videoWorkspace } from './video';
 
-const ICONS: Record<Workspace, Parameters<typeof icon>[0]> = { render: 'sphere', animation: 'film', physics: 'drop', queue: 'queue' };
+const ICONS: Record<Workspace, Parameters<typeof icon>[0]> = { render: 'sphere', animation: 'film', physics: 'drop', video: 'scissors', queue: 'queue' };
 
 /** The name of a result without its extension. */
 export function baseName(name: string): string {
@@ -136,7 +137,7 @@ export function workspaceDock(ctx: Ctx, scope: Scope): HTMLElement {
   const body = dynamic(
     scope,
     (_s, u) => u.workspace,
-    (sc, w) => (w === 'animation' ? animationDrawer(ctx, sc) : w === 'physics' ? physicsDrawer(ctx, sc) : w === 'queue' ? queueDrawer(ctx, sc) : null),
+    (sc, w) => (w === 'animation' ? animationDrawer(ctx, sc) : w === 'physics' ? physicsDrawer(ctx, sc) : w === 'video' ? videoWorkspace(ctx, sc) : w === 'queue' ? queueDrawer(ctx, sc) : null),
     undefined,
     'div',
     'dock-body',

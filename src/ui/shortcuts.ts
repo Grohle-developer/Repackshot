@@ -116,6 +116,7 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'exportScene', label: 'action.exportScene', run: (ctx) => cmd.exportScene(ctx) },
   { id: 'animation', label: 'action.animation', run: (ctx) => ctx.ui.set({ workspace: 'animation' }) },
   { id: 'workspaceRender', label: 'action.workspaceRender', run: (ctx) => ctx.ui.set({ workspace: 'render' }) },
+  { id: 'video', label: 'action.video', run: (ctx) => ctx.ui.set({ workspace: 'video' }) },
   { id: 'doctor', label: 'action.doctor', run: (ctx) => ctx.ui.set({ doctorOpen: true }) },
   { id: 'fixAll', label: 'action.fixAll', run: (ctx) => cmd.doctorFixAll(ctx) },
   { id: 'guide', label: 'action.guide', run: (ctx) => cmd.openGuide(ctx) },

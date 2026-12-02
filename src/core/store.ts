@@ -8,6 +8,7 @@ import type { ImageRef } from './images';
 import type { SkyModel } from './sky';
 import { VERSION } from './version';
 import { reduceAnimation, type AnimationAction, type MotionClip, type Shot } from './animation';
+import { defaultVideo, reduceVideo, type VideoAction, type VideoState } from './video-edit';
 import { makeCamera, reduceCamera, type CameraAction, type CameraId, type CameraState } from './camera';
 import { reduceInteriorCamera, type InteriorCameraAction } from './interior-camera';
 import { reduceFocal, type FocalAction } from './focal';
@@ -139,6 +140,8 @@ export interface ProjectState {
   camera: { active: CameraId; cameras: Record<CameraId, CameraState> };
   image: ImageState;
   animation: { shots: Shot[]; clips: MotionClip[]; fps: number; playhead: number; playing: boolean };
+  /** WS3: the Video workspace's edit of the project's results (core/video-edit.ts). */
+  video: VideoState;
   /** The render window's settings, the queue and the job in flight (core/render.ts). */
   render: RenderState;
   doctor: { results: DoctorResult[]; stamp: number };
@@ -178,6 +181,7 @@ export type Action =
   | InteriorCameraAction
   | FocalAction
   | AnimationAction
+  | VideoAction
   | RenderAction
   | DoctorAction
   | MetaAction
@@ -263,6 +267,7 @@ export function createInitialState(opts: { lang?: Lang; theme?: ThemeSetting } =
     camera: { active: 'cam1', cameras: { cam1: makeCamera('cam1', '', partSizeMm) } },
     image: { exposureEv: 0, viewTransform: 'FILMIC', bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 },
     animation: { shots: [], clips: [], fps: 24, playhead: 0, playing: false },
+    video: defaultVideo(),
     render: defaultRenderState(),
     doctor: { results: [], stamp: 0 },
   };
@@ -338,6 +343,9 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
       return action.type === 'camera/eyeHeight' ? reduceInteriorCamera(state, action) : reduceCamera(state, action as CameraAction);
     case 'anim':
       return reduceAnimation(state, action as AnimationAction);
+    case 'video':
+      // WS3: the edit of the Video workspace.
+      return reduceVideo(state, action as VideoAction);
     case 'render':
       return reduceRender(state, action as RenderAction);
     case 'doctor':

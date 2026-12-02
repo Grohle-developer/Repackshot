@@ -1613,3 +1613,328 @@
 .field.wide > .field-control > .seg.full {
   flex: 1;
 }
+
+/* The Video workspace (WS3): footage, monitor, inspector and the track ------------------------------------- */
+.video {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(0, 1fr) minmax(190px, 34%);
+  height: 100%;
+  min-height: 0;
+  outline: none;
+}
+.vhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.vbin,
+.vinsp {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.vbin {
+  border-right: 1px solid var(--line);
+}
+.vinsp {
+  border-left: 1px solid var(--line);
+}
+.vbin-list,
+.vinsp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.vbin-list {
+  padding: 6px;
+}
+.vbin-list .note {
+  margin: 4px 6px 8px;
+}
+.vbin-list > .btn {
+  margin: 0 6px;
+}
+.vbin-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 6px;
+  border-radius: var(--radius);
+  cursor: default;
+}
+.vbin-item:hover {
+  background: var(--hover);
+}
+.vbin-item .results-text {
+  flex: 1;
+}
+.vmon {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg-0);
+}
+.vmon-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: hidden;
+}
+/* The picture fills the stage whatever its size (a small edit is shown large), keeping its shape. */
+.vmon-canvas {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+.vmon-empty {
+  position: absolute;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.vmon-missing {
+  flex: none;
+  margin: 0;
+  padding: 4px var(--pad);
+  border-top: 1px solid var(--line);
+}
+.vmon-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--line);
+  background: var(--bg-1);
+  white-space: nowrap;
+}
+.vmon-time {
+  margin-left: 4px;
+}
+.vexp-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.vexp-bar > div {
+  height: 100%;
+  background: var(--ink-0);
+  transition: width 150ms linear;
+}
+.vt {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.vt-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.vt-bar .btn {
+  height: 26px;
+  flex: none;
+}
+.vt-body {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.vt-labels {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.vt-label {
+  display: flex;
+  align-items: center;
+  height: 58px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-aux);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.vt-label-ruler {
+  height: 24px;
+}
+.vt-label:last-child {
+  height: 34px;
+}
+.vt-scroll {
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: none;
+}
+.vt-scroll:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.vt-lanes {
+  position: relative;
+  min-width: 100%;
+  height: 100%;
+}
+.vt-ruler {
+  position: relative;
+  height: 24px;
+  border-bottom: 1px solid var(--line);
+  cursor: ew-resize;
+  overflow: hidden;
+}
+.vt-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 4px 0 0 4px;
+  border-left: 1px solid var(--line);
+  font-size: var(--fs-aux);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.vt-track {
+  position: relative;
+  height: 58px;
+  border-bottom: 1px solid var(--line);
+}
+.vt-titles {
+  height: 34px;
+}
+.vt-empty {
+  position: absolute;
+  left: var(--pad);
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+}
+.vt-clip,
+.vt-title {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--bg-0);
+  color: var(--ink-0);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.vt-clip.is-selected,
+.vt-title.is-selected {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+  z-index: 2;
+}
+.vt-clip.is-missing {
+  border-style: dashed;
+}
+.vt-lanes[data-dragging] .vt-clip.is-selected {
+  opacity: 0.7;
+  cursor: grabbing;
+}
+.vt-thumb {
+  height: 36px;
+  width: 64px;
+  object-fit: cover;
+  border-radius: 2px;
+  flex: none;
+  margin-left: -4px;
+  pointer-events: none;
+}
+.vt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  pointer-events: none;
+}
+.vt-len {
+  flex: none;
+  pointer-events: none;
+}
+.vt-clip.is-selected .vt-len {
+  color: inherit;
+  opacity: 0.8;
+}
+/* The edges that trim. */
+.vt-trim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+.vt-trim[data-edge='start'] {
+  left: 0;
+}
+.vt-trim[data-edge='end'] {
+  right: 0;
+}
+.vt-trim:hover {
+  background: var(--soft);
+}
+/* The transition that brings a clip in: hatched over the seconds it shares with the clip before it, or a mark at
+   the cut for a dip. */
+.vt-tr {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  background: repeating-linear-gradient(135deg, var(--ink-2) 0 2px, transparent 2px 5px);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.vt-clip.is-selected .vt-tr {
+  background: repeating-linear-gradient(135deg, var(--inv-ink) 0 2px, transparent 2px 5px);
+}
+.vt-playhead {
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+@media (max-width: 1240px) {
+  .video {
+    grid-template-columns: 240px minmax(0, 1fr) 300px;
+  }
+}

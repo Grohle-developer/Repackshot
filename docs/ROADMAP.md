@@ -7822,6 +7822,70 @@ Spanish. Captures `docs/ui/animator.png` and `docs/ui/project-results.png`.
 hinge is; the nine places instead of picking an edge; the results box in the
 dock.
 
+### WS3 · The Video workspace — **Fable** — done
+
+**Done.**
+
+- **A fifth tab, Video**, between Physics and Queue, which takes the window
+  under the header (`panels/video.ts`): the **footage** (the project's kept
+  videos and its images), the **monitor**, the **inspector** and the
+  **track**.
+- **The edit is the project's** (`state.video`, `core/video-edit.ts`): saved
+  with it, every change an undoable action (`video/add`, `set`, `split`,
+  `move`, `duplicate`, `remove`, `output`, titles). A clip is a part of a
+  result at a speed, forwards or backwards, fitted whole or filling; the
+  track is magnetic.
+- **Seven transitions** (`data/video.ts`): cut, cross dissolve, dip to black,
+  dip to white, wipe, push and slide (the last three in four directions); a
+  fade in on the first clip and an ending that fades out. **Titles** over the
+  clips. **Trim** by a clip's edges, **split** at the playhead, **reorder**
+  by dragging, duplicate, speed, reverse.
+- **One recipe for the monitor and the export** (`frameAt`, drawn by
+  `ui/video-player.ts`): each layer whole on a scratch canvas, then laid on
+  the frame with its opacity, wipe or shift (a dissolve is a true mix).
+- **Export** (`ui/video-export.ts`): frame by frame at the edit's size
+  through the queue's video writer (MP4 H.264 or WebM VP9), saved where
+  renders go and recorded as a result of the project: footage again.
+
+Tests: `tests/ws3-video.test.ts` (23: where the clips fall with overlaps and
+dips, the instant of its source a clip shows, what a frame is made of for
+every transition, the ending and the titles, the fit, the export's instants,
+trim, split, move, duplicate, the output's limits, the file round trip and
+what is dropped from a damaged one, the footage, the commands as undo steps,
+the keys, the export's container and name, both languages).
+`tools/video-edit-check.mjs` in the built app (Chromium, the engine and the
+real WebCodecs): a video and an image **rendered**, put on the track, the
+image shortened, a cross dissolve, the monitor's pictures read from its
+canvas, split and undo, a trim and a reorder with the pointer, a title, and
+**the export, which lands in the footage and plays**; achromatic and in
+Spanish. `tools/workspaces-check.mjs` and `tests/ws1-workspaces.test.ts`
+count five tabs. Capture `docs/ui/video-workspace.png`.
+
+**What did not fit the plan.**
+
+- **One video track and one lane of titles.** No picture over picture, no
+  second track, no keyframes: a cut-together of product clips, not a
+  compositor.
+- **No sound.** The renders have none and the writer muxes none.
+- **The monitor seeks; it does not stream**: playing asks each video for the
+  instant under the playhead, one seek at a time, so a long or heavy clip
+  plays at the rate its seeks allow. The export waits for every frame and is
+  exact.
+- **The export draws PNG frames for the encoder** (the writer's contract),
+  which costs more than handing it canvases; a 4K edit exports slowly.
+- **Footage is this project's results in the history**: a file from the disk
+  cannot be brought in yet, and a clip whose result was evicted from the
+  history (its limits are in Settings ▸ Storage) shows the background and
+  blocks the export, saying which.
+- **Titles are one typeface** (the system's), centred, in white or black.
+- **Colour correction, speed ramps and stabilisation** are not here.
+- The export goes on if the workspace changes, but not if the page is
+  closed; it is not a job of the queue.
+
+**For the verdict** (rule 11, ◆): the list of transitions and their default
+of half a second; a magnetic single track; the first clip deciding the
+picture; exported videos landing in the project's results.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

@@ -478,19 +478,23 @@ textarea {
   background: var(--soft);
   outline: none;
 }
-/* Queue: the jobs and the history take the window under the top bar; the scene waits behind, untouched (its size
-   does not change, so the viewport neither restarts nor resizes). */
-.dock[data-workspace='queue'] {
+/* Queue and Video (WS3): they take the window under the top bar; the scene waits behind, untouched (its size does
+   not change, so the viewport neither restarts nor resizes). */
+.dock[data-workspace='queue'],
+.dock[data-workspace='video'] {
   grid-row: 2 / 4;
   grid-column: 1 / -1;
   border-top: 0;
   z-index: 6;
 }
-.dock[data-workspace='queue'] .dock-body {
+.dock[data-workspace='queue'] .dock-body,
+.dock[data-workspace='video'] .dock-body {
   flex: 1;
 }
 .app[data-workspace='queue'] > .side,
-.app[data-workspace='queue'] > .vp {
+.app[data-workspace='queue'] > .vp,
+.app[data-workspace='video'] > .side,
+.app[data-workspace='video'] > .vp {
   visibility: hidden;
 }
 

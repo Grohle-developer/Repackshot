@@ -37,8 +37,23 @@ export const TOOLS: readonly Tool[] = ['select', 'orbit', 'pan', 'zoom', 'move',
  * The workspaces of the top bar (phase WS1): Render is the scene as it is lit and framed; Animation, Physics and Queue
  * give their own tools the room the bottom drawers did not have.
  */
-export type Workspace = 'render' | 'animation' | 'physics' | 'queue';
-export const WORKSPACES: readonly Workspace[] = ['render', 'animation', 'physics', 'queue'];
+export type Workspace = 'render' | 'animation' | 'physics' | 'video' | 'queue';
+export const WORKSPACES: readonly Workspace[] = ['render', 'animation', 'physics', 'video', 'queue'];
+
+/** WS3: the Video workspace's interface state: where its playhead is, what is selected, how its track is zoomed. */
+export interface VideoEditUi {
+  /** Seconds of the edit. */
+  playhead: number;
+  playing: boolean;
+  /** The clip the inspector edits, or null. */
+  selected: string | null;
+  /** The title the inspector edits, or null (a clip and a title are not selected at once). */
+  title: string | null;
+  /** 1: the whole edit fits the track; more scrolls. */
+  zoom: number;
+  /** The container an export is encoded in (when this system encodes it). */
+  container: 'MP4' | 'WEBM';
+}
 
 /**
  * The physics bar (phase S2): what the simulation is doing, only as the simulator reports it (rule 10). STOPPED is
@@ -364,6 +379,10 @@ export interface UiState {
   workspace: Workspace;
   /** Height of the Animation workspace's dock under the viewport, px (dragged by its top edge). */
   dockHeight: number;
+  /** WS3: the Video workspace. */
+  videoEdit: VideoEditUi;
+  /** WS3: the export of the edit in flight (its frame of how many, the file it writes), or null. */
+  videoExport: { frame: number; frames: number; name: string } | null;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
   leftWidth: number;
@@ -606,6 +625,8 @@ export function defaultUiState(): UiState {
     tool: 'select',
     workspace: 'render',
     dockHeight: 340,
+    videoEdit: { playhead: 0, playing: false, selected: null, title: null, zoom: 1, container: 'MP4' },
+    videoExport: null,
     leftCollapsed: false,
     rightCollapsed: false,
     leftWidth: 260,
