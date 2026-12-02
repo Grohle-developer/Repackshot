@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.1.33 — 2026-12-02
+
 ### Physics
 
 - **A Physics workspace.** Its right panel is the physics of what you select, and nothing else; under the viewport, the physics bar, what can be done with the selection (*Drop*, *Drape over the part*, *Simulate as cloth*, *Convert to liquid*, *Convert to liquid source*) and a table of everything that takes part in the simulation: bodies, cloth, liquids and what stays still. A click on a row selects its part (WS4).
