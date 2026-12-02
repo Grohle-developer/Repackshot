@@ -26,8 +26,8 @@ function make(ui: Partial<UiState> = {}): Ctx {
 }
 
 describe('the workspaces of the top bar', () => {
-  it('are Render, Animation, Physics and Queue, in that order, and a session starts in Render', () => {
-    expect(WORKSPACES).toEqual(['render', 'animation', 'physics', 'queue']);
+  it('are Render, Animation, Physics, Video (WS3) and Queue, in that order, and a session starts in Render', () => {
+    expect(WORKSPACES).toEqual(['render', 'animation', 'physics', 'video', 'queue']);
     expect(defaultUiState().workspace).toBe('render');
     const h = defaultUiState().dockHeight;
     expect(h).toBeGreaterThanOrEqual(DOCK_MIN);

@@ -38,7 +38,7 @@ result is a normal, undoable state.
 | `setup=REMBRANDT` | Picks that light setup (`LIGHT_SETUPS` or `PRESET`) and shows its style in the catalogue |
 | `theme=dark\|light\|system` | Theme (otherwise the saved one or the system's; dark unless the system asks for light) |
 | `lang=en\|es` | Language |
-| `workspace=animation\|physics\|queue` | Opens that workspace of the top bar (`drawer=` is still read: it was the name before phase WS1) |
+| `workspace=animation\|physics\|video\|queue` | Opens that workspace of the top bar (`drawer=` is still read: it was the name before phase WS1) |
 | `panels=collapsed` | Collapses both side panels (image mode) |
 | `select=cap` | Selects a node by its example key (`model`, `closure`, `base`, `body`, `label`, `collar`, `cap`) or by its name |
 | `catalog=1` | Opens the material catalogue (in the category of the selected material) |
