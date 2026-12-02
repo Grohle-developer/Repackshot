@@ -147,6 +147,8 @@ export interface PendingImport {
   options: ImportOptions;
   /** Files dropped together with this one that are waiting for their turn. */
   queued: number;
+  /** The person chose to go on without the files the model names and were not found (Missing files ▸ Ignore). */
+  missingIgnored?: boolean;
 }
 
 /** The render window (UI.md §2.7): the project's settings, or a draft of one queued job's ("Edit"). */

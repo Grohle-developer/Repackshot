@@ -4224,6 +4224,18 @@ const TABLE = {
   'import.textures.none': ['The file brings no texture images.', 'El archivo no trae imágenes de textura.'],
   'import.textures.dropped': ['{image}: {reason}', '{image}: {reason}'],
   'import.textures.unused': ['{image}: {kind} map, no slot for it', '{image}: mapa de {kind}, sin ranura'],
+  'import.missing.title': ['Missing files: {n}', 'Archivos que faltan: {n}'],
+  'import.missing.hint': [
+    'The model names these files and they did not come with it. Find them and the model is read again with them, or import without them.',
+    'El modelo nombra estos archivos y no vinieron con él. Búscalos y el modelo se vuelve a leer con ellos, o importa sin ellos.',
+  ],
+  'import.missing.files': ['Choose files…', 'Elegir archivos…'],
+  'import.missing.folder': ['Search a folder…', 'Buscar en una carpeta…'],
+  'import.missing.ignore': ['Ignore', 'Ignorar'],
+  'import.missing.filesTitle': ['Find the missing files', 'Buscar los archivos que faltan'],
+  'import.missing.folderTitle': ['Folder to search for the missing files', 'Carpeta donde buscar los archivos que faltan'],
+  'import.missing.filter': ['Material libraries and images', 'Bibliotecas de materiales e imágenes'],
+  'import.missing.found': ['Found {found} of {total} missing files', 'Encontrados {found} de {total} archivos que faltaban'],
   'import.textures.limits': ['PNG and JPEG travel in the project as they are, up to 16 MB each and 64 MB per project.', 'PNG y JPEG viajan en el proyecto tal cual, hasta 16 MB cada una y 64 MB por proyecto.'],
   'import.textures.default': ['With the Default material, no texture is imported.', 'Con el material predeterminado no se importa ninguna textura.'],
 } as const satisfies Record<string, readonly [string, string]>;

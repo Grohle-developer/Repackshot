@@ -299,11 +299,15 @@ async function readNext(ctx: Ctx, q: ImportQueue): Promise<void> {
     const read = await ctx.services.importFile(file, companions ? { companions } : undefined);
     const settings = ctx.ui.get().settings;
     const options = withImportDefaults(defaultImportOptions(read.detected, ctx.store.get().scene.roots.length > 0), read.detected, settings);
-    const sure = settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings);
+    const id = ++sheetCounter;
+    const importSheet: PendingImport = { id, name: file.name, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, queued: q.waiting.length };
+    // A model that names files it did not come with is not sure: the sheet stays, to find them or go on without them.
+    const sure = settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings) && missingFiles(importSheet).length === 0;
+    sheetSources.set(ctx.ui, { sheet: id, file });
     ctx.ui.set({
       importMessage: t('import.sheetHint', { name: file.name }),
       rightCollapsed: sure ? ctx.ui.get().rightCollapsed : false,
-      importSheet: { id: ++sheetCounter, name: file.name, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, queued: q.waiting.length },
+      importSheet,
     });
     // Preferences ▸ Import defaults ▸ Only when unsure: a file that leaves no doubt imports with its values at once.
     if (sure) confirmImport(ctx);
@@ -312,6 +316,102 @@ async function readNext(ctx: Ctx, q: ImportQueue): Promise<void> {
     ctx.ui.set({ importMessage: msg });
     ctx.ui.toast(msg);
   }
+}
+
+// --- Missing files: what a model names and did not come with, found later or left out ----------------------
+
+/** The model file of the open sheet (not a CAD one), read again when the person finds the files it names. */
+const sheetSources = new WeakMap<object, { sheet: number; file: File }>();
+
+/** The last part of a path, lower case: how a named file is matched (io/mesh-common.ts companionKey does the same). */
+const fileKey = (path: string): string => (path.split(/[\\/]/).pop() ?? path).toLowerCase();
+
+/**
+ * The files the model of a sheet names and were not among those chosen with it: its material libraries (OBJ) and
+ * its texture images, each once, in the order the reader met them.
+ */
+export function missingFiles(sheet: PendingImport): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (name: string): void => {
+    const n = name.trim();
+    if (!n || seen.has(fileKey(n))) return;
+    seen.add(fileKey(n));
+    out.push(n);
+  };
+  for (const m of [...sheet.warnings, ...sheet.notes]) if (m.code === 'mtlIgnored') for (const f of String(m.params.files ?? '').split(', ')) add(f);
+  for (const tex of sheet.payload.textures ?? []) if (tex.dropped === 'missing') add(tex.name);
+  return out;
+}
+
+/** Whether the sheet can look for its missing files (a model read here, not a CAD file). */
+export function canLocateMissing(ctx: Ctx): boolean {
+  const sheet = ctx.ui.get().importSheet;
+  const src = sheetSources.get(ctx.ui);
+  return !!sheet && !sheet.cad && src?.sheet === sheet.id;
+}
+
+/**
+ * Missing files ▸ Choose files… or Search a folder…: the files the person points at go with the model, which is read
+ * again with them; the sheet keeps its options and says how many of the missing files were found. A folder is
+ * searched whole (its subfolders too), by name, for the files a model may name.
+ */
+export async function locateMissing(ctx: Ctx, where: 'files' | 'folder'): Promise<void> {
+  const sheet = ctx.ui.get().importSheet;
+  const src = sheetSources.get(ctx.ui);
+  if (!sheet || !src || sheet.cad || src.sheet !== sheet.id) return;
+  const wanted = missingFiles(sheet);
+  if (wanted.length === 0) return;
+  const dialogs = ctx.services.dialogs;
+  let chosen: File[];
+  if (where === 'folder') {
+    if (!dialogs) return;
+    chosen = (await dialogs.openFolderFiles({ title: t('import.missing.folderTitle'), folderItem: t('dialog.folderItem') })) ?? [];
+  } else {
+    chosen = dialogs
+      ? ((await dialogs.openFiles({ title: t('import.missing.filesTitle'), multiple: true, filters: [{ name: t('import.missing.filter'), extensions: [...COMPANION_FORMATS] }, allFiles()] })) ?? [])
+      : await pickFiles(COMPANION_FORMATS.map((f) => `.${f}`).join(','), true);
+  }
+  const extras = chosen.filter((f) => COMPANION_FORMATS.includes(extOf(f.name)));
+  if (extras.length === 0) {
+    if (chosen.length > 0) ctx.ui.toast(t('import.missing.found', { found: 0, total: wanted.length }));
+    return;
+  }
+  // What came with the model stays; the first file of a name wins (a folder may hold two of the same name).
+  const companions = new Map<string, Blob>(companionsOf.get(src.file) ?? []);
+  const have = new Set([...companions.keys()].map(fileKey));
+  for (const f of extras) {
+    if (have.has(fileKey(f.name))) continue;
+    have.add(fileKey(f.name));
+    companions.set(f.name, f);
+  }
+  companionsOf.set(src.file, companions);
+  ctx.ui.set({ importMessage: t('import.busy', { name: src.file.name }) });
+  try {
+    const read = await ctx.services.importFile(src.file, { companions });
+    const now = ctx.ui.get().importSheet;
+    if (!now || now.id !== sheet.id) {
+      releaseImport(read);
+      return;
+    }
+    releaseImport(now.payload);
+    const next: PendingImport = { ...now, rev: (now.rev ?? 0) + 1, format: read.format, payload: read, warnings: read.warnings, notes: read.notes };
+    ctx.ui.set({ importMessage: t('import.sheetHint', { name: src.file.name }), importSheet: next });
+    // A library found may name images of its own: the count is of the files missing before this search.
+    const left = new Set(missingFiles(next).map(fileKey));
+    const found = wanted.filter((w) => !left.has(fileKey(w))).length;
+    ctx.ui.toast(t('import.missing.found', { found, total: wanted.length }));
+  } catch (err) {
+    const msg = t('import.failed', { name: src.file.name, reason: importErrorText(err) });
+    ctx.ui.set({ importMessage: msg });
+    ctx.ui.toast(msg);
+  }
+}
+
+/** Missing files ▸ Ignore: the sheet stops asking; Import brings the model without them, as it always could. */
+export function ignoreMissing(ctx: Ctx): void {
+  const sheet = ctx.ui.get().importSheet;
+  if (sheet) ctx.ui.set({ importSheet: { ...sheet, missingIgnored: true } });
 }
 
 // --- CAD files: the sheet opens at once and the file is read (again, at another quality) behind it ----------
