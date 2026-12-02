@@ -5,13 +5,21 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.1.31 — 2026-12-02
+
 ### Import
 
 - **Missing files can be found or ignored.** A model chosen without the files it names (an OBJ's `.mtl`, the images of its materials) lists them in the import sheet under *Missing files*, with *Choose files…*, *Search a folder…* (desktop: the folder and its subfolders are searched by name) and *Ignore*. Whatever is found is read with the model, the sheet keeps its options, and a message says how many were found. With *Open the import sheet: Only when unsure*, such a model always shows the sheet.
 
-### Fixes
+## v0.1.30 — 2026-12-01
 
-- **Choosing a file no longer closes the Windows app.** Opening a project, importing a model or choosing any file or folder in a system dialog closed Repackshot's window as soon as the dialog went away: the dialog's helper process asked the window to close when it ended. It now lets go of the window first.
+### Desktop
+
+- **The application no longer closes after a file dialog.** On Windows, choosing a file to import or open (or cancelling the dialog) closed the whole application: the dialog's helper left behind a request to close the window. Fixed; and if the application ever closes by itself, its log now says why (B2).
+
+### Automation
+
+- **CLI and MCP in Settings.** A new section shows where this copy keeps `repackshot-cli` and `rt`, which Node.js it would run with, and the commands to copy with this computer's paths: a render of the project, the Claude Code command and the configuration of Claude Desktop and other MCP clients (P8b).
 
 ## v0.1.29 — 2026-12-01
 

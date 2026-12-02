@@ -10262,6 +10262,60 @@ another app in split screen is not handled; the tablet layout is the desktop
 one (UI.md's 1280 px minimum fits a 10" tablet in landscape; portrait and
 phones are not designed for).
 
+## B2 · The desktop app closed after a file dialog — **Opus** — done
+
+**What.** Owner's report (2026-12-01, again after v0.1.29): on the desktop,
+opening any file, by importing or by dragging, closed the application at
+once. Not reproduced outside Windows: in the browser and with the launcher on
+Linux (dialogs through zenity, the native engine in *Full*, 4 to 32 threads)
+every file imported.
+
+**Cause.** The Windows file dialogs (`dialogs.rs`) run in Windows PowerShell,
+owned by the application's window through a Windows Forms `NativeWindow`
+(`AssignHandle`) that was never given back. When PowerShell ends, Windows
+Forms' shutdown handler (`NativeWindow.OnShutdown`) cannot destroy a window
+of another thread, so it posts it `WM_CLOSE`; our window took that as the
+close button, asked the page, and the page, with nothing unsaved yet, said
+yes: the application closed right after every *Import*, *Open* or *Save*
+dialog, whatever the file and even on Cancel.
+
+**Done.** The script gives the window back (`ReleaseHandle`) in its `finally`
+block (`the_borrowed_window_is_given_back_before_powershell_ends`, which fails
+without it). Diagnostics for whatever else could close it: the window logs a
+`WM_CLOSE` that is not its own close (button, `Alt F4`, system menu, taskbar:
+`SC_CLOSE`), and the launcher logs a panic (thread, place, message, stack)
+before the release build aborts (`panic = "abort"` closes everything at once
+and standard error is invisible on Windows; `a_panic_says_where_and_why`).
+
+What did not fit the plan: there is no Windows machine here, so the fix is
+checked by the script's test, by `cargo clippy --target
+x86_64-pc-windows-gnu`, and by the next release on the owner's computer
+(Windows checklist 237). A drag and drop never runs PowerShell: if a drop
+still closes the app, `repackshot.log` now says why.
+
+## P8b · CLI and MCP in Settings — **Opus** — done
+
+**What.** Owner's request (2026-12-01): the command line and MCP in Settings.
+A section *CLI and MCP* (group *Render*): where this copy keeps
+`repackshot-cli` and `rt`, the Node.js it would run with, and the commands
+and configuration to copy, with this computer's paths: a render of the open
+project's file with every camera, Claude Code's `claude mcp add`, and the
+`mcpServers` JSON of Claude Desktop and other MCP clients (started as `node
+<script> mcp`, which needs no shell on any system); a link to `docs/CLI.md`.
+
+**Done.** `GET /api/automation` (`rt-app/src/automation.rs`, `automationApi`
+in `/api/info`): the paths of the packages' layout (beside the program; the
+`.deb`'s in `/usr/bin`), only files that exist, and `node --version` (asked
+once per launch, five seconds at most). `src/core/automation.ts` builds the
+commands (quoting only what needs it, Windows paths kept);
+`settings-sections.ts` draws the rows once the launcher answers, each with
+*Copy* (the clipboard, else the selection, else a toast). In the browser, and
+in the Windows installer's copy (which has no command line), the section says
+which downloads carry it and gives the commands with the names on the `PATH`.
+Strings in English and Spanish. Tests: `automation-settings.test.ts` (5), the
+launcher's `automation::tests` (3). Capture `settings-cli-mcp.png`, from a
+portable folder's launcher in this container.
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more

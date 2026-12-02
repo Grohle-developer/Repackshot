@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 189 files: 187 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 190 files: 188 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,14 +22,29 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 30 versions, 23 of the versions with new screenshots; the screenshots are spread over 69 ROADMAP phases and two groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 32 versions, 25 of the versions with new screenshots; the screenshots are spread over 70 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.31).
+
+### v0.1.31 · 2026-12-02
+
+The missing files of a model in the import sheet.
 
 #### No phase · Missing files in the import sheet (reported on 2026-12-02)
 
 <a id="c-import-missing-files"></a><img src="ui/import-missing-files.png" width="440" alt="The import sheet of quad.obj chosen alone, light theme, English: under the summary a box Missing files: 1 lists quad.mtl, says the model names these files and they did not come with it, and offers Choose files… and Ignore."> <img src="ui/import-missing-files-dark.png" width="440" alt="The same sheet in the dark theme and in Spanish: Archivos que faltan: 1, quad.mtl, Elegir archivos… and Ignorar."><br>
 `import-missing-files.png`, `import-missing-files-dark.png` · `b995f7a` · A model chosen without the files it names: the sheet lists them under *Missing files*, with *Choose files…*, *Ignore* and, on the desktop, *Search a folder…* (the browser, where these were taken, has no folder search). What is found goes with the model, which is read again with it. `tools/missing-files-check.mjs`.
+
+### v0.1.30 · 2026-12-01
+
+The command line and MCP in Settings (P8b).
+
+#### P8b · CLI and MCP in Settings
+
+<a id="c-settings-cli-mcp"></a><img src="ui/settings-cli-mcp.png" width="720" alt="Settings, section CLI and MCP: the command line of this copy with its path and rt's, Node.js 22 found, a render command and Claude Code's mcp add command, each with Copy, under the blocks Command line and MCP for assistants."><br>
+`settings-cli-mcp.png` · `119ab1d` · *Settings ▸ CLI and MCP* in the desktop application of a Linux portable folder: where `repackshot-cli` and `rt` are, the Node.js found, and the commands with this computer's paths, each with *Copy*; below the capture, the JSON for Claude Desktop and other MCP clients and the link to `docs/CLI.md`.
 
 ### v0.1.29 · 2026-12-01
 
@@ -884,7 +899,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 - [`import-step.png`](#c-import-step) · v0.1.0 · I2 **← proposal**
 - [`import-native-solidworks.png`](#c-import-native-solidworks) · v0.1.29 · I4
-- [`import-missing-files.png`, `import-missing-files-dark.png`](#c-import-missing-files) · Unreleased · no phase
+- [`import-missing-files.png`, `import-missing-files-dark.png`](#c-import-missing-files) · v0.1.31 · no phase
 
 ### Materials and nodes
 
@@ -1094,6 +1109,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`desktop-linux.png`](#c-desktop-linux) (v0.1.0): the desktop application with the native engine (4 threads, AVX2) in the Full viewport.
 
+- [`settings-cli-mcp.png`](#c-settings-cli-mcp) · v0.1.30 · P8b
 - [`android-tablet.png`](#c-android-tablet) · v0.1.29 · P9
 - [`u15-settings-sliders.png`](#c-u15-settings-sliders) · v0.1.17 · U15
 - [`settings-plugins.png`](#c-settings-plugins) · v0.1.6 · P6

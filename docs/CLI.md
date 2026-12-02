@@ -19,6 +19,10 @@ Where they are:
 `repackshot-cli` finds `rt` by itself (beside it in the packages). Elsewhere
 name it with `--rt <path>` or the `REPACKSHOT_RT` environment variable.
 
+In the desktop application, *Settings ▸ CLI and MCP* shows where they are on
+your computer, which Node.js it found, and every command below with your
+paths, ready to copy.
+
 ## Render a project
 
 ```bash
