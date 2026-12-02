@@ -8,6 +8,7 @@ import type { ImageRef } from './images';
 import type { SkyModel } from './sky';
 import { VERSION } from './version';
 import { reduceAnimation, type AnimationAction, type MotionClip, type Shot } from './animation';
+import { SIMULATION_LIMITS } from '../data/physics';
 import { defaultVideo, reduceVideo, type VideoAction, type VideoState } from './video-edit';
 import { makeCamera, reduceCamera, type CameraAction, type CameraId, type CameraState } from './camera';
 import { reduceInteriorCamera, type InteriorCameraAction } from './interior-camera';
@@ -142,6 +143,8 @@ export interface ProjectState {
   animation: { shots: Shot[]; clips: MotionClip[]; fps: number; playhead: number; playing: boolean };
   /** WS3: the Video workspace's edit of the project's results (core/video-edit.ts). */
   video: VideoState;
+  /** WS4: how a simulation runs: `seconds`, the simulated time after which bodies and cloth stop by themselves. */
+  simulation: { seconds: number };
   /** The render window's settings, the queue and the job in flight (core/render.ts). */
   render: RenderState;
   doctor: { results: DoctorResult[]; stamp: number };
@@ -268,6 +271,7 @@ export function createInitialState(opts: { lang?: Lang; theme?: ThemeSetting } =
     image: { exposureEv: 0, viewTransform: 'FILMIC', bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 },
     animation: { shots: [], clips: [], fps: 24, playhead: 0, playing: false },
     video: defaultVideo(),
+    simulation: { seconds: SIMULATION_LIMITS.seconds.default },
     render: defaultRenderState(),
     doctor: { results: [], stamp: 0 },
   };

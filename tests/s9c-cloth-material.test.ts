@@ -154,7 +154,8 @@ describe('Simulate physics, from the material', () => {
     expect(isClothPart(s, steel)).toBe(false);
     expect(clothParts(s)).toEqual([a, b]);
     expect(clothSpec(s)!.pieces.map((p) => p.params.massPerArea)).toEqual([0.4, 0.4]);
-    expect(ctx.ui.get().workspace).toBe('physics');
+    // WS4: the switch is in the Material section, which the Physics workspace does not show: the workspace stays.
+    expect(ctx.ui.get().workspace).toBe('render');
     // Off: static again; what was set stays for the next time.
     simulateMaterial(ctx, material, false);
     s = ctx.store.get();

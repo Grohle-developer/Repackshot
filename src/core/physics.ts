@@ -26,7 +26,7 @@
 // it wets as (`surface`; absent: its material's, data/wettability.ts `wettabilityFamilyOf`). Only what differs from the
 // default is stored: `physics/set` drops `getsWet: true`, `getsDust: true` and `surface: null`.
 
-import { DEFAULT_DENSITY, DENSITY_BY_CATEGORY, FLOOR_SURFACE, PHYSICS_DEFAULTS, PHYSICS_LIMITS } from '../data/physics';
+import { DEFAULT_DENSITY, DENSITY_BY_CATEGORY, FLOOR_SURFACE, PHYSICS_DEFAULTS, PHYSICS_LIMITS, SIMULATION_LIMITS } from '../data/physics';
 import type { ClipAnchor, MotionClip } from './animation';
 import { clamp, isEmptyBox, mat4Compose, mat4Identity, mat4Invert, mat4Multiply, type Mat4, type Vec3 } from './math';
 import type { MeshId } from './meshes';
@@ -700,7 +700,9 @@ export type PhysicsAction =
    */
   | ({ type: 'physics/commit'; transforms: Record<NodeId, Transform>; clips?: string[] } & ActionBase)
   /** Reset: the transforms the movers had before, and the simulation's clips taken away. A step of its own. */
-  | ({ type: 'physics/reset'; transforms: Record<NodeId, Transform>; clips: string[] } & ActionBase);
+  | ({ type: 'physics/reset'; transforms: Record<NodeId, Transform>; clips: string[] } & ActionBase)
+  /** WS4: how a simulation runs (the Physics workspace's *Stop after*). */
+  | ({ type: 'physics/world'; patch: { seconds?: number } } & ActionBase);
 
 /** U16: a value that is the default of its field (stored as nothing), or one the field cannot take. */
 function clears(k: keyof PhysicsProps, v: unknown): boolean {
@@ -748,7 +750,18 @@ function withTransforms(state: ProjectState, transforms: Record<NodeId, Transfor
   return nodes ? { ...state, scene: { ...state.scene, nodes } } : state;
 }
 
+/** WS4: the simulation's settings as they can be: `seconds` a number within its limits. */
+export function sanitizeSimulation(raw: unknown): { seconds: number } {
+  const v = (raw as { seconds?: unknown } | null)?.seconds;
+  const lim = SIMULATION_LIMITS.seconds;
+  return { seconds: typeof v === 'number' && Number.isFinite(v) ? clamp(v, lim.min, lim.max) : lim.default };
+}
+
 export function reducePhysics(state: ProjectState, action: PhysicsAction): ProjectState {
+  if (action.type === 'physics/world') {
+    const next = sanitizeSimulation({ ...state.simulation, ...action.patch });
+    return next.seconds === state.simulation.seconds ? state : { ...state, simulation: next };
+  }
   switch (action.type) {
     case 'physics/set': {
       const nodes = { ...state.scene.nodes };

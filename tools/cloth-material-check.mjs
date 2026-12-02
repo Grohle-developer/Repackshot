@@ -14,7 +14,7 @@
 //             off and "Makes cloth of the 1 part(s) that wear this material"; switching it on is one undo step
 //             ("Undo: Simulate physics of Denim"), the part is cloth, the block says so and shows how it moves: Moves
 //             like Denim · 400 g/m², its weight, its stiffness and how it folds; a Folds of 0.3 reaches the part's
-//             Physics section, and the physics bar says what Start will do ("Start simulates: 1 cloth part"); off
+//             Physics section, and the Physics workspace says what Start will do ("Start simulates: 1 cloth part"); off
 //             again, the part is static and the handles go.
 //   chrome    the block is achromatic in both themes, and speaks Spanish.
 //
@@ -216,12 +216,19 @@ async function materialCheck(browser) {
   await settle(page, 300);
   log.folds = await text(page, '[data-section="physics"] [data-field="cloth.bending"] .num-value');
   ok(log.folds === '0.3', `Folds in the Physics section: ${log.folds}`, f);
-  log.plan = await text(page, '[data-field="phys.plan"]');
-  ok(log.plan === 'Start simulates: 1 cloth part', `the physics bar: ${log.plan}`, f);
+  // WS4: the switch leaves the workspace where it is (the block is in the Material section); the Physics workspace
+  // says what Start will do.
+  ok((await page.locator('.app').getAttribute('data-workspace')) === 'render', 'Simulate physics left the Render workspace', f);
   await page.locator(BLOCK).scrollIntoViewIfNeeded();
   await page.mouse.move(700, 500);
   await settle(page, 400);
   await page.screenshot({ path: join(SHOTS, 'cloth-material.png') });
+  await page.click('.ws-tab[data-workspace="physics"]');
+  await settle(page, 300);
+  log.plan = await text(page, '[data-field="phys.plan"]');
+  ok(log.plan === 'Start simulates: 1 cloth part', `the physics bar: ${log.plan}`, f);
+  await page.click('.ws-tab[data-workspace="render"]');
+  await settle(page, 300);
   log.shot = 'cloth-material.png';
   // Off: static again, the handles go.
   await setSwitch(page, false);

@@ -1938,3 +1938,156 @@
     grid-template-columns: 240px minmax(0, 1fr) 300px;
   }
 }
+
+/* The Physics workspace (WS4): its panel, the row of actions and the table of what takes part ---------------- */
+.physw-intro {
+  margin: 0;
+  padding: 8px var(--pad) 0;
+}
+.body-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.body-preset {
+  min-height: 30px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--ink-0);
+  font-size: var(--fs-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ease), border-color var(--ease);
+}
+.body-preset:hover {
+  background: var(--hover);
+  border-color: var(--ink-3);
+}
+.body-preset:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: 1px;
+}
+.body-preset[aria-pressed='true'] {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+  font-weight: 600;
+}
+.phys {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(46vh, 420px);
+}
+.phys-lines {
+  flex: none;
+  padding: 8px var(--pad) 6px;
+}
+.physw-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 38px;
+  padding: 4px var(--pad);
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.physw-actions .btn {
+  height: 26px;
+  flex: none;
+}
+.physw-what {
+  flex: none;
+  max-width: 320px;
+  margin-right: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-1);
+}
+.physw-table {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.physw-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 6px 8px;
+  border-right: 1px solid var(--line);
+}
+.physw-group:nth-child(3) {
+  border-right: 0;
+}
+.physw-group-head,
+.physw-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 62px 76px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+.physw-group-head {
+  grid-template-columns: auto minmax(0, 1fr) 96px 62px 76px;
+  min-height: 24px;
+}
+.physw-row {
+  min-height: 26px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.physw-row:hover {
+  background: var(--hover);
+}
+.physw-row:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: -2px;
+}
+.physw-row.is-selected {
+  background: var(--soft);
+  font-weight: 600;
+}
+.physw-name,
+.physw-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.physw-cell {
+  text-align: right;
+}
+.physw-none {
+  margin: 2px 6px;
+}
+.physw-statics {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px var(--pad);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 1240px) {
+  .physw-table {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .physw-group {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
