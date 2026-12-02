@@ -246,6 +246,27 @@ undo entry (*Undo: Convert Cap to Honey*). It is disabled when nothing selected
 is a visible part with a shape that is not a liquid already; the *Liquid* role
 of the Physics section does the same with water.
 
+**Convert to liquid source ▸** (phase S7b; under *Convert to liquid*, the same
+presets, with *The part stays, and a liquid pours from its tip when the
+simulation starts: set its flow and pressure in the liquid's section*). The
+part is **not** hidden (it is the tap): a liquid part named after it (*Cap
+(Water)*) is born, selected, with the Physics drawer open; one undo entry
+(*Undo: Make Cap a source of Water*). Its **Liquid** section has, under the
+preset, the source's fields: **Flow** (0.1 to 30 L/min), **Pressure** (0.02 to
+50 kPa at the mouth), **Direction** (*Down · Up · +X · −X · +Y · −Y*), **Cone**
+(0 to 120°) and **Runs for** (0.1 to 20 s); under them a line computed with the
+simulator's formulas, *Leaves at 1 m/s as a jet 8 mm across* (the speed is
+Torricelli's √(2P/ρ), the jet's cross-section the flow over that speed), and,
+only when the particle size cannot go that fast, *The simulator moves particles
+of this size at up to X m/s…*. *Particle size* is automatic from the jet (a
+third of its width, at most about 6,000 particles for everything it pours) or
+its own. The estimate reads *About N particles at X mm (150 ml in 3 s)*, and
+*Pours from the tip of Cap: move the part and the liquid follows*. Until a run
+records it, the liquid part shows the water at the mouth: a short plug as wide
+as the jet, where the tap is now. *Start* opens the source: the liquid comes
+out for its time, falls into the parts that hold it and onto the floor, and the
+bar counts the particles poured so far.
+
 **Cameras**: list of saved cameras with the active one marked. Buttons:
 *New from current view*, *Duplicate*, *Delete*. Click activates the
 camera in the viewport.

@@ -12465,6 +12465,97 @@ and `docs/ui/liquid-sheet.png` (the sheet; `rt --liquid-sheet out`, then
    the settled liquid's surface keeps the poured volume (calibrated against the
    litre).
 
+### S7b · Liquid sources: flow, pressure and a tap that pours — **Fable** — done
+
+**What.** Owner's request (2026-12-02): improve the water physics; turn a
+solid into a source of water and regulate its flow, its pressure and the rest.
+
+**Done.**
+
+- **The simulator** (`rt_phys::liquid`, ARCHITECTURE §5.6 ter): an `Emitter`
+  (the mouth, the flow in mm³/s, the exit speed, the cone, when it opens and
+  closes, the spacing and the liquid). The jet's cross-section is the flow over
+  the speed; its particles are born a layer at a time on a sunflower lattice of
+  that area, each layer turned by the golden angle, at the period that makes
+  their volume the flow's exactly. A source's liquid takes as many substeps as
+  its fastest particle needs, up to 8: before, nothing moved faster than 0.4
+  kernel radii in each of two substeps (about 1.15 m/s for 3 mm particles),
+  which a jet under pressure, or water that has fallen 7 cm, exceeds. A filled
+  liquid keeps its two substeps and every pin of S7 holds. `LIQ1` version 2
+  adds the emitters; a scene without one is version 1, byte for byte.
+- **Convert to liquid source** (context menu ▸ a preset; `liquid/source`, one
+  undo step): the part stays (it is the tap) and a liquid part with an
+  `emitter` is born. The Liquid section gets **Flow** (L/min), **Pressure**
+  (kPa at the mouth: the speed by Torricelli), **Direction**, **Cone** and
+  **Runs for**, and says what they give by the simulator's formulas (*Leaves at
+  1 m/s as a jet 8 mm across*), and when the particle size cannot go that fast.
+  The mouth is the tip of the tap along the direction, read when the run
+  starts: a tap moved afterwards pours from where it is.
+- **The record**: a source's frames grow, so a liquid track may carry the
+  length of each record (`lengths`); a track of equal frames is what it was.
+  Without a recording the liquid part shows the water at the mouth (a plug as
+  wide as the jet); at a recorded frame before the source opens, nothing.
+
+**Acceptance** (`engine/crates/rt-phys/tests/liquid_source.rs`, 8 tests):
+
+- **The volume that comes out is the flow times the time**, within one layer,
+  at spacings that round the jet's cross-section up, down and to one particle,
+  while it runs and after it closes (mutation: the period as spacing over
+  speed gives 6,400 mm³ where the flow says 6,250).
+- **The jet** is as wide as the flow over the speed, leaves at that speed along
+  the direction, its rim tilted by half the cone.
+- **A faster jet lands as much farther as its speed**: a horizontal jet 110 mm
+  up lands within 10 % of a free flight at 1 and at 2 m/s (mutation: two
+  substeps always; the 2 m/s jet then reaches 8 mm).
+- **The tap fills its glass**: half a second of tap, 95 % of it in the glass,
+  nothing through the wall or the bottom at any tenth step.
+- **Determinism**: `PINNED_TAP = [(60, 0xf82f8cdc), (120, 0xf88fdd8a)]` with 1,
+  2, 3, 5 and 8 chunks, on four threads, debug and release, in `wasm32-wasip1`
+  scalar and simd128 (run here; CI runs them too), and in the real `rt.wasm`
+  through the page (`tests/fixtures/liquid-source.json`).
+- **The format**: version 2 reads back; version 1 has no room for sources; a
+  negative flow, no spacing, a broken speed and a source that closes before it
+  opens are refused; a source beside a filled liquid is the last liquid.
+
+`tests/s7b-liquid-source.test.ts` (15): the page's formulas against the
+engine's fixture; the fields' ranges; the automatic particle size; the
+conversion as one undo step with the tap left visible; the plug closed, facing
+out and as wide as the jet; the mouth following the tap and the direction; the
+commands and their undo steps; the LIQ1 read byte by byte; the growing track
+and its damaged variants; the pose before the source opens; the project round
+trip; both languages; and, with the real `rt.wasm`, the native tap's hashes and
+the page's own source poured by the engine (the flow's volume, into the glass).
+`tools/s7-check.mjs --only source` in the built app (Chromium): the example's
+*Cap* ▸ *Convert to liquid source* ▸ *Water*, flow to 6 L/min, up, a cone of
+25°, 1.5 s; *Start*, paused at one second: 1,883 particles in ten seconds of
+wall time, the section and the bar say so, and *Fast* draws the water over the
+bottle. Capture `docs/ui/liquid-source.png`.
+
+**What did not fit the plan.**
+
+- **The speed has a ceiling**: 8 substeps let a particle of spacing `s` mm move
+  at up to 1,536 `s` mm/s (4.6 m/s at 3 mm). The automatic size keeps the jet
+  under it; with a size of the person's own that cannot, the section says so.
+  A pressure washer's jet (tens of m/s) is out of reach.
+- **The direction is a world axis**, not the tap's own: a tap turned 30° still
+  pours along the axis chosen.
+- **The mouth is a point with the jet's width**, not the opening's shape: a
+  wide slot pours a round jet from its middle.
+- **A thin fast jet is beads**: when the jet is thinner than a particle, a
+  layer is one particle and the stream reads as a string of drops.
+- **The filled liquids keep their limit** (two substeps): water poured from a
+  height by *Convert to liquid* still falls no faster than before. Giving them
+  the same substeps would change every recorded run of S7.
+- **Nothing new in the render**: the water is the GLASS family's, without foam
+  or spray; in *Fast* it is the preview's glass, hard to see until selected.
+- Still S7's: two liquids of a run do not meet; the bodies do not push the
+  liquid nor it them; the surface is a smoothed density that rounds drops.
+
+**For the verdict** (rule 11, ◆): the defaults (3 L/min at 0.5 kPa for 3 s),
+the ranges, the particle target of the automatic size (6,000), `MAX_SUBSTEPS`
+(8: speed against the time a run takes), and the plug as what a source shows
+before a run.
+
 ### S3 · Rain and dust on the set and on the lens — **Opus** (after S4a and S2) — first part done (the drop, the shape mix and the front glass); the second, S3b (the glass fed by the scene); the rest, S3c
 
 Request (2026-10-14): S4a's rain falling onto the set and the

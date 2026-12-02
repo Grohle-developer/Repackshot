@@ -138,7 +138,7 @@ src/
     wet-parts.ts            S3c: rain, dust and snow on the parts: what is simulated (`wetPartsSpec`, `wptBytes`, the `wetPartsKey` key), the parts track of the scene's PHYSICS clip (`PartsTrackWriter`, `partsFrame`, `recordedParts`, `partWeather`) and the warning for an engine without bit 8 (`partsRenderDry`) (§5.2 vicies; S3e: moving parts, the studio floor, fine samples and the motes' twin, §5.2 tervicies)
     part-weather.ts         U16: how the weather treats each part (Physics ▸ Weather): `partWeatherOf` (gets wet, gets dust and snow, the surface given), `surfaceFamily`, the selection's mixed `weatherView`, and the engine's `critical_radius` ported bit for bit (`criticalRadiusMm`, `runSizeMm`, with `f32math`) (§5.2 quattuorvicies)
     start-plan.ts           U16: what ▶ Start would simulate (`startPlan`): the parts the bodies move, the rain, dust and snow on the parts and the parts that keep dry or bare, the front glass
-    liquid.ts               S7: liquids: Convert to liquid and the Liquid section (`liquid/convert`, `liquid/set`), the LIQ1 a run is given (`liquidRunSpec`, `liquidKey`), the liquid track of a liquid part's PHYSICS clip (`LiquidTrackWriter`, `liquidRecord`), the surface a frame shows (`posedLiquidMesh`, `putLiquidMesh`, `setLiquidSurfacer`) and the materials' nested-dielectric priorities (`renderedPriority`) (§5.6 ter)
+    liquid.ts               S7: liquids: Convert to liquid and the Liquid section (`liquid/convert`, `liquid/set`; S7b: a source, `liquid/source`, `sourceMouth`, `sourcePlug`), the LIQ1 a run is given (`liquidRunSpec`, `liquidKey`), the liquid track of a liquid part's PHYSICS clip (`LiquidTrackWriter`, `liquidRecord`), the surface a frame shows (`posedLiquidMesh`, `putLiquidMesh`, `setLiquidSurfacer`) and the materials' nested-dielectric priorities (`renderedPriority`) (§5.6 ter)
     effects.ts              the Ambient effects (S4a): the effect as data, its `effect/*` actions, the region, the count and the cap, the fields and the bytes of `FXAM`, the effects of a file; S3: the drop, the shape mix (`mixWeights`, `heaviestShape`) and the shape variation, the S3 fields only when there are any (`hasS3Fields`) and only for an engine that draws them
     section.ts              the section view (Q1): the plane as data (`state.section`), its `section/*` actions, from a click and an axis or from two points, resolved at an instant of the animation for the engines, which parts it cuts, which it caps and which are studio (`partIsExempt`)
     solid.ts                which meshes are closed solids (Q1): the same rule as the engine's `geometry/solid.rs`, so that Fast caps the same parts; and which way a closed surface faces (`solidOrientation`, K1)
@@ -4236,6 +4236,32 @@ draws (`render/preview.ts`, positions updated in place while the layout stays) a
 the one recorded is drawn as it is.
 
 ### 5.6 ter · Liquids (S7, `rt_phys::liquid`, LIQ1, LQF1) and nested dielectrics (`NEST`)
+
+**Sources (S7b).** A liquid may come out of a mouth over time instead of
+filling a part. In `rt_phys::liquid`, an `Emitter` is the mouth (a point and a
+direction), the flow (mm³/s), the exit speed (mm/s), the cone, when it opens
+and closes, the particle spacing and the liquid's parameters. The jet's
+cross-section is the flow over the speed. Its particles are born a layer at a
+time, each layer a sunflower lattice (Vogel) of that area turned by the golden
+angle from the one before, at the period `per_layer × spacing³ / flow`, so the
+particles' volume is the flow's whatever the rounding of the layer; a layer is
+born at the end of the substep it is due in, where it would be by then (beyond
+the mouth, never behind it). A source's liquid takes as many substeps as its
+fastest particle needs to move at most `MAX_SPEED` kernel radii in each, up to
+`MAX_SUBSTEPS` (8): a filled liquid keeps its two, so every run recorded before
+S7b gives the same particles. The box that keeps the liquid is grown along the
+jet's flight to the floor and by the radius of what it pours lying three
+particles deep. `LIQ1` version 2 is version 1 followed by the emitters (17
+floats each); a scene without one is written as version 1, byte for byte. A
+source's frame records grow, so a liquid track may carry `lengths` (the bytes
+of each record) and is the same track as before without them. On the page
+(`core/liquid.ts`): `liquid/source` makes the liquid part with its `emitter`
+(flow in L/min, pressure in kPa, direction, cone, seconds), `sourceMouth` reads
+the tip of the tap along the direction when the run starts, `exitSpeedMm`,
+`jetRadiusMm` and `speedLimitMm` repeat the simulator's formulas
+(`tests/fixtures/liquid-source.json` holds the engine's values for the test
+that compares them), and `sourcePlug` is the water at the mouth the part shows
+without a recording.
 
 **The simulator** (`engine/crates/rt-phys/src/liquid/`, only `std` and `rt-core`,
 written from the papers). `LiquidWorld::new(&LiquidSpec)` fills each liquid,

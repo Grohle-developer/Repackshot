@@ -2,7 +2,7 @@
 // Browser checks of phase S7 (liquids) in the built app, with the local Chromium and swiftshader.
 //
 //   npm run engine:build && npm run build && node tools/s7-check.mjs [--url http://localhost:4217] [--shots docs/ui]
-//       [--only pour,note,chrome,sheet]
+//       [--only pour,source,note,chrome,sheet]
 //
 // Without --url it serves dist/ with `vite preview` on port 4217 and stops it at the end.
 //
@@ -12,6 +12,13 @@
 //            counts the particles the engine filled it with, the section says what was recorded, and the Fast viewport
 //            draws the liquid's surface where it flowed (the pixels around the bottle's top change), without a shader
 //            error; the screenshot liquid-pour.png.
+//   source   S7b. The example bottle: a right click on its Cap ▸ Convert to liquid source ▸ Water; one undo step ("Undo:
+//            Make Cap a source of Water"), the cap still in the tree and "Cap (Water)" beside it, selected; its Liquid
+//            section has the Source fields (flow, pressure, direction, cone, time) and says what they give ("Leaves at
+//            1 m/s as a jet 8 mm across"). Flow to 6 L/min makes the jet wider; direction Up, a cone of 25° and
+//            1.5 s. ▶ Start; paused at 1 s the bar counts the particles poured so far, the section says what was
+//            recorded, and the Fast viewport draws the water over the bottle; the screenshot liquid-source.png. In
+//            Spanish the section says Caudal and Presión; it is achromatic in both themes.
 //   note     with an engine whose features are patched without bit 14 (tools/wasm-features.mjs, as an engine of S3e
 //            reports them) the Liquid section says the liquid meets its glass as against air, in English and in
 //            Spanish; with the real rt.wasm, no such note.
@@ -275,6 +282,98 @@ async function pourCheck(browser) {
   console.log(`pour: ${f.length === 0 ? 'OK' : `FAILED\n  - ${f.join('\n  - ')}`} (${JSON.stringify(log.paused)}, ${log.changed} px)`);
 }
 
+/** S7b: sets a number field of the Liquid section (its input), as typing does. */
+async function setNumber(page, key, value) {
+  const control = page.locator(`[data-section="liquid"] [data-field="${key}"]`).first();
+  await control.scrollIntoViewIfNeeded();
+  // A double click turns the value into a text field; Enter commits it.
+  await control.locator('.num-value').dblclick();
+  const input = control.locator('input');
+  await input.fill(String(value));
+  await input.press('Enter');
+  await settle(page, 150);
+}
+
+async function sourceCheck(browser) {
+  const f = [];
+  const log = {};
+  if (needEngine('source')) return;
+  const { page, context, errors } = await open(browser, 'example=1&theme=dark&lang=en&mode=fast&tour=0');
+  log.ready = await engineReady(page);
+  ok(log.ready, 'the engine did not get ready', f);
+  await page.mouse.move(10, 500);
+  await settle(page, 600);
+  await convert(page, 'Cap', 'Water', 'Convert to liquid source');
+  log.undo = await undoTip(page);
+  ok(/Make Cap a source of Water/.test(log.undo ?? ''), `the undo step: ${log.undo}`, f);
+  log.rows = [await row(page, 'Cap').count(), await row(page, 'Cap (Water)').count()];
+  ok(log.rows[0] === 1 && log.rows[1] === 1, `the tree has Cap and Cap (Water): ${log.rows}`, f);
+  for (const k of ['liquid.flow', 'liquid.pressure', 'liquid.direction', 'liquid.spread', 'liquid.seconds']) ok((await page.locator(`[data-section="liquid"] [data-field="${k}"]`).count()) === 1, `no ${k} field`, f);
+  log.jet = await field(page, 'liquid.jet');
+  ok(/^Leaves at 1 m\/s as a jet 8 mm across$/.test(log.jet ?? ''), `the jet: ${log.jet}`, f);
+  log.estimate = await field(page, 'liquid.count');
+  ok(/About [0-9,]+ particles at [0-9.]+ mm \(150(\.0)? ml in 3(\.0)? s\)/.test(log.estimate ?? ''), `the estimate: ${log.estimate}`, f);
+  log.from = await field(page, 'liquid.from');
+  ok(/Pours from the tip of Cap/.test(log.from ?? ''), `where it pours from: ${log.from}`, f);
+  // More flow, a wider jet; then a fountain over the bottle: up, a cone, a second and a half.
+  await setNumber(page, 'liquid.flow', 6);
+  log.wider = await field(page, 'liquid.jet');
+  ok(/as a jet 11\.[0-9] mm across/.test(log.wider ?? ''), `the jet at 6 L/min: ${log.wider}`, f);
+  await page.locator('[data-section="liquid"] [data-field="liquid.direction"]').selectOption('UP');
+  await setNumber(page, 'liquid.spread', 25);
+  await setNumber(page, 'liquid.seconds', 1.5);
+  await settle(page, 300);
+  const before = await viewportPixels(page);
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const q = (k) => document.querySelector(`[data-field="${k}"]`)?.textContent ?? '';
+      const time = Number((q('phys.time').match(/[0-9.]+/) ?? ['0'])[0]);
+      if (!window.__paused && q('phys.state') === 'Running' && time >= 1) {
+        window.__paused = [time, q('phys.liquid')];
+        document.querySelector('.phys [data-action="phys.pause"]').click();
+      }
+    }).observe(document.querySelector('.phys'), { subtree: true, childList: true, characterData: true });
+  });
+  await page.click('.phys [data-action="phys.start"]');
+  const start = Date.now();
+  for (;;) {
+    const now = await bar(page);
+    if (now.state === 'Paused') break;
+    if (Date.now() - start > 900000) throw new Error(`the run did not pause in 900 s: ${JSON.stringify(now)}`);
+    console.log(`  ${Math.round((Date.now() - start) / 1000)} s: ${now.state} · ${now.time} · ${now.liquid}`);
+    await page.waitForTimeout(10000);
+  }
+  log.paused = await page.evaluate(() => window.__paused);
+  log.seconds = Math.round((Date.now() - start) / 1000);
+  log.bar = await bar(page);
+  ok(/^Liquid: [0-9,]+ particles$/.test(log.bar.liquid), `the bar does not count the particles: ${log.bar.liquid}`, f);
+  log.recorded = await field(page, 'liquid.count');
+  ok(/^Recorded: [0-9,]+ frames of [0-9,]+ particles$/.test(log.recorded ?? ''), `the section after the run: ${log.recorded}`, f);
+  await page.mouse.move(10, 500);
+  await settle(page, 1500);
+  const after = await viewportPixels(page);
+  log.changed = changed(before.px, after.px);
+  ok(log.changed > 500, `the viewport does not show the water: ${log.changed} pixels changed`, f);
+  await page.screenshot({ path: join(SHOTS, 'liquid-source.png') });
+  log.shot = 'liquid-source.png';
+  ok(errors.length === 0, `errors in the page: ${errors.join(' | ')}`, f);
+  await context.close();
+  // Spanish, and no colour in the section, in both themes.
+  for (const theme of ['dark', 'light']) {
+    const es = await open(browser, `example=1&theme=${theme}&lang=es&mode=fast&tour=0`);
+    await engineReady(es.page);
+    await convert(es.page, 'Tapón', 'Agua', 'Convertir en fuente de líquido');
+    const text = (await es.page.locator(SECTION).textContent()) ?? '';
+    ok(/Caudal/.test(text) && /Presión/.test(text) && /Sale a 1 m\/s como un chorro de 8 mm de ancho/.test(text), `${theme}: the section in Spanish: ${text.slice(0, 200)}`, f);
+    log[`${theme}Colour`] = await chromatic(es.page, SECTION);
+    ok(log[`${theme}Colour`].length === 0, `${theme}: the section has colour: ${log[`${theme}Colour`].join(' | ')}`, f);
+    ok(es.errors.length === 0, `${theme}: errors in the page: ${es.errors.join(' | ')}`, f);
+    await es.context.close();
+  }
+  results.source = { ok: f.length === 0, failures: f, ...log };
+  console.log(`source: ${f.length === 0 ? 'OK' : `FAILED\n  - ${f.join('\n  - ')}`} (${JSON.stringify(log.paused)}, ${log.changed} px, ${log.seconds} s)`);
+}
+
 async function noteCheck(browser) {
   const f = [];
   const log = {};
@@ -350,7 +449,7 @@ async function sheetCheck(browser) {
 let server = null;
 let browser = null;
 try {
-  const only = opt('only', 'pour,note,chrome,sheet').split(',');
+  const only = opt('only', 'pour,source,note,chrome,sheet').split(',');
   const app = only.some((o) => o !== 'sheet');
   if (app && !existsSync(join(ROOT, 'dist', 'index.html'))) fail('dist/ is missing: npm run build first');
   if (app && !BASE_URL) {
@@ -362,6 +461,7 @@ try {
   const { chromium } = await import('playwright-core');
   browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox', '--disable-gpu', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   if (only.includes('pour')) await pourCheck(browser);
+  if (only.includes('source')) await sourceCheck(browser);
   if (only.includes('note')) await noteCheck(browser);
   if (only.includes('chrome')) await chromeCheck(browser);
   if (only.includes('sheet')) await sheetCheck(browser);

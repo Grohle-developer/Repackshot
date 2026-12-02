@@ -2,11 +2,16 @@
 // on its own material), its particle size (automatic from its volume, or its own), what the volume gives (an estimate,
 // said as one) or what a run recorded (the engine's count), the part it came from, and the engine's word when the render
 // engine in use cannot draw it inside its glass (bit 14, nested dielectrics). Every change is an action of the store.
+//
+// S7b: a source (a liquid that pours from the tip of a part) has a Source group before the particle size: its flow
+// (L/min), the pressure at its mouth (kPa), where it goes, its cone and how long it runs; under them, what those
+// numbers give by the simulator's own formulas (the speed it leaves at and the width of the jet), and the simulator's
+// word when it cannot move particles of this size that fast.
 
-import { autoSpacing, hasLiquidSurfacer, liquidSpacing, liquidVolume, presetOf } from '../../core/liquid';
+import { autoSpacing, exitSpeedMm, hasLiquidSurfacer, jetRadiusMm, liquidSpacing, liquidVolume, presetOf, sanitizeEmitter, sourceSpacing, sourceVolume, speedLimitMm } from '../../core/liquid';
 import type { NodeId } from '../../core/scene';
 import type { ProjectState } from '../../core/store';
-import { LIQUID_PRESETS, LIQUID_SPACING_LIMITS, LIQUID_TARGET_PARTICLES } from '../../data/liquids';
+import { LIQUID_PRESETS, LIQUID_SPACING_LIMITS, LIQUID_TARGET_PARTICLES, SOURCE_DIRECTION_LABELS, SOURCE_DIRECTIONS, SOURCE_LIMITS, SOURCE_TARGET_PARTICLES, type SourceDirection } from '../../data/liquids';
 import { field, numberField, select, toggle } from '../components/controls';
 import { section } from '../components/section';
 import { h } from '../dom';
@@ -43,6 +48,73 @@ export function liquidSection(ctx: Ctx, scope: Scope, ids: NodeId[]): HTMLElemen
   spacing.el.setAttribute('data-field', 'liquid.spacing');
   const auto = toggle(true, (on) => liquid.setLiquidSpacing(ctx, ids, on ? null : liquidSpacing(store.get(), first)), t('liquid.spacingAuto'));
   auto.el.setAttribute('data-field', 'liquid.spacingAuto');
+  // S7b: the fields of a source (shown only for one).
+  const emitterOf = () => sanitizeEmitter(store.get().scene.nodes[first]?.liquid?.emitter);
+  const flow = numberField({
+    value: emitterOf().flowLpm,
+    min: SOURCE_LIMITS.flowLpm.min,
+    max: SOURCE_LIMITS.flowLpm.max,
+    step: 0.1,
+    digits: 1,
+    unit: 'L/min',
+    ariaLabel: t('liquid.flow'),
+    onChange: (v, g) => liquid.setSource(ctx, ids, { flowLpm: v }, g),
+  });
+  flow.el.setAttribute('data-field', 'liquid.flow');
+  const pressure = numberField({
+    value: emitterOf().pressureKpa,
+    min: SOURCE_LIMITS.pressureKpa.min,
+    max: SOURCE_LIMITS.pressureKpa.max,
+    step: 0.05,
+    digits: 2,
+    unit: 'kPa',
+    ariaLabel: t('liquid.pressure'),
+    onChange: (v, g) => liquid.setSource(ctx, ids, { pressureKpa: v }, g),
+  });
+  pressure.el.setAttribute('data-field', 'liquid.pressure');
+  const direction = select(
+    SOURCE_DIRECTIONS.map((d) => ({ value: d, label: lbl(SOURCE_DIRECTION_LABELS[d]) })),
+    emitterOf().direction,
+    (v) => liquid.setSource(ctx, ids, { direction: v as SourceDirection }),
+    t('liquid.direction'),
+  );
+  direction.el.setAttribute('data-field', 'liquid.direction');
+  const spread = numberField({
+    value: emitterOf().spreadDeg,
+    min: SOURCE_LIMITS.spreadDeg.min,
+    max: SOURCE_LIMITS.spreadDeg.max,
+    step: 1,
+    digits: 0,
+    unit: '°',
+    ariaLabel: t('liquid.spread'),
+    onChange: (v, g) => liquid.setSource(ctx, ids, { spreadDeg: v }, g),
+  });
+  spread.el.setAttribute('data-field', 'liquid.spread');
+  const seconds = numberField({
+    value: emitterOf().seconds,
+    min: SOURCE_LIMITS.seconds.min,
+    max: SOURCE_LIMITS.seconds.max,
+    step: 0.1,
+    digits: 1,
+    unit: 's',
+    ariaLabel: t('liquid.seconds'),
+    onChange: (v, g) => liquid.setSource(ctx, ids, { seconds: v }, g),
+  });
+  seconds.el.setAttribute('data-field', 'liquid.seconds');
+  const jet = h('p', { class: 'note', style: 'margin:0', 'data-field': 'liquid.jet' });
+  const jetLimit = h('div', { class: 'note', 'data-liquid': 'jet-limit' });
+  const sourceGroup = h(
+    'div',
+    { class: 'stack', 'data-field': 'liquid.source' },
+    field(t('liquid.flow'), flow.el),
+    field(t('liquid.pressure'), pressure.el),
+    field(t('liquid.direction'), direction.el),
+    field(t('liquid.spread'), spread.el),
+    field(t('liquid.seconds'), seconds.el),
+    jet,
+    jetLimit,
+  );
+  const note = h('p', { class: 'note', style: 'margin:0', 'data-field': 'liquid.note' });
   const motion = h('p', { class: 'note', style: 'margin:0', 'data-field': 'liquid.motion' });
   const count = h('p', { class: 'note', style: 'margin:0', 'data-field': 'liquid.count' });
   const from = h('p', { class: 'note', style: 'margin:0', 'data-field': 'liquid.from' });
@@ -63,16 +135,40 @@ export function liquidSection(ctx: Ctx, scope: Scope, ids: NodeId[]): HTMLElemen
       spacing.set(mm);
       spacing.el.classList.toggle('is-disabled', !own);
       auto.set(!own);
-      const volume = liquidVolume(s, first);
-      auto.el.setAttribute('data-tip', t('liquid.spacingAutoTip', { n: formatNumber(LIQUID_TARGET_PARTICLES, getLang(), 0), mm: formatNumber(autoSpacing(volume), getLang(), 2) }));
+      const e = node.liquid.emitter ? sanitizeEmitter(node.liquid.emitter) : null;
+      const volume = e ? sourceVolume(e) : liquidVolume(s, first);
+      auto.el.setAttribute(
+        'data-tip',
+        e
+          ? t('liquid.sourceAutoTip', { n: formatNumber(SOURCE_TARGET_PARTICLES, getLang(), 0), mm: formatNumber(sourceSpacing(e, p.density), getLang(), 2) })
+          : t('liquid.spacingAutoTip', { n: formatNumber(LIQUID_TARGET_PARTICLES, getLang(), 0), mm: formatNumber(autoSpacing(volume), getLang(), 2) }),
+      );
       motion.textContent = t('liquid.viscosity', { v: formatNumber(p.viscosity, getLang(), 1), d: formatNumber(p.density, getLang(), 0) });
       const track = recorded(s, first);
+      const estimate = { n: formatNumber(Math.round(volume / (mm * mm * mm)), getLang(), 0), mm: formatNumber(mm, getLang(), 2), ml: formatNumber(volume / 1000, getLang(), 1) };
       count.textContent = track
         ? t('liquid.recorded', { frames: formatNumber(track.frames, getLang(), 0), n: formatNumber(track.particles, getLang(), 0) })
-        : t('liquid.estimate', { n: formatNumber(Math.round(volume / (mm * mm * mm)), getLang(), 0), mm: formatNumber(mm, getLang(), 2), ml: formatNumber(volume / 1000, getLang(), 1) });
+        : e
+          ? t('liquid.sourceEstimate', { ...estimate, s: formatNumber(e.seconds, getLang(), 1) })
+          : t('liquid.estimate', estimate);
       const source = node.liquid.source ? s.scene.nodes[node.liquid.source] : undefined;
-      from.textContent = source ? t('liquid.from', { name: source.name }) : '';
-      from.style.display = source ? '' : 'none';
+      from.textContent = e ? (source ? t('liquid.fromSource', { name: source.name }) : t('liquid.sourceGone')) : source ? t('liquid.from', { name: source.name }) : '';
+      from.style.display = e || source ? '' : 'none';
+      // S7b: the source's fields, and what they give by the simulator's own formulas.
+      sourceGroup.style.display = e ? '' : 'none';
+      note.textContent = t(e ? 'liquid.sourceNote' : 'liquid.note');
+      if (e) {
+        flow.set(e.flowLpm);
+        pressure.set(e.pressureKpa);
+        direction.set(e.direction);
+        spread.set(e.spreadDeg);
+        seconds.set(e.seconds);
+        const speed = exitSpeedMm(e.pressureKpa, p.density);
+        jet.textContent = t('liquid.jet', { v: formatNumber(speed / 1000, getLang(), 2), d: formatNumber(2 * jetRadiusMm(e, p.density), getLang(), 1) });
+        const limit = speedLimitMm(mm);
+        jetLimit.textContent = t('liquid.jetLimit', { v: formatNumber(limit / 1000, getLang(), 2) });
+        jetLimit.style.display = speed > limit ? '' : 'none';
+      }
       oldEngine.style.display = ctx.ui.get().engineInfo?.nested === false ? '' : 'none';
       noSurface.style.display = track && !hasLiquidSurfacer() ? '' : 'none';
     },
@@ -84,11 +180,12 @@ export function liquidSection(ctx: Ctx, scope: Scope, ids: NodeId[]): HTMLElemen
     { class: 'stack', 'data-field': 'liquid' },
     field(t('liquid.preset'), preset.el),
     motion,
+    sourceGroup,
     field(t('liquid.spacing'), spacing.el),
     field(t('liquid.spacingAuto'), auto.el),
     count,
     from,
-    h('p', { class: 'note', style: 'margin:0' }, t('liquid.note')),
+    note,
     oldEngine,
     noSurface,
   );

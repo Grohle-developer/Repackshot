@@ -18,8 +18,31 @@
 // `Pose.liquids`); `posedLiquidMesh` gives the mesh of that frame: the one the worker sent while the run went on, or
 // rebuilt from the record by the page's own rt.wasm (`setLiquidSurfacer`, the same function) when it is not in hand
 // (a project opened, a frame scrubbed to long after). The Fast preview and the render draw that mesh as the part's.
+//
+// **Sources** (phase S7b, `liquid/source`): a part may also be what the liquid comes out of. The part stays as it is
+// (it is the tap) and a liquid part is born with an `emitter`: the flow (L/min), the pressure at the mouth (kPa, which
+// gives the speed it leaves at by Torricelli's v = √(2P/ρ)), the direction, the cone and the seconds it runs. The
+// mouth is the tip of the source part along that direction, read when the run starts, so a tap moved afterwards pours
+// from where it is. The run's LIQ1 carries the sources as emitters (version 2; a scene without one is version 1, byte
+// for byte what it was), and a source's frames grow: its track says each record's length. Until a run records it, the
+// liquid part shows the water at the mouth: a short plug as wide as the jet.
 
-import { CONTAINER_PRIORITY, DEFAULT_LIQUID, LIQUID_PRIORITY, LIQUID_SPACING_LIMITS, LIQUID_TARGET_PARTICLES, liquidPreset, type LiquidPreset } from '../data/liquids';
+import {
+  CONTAINER_PRIORITY,
+  DEFAULT_LIQUID,
+  LIQUID_PRIORITY,
+  LIQUID_SPACING_LIMITS,
+  LIQUID_TARGET_PARTICLES,
+  liquidPreset,
+  SOURCE_DEFAULTS,
+  SOURCE_DIRECTION_VECTORS,
+  SOURCE_DIRECTIONS,
+  SOURCE_ENGINE,
+  SOURCE_LIMITS,
+  SOURCE_TARGET_PARTICLES,
+  type LiquidPreset,
+  type SourceDirection,
+} from '../data/liquids';
 import type { MotionClip } from './animation';
 import { nextId } from './ids';
 import { instanceFromPreset, type MaterialId, type MaterialInstance } from './materials';
@@ -37,8 +60,24 @@ export interface LiquidProps {
   preset: string;
   /** The particle spacing, mm; absent: from the part's volume (`autoSpacing`). */
   spacingMm?: number;
-  /** The part it was made from (hidden), or null when that part is gone. */
+  /** The part it was made from (hidden; the tap itself for a source), or null when that part is gone. */
   source?: NodeId | null;
+  /** S7b: the liquid comes out of `source` over time instead of filling its shape. */
+  emitter?: LiquidEmitter;
+}
+
+/** S7b: how a source pours. */
+export interface LiquidEmitter {
+  /** Litres a minute. */
+  flowLpm: number;
+  /** The pressure at the mouth, kPa: the liquid leaves at √(2P/ρ). */
+  pressureKpa: number;
+  /** Where it goes (a world axis). */
+  direction: SourceDirection;
+  /** The cone's full angle, degrees. */
+  spreadDeg: number;
+  /** How long it runs, seconds. */
+  seconds: number;
 }
 
 /** A part that is a liquid. */
@@ -54,6 +93,11 @@ export function liquidParts(state: ProjectState): NodeId[] {
 /** The scene has a liquid part. */
 export function hasLiquid(state: ProjectState): boolean {
   return Object.values(state.scene.nodes).some(isLiquid);
+}
+
+/** S7b: a liquid part that is a source. */
+export function isSource(node: SceneNode | undefined): boolean {
+  return isLiquid(node) && !!node!.liquid!.emitter;
 }
 
 /** The preset of a liquid part (the default one for an unknown key). */
@@ -101,11 +145,186 @@ export function liquidVolume(state: ProjectState, id: NodeId): number {
   return data ? Math.abs(meshVolume(data, worldMatrix(state, id))) : 0;
 }
 
-/** The spacing a liquid part is filled at: its own, or from its volume. */
+/** The spacing a liquid part is filled at: its own, or from its volume (a source: from its jet, `sourceSpacing`). */
 export function liquidSpacing(state: ProjectState, id: NodeId): number {
-  const own = state.scene.nodes[id]?.liquid?.spacingMm;
+  const node = state.scene.nodes[id];
+  const own = node?.liquid?.spacingMm;
   if (typeof own === 'number' && Number.isFinite(own) && own > 0) return Math.min(LIQUID_SPACING_LIMITS.max, Math.max(LIQUID_SPACING_LIMITS.min, own));
+  if (node?.liquid?.emitter) return sourceSpacing(node.liquid.emitter, presetOf(node).density);
   return autoSpacing(liquidVolume(state, id));
+}
+
+// ---------------------------------------------------------------------------
+// Sources (S7b): what the numbers of a source mean
+// ---------------------------------------------------------------------------
+
+const clampTo = (v: unknown, r: { min: number; max: number }, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(r.max, Math.max(r.min, v)) : fallback);
+
+/** A source's fields within their ranges (an unknown direction is Down); what the store and a project file keep. */
+export function sanitizeEmitter(raw: Partial<LiquidEmitter> | null | undefined): LiquidEmitter {
+  const e = raw ?? {};
+  return {
+    flowLpm: clampTo(e.flowLpm, SOURCE_LIMITS.flowLpm, SOURCE_DEFAULTS.flowLpm),
+    pressureKpa: clampTo(e.pressureKpa, SOURCE_LIMITS.pressureKpa, SOURCE_DEFAULTS.pressureKpa),
+    direction: SOURCE_DIRECTIONS.includes(e.direction as SourceDirection) ? (e.direction as SourceDirection) : SOURCE_DEFAULTS.direction,
+    spreadDeg: clampTo(e.spreadDeg, SOURCE_LIMITS.spreadDeg, SOURCE_DEFAULTS.spreadDeg),
+    seconds: clampTo(e.seconds, SOURCE_LIMITS.seconds, SOURCE_DEFAULTS.seconds),
+  };
+}
+
+/** The flow in the simulator's units, mm³/s. */
+export function flowMm3s(e: Pick<LiquidEmitter, 'flowLpm'>): number {
+  return (e.flowLpm * 1e6) / 60;
+}
+
+/** The speed a liquid of `density` kg/m³ leaves a mouth at `pressureKpa`, mm/s: Torricelli's √(2P/ρ), at least the simulator's slowest. */
+export function exitSpeedMm(pressureKpa: number, density: number): number {
+  const v = Math.sqrt((2 * Math.max(0, pressureKpa) * 1000) / Math.max(1, density)) * 1000;
+  return Math.max(SOURCE_ENGINE.minExitSpeed, v);
+}
+
+/** The radius of the jet at the mouth, mm: its cross-section is the flow over the speed (rt_phys `Emitter::jet_radius`). */
+export function jetRadiusMm(e: Pick<LiquidEmitter, 'flowLpm' | 'pressureKpa'>, density: number): number {
+  return Math.sqrt(flowMm3s(e) / (Math.PI * exitSpeedMm(e.pressureKpa, density)));
+}
+
+/** The fastest a liquid of this spacing moves in the simulator, mm/s (rt_phys `Emitter::speed_limit`). */
+export function speedLimitMm(spacingMm: number): number {
+  return SOURCE_ENGINE.maxSpeed * SOURCE_ENGINE.smoothing * spacingMm * SOURCE_ENGINE.maxSubsteps * SOURCE_ENGINE.stepsPerSecond;
+}
+
+/**
+ * The particle size a source pours at without one of its own (◆): a third of the jet's width, never so small that the
+ * jet (with half as much again for its fall) is faster than the simulator moves that size, nor that everything it
+ * pours is more than SOURCE_TARGET_PARTICLES.
+ */
+export function sourceSpacing(e: LiquidEmitter, density: number): number {
+  const speed = exitSpeedMm(e.pressureKpa, density);
+  const byJet = (2 * jetRadiusMm(e, density)) / 3;
+  const bySpeed = (1.5 * speed) / speedLimitMm(1);
+  const byCount = Math.cbrt((flowMm3s(e) * e.seconds) / SOURCE_TARGET_PARTICLES);
+  const s = Math.max(byJet, bySpeed, byCount);
+  return Math.min(LIQUID_SPACING_LIMITS.max, Math.max(LIQUID_SPACING_LIMITS.min, Math.round(s * 100) / 100));
+}
+
+/** What a source pours in all, mm³. */
+export function sourceVolume(e: LiquidEmitter): number {
+  return flowMm3s(e) * e.seconds;
+}
+
+/**
+ * The mouth of a source: the tip of its part along the direction (the middle of the vertices within 2 % of the
+ * part's reach, or half a millimetre, of the farthest one), one particle beyond it so the liquid is born outside the
+ * part. The part is `source` while it is in the scene with a mesh, else the liquid part's own shape. Null without a
+ * mesh to read.
+ */
+export function sourceMouth(state: ProjectState, id: NodeId): { origin: [number, number, number]; direction: readonly [number, number, number] } | null {
+  const node = state.scene.nodes[id];
+  const e = node?.liquid?.emitter;
+  if (!node || !e) return null;
+  const tap = node.liquid!.source ? state.scene.nodes[node.liquid!.source] : undefined;
+  const from = tap?.mesh && getMesh(tap.mesh.id) ? tap : node;
+  const data = from.mesh ? getMesh(from.mesh.id) : undefined;
+  if (!data || data.positions.length < 3) return null;
+  const m = worldMatrix(state, from.id);
+  const d = SOURCE_DIRECTION_VECTORS[e.direction];
+  const p = data.positions;
+  const n = p.length / 3;
+  const world = new Float64Array(p.length);
+  let far = -Infinity;
+  let near = Infinity;
+  for (let i = 0; i < n; i++) {
+    const x = m[0] * p[3 * i] + m[4] * p[3 * i + 1] + m[8] * p[3 * i + 2] + m[12];
+    const y = m[1] * p[3 * i] + m[5] * p[3 * i + 1] + m[9] * p[3 * i + 2] + m[13];
+    const z = m[2] * p[3 * i] + m[6] * p[3 * i + 1] + m[10] * p[3 * i + 2] + m[14];
+    world[3 * i] = x;
+    world[3 * i + 1] = y;
+    world[3 * i + 2] = z;
+    const along = x * d[0] + y * d[1] + z * d[2];
+    far = Math.max(far, along);
+    near = Math.min(near, along);
+  }
+  if (!Number.isFinite(far)) return null;
+  const tol = Math.max(0.5, 0.02 * (far - near));
+  let sx = 0;
+  let sy = 0;
+  let sz = 0;
+  let count = 0;
+  for (let i = 0; i < n; i++) {
+    const along = world[3 * i] * d[0] + world[3 * i + 1] * d[1] + world[3 * i + 2] * d[2];
+    if (along < far - tol) continue;
+    sx += world[3 * i];
+    sy += world[3 * i + 1];
+    sz += world[3 * i + 2];
+    count++;
+  }
+  const c = [sx / count, sy / count, sz / count];
+  // On the tip's plane, then one particle out.
+  const lift = far - (c[0] * d[0] + c[1] * d[1] + c[2] * d[2]) + liquidSpacing(state, id);
+  return { origin: [c[0] + d[0] * lift, c[1] + d[1] * lift, c[2] + d[2] * lift], direction: d };
+}
+
+/** Segments round the plug a source shows at its mouth. */
+const PLUG_SEGMENTS = 24;
+
+/**
+ * The water at the mouth of a source (world space): a closed cylinder as wide as the jet and as long, from the mouth
+ * along the direction. What the liquid part shows until a run records it.
+ */
+export function sourcePlug(origin: readonly number[], direction: readonly number[], radius: number): MeshData {
+  const d = direction;
+  const r = Math.max(0.25, radius);
+  const len = 2 * r;
+  // Two unit vectors across the jet.
+  const ax = Math.abs(d[0]) <= Math.abs(d[1]) && Math.abs(d[0]) <= Math.abs(d[2]) ? [1, 0, 0] : Math.abs(d[1]) <= Math.abs(d[2]) ? [0, 1, 0] : [0, 0, 1];
+  const u = [d[1] * ax[2] - d[2] * ax[1], d[2] * ax[0] - d[0] * ax[2], d[0] * ax[1] - d[1] * ax[0]];
+  const ul = Math.hypot(u[0], u[1], u[2]) || 1;
+  for (let k = 0; k < 3; k++) u[k] /= ul;
+  const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const N = PLUG_SEGMENTS;
+  // Side: two rings with outward normals; caps: two rings and a centre each, with the axis as normal.
+  const nv = 4 * N + 2;
+  const positions = new Float32Array(3 * nv);
+  const normals = new Float32Array(3 * nv);
+  const indices = new Uint32Array(3 * (2 * N + 2 * N));
+  const put = (i: number, p: number[], nrm: readonly number[]): void => {
+    positions.set(p, 3 * i);
+    normals.set(nrm as number[], 3 * i);
+  };
+  const end = [origin[0] + d[0] * len, origin[1] + d[1] * len, origin[2] + d[2] * len];
+  const back = [-d[0], -d[1], -d[2]];
+  for (let k = 0; k < N; k++) {
+    const a = (2 * Math.PI * k) / N;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const out = [u[0] * c + w[0] * s, u[1] * c + w[1] * s, u[2] * c + w[2] * s];
+    const p0 = [origin[0] + out[0] * r, origin[1] + out[1] * r, origin[2] + out[2] * r];
+    const p1 = [end[0] + out[0] * r, end[1] + out[1] * r, end[2] + out[2] * r];
+    put(k, p0, out);
+    put(N + k, p1, out);
+    put(2 * N + k, p0, back);
+    put(3 * N + k, p1, d);
+  }
+  put(4 * N, [origin[0], origin[1], origin[2]], back);
+  put(4 * N + 1, end, d);
+  let t = 0;
+  for (let k = 0; k < N; k++) {
+    const j = (k + 1) % N;
+    // u × w = d: the ring turns counter-clockwise seen from the far end, so these face out.
+    indices.set([k, j, N + j, k, N + j, N + k], t);
+    indices.set([4 * N, 2 * N + j, 2 * N + k], t + 6);
+    indices.set([4 * N + 1, 3 * N + k, 3 * N + j], t + 9);
+    t += 12;
+  }
+  return { positions, normals, indices };
+}
+
+/** The plug of source `id` now (world space), or null when it has no mouth. */
+export function sourcePlugOf(state: ProjectState, id: NodeId): MeshData | null {
+  const node = state.scene.nodes[id];
+  const mouth = sourceMouth(state, id);
+  if (!node?.liquid?.emitter || !mouth) return null;
+  return sourcePlug(mouth.origin, mouth.direction, jetRadiusMm(node.liquid.emitter, presetOf(node).density));
 }
 
 // ---------------------------------------------------------------------------
@@ -141,6 +360,8 @@ export function renderedPriority(state: ProjectState, id: MaterialId | null): nu
 
 /** LIQ1 version this page writes (rt_phys::liquid `VERSION`). */
 export const LIQ1_VERSION = 1;
+/** S7b: the version of a scene with sources (rt_phys::liquid `VERSION_SOURCES`): the same, then the emitters. */
+export const LIQ1_VERSION_SOURCES = 2;
 /** Bumped when the record or the simulator changes what a key stands for. */
 export const LIQUID_FORMAT_VERSION = 1;
 
@@ -200,8 +421,18 @@ export function liquidKey(bytes: Uint8Array): string {
  * and the floor at z = 0 (the studio floor is always there for the simulator, data/physics.ts). Null without a liquid.
  */
 export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> = new Set()): LiquidRunSpec | null {
-  const liquids = liquidParts(state).filter((id) => !moving.has(id));
-  if (liquids.length === 0) return null;
+  const all = liquidParts(state).filter((id) => !moving.has(id));
+  // S7b: the sources go after the filled liquids, as the simulator keeps them; one without a mouth is left out.
+  const liquids = all.filter((id) => !isSource(state.scene.nodes[id]));
+  const emitters = all
+    .filter((id) => isSource(state.scene.nodes[id]))
+    .map((id) => {
+      const node = state.scene.nodes[id];
+      const mouth = sourceMouth(state, id);
+      return mouth ? { id, mouth, e: node.liquid!.emitter!, spacing: liquidSpacing(state, id), preset: presetOf(node) } : null;
+    })
+    .filter((x) => x !== null);
+  if (liquids.length === 0 && emitters.length === 0) return null;
   const cache = new Map<NodeId, Mat4>();
   const meshes: MeshId[] = [];
   const meshIndex = new Map<MeshId, number>();
@@ -222,7 +453,7 @@ export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> =
   const sources = liquids.map((id) => ({ id, mesh: use(state.scene.nodes[id].mesh!.id), m: worldMatrix(state, id, cache), spacing: liquidSpacing(state, id), preset: presetOf(state.scene.nodes[id]) }));
   const w = new Writer();
   w.ascii('LIQ1');
-  w.u32(LIQ1_VERSION);
+  w.u32(emitters.length > 0 ? LIQ1_VERSION_SOURCES : LIQ1_VERSION);
   w.u32(meshes.length);
   for (const id of meshes) {
     const data = getMesh(id)!;
@@ -245,8 +476,22 @@ export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> =
     w.f32(s.spacing);
     for (const v of [s.preset.density, s.preset.viscosity, s.preset.cohesion, s.preset.surfaceTension, s.preset.adhesion]) w.f32(v);
   }
+  if (emitters.length > 0) {
+    w.u32(emitters.length);
+    for (const s of emitters) {
+      for (const v of s.mouth.origin) w.f32(v);
+      for (const v of s.mouth.direction) w.f32(v);
+      w.f32(flowMm3s(s.e));
+      w.f32(exitSpeedMm(s.e.pressureKpa, s.preset.density));
+      w.f32((s.e.spreadDeg * Math.PI) / 180);
+      w.f32(0);
+      w.f32(s.e.seconds);
+      w.f32(s.spacing);
+      for (const v of [s.preset.density, s.preset.viscosity, s.preset.cohesion, s.preset.surfaceTension, s.preset.adhesion]) w.f32(v);
+    }
+  }
   const bytes = w.bytes();
-  return { bytes, key: liquidKey(bytes), nodes: liquids };
+  return { bytes, key: liquidKey(bytes), nodes: [...liquids, ...emitters.map((s) => s.id)] };
 }
 
 // ---------------------------------------------------------------------------
@@ -261,7 +506,7 @@ export function frameLength(n: number): number {
   return Math.ceil((FRAME_HEADER + 6 * n) / 12) * 12;
 }
 
-/** The recorded liquid of a run: every frame's record (the same length each), one after another, base64. */
+/** The recorded liquid of a run: every frame's record (the same length each, but a source's: `lengths`), one after another, base64. */
 export interface LiquidTrack {
   fps: number;
   frames: number;
@@ -273,8 +518,10 @@ export interface LiquidTrack {
   particles: number;
   /** Their spacing, mm (the fill's). */
   spacing: number;
-  /** Bytes per frame record. */
+  /** Bytes per frame record (of the last one, when they differ). */
   record: number;
+  /** S7b: the bytes of each frame record when they are not all `record` (a source's liquid grows as it pours). */
+  lengths?: number[];
   data: string;
 }
 
@@ -307,6 +554,8 @@ export class LiquidTrackWriter {
   private record = 0;
   private particles = 0;
   private spacing = 0;
+  /** Each record's length; kept in the track only when they differ. */
+  private lengths: number[] = [];
 
   constructor(
     readonly fps: number,
@@ -323,22 +572,33 @@ export class LiquidTrackWriter {
     return this.particles;
   }
 
-  /** Appends a frame; throws on a record that is not one, or of another length than the first. */
+  /** Appends a frame; throws on a record that is not one. A source's frames grow: the track then says each one's length. */
   push(record: Uint8Array): void {
     const head = readRecordHeader(record);
     if (!head) throw new Error('liquid record: not a frame record');
-    if (this.count === 0) {
-      this.record = record.length;
-      this.particles = head.particles;
-      this.spacing = head.spacing;
-    } else if (record.length !== this.record) throw new Error('liquid record: a frame of another length');
+    if (this.count === 0) this.spacing = head.spacing;
+    // What the track says of itself is its last frame: all a source has poured so far.
+    this.record = record.length;
+    this.particles = head.particles;
+    this.lengths.push(record.length);
     this.parts.push(toBase64(record));
     this.count++;
   }
 
   track(): LiquidTrack {
     if (this.parts.length > 1) this.parts = [this.parts.join('')];
-    return { fps: this.fps, frames: this.count, key: this.key, node: this.node, particles: this.particles, spacing: this.spacing, record: this.record, data: this.parts[0] ?? '' };
+    const even = this.lengths.every((l) => l === this.record);
+    return {
+      fps: this.fps,
+      frames: this.count,
+      key: this.key,
+      node: this.node,
+      particles: this.particles,
+      spacing: this.spacing,
+      record: this.record,
+      ...(even ? {} : { lengths: [...this.lengths] }),
+      data: this.parts[0] ?? '',
+    };
   }
 }
 
@@ -350,8 +610,17 @@ export function liquidFrameIndex(track: Pick<LiquidTrack, 'frames'>, u: number):
 /** The record of frame `k` of a track, or null when the track is damaged. */
 export function liquidRecord(track: LiquidTrack, k: number): Uint8Array | null {
   if (!(track.record > 0) || track.record % 12 !== 0 || k < 0 || k >= track.frames) return null;
-  const chars = (track.record / 3) * 4;
-  const text = track.data.slice(k * chars, (k + 1) * chars);
+  let at = k * (track.record / 3) * 4;
+  let chars = (track.record / 3) * 4;
+  if (track.lengths) {
+    // S7b: records of their own lengths, each whole groups of base64.
+    const bytes = track.lengths[k];
+    if (!(bytes > 0) || bytes % 12 !== 0) return null;
+    at = 0;
+    for (let i = 0; i < k; i++) at += (track.lengths[i] / 3) * 4;
+    chars = (bytes / 3) * 4;
+  }
+  const text = track.data.slice(at, at + chars);
   if (text.length !== chars) return null;
   let bytes: Uint8Array;
   try {
@@ -369,7 +638,18 @@ export function isLiquidTrack(x: unknown): x is LiquidTrack {
   if (typeof t.fps !== 'number' || !(t.fps > 0) || !Number.isInteger(t.frames) || (t.frames ?? 0) < 1) return false;
   if (typeof t.key !== 'string' || typeof t.node !== 'string' || typeof t.data !== 'string') return false;
   if (!Number.isInteger(t.particles) || !Number.isInteger(t.record) || typeof t.spacing !== 'number') return false;
-  if (t.record !== frameLength(t.particles!) || t.data.length !== (t.record! / 3) * 4 * t.frames!) return false;
+  if (t.record !== frameLength(t.particles!)) return false;
+  if (t.lengths !== undefined) {
+    // S7b: a source's records, each of its own length; the last is `record`.
+    const l = t.lengths as unknown;
+    if (!Array.isArray(l) || l.length !== t.frames || l[l.length - 1] !== t.record) return false;
+    let total = 0;
+    for (const bytes of l) {
+      if (!Number.isInteger(bytes) || bytes < FRAME_HEADER || bytes % 12 !== 0) return false;
+      total += bytes;
+    }
+    if (t.data.length !== (total / 3) * 4) return false;
+  } else if (t.data.length !== (t.record! / 3) * 4 * t.frames!) return false;
   return liquidRecord(t as LiquidTrack, 0) !== null && liquidRecord(t as LiquidTrack, t.frames! - 1) !== null;
 }
 
@@ -469,7 +749,7 @@ export function recordedLiquid(state: ProjectState, pose: Pose | null, node: Nod
  */
 export function posedLiquidMesh(state: ProjectState, pose: Pose | null, node: NodeId): MeshId | null {
   const rec = recordedLiquid(state, pose, node);
-  if (!rec) return null;
+  if (!rec) return plugMesh(state, node);
   const id = frameMeshId(rec.track, rec.frame);
   if (hasMesh(id)) {
     remember(id);
@@ -482,6 +762,21 @@ export function posedLiquidMesh(state: ProjectState, pose: Pose | null, node: No
   // The frames are world space and the liquid part's matrix places them (it is the identity until the part is moved:
   // then the recorded liquid moves with it, as a recorded fall does).
   registerMesh(id, inPart(state, node, data));
+  remember(id);
+  return id;
+}
+
+/**
+ * S7b: the mesh a source shows without a recording at the pose: the water at its mouth as it is now (the tap where it
+ * stands, the jet as wide as its numbers say), or null for a liquid that is no source (its own mesh).
+ */
+function plugMesh(state: ProjectState, node: NodeId): MeshId | null {
+  const n = state.scene.nodes[node];
+  const mouth = n?.liquid?.emitter ? sourceMouth(state, node) : null;
+  if (!n || !mouth) return null;
+  const radius = jetRadiusMm(n.liquid!.emitter!, presetOf(n).density);
+  const id = `liquid:plug:${node}:${[...mouth.origin, ...mouth.direction, radius].map((v) => Math.round(v * 1000)).join(',')}`;
+  if (!hasMesh(id)) registerMesh(id, inPart(state, node, sourcePlug(mouth.origin, mouth.direction, radius)));
   remember(id);
   return id;
 }
@@ -515,8 +810,10 @@ function toLocal(data: MeshData, inv: Mat4): MeshData {
 export type LiquidAction =
   /** Convert to liquid: the part is hidden and a liquid part of `preset` is born from its shape. One undo step. */
   | ({ type: 'liquid/convert'; source: NodeId; preset: string } & ActionBase)
-  /** The Liquid section: a new preset (its motion, and its look on the liquid's material) or spacing (`null`: auto). */
-  | ({ type: 'liquid/set'; ids: NodeId[]; preset?: string; spacingMm?: number | null } & ActionBase);
+  /** S7b, Convert to liquid source: the part stays (it is the tap) and a liquid part that pours from it is born. One undo step. */
+  | ({ type: 'liquid/source'; source: NodeId; preset: string } & ActionBase)
+  /** The Liquid section: a new preset (its motion, and its look on the liquid's material), spacing (`null`: auto) or, for a source, some of its fields. */
+  | ({ type: 'liquid/set'; ids: NodeId[]; preset?: string; spacingMm?: number | null; emitter?: Partial<LiquidEmitter> } & ActionBase);
 
 /** The material a liquid of `preset` looks like: the catalogue's recipe it names, or its own look (GLASS family). */
 export function liquidMaterial(id: MaterialId, preset: LiquidPreset, lang: 'en' | 'es', partSizeMm: number): MaterialInstance {
@@ -539,6 +836,8 @@ export function liquidMaterial(id: MaterialId, preset: LiquidPreset, lang: 'en' 
     bevelRadiusMm: 0,
   };
 }
+
+const IDENTITY = { position: [0, 0, 0] as [number, number, number], rotation: [0, 0, 0] as [number, number, number], scale: [1, 1, 1] as [number, number, number] };
 
 /** The part's mesh in world space (positions by its world matrix, normals by the inverse transpose). */
 function worldMesh(data: MeshData, m: Mat4): MeshData {
@@ -577,18 +876,32 @@ export function convertible(state: ProjectState, ids: readonly NodeId[]): NodeId
   });
 }
 
-function convert(state: ProjectState, action: Extract<LiquidAction, { type: 'liquid/convert' }>): ProjectState {
+function convert(state: ProjectState, action: Extract<LiquidAction, { type: 'liquid/convert' | 'liquid/source' }>): ProjectState {
   const source = state.scene.nodes[action.source];
   const preset = liquidPreset(action.preset);
   if (!source?.mesh || isLiquid(source) || !preset) return state;
   const data = getMesh(source.mesh.id);
   if (!data) return state;
+  const pours = action.type === 'liquid/source';
   const id = nextId('n', Object.keys(state.scene.nodes));
   const matId = nextId('m', Object.keys(state.materials));
-  // The part's shape in world space, its own mesh (the same content for the same part: a redo registers it again).
-  const meshId = `liquid:${id}:${source.mesh.id}`;
-  const ref = registerMesh(meshId, worldMesh(data, worldMatrix(state, action.source)));
   const material = liquidMaterial(matId, preset, state.meta.lang, state.scene.partSizeMm);
+  let ref;
+  if (pours) {
+    // S7b: the liquid part's own shape is the water at the tap's mouth as it is now (a redo registers it again).
+    const e = sanitizeEmitter(null);
+    const probe: ProjectState = {
+      ...state,
+      scene: { ...state.scene, nodes: { ...state.scene.nodes, [id]: { ...source, id, parent: null, children: [], transform: IDENTITY, initial: IDENTITY, liquid: { preset: preset.key, source: action.source, emitter: e } } } },
+    };
+    const mouth = sourceMouth(probe, id);
+    if (!mouth) return state;
+    const plug = sourcePlug(mouth.origin, mouth.direction, jetRadiusMm(e, preset.density));
+    ref = registerMesh(`liquid:${id}:source:${source.mesh.id}:${mouth.origin.map((v) => Math.round(v * 1000)).join(',')}`, plug);
+  } else {
+    // The part's shape in world space, its own mesh (the same content for the same part: a redo registers it again).
+    ref = registerMesh(`liquid:${id}:${source.mesh.id}`, worldMesh(data, worldMatrix(state, action.source)));
+  }
   const names = Object.values(state.scene.nodes).map((n) => n.name);
   const base = `${source.name} (${preset.label[state.meta.lang]})`;
   let name = base;
@@ -607,9 +920,10 @@ function convert(state: ProjectState, action: Extract<LiquidAction, { type: 'liq
     material: matId,
     smooth: true,
     physics: { role: 'LIQUID' },
-    liquid: { preset: preset.key, source: action.source },
+    liquid: { preset: preset.key, source: action.source, ...(pours ? { emitter: sanitizeEmitter(null) } : {}) },
   };
-  const nodes = { ...state.scene.nodes, [id]: node, [action.source]: { ...source, visible: false } };
+  // A part turned into liquid is hidden; a tap stays where it is.
+  const nodes = { ...state.scene.nodes, [id]: node, ...(pours ? {} : { [action.source]: { ...source, visible: false } }) };
   const level = state.selection.level === 'FACES' ? 'PART' : state.selection.level;
   return {
     ...state,
@@ -630,6 +944,8 @@ function setLiquid(state: ProjectState, action: Extract<LiquidAction, { type: 'l
     if (preset) props.preset = preset.key;
     if (action.spacingMm === null) delete props.spacingMm;
     else if (typeof action.spacingMm === 'number' && Number.isFinite(action.spacingMm) && action.spacingMm > 0) props.spacingMm = Math.min(LIQUID_SPACING_LIMITS.max, Math.max(LIQUID_SPACING_LIMITS.min, action.spacingMm));
+    // S7b: a source's fields (only a source has them).
+    if (action.emitter && props.emitter) props.emitter = sanitizeEmitter({ ...props.emitter, ...action.emitter });
     if (JSON.stringify(props) === JSON.stringify(node.liquid)) continue;
     nodes ??= { ...state.scene.nodes };
     nodes[id] = { ...node, liquid: props };
@@ -650,6 +966,7 @@ function setLiquid(state: ProjectState, action: Extract<LiquidAction, { type: 'l
 export function reduceLiquid(state: ProjectState, action: LiquidAction): ProjectState {
   switch (action.type) {
     case 'liquid/convert':
+    case 'liquid/source':
       return convert(state, action);
     case 'liquid/set':
       return setLiquid(state, action);
