@@ -122,6 +122,11 @@ impl Paths {
         self.data_dir.join("pending-models.json")
     }
 
+    /// Project files left for the next window by a second launch (`handoff/`, [`crate::handoff`]).
+    pub fn handoff(&self) -> PathBuf {
+        self.data_dir.join("handoff")
+    }
+
     /// The running instance (`instance.json`).
     pub fn instance(&self) -> PathBuf {
         self.data_dir.join("instance.json")

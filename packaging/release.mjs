@@ -105,7 +105,12 @@ async function makeIcon() {
   }
   writeFileSync(join(dir, 'repackshot.ico'), ico(images));
   copyFileSync(join(dir, 'repackshot-256.png'), join(dir, 'icon.png'));
-  return { ico: join(dir, 'repackshot.ico'), png: join(dir, 'icon.png') };
+  // The icon of a project file (.repack): the white sheet with the sphere on it, for the installer's file type.
+  const sheets = await renderIcon(readFileSync(join(ROOT, 'docs', 'media', 'file.svg'), 'utf8'));
+  for (const img of sheets) if (!isAchromatic(img.rgba)) throw new Error(`the ${img.size} px project file icon is not black and white`);
+  writeFileSync(join(dir, 'repack-file.ico'), ico(sheets));
+  writeFileSync(join(dir, 'project-icon.png'), sheets.find((i) => i.size === 256).png);
+  return { ico: join(dir, 'repackshot.ico'), png: join(dir, 'icon.png'), fileIco: join(dir, 'repack-file.ico'), filePng: join(dir, 'project-icon.png') };
 }
 
 function cargoBuild(target, env = {}) {
@@ -243,6 +248,7 @@ function windows(icon, notices, licence, mtime) {
     stage(instDir, {
       'repackshot.exe': exe,
       'WebView2Loader.dll': loaderDll,
+      'repack-file.ico': icon.fileIco,
       LICENSE: licence,
       'THIRD-PARTY-NOTICES.txt': winNotices,
       'README.txt': { text: readme('windows', false) },
@@ -298,6 +304,9 @@ function debian({ bin, rt, icon, notices, licence, mtime }) {
   put('usr/bin/repackshot-cli', { text: '#!/bin/sh\nexec node /opt/repackshot/cli/repackshot-cli.mjs "$@"\n' });
   put('usr/share/applications/repackshot.desktop', join(ROOT, 'packaging', 'linux', 'repackshot.desktop'));
   put('usr/share/icons/hicolor/256x256/apps/repackshot.png', icon.png);
+  // The project file type (.repack): dpkg's triggers refresh the MIME and desktop caches.
+  put('usr/share/mime/packages/repackshot.xml', join(ROOT, 'packaging', 'linux', 'repackshot-mime.xml'));
+  put('usr/share/icons/hicolor/256x256/mimetypes/application-x-repackshot-project.png', icon.filePng);
   put('usr/share/doc/repackshot/copyright', {
     text: `Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: Repackshot\nSource: https://github.com/Grohle-developer/Repackshot\n\nFiles: *\nCopyright: 2026 Grohle\nLicense: PolyForm-Noncommercial-1.0.0\n See /opt/repackshot/LICENSE; third-party licences in /opt/repackshot/THIRD-PARTY-NOTICES.txt.\n`,
   });
@@ -378,6 +387,8 @@ async function main() {
     'THIRD-PARTY-NOTICES.txt': { text: notices.text.replace(/\r\n/g, '\n') },
     'README.txt': { text: readme('linux') },
     'repackshot.desktop': join(ROOT, 'packaging', 'linux', 'repackshot.desktop'),
+    'repackshot-mime.xml': join(ROOT, 'packaging', 'linux', 'repackshot-mime.xml'),
+    'project-icon.png': icon.filePng,
     'install-desktop-entry.sh': join(ROOT, 'packaging', 'linux', 'install-desktop-entry.sh'),
     'icon.png': icon.png,
   }, mtime);

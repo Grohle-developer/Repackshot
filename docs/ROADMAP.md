@@ -10316,6 +10316,50 @@ Strings in English and Spanish. Tests: `automation-settings.test.ts` (5), the
 launcher's `automation::tests` (3). Capture `settings-cli-mcp.png`, from a
 portable folder's launcher in this container.
 
+## P10 · Project files open with a double-click — **Fable** — done
+
+**What.** Owner's request (2026-12-02): once Repackshot is installed, a
+`.repack` opens with a double-click and shows Repackshot's own file icon, a
+white sheet with the sphere on it.
+
+**Done.**
+
+- **The icon** (`docs/media/file.svg`, black and white like the logo): the
+  sheet with its folded corner and the logo's sphere, floor line and highlight.
+  `packaging/release.mjs` renders it as `repack-file.ico` (the sizes of the
+  application's icon) and as a 256 px PNG for Linux.
+- **Windows installer** (`installer.nsi`, `RegisterProjectFiles`): for this user
+  only (`HKCU\Software\Classes`, no administrator), `.repack` →
+  `Repackshot.Project` → `"$INSTDIR\repackshot.exe" "%1"` with
+  `$INSTDIR\repack-file.ico` as its icon, *Open with* listing Repackshot, and
+  Explorer told of the change (`SHCNE_ASSOCCHANGED`). Written on every install
+  and update; the uninstaller removes it, and `.repack` itself only while it
+  still points at ours. A choice the person made in *Open with* stays theirs.
+- **Linux** (`.deb` and the portable's `install-desktop-entry.sh`): the MIME
+  type `application/x-repackshot-project` (`*.repack`), its icon, and the
+  desktop entry opening it (`Exec=repackshot %f`).
+- **A double-click while the application is open** (`rt-app/src/handoff.rs`):
+  the second launch leaves the file's path in `<data>/handoff/` before opening
+  its window, and the running launcher gives it to the next window that asks
+  `/api/startup-project`. The file is now given once: before, every window of a
+  launcher started with a file (and every reload) opened that file again, and
+  a file double-clicked with the application open was ignored. The path still
+  never comes from a request.
+
+Tests: `handoff::tests` (4), `startup_project_serves_the_file_passed_on_the_command_line`
+(given once, then the files left by later launches, oldest first),
+`a_project_file_opens_with_a_double_click_and_shows_its_icon` (the installer's
+script against the launcher's command line). On Windows 11: the registry layout
+resolved by `AssocQueryString` on a throwaway extension (command, type name and
+icon), and two launches of a build of this branch: the second, with a project,
+opened it in its own window and the first kept its own.
+
+What did not fit the plan: NSIS is not on this computer, so the installer
+itself is built and run for the first time by the release (Windows checklist
+241); `.repack.json` is a `.json` to Windows and is not associated; the
+Windows portable registers nothing (it is a folder, not an installation); the
+Android app does not take a `.repack` from a file manager yet.
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more

@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Desktop
+
+- **Project files open with a double-click.** The Windows installer registers `.repack` for your user: a double-click opens the project in Repackshot, and the files show their own icon, a white sheet with the sphere. The Linux package and the portable's menu script do the same. With Repackshot already open, the project opens in a new window (P10).
+
 ## v0.1.31 — 2026-12-02
 
 ### Import
