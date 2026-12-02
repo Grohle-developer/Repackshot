@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 193 files: 191 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 194 files: 192 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 32 versions, 25 of the versions with new screenshots; the screenshots are spread over 71 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 32 versions, 25 of the versions with new screenshots; the screenshots are spread over 72 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -30,6 +30,11 @@ From newest to oldest: Unreleased and 32 versions, 25 of the versions with new s
 
 <a id="c-liquid-source"></a><img src="ui/liquid-source.png" width="480" alt="The example bottle in Fast with its cap turned into a source of water pointing up, paused at one simulated second: drops outlined in white rise over the gold cap and fall around the bottle onto the floor; the tree shows Cap still there and Cap (Water) with its clip flows as simulated; the Liquid section says Water, Flow 6 L/min, Pressure 0.5 kPa, Direction Up, Cone 25°, Runs for 1.5 s, Leaves at 1 m/s as a jet 11.3 mm across, particle size 3.76 mm automatic, Recorded 25 frames of 1,883 particles, Pours from the tip of Cap; the physics bar says Liquid: 1,883 particles, Paused."><br>
 `liquid-source.png` · `d76d671` · The example's *Cap* ▸ *Convert to liquid source* ▸ *Water*, then flow to 6 L/min, direction *Up*, a cone of 25° and 1.5 s, and *Start*, paused at one simulated second (`tools/s7-check.mjs --only source`): the cap stays in the tree and *Cap (Water)* pours from its tip; the Liquid section has the source's fields and says what they give (*Leaves at 1 m/s as a jet 11.3 mm across*). The water is selected, so *Fast* outlines it; unselected it is the preview's clear glass.
+
+#### S9c · Cloth for any material, and from the material itself
+
+<a id="c-cloth-material"></a><img src="ui/cloth-material.png" width="480" alt="A plane wearing Denim under a white box, the plane selected. Its Material section, scrolled to the end, shows the Physics block: Simulate physics switched on, The 1 part(s) that wear this material are cloth: they fold and drape with Start in the physics bar, Moves like Denim · 400 g/m², Weight 400 g/m², Stiffness 1 ×, Folds 0.3 ×, and the link Anchors, thickness and the rest: Physics. The physics bar is open below."><br>
+`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds), and the physics bar is open to start it. A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu.
 
 ### v0.1.31 · 2026-12-02
 
@@ -1053,6 +1058,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-drape.png`](#c-cloth-drape) · v0.1.23 · S9
 - [`cloth-sheet.png`](#c-cloth-sheet) · v0.1.23 · S9
 - [`cloth-inspector.png`](#c-cloth-inspector) · v0.1.23 · S9
+- [`cloth-material.png`](#c-cloth-material) · Unreleased · S9c
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7

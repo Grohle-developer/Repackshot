@@ -5,6 +5,7 @@
 // is made up: it is the same selection the run itself makes (ui/physics.ts `simulate`).
 
 import { activeCamera, isPanoramic } from './camera';
+import { clothParts } from './cloth';
 import { liquidParts } from './liquid';
 import { glassFromScene } from './optics';
 import { physicsSpec } from './physics';
@@ -25,11 +26,13 @@ export interface StartPlan {
   glass: boolean;
   /** S7: the liquid parts it pours (core/liquid.ts `liquidRunSpec`'s: the visible ones; a liquid never moves as a body). */
   liquids: number;
+  /** S9c: the cloth parts it drapes (core/cloth.ts `clothParts`, the ones the run itself takes). */
+  cloth: number;
 }
 
 /** True when the plan has nothing to run (Start would say so and do nothing). */
 export function planIsEmpty(p: StartPlan): boolean {
-  return p.dynamicParts === 0 && !p.rain && !p.settle && !p.glass && p.liquids === 0;
+  return p.dynamicParts === 0 && !p.rain && !p.settle && !p.glass && p.liquids === 0 && p.cloth === 0;
 }
 
 export function startPlan(state: ProjectState): StartPlan {
@@ -56,5 +59,7 @@ export function startPlan(state: ProjectState): StartPlan {
   const g = cam.optics?.frontGlass;
   const glass = !!g?.on && glassFromScene(g) && !isPanoramic(cam.projection) && feedingEffects(state).length > 0;
   const liquids = liquidParts(state).filter((id) => !moving.has(id)).length;
-  return { dynamicParts: moving.size, rain, settle, glass, liquids };
+  // S9c: the cloth a Start drapes. Before, the line said "Nothing to simulate" over a scene whose only mover was cloth.
+  const cloth = clothParts(state).length;
+  return { dynamicParts: moving.size, rain, settle, glass, liquids, cloth };
 }

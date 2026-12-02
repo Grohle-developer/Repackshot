@@ -78,6 +78,12 @@ export const CLOTH_LIMITS = {
   weight: { min: 10, max: 5000 },
   /** A factor on the preset's stretch, shear and bending stiffness alike. */
   stiffness: { min: 0.1, max: 10 },
+  /** S9c: a factor on the bending rigidity alone, on top of Stiffness: how easily it folds. */
+  bending: { min: 0.05, max: 20 },
+  /** S9c: the damping of its motion, 1/s (the preset's when absent). */
+  damping: { min: 0, max: 10 },
+  /** S9c: Coulomb friction against what it touches (the preset's when absent). */
+  friction: { min: 0, max: 1.5 },
   /** mm. */
   thickness: { min: 0.1, max: 50 },
   /** A closed shell holds this times its rest volume (0: no pressure). */
@@ -120,6 +126,31 @@ export const GUST_PER_CHAOS = 0.5;
  * `height` times its height (so that it hangs down its sides), `lift` of its size above its top (◆).
  */
 export const DRAPE_SHEET = { size: 1.2, height: 1.2, lift: 0.08 } as const;
+
+/**
+ * S9c: what a part starts with as cloth when it wears one of these catalogue materials (data/materials.ts keys): the
+ * fabric that moves like it, with its own weight or stiffness where no fabric of the table is close (◆). A material
+ * that is not here but is of the FABRIC category moves as `DEFAULT_FABRIC`. These are the materials whose section
+ * offers *Simulate physics*; any other part can still be cloth from its Physics section.
+ */
+export const SOFT_MATERIALS: Readonly<Record<string, { fabric: FabricKey; weightGsm?: number; stiffness?: number }>> = {
+  COTTON: { fabric: 'COTTON_FINE' },
+  LINEN: { fabric: 'LINEN' },
+  TWILL: { fabric: 'POPLIN', weightGsm: 250 },
+  DENIM: { fabric: 'DENIM' },
+  SATIN: { fabric: 'SILK', weightGsm: 100 },
+  CANVAS: { fabric: 'CANVAS' },
+  VELVET: { fabric: 'WOOL', weightGsm: 350 },
+  FELT: { fabric: 'FELT' },
+  KNIT: { fabric: 'WOOL', weightGsm: 250, stiffness: 0.5 },
+  MESH: { fabric: 'POPLIN', weightGsm: 90 },
+  MICROFIB: { fabric: 'COTTON_FINE', weightGsm: 200 },
+  LEATHER: { fabric: 'LEATHER_THIN' },
+  RUBBER: { fabric: 'NEOPRENE', weightGsm: 2400 },
+  SILICONE: { fabric: 'NEOPRENE', weightGsm: 1200, stiffness: 0.5 },
+  PAPER: { fabric: 'CANVAS', weightGsm: 80 },
+  CARDBOARD: { fabric: 'LEATHER_THICK', weightGsm: 400, stiffness: 3 },
+};
 
 /** The catalogue material (data/materials.ts) of the sheet Drape over the part lays: a plain cotton (its look is M5's). */
 export const DRAPE_MATERIAL = 'COTTON';

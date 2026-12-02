@@ -1,6 +1,6 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 243) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 244) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
@@ -9,6 +9,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 241. [ ] **A project opens with a double-click.** Install with the installer (or let the application update itself). In Explorer, a `.repack` shows the white sheet with the sphere and the type *Repackshot project*. With Repackshot closed, double-click one: it opens with that project. With Repackshot open on another project, double-click a second `.repack`: a new window opens with it and the first window keeps its own. A path with spaces and accents must open too.
 242. [ ] **Uninstalling takes the file type away.** Uninstall: `.repack` files go back to the blank icon and a double-click asks which program to use.
 243. [ ] **A liquid source.** Import or build a small part above a glass or a bowl (a *Box* primitive will do). Right-click it ▸ *Convert to liquid source* ▸ *Water*: the part stays, a liquid part named after it appears, selected, and its *Liquid* section has *Flow*, *Pressure*, *Direction*, *Cone* and *Runs for* with the line *Leaves at … m/s as a jet … mm across*. *Start* in the physics bar: water comes out under the part, falls into the glass and stays in it; the bar counts the particles as they pour. Move the part and *Start* again: the water comes from where it is now. Raise *Pressure*: the jet is thinner and faster. Record the time a three-second run takes.
+244. [ ] **Cloth from the material.** Add a *Box* and, above it, a *Plane* larger than the box (move it up with the Move tool). Give the plane *Denim* from the catalogue: its *Material* section ends with **Physics ▸ Simulate physics**. Switch it on: the physics bar opens and says *Start simulates: 1 cloth part*; *Start*: the plane falls over the box and drapes. *Reset*, lower *Folds* to 0.2 in the material and *Start* again: it folds more. Then right-click the box ▸ *Simulate as cloth* and *Start*: the box itself goes soft.
 
 ## v0.1.31
 

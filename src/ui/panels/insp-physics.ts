@@ -333,6 +333,14 @@ function clothFields(ctx: Ctx, scope: Scope, ids: NodeId[]): HTMLElement {
   const weightReset = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => set({ weightGsm: null }) }, t('cloth.weightReset'));
   const stiffness = slider({ value: 1, min: CLOTH_LIMITS.stiffness.min, max: CLOTH_LIMITS.stiffness.max, step: 0.05, digits: 2, unit: '×', ariaLabel: t('cloth.stiffness'), onChange: (v, g) => set({ stiffness: v }, g) });
   stiffness.el.setAttribute('data-field', 'cloth.stiffness');
+  // S9c: how easily it folds on top of Stiffness, and the fabric's damping and friction as its own.
+  const bending = slider({ value: 1, min: CLOTH_LIMITS.bending.min, max: CLOTH_LIMITS.bending.max, step: 0.05, digits: 2, unit: '×', ariaLabel: t('cloth.bending'), onChange: (v, g) => set({ bending: v }, g) });
+  bending.el.setAttribute('data-field', 'cloth.bending');
+  const damping = slider({ value: 1, min: CLOTH_LIMITS.damping.min, max: CLOTH_LIMITS.damping.max, step: 0.05, digits: 2, unit: '1/s', ariaLabel: t('cloth.damping'), onChange: (v, g) => set({ damping: v }, g) });
+  damping.el.setAttribute('data-field', 'cloth.damping');
+  const clothFriction = slider({ value: 0.5, min: CLOTH_LIMITS.friction.min, max: CLOTH_LIMITS.friction.max, step: 0.05, digits: 2, ariaLabel: t('cloth.friction'), onChange: (v, g) => set({ friction: v }, g) });
+  clothFriction.el.setAttribute('data-field', 'cloth.friction');
+  const fabricValues = h('button', { type: 'button', class: 'btn btn-sm', 'data-action': 'cloth.fabricValues', onclick: () => set({ stiffness: null, bending: null, damping: null, friction: null }) }, t('cloth.fabricValues'));
   const thickness = lengthField({ value: 1, min: CLOTH_LIMITS.thickness.min, max: CLOTH_LIMITS.thickness.max, step: 0.1, digits: 1, ariaLabel: t('cloth.thickness'), onChange: (v, g) => set({ thicknessMm: v }, g) });
   thickness.el.setAttribute('data-field', 'cloth.thickness');
   const anchor = segmented<ClothAnchor>(
@@ -408,6 +416,10 @@ function clothFields(ctx: Ctx, scope: Scope, ids: NodeId[]): HTMLElement {
       weightNote.textContent = ownWeight ? t('cloth.weightOwn') : t('cloth.weightFrom', { fabric: lbl(f.label), value: formatNumber(f.weightGsm, getLang(), 0) });
       weightReset.style.display = ownWeight ? '' : 'none';
       stiffness.set(p.stiffness ?? CLOTH_DEFAULTS.stiffness);
+      bending.set(p.bending ?? 1);
+      damping.set(r.damping);
+      clothFriction.set(r.friction);
+      fabricValues.style.display = p.stiffness !== undefined || p.bending !== undefined || p.damping !== undefined || p.friction !== undefined ? '' : 'none';
       thickness.set(r.thickness);
       const a = p.anchor ?? 'NONE';
       anchor.set(a);
@@ -453,6 +465,12 @@ function clothFields(ctx: Ctx, scope: Scope, ids: NodeId[]): HTMLElement {
     h('div', { class: 'row', style: 'padding-left:112px;gap:8px;align-items:center' }, weightNote, weightReset),
     field(t('cloth.stiffness'), stiffness.el),
     h('div', { class: 'note', style: 'padding-left:112px' }, t('cloth.stiffnessAux')),
+    field(t('cloth.bending'), bending.el),
+    h('div', { class: 'note', style: 'padding-left:112px' }, t('cloth.bendingAux')),
+    field(t('cloth.damping'), damping.el),
+    h('div', { class: 'note', style: 'padding-left:112px' }, t('cloth.dampingAux')),
+    field(t('cloth.friction'), clothFriction.el),
+    h('div', { class: 'row', style: 'padding-left:112px;gap:8px;align-items:center' }, h('span', { class: 'note' }, t('cloth.frictionAux')), fabricValues),
     field(t('cloth.thickness'), thickness.el),
     h('div', { class: 'note', style: 'padding-left:112px' }, t('cloth.thicknessAux')),
     field(t('cloth.anchor'), anchor.el),

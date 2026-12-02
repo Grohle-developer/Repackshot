@@ -7,6 +7,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Physics
 
+- **Cloth from the material.** A fabric, leather, rubber or paper material now has **Simulate physics** in its own section: switch it on and every part that wears the material becomes cloth, moving like that fabric (denim like denim, satin like silk). Next to it are how it moves: the fabric, its **weight**, its **stiffness** and how easily it **folds** (S9c).
+- **Any part can be cloth.** Right-click a part ▸ **Simulate as cloth**: the part itself folds and drapes when the simulation starts, whatever it is made of (S9c).
+- **More control over a cloth.** In the part's *Physics* section, next to *Stiffness*: **Folds** (the resistance to bending alone), **Damping** and **Friction**, with *Use the fabric's* to go back (S9c).
+- **Fixed: the physics bar said "Nothing to simulate" with cloth in the scene.** It now says how many cloth parts *Start* will drape (S9c).
 - **Liquid sources.** Right-click a part ▸ **Convert to liquid source** ▸ a liquid: the part stays where it is, as the tap, and the liquid pours from its tip when you press *Start*. Its *Liquid* section sets the **flow** (L/min), the **pressure** at the mouth (kPa), the **direction**, the **cone** and how long it runs, and says what those give: the speed the liquid leaves at and the width of the jet. Move the tap and the liquid follows. The run is recorded on the timeline like any other (S7b).
 - **Faster water from a source.** A source's liquid is simulated in as many substeps as its speed needs, so a jet under pressure and water that has fallen a while keep their speed (up to about 4.6 m/s for 3 mm particles; the section says when a particle size cannot go as fast as the pressure asks) (S7b).
 

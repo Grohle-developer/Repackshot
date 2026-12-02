@@ -292,7 +292,7 @@ describe.skipIf(!executablePath)('U16: the physics of each part in one place, in
     // And with the rain off the parts, nothing to simulate.
     await page.keyboard.press('Control+z');
     await settle(page);
-    expect(await page.evaluate(() => document.querySelector('[data-field="phys.plan"]')?.textContent ?? null)).toBe('Nothing to simulate: make a part Dynamic, or switch “On the parts” on in an effect');
+    expect(await page.evaluate(() => document.querySelector('[data-field="phys.plan"]')?.textContent ?? null)).toBe('Nothing to simulate: make a part Dynamic or Cloth, or switch “On the parts” on in an effect');
     await page.context().close();
   });
 });
