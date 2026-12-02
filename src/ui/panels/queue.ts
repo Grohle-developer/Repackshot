@@ -84,7 +84,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
   const { store } = ctx;
   const startBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: () => cmd.toggleQueue(ctx) });
   const clearBtn = h('button', { type: 'button', class: 'btn', onclick: () => cmd.clearFinished(ctx) }, t('queue.clearFinished'));
-  const list = h('div', { class: 'queue-list', role: 'list', 'aria-label': t('render.queue') });
+  const list = h('div', { class: 'queue-list', role: 'list', 'aria-label': t('workspace.queue') });
   const memory = h('span', { class: 'note queue-memory' }, t('queue.storageMemory'));
   scope.watch((_s, u) => u.resultsStorage, (st) => (memory.style.display = st === 'MEMORY' ? '' : 'none'));
 
@@ -323,7 +323,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
     h(
       'div',
       { class: 'queue-main' },
-      h('div', { class: 'queue-head' }, h('span', { class: 'field-label', style: 'font-weight:600' }, t('render.queue')), memory, h('span', { style: 'flex:1' }), clearBtn, startBtn),
+      h('div', { class: 'queue-head' }, h('span', { class: 'field-label', style: 'font-weight:600' }, t('workspace.queue')), memory, h('span', { style: 'flex:1' }), clearBtn, startBtn),
       adopt,
       list,
     ),

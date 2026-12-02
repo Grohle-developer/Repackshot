@@ -343,7 +343,7 @@ async function queuePhase(engine, p, log) {
   await setSamples(page, 5000);
   for (let i = 0; i < 2; i++) await clickAt(page, page.locator('[data-render-window] .rw-foot button', { hasText: 'Add to queue' }));
   await page.keyboard.press('Escape');
-  await clickAt(page, page.locator('.drawer-btn[data-drawer="queue"]'));
+  await clickAt(page, page.locator('.ws-tab[data-workspace="queue"]'));
   const found = await page.waitForSelector('[data-queue-state]', { timeout: 10000 }).then(
     () => true,
     () => false,
@@ -407,7 +407,7 @@ async function queuePhase(engine, p, log) {
   check('nothing waiting: Start queue, disabled', b?.state === 'START' && b.disabled, b);
   const left = await finalsRunning();
   check('the launcher has no final job left', left === 0, left);
-  await clickAt(page, page.locator('.drawer-btn[data-drawer="queue"]'));
+  await clickAt(page, page.locator('.ws-tab[data-workspace="render"]'));
   return { ok: checks.every((c) => c.ok), checks };
 }
 

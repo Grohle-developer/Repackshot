@@ -183,7 +183,7 @@ async function main() {
     ok(/^Cloth: [\d,]+ vertices$/.test(log.running.cloth), `the bar while it runs: ${JSON.stringify(log.running)}`, f);
     await page.waitForTimeout(1500);
     await page.mouse.move(10, 500);
-    const barBox = await page.locator('.bar-wrap').boundingBox();
+    const barBox = await page.locator('.dock').boundingBox();
     await page.screenshot({ path: join(SHOTS, 'cloth-bar.png'), clip: { x: 0, y: barBox.y - 8, width: 1600, height: 1000 - barBox.y + 8 } });
     await page.waitForFunction(() => /^(It stopped by itself|Stopped after)/.test(document.querySelector('[data-field="phys.state"]')?.textContent ?? ''), null, { timeout: 600000 });
     const p = await physicsUi(page);
@@ -196,14 +196,14 @@ async function main() {
     writeFileSync(join(SHOTS, 'cloth-drape.png'), await strip(browser, [before, after], ['Before: a box on the floor', 'After Drape over the part: the cloth at rest over it'], 640));
 
     // The clip: one Physics bar, "Cloth drapes as simulated".
-    await page.click('.drawer-btn[data-drawer="animation"]');
+    await page.click('.ws-tab[data-workspace="animation"]');
     await settle(page, 400);
     const rows = (await page.locator('.atr-clip').allTextContents()).map((r) => r.trim());
     log.rows = rows;
     ok(rows.length === 1 && rows[0].includes('drapes as simulated'), `the timeline: ${JSON.stringify(rows)}`, f);
 
     // inspector: the sheet, its Physics section.
-    await page.click('.drawer-btn[data-drawer="animation"]');
+    await page.click('.ws-tab[data-workspace="render"]');
     await page.setViewportSize({ width: 1600, height: 1700 });
     await pickRow(page, 'Cloth');
     await settle(page, 300);

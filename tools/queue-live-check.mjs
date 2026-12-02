@@ -159,7 +159,7 @@ async function windowWith(page, width, samples) {
 }
 
 async function openQueue(page) {
-  if ((await page.locator('.queue').count()) === 0) await page.locator('.drawer-btn[data-drawer="queue"]').click();
+  if ((await page.locator('.queue').count()) === 0) await page.locator('.ws-tab[data-workspace="queue"]').click();
   await page.waitForSelector('.queue');
 }
 

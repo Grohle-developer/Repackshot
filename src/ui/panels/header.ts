@@ -1,5 +1,6 @@
-// Header (UI.md §2.1): app menu, project name, undo / redo, the viewport
-// mode (Fast · Full) and the live denoise of Full (U11), search, guide, theme.
+// Header (UI.md §2.1): app menu, project name, the workspaces (WS1), undo / redo, the viewport
+// mode (Fast · Full) and the live denoise of Full (U11), search, guide, the last result and Render…, the last and
+// largest control of the bar. The theme is in the app menu and in Settings.
 
 import * as cmd from '../commands';
 import { segmented } from '../components/controls';
@@ -8,12 +9,29 @@ import { h, icon } from '../dom';
 import { LOGO_MARK } from '../icons';
 import type { Ctx, Scope } from '../reactive';
 import { kbdFor } from '../shortcuts';
-import { t } from '../strings';
+import { getLang, t } from '../strings';
 import { startTour } from '../tour';
 import { effectiveMode, type ViewportMode } from '../ui-state';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
+import { baseName, workspaceTabs } from './workspaces';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/** "2 min ago", "just now". */
+export function ago(ms: number, now = Date.now()): string {
+  const s = Math.round((ms - now) / 1000);
+  if (Math.abs(s) < 45) return t('render.justNow');
+  try {
+    const rtf = new Intl.RelativeTimeFormat(getLang() === 'es' ? 'es' : 'en', { numeric: 'auto' });
+    const m = Math.round(s / 60);
+    if (Math.abs(m) < 60) return rtf.format(m, 'minute');
+    const hr = Math.round(m / 60);
+    if (Math.abs(hr) < 24) return rtf.format(hr, 'hour');
+    return rtf.format(Math.round(hr / 24), 'day');
+  } catch {
+    return '';
+  }
+}
 
 /** The app's mark (icons.ts LOGO_MARK, docs/media/logo.svg) at `size` pixels. */
 function logoMark(size: number): SVGSVGElement {
@@ -200,13 +218,37 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
     h('kbd', null, kbdFor('palette')),
   );
   const guideBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('header.guide'), 'data-tip': t('header.guide'), 'data-guide': 'guide', onclick: () => cmd.openGuide(ctx) }, icon('guide'));
-  const themeBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('theme.toggle'), 'data-tip': t('theme.toggle'), onclick: () => cmd.toggleTheme(ctx) }, icon('theme'));
+
+  // The last result: its thumbnail, with "Bottle_Camera 1 · 1920 × 1080 · 2 min ago" in the tooltip; click opens it.
+  const last = h('button', { type: 'button', class: 'last-result', onclick: () => cmd.openLastResult(ctx) });
+  const paintLast = () => {
+    const r = ui.get().results[0];
+    last.style.display = r ? '' : 'none';
+    if (!r) {
+      last.replaceChildren();
+      return;
+    }
+    const what = `${baseName(r.name)} · ${r.width} × ${r.height} · ${ago(r.createdAt)}`;
+    last.setAttribute('data-tip', `${t('render.lastResultTip')}: ${what}`);
+    last.setAttribute('aria-label', `${t('render.lastResultTip')}: ${what}`);
+    last.replaceChildren(r.thumb ? h('img', { src: r.thumb, alt: '', class: 'last-result-pic' }) : icon('file', 14));
+  };
+  scope.watch((_s, u) => u.results[0], paintLast);
+  // "2 min ago" moves on by itself.
+  const timer = window.setInterval(paintLast, 30000);
+  scope.onDispose(() => window.clearInterval(timer));
+
+  const renderBtn = h(
+    'button',
+    { type: 'button', class: 'btn btn-primary render-btn', 'data-kbd': kbdFor('render'), 'data-tip': t('render.renderWindowTip'), 'data-guide': 'render', onclick: () => cmd.openRenderWindow(ctx) },
+    t('render.renderWindow'),
+  );
 
   return h(
     'header',
     { class: 'hdr' },
     h('div', { class: 'hdr-left' }, menuBtn, nameEl),
-    h('div', { class: 'hdr-center' }, undoBtn, redoBtn, h('span', { class: 'hdr-sep' }), modeArea, reason),
-    h('div', { class: 'hdr-right' }, search, guideBtn, themeBtn),
+    h('div', { class: 'hdr-center' }, workspaceTabs(ctx, scope), h('span', { class: 'hdr-sep' }), undoBtn, redoBtn, h('span', { class: 'hdr-sep' }), modeArea, reason),
+    h('div', { class: 'hdr-right' }, search, guideBtn, last, renderBtn),
   );
 }

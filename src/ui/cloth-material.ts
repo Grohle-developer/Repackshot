@@ -48,7 +48,7 @@ export function simulateMaterial(ctx: Ctx, material: MaterialId, on: boolean): v
   const name = s.materials[material] ? materialName(s.materials[material]) : '';
   if (on) {
     makeCloth(ctx, parts.filter((p) => !isClothPart(s, p)), gesture, L('undo.simulateMaterial', { material: name }));
-    ctx.ui.set({ drawer: 'physics' });
+    ctx.ui.set({ workspace: 'physics' });
   } else {
     // Only the parts that are cloth by their own role: one that is cloth by its group stays the group's.
     const own = parts.filter((p) => s.scene.nodes[p]?.physics?.role === 'CLOTH');
@@ -80,5 +80,5 @@ export function simulateAsCloth(ctx: Ctx, ids: readonly NodeId[]): void {
     return;
   }
   makeCloth(ctx, parts, newGesture('as-cloth'), L('undo.asCloth', { target: targetLabel(s, parts) }));
-  ctx.ui.set({ drawer: 'physics' });
+  ctx.ui.set({ workspace: 'physics' });
 }

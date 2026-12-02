@@ -990,7 +990,7 @@ kbd,
 .toasts {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--bar-h) + var(--status-h) + 16px);
+  bottom: calc(var(--status-h) + 16px);
   transform: translateX(-50%);
   max-width: calc((100vw - 32px) / var(--ui-zoom));
   display: flex;

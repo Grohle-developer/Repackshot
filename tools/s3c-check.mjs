@@ -388,7 +388,7 @@ async function rainCheck(browser) {
   await settle(page, 300);
   log.undoSwitch = await undoTip(page);
   ok(/On the parts/.test(log.undoSwitch ?? ''), `the switch is not one undo entry "On the parts": ${log.undoSwitch}`, f);
-  await page.click('.drawer-btn[data-drawer="physics"]');
+  await page.click('.ws-tab[data-workspace="physics"]');
   await settle(page, 300);
   await page.evaluate(() => {
     // Pause from inside the page once three seconds are simulated with drops on the parts.

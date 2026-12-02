@@ -13,7 +13,7 @@ imports from `render/` or `io/` (`src/main.ts` wires that up through
 | `reactive.ts` | `Scope.watch(selector, fn)`: fine-grained updates by reference, no virtual DOM |
 | `settings-effects.ts` | What a setting changes outside the window (U6): interface and text size, contrast, motion, focus, tooltip delay, viewport navigation and grid, engine, history limits, screen-reader announcements |
 | `settings.css` | The Settings window |
-| `ui-state.ts` | Interface state (tabs, drawers, widths…); the part that is remembered (`Layout`) goes to the settings document with `try/catch`. It includes `library`, the user's own library (U4): user state, outside the project and undo; `main.ts` saves it with `io/library.ts` |
+| `ui-state.ts` | Interface state (tabs, the workspace, widths…); the part that is remembered (`Layout`) goes to the settings document with `try/catch`. It includes `library`, the user's own library (U4): user state, outside the project and undo; `main.ts` saves it with `io/library.ts` |
 | `commands.ts` | What buttons, palette and keyboard do; it returns an inline confirmation when needed. Project (U2): `saveProject` (with `saveAs`), `openProject`, `openProjectFile`, `requestNewProject`, `dropFiles`; they ask about unsaved changes with `ui.prompt`, which the header draws under the project name |
 | `shortcuts.ts` | The single shortcut map: keyboard, palette and tooltips |
 | `physics.ts` | The simulation in progress (S2, UI.md §2.5): *Drop*, *Start*, *Pause* / *Resume*, *Stop*, *Reset*; each simulation records its `PHYSICS` clips and the playhead follows them; what arrives while paused waits for *Resume* and *Stop* confirms the pose on screen; one simulation is one gesture (one undo entry) and *Reset* is another |
@@ -38,7 +38,7 @@ result is a normal, undoable state.
 | `setup=REMBRANDT` | Picks that light setup (`LIGHT_SETUPS` or `PRESET`) and shows its style in the catalogue |
 | `theme=dark\|light\|system` | Theme (otherwise the saved one or the system's; dark unless the system asks for light) |
 | `lang=en\|es` | Language |
-| `drawer=animation\|physics\|queue` | Opens that drawer of the render bar |
+| `workspace=animation\|physics\|queue` | Opens that workspace of the top bar (`drawer=` is still read: it was the name before phase WS1) |
 | `panels=collapsed` | Collapses both side panels (image mode) |
 | `select=cap` | Selects a node by its example key (`model`, `closure`, `base`, `body`, `label`, `collar`, `cap`) or by its name |
 | `catalog=1` | Opens the material catalogue (in the category of the selected material) |
@@ -58,7 +58,7 @@ Examples used for the captures in `docs/ui/`:
 ```
 ?example=1&preset=JEWELLERY&setup=REMBRANDT&theme=dark
 ?example=1&theme=light&select=cap&catalog=1
-?example=1&preset=JEWELLERY&setup=REMBRANDT&theme=dark&drawer=animation&sequence=HERO&t=2
+?example=1&preset=JEWELLERY&setup=REMBRANDT&theme=dark&workspace=animation&sequence=HERO&t=2
 ?example=1&preset=JEWELLERY&setup=REMBRANDT&theme=dark&select=cap&tool=move
 ?example=1&preset=JEWELLERY&setup=REMBRANDT&theme=dark&mode=full
 ```

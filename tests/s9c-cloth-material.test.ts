@@ -154,7 +154,7 @@ describe('Simulate physics, from the material', () => {
     expect(isClothPart(s, steel)).toBe(false);
     expect(clothParts(s)).toEqual([a, b]);
     expect(clothSpec(s)!.pieces.map((p) => p.params.massPerArea)).toEqual([0.4, 0.4]);
-    expect(ctx.ui.get().drawer).toBe('physics');
+    expect(ctx.ui.get().workspace).toBe('physics');
     // Off: static again; what was set stays for the next time.
     simulateMaterial(ctx, material, false);
     s = ctx.store.get();
@@ -217,7 +217,7 @@ describe('Simulate as cloth, for any part', () => {
     expect(clothParams(clothPropsOf(s, steel)).massPerArea).toBe(fabricPreset(DEFAULT_FABRIC).weightGsm / 1000);
     expect(s.scene.nodes[a].physics).toEqual({ role: 'CLOTH', cloth: { fabric: 'LINEN' } });
     expect(clothParts(s)).toContain(steel);
-    expect(ctx.ui.get().drawer).toBe('physics');
+    expect(ctx.ui.get().workspace).toBe('physics');
     // The box under them is still what they fall on.
     expect(clothSpec(s)!.statics.length).toBeGreaterThan(0);
     expect(isClothPart(s, box)).toBe(false);

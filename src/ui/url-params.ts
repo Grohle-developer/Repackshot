@@ -10,7 +10,7 @@ import type { Lang } from '../data/types';
 import type { ThemeSetting } from '../core/store';
 import * as cmd from './commands';
 import type { Ctx } from './reactive';
-import { TOOLS, type Drawer, type Tool, type ViewportMode } from './ui-state';
+import { TOOLS, WORKSPACES, type Tool, type ViewportMode, type Workspace } from './ui-state';
 
 export interface UrlParams {
   example: boolean;
@@ -18,7 +18,8 @@ export interface UrlParams {
   setup?: string;
   theme?: ThemeSetting;
   lang?: Lang;
-  drawer?: Drawer;
+  /** The workspace to open (`workspace=animation`; `drawer=` is the name it had before phase WS1). */
+  workspace?: Workspace;
   panels?: 'collapsed';
   select?: string;
   catalog?: boolean;
@@ -54,8 +55,8 @@ export function readUrlParams(search: string): UrlParams {
   if (theme === 'dark' || theme === 'light' || theme === 'system') out.theme = theme;
   const lang = q.get('lang');
   if (lang === 'en' || lang === 'es') out.lang = lang;
-  const drawer = q.get('drawer');
-  if (drawer === 'animation' || drawer === 'physics' || drawer === 'queue') out.drawer = drawer;
+  const workspace = q.get('workspace') ?? q.get('drawer');
+  if (workspace && (WORKSPACES as readonly string[]).includes(workspace)) out.workspace = workspace as Workspace;
   if (q.get('panels') === 'collapsed') out.panels = 'collapsed';
   const select = q.get('select');
   if (select) out.select = select.toLowerCase();
@@ -107,7 +108,7 @@ export function applyUrlParams(ctx: Ctx, p: UrlParams): void {
   }
   if (p.sequence) ctx.store.dispatch({ type: 'anim/preset', key: p.sequence });
   if (p.t !== undefined) ctx.store.dispatch({ type: 'anim/playhead', t: p.t });
-  if (p.drawer) ctx.ui.set({ drawer: p.drawer });
+  if (p.workspace) ctx.ui.set({ workspace: p.workspace });
   if (p.panels === 'collapsed') ctx.ui.set({ leftCollapsed: true, rightCollapsed: true });
   if (p.guide !== undefined) ctx.ui.set({ guideStep: p.guide });
   if (p.tool) cmd.setTool(ctx, p.tool);
