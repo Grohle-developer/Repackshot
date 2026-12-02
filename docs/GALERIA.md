@@ -34,7 +34,7 @@ From newest to oldest: Unreleased and 32 versions, 25 of the versions with new s
 #### S9c · Cloth for any material, and from the material itself
 
 <a id="c-cloth-material"></a><img src="ui/cloth-material.png" width="480" alt="A plane wearing Denim under a white box, the plane selected. Its Material section, scrolled to the end, shows the Physics block: Simulate physics switched on, The 1 part(s) that wear this material are cloth: they fold and drape with Start in the physics bar, Moves like Denim · 400 g/m², Weight 400 g/m², Stiffness 1 ×, Folds 0.3 ×, and the link Anchors, thickness and the rest: Physics. The physics bar is open below."><br>
-`cloth-material.png` · `HASH9C` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds), and the physics bar is open to start it. A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu.
+`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds), and the physics bar is open to start it. A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu.
 
 ### v0.1.31 · 2026-12-02
 
