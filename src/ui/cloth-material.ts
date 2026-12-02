@@ -34,8 +34,9 @@ function makeCloth(ctx: Ctx, parts: readonly NodeId[], gesture: string, label: R
 
 /**
  * The material's *Simulate physics*: on, every part that wears it becomes cloth (the fabric its material moves like);
- * off, they are static again (their cloth fields stay, for the next time). One undo step. The physics bar opens: that
- * is where the cloth is started.
+ * off, they are static again (their cloth fields stay, for the next time). One undo step. The workspace stays where
+ * it is (WS4: the Physics workspace's panel has no Material section, and this switch is in it); the block says where the
+ * cloth is started.
  */
 export function simulateMaterial(ctx: Ctx, material: MaterialId, on: boolean): void {
   const s = ctx.store.get();
@@ -48,7 +49,6 @@ export function simulateMaterial(ctx: Ctx, material: MaterialId, on: boolean): v
   const name = s.materials[material] ? materialName(s.materials[material]) : '';
   if (on) {
     makeCloth(ctx, parts.filter((p) => !isClothPart(s, p)), gesture, L('undo.simulateMaterial', { material: name }));
-    ctx.ui.set({ workspace: 'physics' });
   } else {
     // Only the parts that are cloth by their own role: one that is cloth by its group stays the group's.
     const own = parts.filter((p) => s.scene.nodes[p]?.physics?.role === 'CLOTH');

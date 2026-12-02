@@ -266,10 +266,11 @@ that are cloth or liquid already it says *Nothing to make cloth of…*.
 any material of the *Fabric* category) ends with a **Physics** block:
 **Simulate physics**, a switch, and under it what it speaks for: *Makes cloth
 of the N part(s) that wear this material*, *The N part(s) that wear this
-material are cloth: they fold and drape with Start in the physics bar*, or
+material are cloth: they fold and drape with Start in the Physics workspace*, or
 *Some of the N parts…*. On, it makes every part that wears the material
-cloth (one undo entry, *Undo: Simulate physics of Denim*; the Physics workspace
-opens) and shows **Moves like** (the fabric: *Denim · 400 g/m²*), **Weight**,
+cloth (one undo entry, *Undo: Simulate physics of Denim*; the workspace stays
+where it is since WS4: the switch is in the Material section, which the
+Physics workspace does not show) and shows **Moves like** (the fabric: *Denim · 400 g/m²*), **Weight**,
 **Stiffness** and **Folds** (×, the resistance to bending alone), which edit
 all those parts at once, and the link *Anchors, thickness and the rest:
 Physics*. Off, the parts are static again and keep what was set. The block is
@@ -1523,8 +1524,10 @@ each one has the window to itself.
   the focus on the edge). The right panel is the **product animator**
   (WS2, below) instead of the inspector: here the selection is what gets
   animated, not what is edited.
-- **Physics**: the scene and the viewport stay, with the **physics bar**
-  in the dock, only as tall as it needs.
+- **Physics** (WS4, below): the scene and the viewport stay; the right
+  panel is the **physics of the selection** instead of the inspector, and
+  the dock holds the **physics bar**, what can be done with the selection
+  and the **table** of what takes part in the simulation.
 - **Video** (WS3, below): where the project's results are **assembled and
   edited**. Like the Queue, it takes the whole window under the header.
 - **Queue**: the jobs and the results history take the whole window under
@@ -1831,6 +1834,45 @@ N1 captures (`tools/video-check.mjs`): `docs/ui/animation-n1-wizard.png`
 a material— and the wizard at step 1), `docs/ui/animation-n1-cards.png`
 (step 2, the grid of types for a material) and
 `docs/ui/animation-n1-curve.png` (the custom curve with a handle moved).
+
+**Physics workspace** (WS4). Everything a simulation needs in one place,
+so nothing has to be looked for in the inspector:
+
+- **The right panel** is the physics of what is selected (the scene tree and
+  the viewport select as always):
+  - with parts selected: **Behaves like**, eight presets (*Rubber*,
+    *Plastic*, *Wood*, *Metal*, *Glass*, *Stone*, *Foam*, *Cardboard*): one
+    click sets the density, the friction and the bounciness (the tooltip
+    says them: *1,100 kg/m³ · friction 0.9 · bounciness 0.8*), one undo
+    step (*Undo: How Cap behaves*); the one whose numbers the part has is
+    pressed. **From the material** gives back the material's density and
+    the default friction and bounciness. Under it, the **Physics** section
+    as in the inspector (§2.4): the role, the numbers one by one, *Drop*,
+    the cloth's fields, the weather. A liquid part shows its **Liquid**
+    section in place of the presets;
+  - with nothing selected, the **simulation as a whole**: **Run ▸ Stop
+    after** (1 to 120 s, 30 by default: the simulated time after which
+    bodies and cloth stop by themselves; rain, dust, snow and liquids keep
+    their own times); **The whole scene ▸ Everything falls** (every still
+    part of the product becomes a body of its own; the set and the backdrop
+    stay) and **Nothing moves** (every body and cloth is still again; what
+    was set of each stays), each one undo step, with a line saying how many
+    parts each would change; and the scene's **Ambient** section (rain,
+    dust, snow).
+- **The dock**, under the physics bar (below):
+  - **With the selection**: its name, then *Drop*, *Drape over the part*,
+    *Simulate as cloth*, *Convert to liquid ▾* and *Convert to liquid
+    source ▾* (the same as the part's context menu, §2.2), disabled with
+    nothing selected (*Select a part to add it to the simulation:*);
+  - **the table** of what takes part, in three groups with their counts:
+    **Bodies** (name, the preset it behaves like when it is one, density,
+    friction, bounciness: the numbers the simulator is given), **Cloth**
+    (fabric and weight) and **Liquids** (which liquid, and a source's flow
+    or *fills its shape*); an empty group says how to fill it. A click on a
+    row selects its part, so the panel edits it. Last, *6 parts stay still,
+    and the floor: what the rest lands on*.
+
+![the Physics workspace: the Cap behaving like rubber, its row in the table of bodies](ui/physics-workspace.png)
 
 **Physics workspace, the physics bar** (phase S2; `SPEC.md` §3.1 and §3.7):
 **▶ Start** (simulates the parts whose role is *Dynamic*, S3c the rain, dust

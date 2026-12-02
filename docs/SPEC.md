@@ -2179,6 +2179,16 @@ adjustable after the render; furniture deliverables (cut-outs with alpha and
 dimensions, variants, 360). The decisions, sources and phases are in
 `INTERIORS.md`.
 
+**The simulation's settings** (WS4, `state.simulation`). `seconds`: the
+simulated time after which a run of bodies and cloth stops by itself, settled
+or not (1 to 120, 30 by default; `physics/world`, undoable, saved with the
+project). A run with rain, dust, snow or liquids lasts what those say, as
+before. **Body presets** (`BODY_PRESETS`, `data/physics.ts`: rubber, plastic,
+wood, metal, glass, stone, foam, cardboard) are a density, a friction and a
+bounciness given to a part with the same `physics/set` as its fields: nothing
+of a preset is stored, and the one a body shows is the one its three numbers
+are.
+
 ### 3.11 · Video: the edit of the project's results
 
 Phase WS3 (`core/video-edit.ts`, `data/video.ts`). The project keeps **one

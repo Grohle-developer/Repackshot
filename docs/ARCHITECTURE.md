@@ -127,6 +127,7 @@ src/
     explode.ts              the configurable exploded view (N6): geometries, levels, order, exceptions; what moves and when
     timeline.ts             the timeline arithmetic (N6): tree rows, ruler, camera spans, magnet
     motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track (WS2: a joint's line and the part's swing)
+    physics-overview.ts     what takes part in a simulation, one row each (WS4): bodies with the numbers the simulator gets, cloth, liquids and sources, what stays still; the body presets' patch and which one a body's numbers are
     video-edit.ts           the Video workspace's edit (WS3): clips, transitions, titles, where they fall (`layout`), what a frame is made of (`frameAt`), the edits as actions (`video/…`), what is read from a file (`sanitizeVideo`); its catalogues are data/video.ts
     joints.ts               the joints of the product animator (WS2): a line in the node's own space, placed on the part's box (`jointFromAnchor`), guessed (`defaultJoint`, `openingSign`); HINGE, SLIDE and SCREW are evaluated with it in animation.ts
     camera-moves.ts         expands a camera move from data/camera-moves.json into the timeline bars for a camera (A6)
@@ -260,6 +261,7 @@ src/
     physics-lines.ts        U16: the sentences of Physics ▸ Motion and Weather, the Material section's pointer and the drawer's line of what Start simulates, without the DOM (tested in Node)
     panels/physics.ts  panels/insp-physics.ts  the physics bar (the Physics workspace's dock; a drawer of the bottom bar until WS1) and the inspector's Physics section (S2; S9: the cloth's fields; U16: the section in two groups, Motion and Weather, the Material section's pointer to it and the drawer's line of what Start simulates)
     liquid.ts  panels/insp-liquid.ts  S7: Convert to liquid and the Liquid section's edits, and the inspector's Liquid section
+    physics-setup.ts        the Physics workspace's setup commands (WS4): a body preset, Everything falls, Nothing moves, Stop after, picking a row; panels/physics-panel.ts is the workspace's right panel, the dock's actions and its table
     video.ts                the Video workspace's commands (WS3): the footage, the track's edits, the playhead and the keys; video-player.ts draws a frame's recipe on a canvas (the monitor and the export: `VideoStage`, `drawEdit`), video-export.ts encodes, saves and records the result; panels/video.ts is the workspace (footage, monitor, inspector, track)
     animator.ts             the product animator's commands (WS2): the quick moves (`QUICK_MOVES`, `addQuick`) and the edits of a joint; panels/animator.ts (the Animation workspace's right panel), panels/anim-joint.ts (axis and the nine places) and panels/project-results.ts (the project's results, with their monitor)
     anim-commands.ts        what the timeline does (N6): animation selection in step with the scene and the viewer, Animate…, duplicate, delete, reverse, split, pin in the exploded view, transport and keys

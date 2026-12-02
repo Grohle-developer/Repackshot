@@ -65,7 +65,6 @@ import { liquidClip, liquidRunSpec, LiquidTrackWriter, putLiquidMesh, surfaceMes
 import { MAX_LIQUID_SECONDS } from '../data/liquids';
 import type { Store } from '../core/store';
 import { movableTargets } from '../core/transform';
-import { MAX_SIMULATED_SECONDS } from '../data/physics';
 import type { Label } from '../data/types';
 import { targetLabel } from './names';
 import type { Ctx } from './reactive';
@@ -531,7 +530,7 @@ function simulate(ctx: Ctx, drop: NodeId[] | null, only?: SimulateOptions): void
     liquid,
   };
   // A run with a glass or wet parts goes on as long as it rains: only Stop or its time stops it. S7: and one with liquids.
-  const maxSeconds = glass || parts || liquid ? Math.max(glass ? MAX_GLASS_SECONDS : 0, parts ? MAX_PARTS_SECONDS : 0, liquid ? MAX_LIQUID_SECONDS : 0) : MAX_SIMULATED_SECONDS;
+  const maxSeconds = glass || parts || liquid ? Math.max(glass ? MAX_GLASS_SECONDS : 0, parts ? MAX_PARTS_SECONDS : 0, liquid ? MAX_LIQUID_SECONDS : 0) : state.simulation.seconds;
   session.run = port.run(spec, { fps, maxSeconds }, (u) => update(session, u), glass?.spec ?? null, parts?.bytes ?? null, cloth?.bytes ?? null, liquid?.bytes ?? null);
   sessions.set(ctx.store, session);
   setUi(ctx, { state: 'STARTING', time: 0, awake: 0, bodies: spec.bodies.length, ended: null, glass: null, parts: null, cloth: null, noCloth: false, liquid: null });

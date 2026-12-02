@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 198 files: 196 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 199 files: 197 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,11 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 75 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 76 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-The workspaces of the top bar (WS1), the product animator (WS2) and the Video workspace (WS3).
+The workspaces of the top bar (WS1), the product animator (WS2), the Video workspace (WS3) and the Physics workspace (WS4).
 
 #### WS1 · The workspaces of the top bar
 
@@ -46,6 +46,11 @@ The workspaces of the top bar (WS1), the product animator (WS2) and the Video wo
 <a id="c-video-workspace"></a><img src="ui/video-workspace.png" width="480" alt="The Video workspace, the fourth of five tabs. Left, the footage: an image and a video of the project, each with a plus to add it. Centre, the monitor with the example bottle in the middle of a cross dissolve and the title Example bottle over it, and under it the transport, 0:01.00 of 0:01.40, frame 25, 160 × 90 at 24 fps. Right, the inspector of the selected clip: From, To, Speed, Reverse, Fit, and Transition in, Cross dissolve, 0.2 s. Below, the track: Split, Duplicate, Delete, Title, the zoom, 3 clips · 1.4 s · 34 frames and Export video; the ruler, three clips with the last one hatched where it shares its start with the one before, and the title in its lane."><br>
 `video-workspace.png` · `a647b7e` · An edit made by `tools/video-edit-check.mjs` from footage it rendered: a video, an image and the video again, the last brought in with a cross dissolve, a title over them, the playhead in the middle of the dissolve. *Export video* writes the file and adds it to the footage.
 
+#### WS4 · The Physics workspace
+
+<a id="c-physics-workspace"></a><img src="ui/physics-workspace.png" width="480" alt="The Physics workspace with the example bottle and its Cap selected. Right, in place of the inspector: Behaves like, eight presets with Rubber pressed, From the material, and the Physics section with the role Dynamic, Density 1,100 kg/m³, Friction 0.9, Bounciness 0.8 and Drop. Below the viewport: Start, Pause, Stop, Reset and Stopped; Start simulates: 1 dynamic part; the selection Cap with Drop, Drape over the part, Simulate as cloth, Convert to liquid and Convert to liquid source; and the table: Bodies 1, Cap · Rubber, 1,100 kg/m³, 0.9, 0.8; Cloth 0; Liquids 0; 6 parts stay still, and the floor."><br>
+`physics-workspace.png` · `abdc83c` · The Cap made a dynamic body that behaves like rubber (`tools/physics-workspace-check.mjs`): the preset pressed in the panel, its three numbers in the Physics section under it, and its row in the table of what takes part in the simulation.
+
 ### v0.1.32 · 2026-12-02
 
 Liquid sources (S7b) and cloth from the material (S9c).
@@ -57,8 +62,8 @@ Liquid sources (S7b) and cloth from the material (S9c).
 
 #### S9c · Cloth for any material, and from the material itself
 
-<a id="c-cloth-material"></a><img src="ui/cloth-material.png" width="480" alt="A plane wearing Denim under a white box, the plane selected. Its Material section, scrolled to the end, shows the Physics block: Simulate physics switched on, The 1 part(s) that wear this material are cloth: they fold and drape with Start in the physics bar, Moves like Denim · 400 g/m², Weight 400 g/m², Stiffness 1 ×, Folds 0.3 ×, and the link Anchors, thickness and the rest: Physics. The physics bar is open below."><br>
-`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds), and the physics bar is open to start it. A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu.
+<a id="c-cloth-material"></a><img src="ui/cloth-material.png" width="480" alt="A plane wearing Denim under a white box, the plane selected. Its Material section, scrolled to the end, shows the Physics block: Simulate physics switched on, The 1 part(s) that wear this material are cloth: they fold and drape with Start in the physics bar, Moves like Denim · 400 g/m², Weight 400 g/m², Stiffness 1 ×, Folds 0.3 ×, and the link Anchors, thickness and the rest: Physics."><br>
+`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds). A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu. Re-recorded in WS4 (unreleased): the switch no longer opens the Physics workspace, so the scene is in the Render workspace, with nothing under the viewport.
 
 ### v0.1.31 · 2026-12-02
 
@@ -1087,6 +1092,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`animator.png`](#c-animator) · Unreleased · WS2
 - [`project-results.png`](#c-project-results) · Unreleased · WS2
 - [`video-workspace.png`](#c-video-workspace) · Unreleased · WS3
+- [`physics-workspace.png`](#c-physics-workspace) · Unreleased · WS4
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
