@@ -557,7 +557,13 @@ export type MoveKind =
   /** N1: the sun goes along its daily arc (about the celestial pole), degrees of hour angle. */
   | 'SUN_ARC'
   /** N1: reserved for a camera path through points (a later phase): the catalogue names it, nothing makes or plays it. */
-  | 'PATH';
+  | 'PATH'
+  /** WS2: a part or a group turns about a hinge line (the clip's `joint`), degrees. */
+  | 'HINGE'
+  /** WS2: a part or a group slides along its joint's line, millimetres. */
+  | 'SLIDE'
+  /** WS2: a part or a group turns about its joint's line while it travels along it (a cap unscrews), degrees. */
+  | 'SCREW';
 
 /** CUSTOM (N1): a cubic Bézier of two handles, the clip's `curve`. */
 export type EasingKind = 'LINEAR' | 'EASE' | 'EASE_IN' | 'EASE_OUT' | 'EASE_STRONG' | 'CUSTOM';

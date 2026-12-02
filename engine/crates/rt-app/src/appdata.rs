@@ -8,8 +8,8 @@
 //! <data>/state/<name>.json          small documents of the page (downloads to resume, the migration mark...)
 //! <data>/library/library.json       the user's library (U4)
 //! <data>/results/index.json         the results history: {"version": 1, "results": [{id, file, type, display, ai, aiType, aiVariants, meta}]}
-//! <data>/results/<id>.<ext>         a result's file as it was saved (png, jpg, exr, webp, tif, dng)
-//! <data>/results/<id>.display.png   its picture for the viewer, when the file is one a page cannot show (EXR, TIFF, DNG)
+//! <data>/results/<id>.<ext>         a result's file as it was saved (png, jpg, exr, webp, tif, dng; mp4 or webm for a rendered video, WS2)
+//! <data>/results/<id>.display.png   its picture for the viewer, when the file is one a page cannot show (EXR, TIFF, DNG; a video's first frame)
 //! <data>/results/<id>.ai.<n>.<ext>  the AI post-processing's variant n (1 to MAX_AI_VARIANTS), when the result went through it (X4b)
 //! <data>/results/<id>.ai.<ext>      the single AI image of a result of before X4b (phase X4): read as its variant 1
 //! <data>/cache/thumbs/<key>.txt     the material spheres (data URLs): a cache, freed at will
@@ -44,13 +44,16 @@ pub const MAX_DISPLAY: u64 = 512 << 20;
 /// Longest name.
 pub const MAX_NAME: usize = 96;
 /// The files a result may be, by media type, and their extension on the disk.
-pub const RESULT_TYPES: [(&str, &str); 6] = [
+pub const RESULT_TYPES: [(&str, &str); 8] = [
     ("image/png", "png"),
     ("image/jpeg", "jpg"),
     ("image/x-exr", "exr"),
     ("image/webp", "webp"),
     ("image/tiff", "tif"),
     ("image/x-adobe-dng", "dng"),
+    // WS2: a rendered video is kept as the result it is (its first frame is its picture).
+    ("video/mp4", "mp4"),
+    ("video/webm", "webm"),
 ];
 /// Most AI variants a result keeps (`<id>.ai.<n>.<ext>`, n from 1), as the page's `MAX_VARIANTS` (X4b).
 pub const MAX_AI_VARIANTS: u32 = 8;
@@ -595,7 +598,11 @@ fn put_result_file(req: &Request, body: &mut dyn Read, data: &Path, id: &str) ->
         .or_else(|| req.header("content-type"))
         .unwrap_or("");
     let Some(ext) = result_extension(media) else {
-        return Response::error(415, "bad-type", "png, jpeg, exr, webp, tiff or dng");
+        return Response::error(
+            415,
+            "bad-type",
+            "png, jpeg, exr, webp, tiff, dng, mp4 or webm",
+        );
     };
     if req.content_length > MAX_RESULT {
         return Response::error(413, "too-large", "the file is too large");
@@ -657,8 +664,13 @@ fn put_result_ai(
         .query("type")
         .or_else(|| req.header("content-type"))
         .unwrap_or("");
-    let Some(ext) = result_extension(media) else {
-        return Response::error(415, "bad-type", "png, jpeg, exr, webp, tiff or dng");
+    // An AI image is an image: a video (WS2) is a render's file only.
+    let Some(ext) = result_extension(media).filter(|e| !matches!(*e, "mp4" | "webm")) else {
+        return Response::error(
+            415,
+            "bad-type",
+            "png, jpeg, exr, webp, tiff, dng, mp4 or webm",
+        );
     };
     if req.content_length > MAX_RESULT {
         return Response::error(413, "too-large", "the file is too large");
@@ -1127,6 +1139,11 @@ mod tests {
         assert_eq!(result_extension("image/x-exr"), Some("exr"));
         assert_eq!(result_extension("image/tiff"), Some("tif"));
         assert_eq!(result_extension("image/x-adobe-dng"), Some("dng"));
+        // WS2: a rendered video is a result too.
+        assert_eq!(result_extension("video/mp4"), Some("mp4"));
+        assert_eq!(result_extension("Video/WebM; codecs=vp9"), Some("webm"));
+        assert!(is_result_file("r1.mp4") && is_result_file("r1.webm"));
+        assert_eq!(result_extension("video/quicktime"), None);
         assert_eq!(result_extension("text/html"), None);
         assert_eq!(result_extension(""), None);
         assert!(is_result_file("r1.png"));

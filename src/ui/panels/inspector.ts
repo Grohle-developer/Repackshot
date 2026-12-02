@@ -1,5 +1,7 @@
 // Inspector (UI.md §2.4): contextual. Edits the selection; with nothing
-// selected, edits the scene. A breadcrumb says what is being edited.
+// selected, edits the scene. A breadcrumb says what is being edited. In the
+// Animation workspace (WS2) the panel is the product animator instead: the
+// selection is what gets animated there, not what is edited.
 
 import { selectedNodes } from '../../core/scene';
 import type { ProjectState } from '../../core/store';
@@ -9,6 +11,7 @@ import { cameraName, lightName } from '../names';
 import { dynamic, type Ctx, type Scope } from '../reactive';
 import { kbdFor } from '../shortcuts';
 import { getLang, t } from '../strings';
+import { animatorPanel } from './animator';
 import { guideStrip } from './guide';
 import { importSheet } from './import-sheet';
 import { cameraInspector, lightInspector, partsInspector } from './insp-parts';
@@ -70,7 +73,7 @@ export function inspectorPanel(ctx: Ctx, scope: Scope): HTMLElement {
   const { ui } = ctx;
   const levelHost = dynamic(
     scope,
-    (s, u) => !u.importSheet && contextOf(s).kind === 'parts',
+    (s, u) => !u.importSheet && u.workspace !== 'animation' && contextOf(s).kind === 'parts',
     (sc, isParts) => (isParts ? h('div', { style: 'padding:6px var(--pad) 8px;border-bottom:1px solid var(--line)' }, levelSelector(ctx, sc)) : null),
   );
   const head = h(
@@ -81,8 +84,10 @@ export function inspectorPanel(ctx: Ctx, scope: Scope): HTMLElement {
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('common.collapse'), 'data-tip': t('common.collapse'), 'data-kbd': kbdFor('panels'), onclick: () => ui.set({ rightCollapsed: true }) }, icon('panelRight')),
   );
   // While a file waits for its options the sheet takes the place of the contextual inspector (UI.md §2.3).
-  const body = dynamic(scope, (s, u) => (u.importSheet ? `import:${u.importSheet.id}:${u.importSheet.rev ?? 0}` : contextKey(s)), (sc) => {
+  const body = dynamic(scope, (s, u) => (u.importSheet ? `import:${u.importSheet.id}:${u.importSheet.rev ?? 0}` : u.workspace === 'animation' ? 'animator' : contextKey(s)), (sc) => {
     if (ctx.ui.get().importSheet) return importSheet(ctx, sc);
+    // WS2: in the Animation workspace the selection is what is animated.
+    if (ctx.ui.get().workspace === 'animation') return animatorPanel(ctx, sc);
     const s = ctx.store.get();
     const c = contextOf(s);
     if (c.kind === 'parts') return partsInspector(ctx, sc, c.ids, c.faces);

@@ -126,7 +126,8 @@ src/
     job-studios.ts          the studios of the jobs inside the project (N2b): the copy of each studio a job uses, one per id and *hash* of its content (`studioHash`, `embedStudio`, `pruneEmbedded`), their images, where a job's studio comes from (`resolveStudio`: the copy, the library, the project's saved ones) and those that can be added to the library (`studiosToAdopt`); §8
     explode.ts              the configurable exploded view (N6): geometries, levels, order, exceptions; what moves and when
     timeline.ts             the timeline arithmetic (N6): tree rows, ruler, camera spans, magnet
-    motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track
+    motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track (WS2: a joint's line and the part's swing)
+    joints.ts               the joints of the product animator (WS2): a line in the node's own space, placed on the part's box (`jointFromAnchor`), guessed (`defaultJoint`, `openingSign`); HINGE, SLIDE and SCREW are evaluated with it in animation.ts
     camera-moves.ts         expands a camera move from data/camera-moves.json into the timeline bars for a camera (A6)
     doctor.ts               checks and fixes on the model
     doctor-engine.ts        the Doctor checks that read the engine (D1): `rt.wasm` and workers, SIMD, denoise, view transform, fireflies, video output and time budget; `EngineFacts` (what the page tells it, `setEngineFacts`, like the particle cap in `effects.ts`), `FrameScan` (what the accumulation says) and `sameImage`; the fixes touch only the project
@@ -258,6 +259,7 @@ src/
     physics-lines.ts        U16: the sentences of Physics ▸ Motion and Weather, the Material section's pointer and the drawer's line of what Start simulates, without the DOM (tested in Node)
     panels/physics.ts  panels/insp-physics.ts  the physics bar (the Physics workspace's dock; a drawer of the bottom bar until WS1) and the inspector's Physics section (S2; S9: the cloth's fields; U16: the section in two groups, Motion and Weather, the Material section's pointer to it and the drawer's line of what Start simulates)
     liquid.ts  panels/insp-liquid.ts  S7: Convert to liquid and the Liquid section's edits, and the inspector's Liquid section
+    animator.ts             the product animator's commands (WS2): the quick moves (`QUICK_MOVES`, `addQuick`) and the edits of a joint; panels/animator.ts (the Animation workspace's right panel), panels/anim-joint.ts (axis and the nine places) and panels/project-results.ts (the project's results, with their monitor)
     anim-commands.ts        what the timeline does (N6): animation selection in step with the scene and the viewer, Animate…, duplicate, delete, reverse, split, pin in the exploded view, transport and keys
     graph-commands.ts       what the material editor and the inspector do with a graph: open, Simple ↔ Nodes, examples, edits (M3a)
 public/

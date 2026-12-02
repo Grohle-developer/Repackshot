@@ -315,10 +315,20 @@ describe('a video job of the queue', () => {
     const segment = readEbml(new Uint8Array(await f.saved[0].blob.arrayBuffer()))[1];
     expect(blocksOf(segment)).toHaveLength(24);
     expect(floatOf(child(child(segment, EBML_ID.Info)!, EBML_ID.Duration)!.data)).toBe(2000);
-    // The history keeps the first frame as the picture it is, with the video it belongs to.
+    // WS2: the history keeps the video itself, with its first frame as its picture, filed under the project: one
+    // result (the first frame recorded while it rendered is replaced, not added to). Mutation checked: the finished
+    // video not recorded leaves the first frame's PNG as the result.
+    expect(f.ctx.ui.get().results).toHaveLength(1);
     const result = f.ctx.ui.get().results[0];
-    expect(result).toMatchObject({ format: 'PNG', bitDepth: 8, frames: 24, video: { name: f.saved[0].name, codec: 'VP9' } });
-    expect(result.name).toMatch(/_0001\.png$/);
+    expect(store.get().meta.id).toMatch(/^p[a-z0-9]+$/);
+    expect(result).toMatchObject({ format: 'PNG', bitDepth: 8, frames: 24, project: store.get().meta.id, video: { name: f.saved[0].name, codec: 'VP9', fps: 12, frames: 24, kept: true } });
+    expect(result.name).toBe(f.saved[0].name);
+    const kept = await f.ctx.services.results.get(result.id);
+    expect(kept?.file.type).toBe('video/webm');
+    expect(kept?.file.size).toBe(f.saved[0].blob.size);
+    expect(kept?.display?.type).toBe('image/png');
+    expect(result.bytes).toBe(kept!.file.size + kept!.display!.size);
+    expect(await f.ctx.services.results.list()).toHaveLength(1);
     expect(f.log.closed).toBeGreaterThan(0);
   });
 

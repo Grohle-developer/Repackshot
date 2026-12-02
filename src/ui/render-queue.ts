@@ -177,6 +177,18 @@ export async function thumbnailOf(blob: Blob): Promise<string> {
 
 let resultSeq = 0;
 /** A new result id. */
+/**
+ * WS2: the project's identity, given the first time something is rendered from it: what its results are filed under.
+ * It is not an edit: no undo step, and the project is as saved as it was (the next save writes it).
+ */
+export function ensureProjectId(ctx: Ctx): string {
+  const have = ctx.store.get().meta.id;
+  if (have) return have;
+  const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
+  ctx.store.dispatch({ type: 'meta/id', id });
+  return ctx.store.get().meta.id ?? id;
+}
+
 export function resultId(now: number): string {
   return `r${now.toString(36)}${(++resultSeq).toString(36)}`;
 }
@@ -577,6 +589,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   const look = jobStudio(job);
   const project = jobProject(ctx, job);
   const save = (name: string, blob: Blob) => saveOutput(ctx, job, name, blob);
+  // WS2: the results are filed under the project they were rendered from.
+  const projectId = ensureProjectId(ctx);
+  // WS2: a video's first frame as the result recorded it, to keep the finished video in its place.
+  let videoFirst: { meta: ResultMeta; picture: Blob } | null = null;
   let writer: VideoWriterPort | null = null;
   if (video) {
     const port = ctx.services.video;
@@ -673,6 +689,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           const meta: ResultMeta = {
             id: resultId(now()),
             jobId: job.id,
+            project: projectId,
             name,
             createdAt: now(),
             width: out.width,
@@ -754,6 +771,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         const meta: ResultMeta = {
           id: resultId(now()),
           jobId: job.id,
+          project: projectId,
           // N1: the history keeps a video's first frame as the picture it is (its name as a frame of a sequence).
           name: writer ? outputFileName(s.name, nameValues(st, job, cam, f.n ?? 1, date), 'png', true) : names[k],
           createdAt: now(),
@@ -775,6 +793,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           ...(more.length > 0 ? { aiMore: more.map((v) => v.info) } : {}),
         };
         await recordResult(ctx, meta, out, firstVariant?.blob ?? null, more.map((v) => v.blob));
+        if (writer) videoFirst = { meta, picture: out.display ?? out.file };
         first = meta;
         resultIds.push(meta.id);
         patchJob(ctx, job.id, { resultIds: [...resultIds] });
@@ -794,6 +813,12 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
       if (signal.aborted) throw new DOMException('aborted', 'AbortError');
       await save(names[0], file);
       saved.push(names[0]);
+      // WS2: the result becomes the video itself, with the first frame as its picture: it can be played in the
+      // project's results and cut in the Video workspace. Until here it was the first frame alone.
+      if (videoFirst) {
+        const kept: ResultMeta = { ...videoFirst.meta, name: names[0], bytes: file.size + videoFirst.picture.size, video: { name: names[0], codec: writer.track, fps: s.animation.fps, frames: total, kept: true } };
+        await recordResult(ctx, kept, { file, display: videoFirst.picture } as FrameResult);
+      }
     }
     return { resultIds, names: saved, extras };
   }

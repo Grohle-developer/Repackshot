@@ -35,6 +35,10 @@ const KIND_ICON: Readonly<Record<string, IconName>> = {
   PAN: 'pan',
   MATERIAL_COLOR: 'sphere',
   SUN_ARC: 'lightSun',
+  // WS2.
+  HINGE: 'hinge',
+  SLIDE: 'slide',
+  SCREW: 'screw',
 };
 
 export function clipIcon(move: string): IconName {

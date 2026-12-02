@@ -554,11 +554,13 @@ describe('fuzz and lenses', () => {
 });
 
 describe('animation catalogues', () => {
-  it('has 22 move kinds (PHYSICS of S2, SECTION of Q1, then the five of N1), 6 easings (N1 appended CUSTOM), 3 targets and 8 explode modes (N6 appended LINEAR and SPHERICAL)', () => {
-    expect(MOVE_KINDS).toHaveLength(22);
+  it('has 25 move kinds (PHYSICS of S2, SECTION of Q1, the five of N1, then the three joints of WS2), 6 easings (N1 appended CUSTOM), 3 targets and 8 explode modes (N6 appended LINEAR and SPHERICAL)', () => {
+    expect(MOVE_KINDS).toHaveLength(25);
     // The keys before N1 stay where they were (rule 7: add, never rename).
     expect(MOVE_KINDS.slice(0, 17).map((m) => m.key)).toEqual(['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'MOVE', 'SPIN', 'TUMBLE', 'SCALE', 'ZOOM', 'FOCUS', 'INTENSITY', 'TINT', 'HDRI', 'EXPLODE', 'VISIBILITY', 'PHYSICS', 'SECTION']);
-    expect(MOVE_KINDS.slice(-5).map((m) => m.key)).toEqual(['FADE', 'PAN', 'MATERIAL_COLOR', 'SUN_ARC', 'PATH']);
+    expect(MOVE_KINDS.slice(17, 22).map((m) => m.key)).toEqual(['FADE', 'PAN', 'MATERIAL_COLOR', 'SUN_ARC', 'PATH']);
+    // WS2 appended the joints of the product animator.
+    expect(MOVE_KINDS.slice(22).map((m) => m.key)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
     expect(EASING_KINDS.map((e) => e.key)).toEqual(['LINEAR', 'EASE', 'EASE_IN', 'EASE_OUT', 'EASE_STRONG', 'CUSTOM']);
     expect(TARGET_KINDS.map((t) => t.key)).toEqual(['OBJECT', 'SUBJECT', 'SCENE']);
     expect(EXPLODE_MODES.map((m) => m.key)).toEqual([
