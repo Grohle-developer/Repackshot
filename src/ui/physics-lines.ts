@@ -91,6 +91,8 @@ function counted(base: string, n: number, zero = false): string {
 export function planLine(p: StartPlan): string {
   const items: string[] = [];
   if (p.dynamicParts > 0) items.push(counted('phys.plan.dynamic', p.dynamicParts));
+  // S9c: the cloth it drapes.
+  if (p.cloth > 0) items.push(counted('phys.plan.cloth', p.cloth));
   if (p.rain) items.push(counted('phys.plan.rain', p.rain.parts, true) + (p.rain.dry > 0 ? ` (${counted('phys.plan.dry', p.rain.dry)})` : ''));
   if (p.settle) {
     const what: StringKey = p.settle.dust && p.settle.snow ? 'phys.plan.dustSnow.many' : p.settle.dust ? 'phys.plan.dust.many' : 'phys.plan.snow.many';

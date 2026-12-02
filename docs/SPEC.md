@@ -332,7 +332,13 @@ texture coordinates, so the cloth renders as its part does. Its fields
 - **Weight** (`weightGsm`, g/m²) and **Stiffness** (`stiffness`, a factor on the preset's
   stretch, shear and bending alike, 0.1–10) on top of the preset; **Thickness**
   (`thicknessMm`): the distance at which it collides, which is how far from what it touches
-  it rests.
+  it rests. Since S9c, also optional: **Folds** (`bending`, 0.05–20, a factor on the bending
+  rigidity alone, on top of `stiffness`), **Damping** (`damping`, 0–10 1/s) and **Friction**
+  (`friction`, 0–1.5); absent, the fabric's own, and the simulator is given what it was before.
+- **Cloth from the material (S9c).** Nothing is stored in a material: *Simulate physics* in a soft
+  material's section gives the Cloth role to every part that wears it whole, each with the fabric
+  the material moves like (`SOFT_MATERIALS`, `src/data/fabrics.ts`) when it has no cloth fields of
+  its own, and its handles write the same `cloth` fields of those parts.
 - **Anchors** (`anchor`): none, the **top edge** (the vertices of its highest open edge stay
   where they are: a curtain) or a **box** (`box`: the vertices inside it, the box given as
   shares of the cloth's extent on X, Y and Z; by default the top tenth).

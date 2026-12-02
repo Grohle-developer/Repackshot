@@ -12217,6 +12217,76 @@ main's `rt-app` unformatted. Neither failure is in a file this phase touched.
    leather 53.81 against 55.39 (−2.8 %). At this solver the shear values of 1 move these little
    (denim at 8,000 N/m: 0.760): they matter more if ◆6 buys more substeps.
 
+### S9c · Cloth for any material, and from the material itself — **Fable** — done
+
+**What.** Owner's request (2026-12-02): polish the cloth physics; make it
+applicable to any material; give fabric-like materials the option in the
+material itself, *Simulate physics*; and let the stiffness and the rest be
+handled.
+
+**Done.**
+
+- **Any part, whatever it is made of.** *Simulate as cloth* in the part menu
+  (tree and viewport) makes the selection itself cloth, one undo step, and
+  opens the physics bar. Before, the only entry was *Drape over the part*,
+  which lays a new cotton sheet; making an existing part cloth meant finding
+  the role in its Physics section.
+- **From the material.** A soft material's section has a **Physics** block:
+  **Simulate physics** makes cloth of every part that wears the material (it
+  says how many), each with the fabric the material moves like
+  (`SOFT_MATERIALS` in `src/data/fabrics.ts`: the eleven catalogue fabrics,
+  leather, rubber, silicone, paper and cardboard; any other material of the
+  FABRIC category moves as the default fabric). While it is on: **Moves
+  like**, **Weight**, **Stiffness** and **Folds**, which edit all those parts
+  at once, and a link to the Physics section for the anchors and the rest.
+  Nothing is stored in the material: the block is a view over its parts,
+  through `physics/set` and `physics/cloth` under one gesture.
+- **More handles** (`ClothProps`, all optional; a cloth without them gives the
+  simulator the same bytes as before): **Folds** (a factor on the bending
+  rigidity alone, 0.05 to 20, on top of Stiffness), **Damping** (0 to 10 1/s)
+  and **Friction** (0 to 1.5), with *Use the fabric's* to give them back.
+  The engine is untouched: CLT1 already carried the three per piece.
+- **A bug on the way**: the physics bar's line of what *Start* will simulate
+  did not count cloth, so over a scene whose only mover was cloth it said
+  *Nothing to simulate*. It now says *1 cloth part*
+  (`startPlan().cloth`); the test fails with the count left out.
+
+Tests: `tests/s9c-cloth-material.test.ts` (12): which materials are soft
+(detached ones by what they were made from; carbon fibre and metals are not),
+the table against the catalogue; the handles (a cloth without them simulated
+with the numbers it had, byte for byte; Folds on the bending alone, mutation:
+Folds ignored); the project round trip; the material's switch (all, none,
+some; on and off as one undo step each; a part that chose its fabric keeps it;
+the handles on every part at once, a drag as one step); *Simulate as cloth*
+on a steel part and a linen one; the bar's line; both languages.
+`tools/cloth-material-check.mjs` in the built app (Chromium): a Box made
+cloth from its menu, a Plane given Denim and switched on from its material
+(*Moves like Denim · 400 g/m²*, Folds 0.3 reaching the Physics section, the
+bar saying *Start simulates: 1 cloth part*), the block achromatic in both
+themes and in Spanish. Capture `docs/ui/cloth-material.png`.
+
+**What did not fit the plan.**
+
+- **The switch is a view over the parts, not a property of the material**: a
+  part given the material later is not cloth until the switch is pressed
+  again (the block then says *Some of the N parts…*).
+- **Only parts that wear the material whole**: a face of a part with the
+  material is not made cloth from here (which faces of a part are cloth is
+  the Physics section's *Use the selected faces*).
+- **The fabrics' numbers for the non-fabrics** (rubber as heavy neoprene,
+  paper as a light canvas, cardboard as a stiff thick leather) are stand-ins
+  from the existing table: no new preset was added, so the engine's fabric
+  fixture and Cusick's sheet are what they were.
+- **Solid parts as cloth are shells**: a box made cloth is its surface, held
+  by Pressure when closed (S9); there are no soft bodies with volume.
+- The engine's cloth is S9's: bodies push the cloth and not the reverse,
+  4,096 triangles at most.
+
+**For the verdict** (rule 11, ◆): the `SOFT_MATERIALS` table (which fabric
+each material moves like, and the weights and stiffness given to satin,
+twill, velvet, knit, mesh, microfibre, rubber, silicone, paper and
+cardboard), and the ranges of Folds, Damping and Friction.
+
 ### S7 · Liquids — **Opus** (after S2 and the nested dielectric) — done
 
 **What.** Position-based fluid (PBF) with viscosity (XSPH), cohesion and

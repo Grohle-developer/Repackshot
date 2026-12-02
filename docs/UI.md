@@ -236,6 +236,29 @@ runs it alone: it falls and drapes over the selection and whatever is under it, 
 by itself when it settles. Adding it, its role and the run are **one** undo entry
 (*Undo: Drape cloth over Box*). Disabled with nothing visible selected.
 
+**Simulate as cloth** (phase S9c; under *Drape over the part*, with *The part
+itself becomes cloth, whatever it is made of: it folds and drapes when the
+simulation starts*) gives the selection's parts the Cloth role, one undo entry
+(*Undo: Simulate Box as cloth*), and opens the **Physics** drawer. A part
+whose material is a soft one starts with the fabric that material moves like
+(below); any other with the default fabric. Disabled without a part; on parts
+that are cloth or liquid already it says *Nothing to make cloth of…*.
+
+**Material ▸ Physics** (phase S9c). The Material section of a soft material
+(the catalogue's fabrics, leather, rubber, silicone, paper and cardboard, and
+any material of the *Fabric* category) ends with a **Physics** block:
+**Simulate physics**, a switch, and under it what it speaks for: *Makes cloth
+of the N part(s) that wear this material*, *The N part(s) that wear this
+material are cloth: they fold and drape with Start in the physics bar*, or
+*Some of the N parts…*. On, it makes every part that wears the material
+cloth (one undo entry, *Undo: Simulate physics of Denim*; the Physics drawer
+opens) and shows **Moves like** (the fabric: *Denim · 400 g/m²*), **Weight**,
+**Stiffness** and **Folds** (×, the resistance to bending alone), which edit
+all those parts at once, and the link *Anchors, thickness and the rest:
+Physics*. Off, the parts are static again and keep what was set. The block is
+not shown at the Faces level, nor for hard materials (their parts can still be
+cloth from the part menu or the Physics section).
+
 **Convert to liquid ▸** (phase S7; the same menu in the viewport) lists the
 liquids of `src/data/liquids.ts` (*Water · Oil · Honey · Milk · Gel · Syrup ·
 Orange juice · Red wine*, with the auxiliary text *The part becomes a liquid that
@@ -1356,7 +1379,9 @@ except the two that build things: *Create studio* and *Render*.
    weight: *Silk · 60 g/m²* … *Neoprene · 1,500 g/m²*; changing it puts back the preset's
    weight and thickness), **Weight** in g/m², draggable, with where it comes from (*From the
    fabric (Silk): 60 g/m²* or *Its own weight*, and *Use the fabric’s*), **Stiffness** (×,
-   0.1–10, slider and value: on the fabric's stretch, shear and bending alike), **Thickness** (mm: the
+   0.1–10, slider and value: on the fabric's stretch, shear and bending alike), since S9c **Folds** (×,
+   0.05–20: on the bending alone, on top of Stiffness), **Damping** (0–10 1/s) and **Friction** (0–1.5),
+   the fabric's until changed, with *Use the fabric’s* to give all four back, **Thickness** (mm: the
    distance at which it collides), **Anchors** segmented (*None · Top edge · Box*; with *Box*,
    two rows *From* and *To* of three % fields, X Y Z of the cloth's extent), **Pressure** (×,
    0–3, enabled only for a closed shell; open, the note says so), **Self-collision** and
@@ -1670,8 +1695,9 @@ the scene as it is and with the same selection the run makes
 (1 stays dry) · the front glass* —the parts the bodies move, the rain on the
 parts that get wet and how many under it keep dry, *dust*, *snow* or *dust and
 snow* on the parts that stay and how many keep clean, and the active camera's
-front glass when the scene feeds it—, or *Nothing to simulate: make a part
-Dynamic, or switch “On the parts” on in an effect*; *Start*'s enabled rules are
+front glass when the scene feeds it; since S9c also *N cloth parts*—, or
+*Nothing to simulate: make a part Dynamic or Cloth, or switch “On the parts”
+on in an effect*; *Start*'s enabled rules are
 those of S2 (a click with nothing to simulate says so). Then a
 note: how to start, and while it runs, that the viewport shows it in *Fast*
 (the *Full* mode waits for it to stop).

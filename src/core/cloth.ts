@@ -29,9 +29,10 @@
 // (the node does not move: the cloth moves inside it), little-endian f32 in base64, so the state stays plain JSON; the
 // Fast viewer and the engine's scene (io/rsb.ts) draw the part with the frame the playhead shows (`posedCloth`).
 
-import { AUTO_DIVISIONS, CLOTH_DEFAULTS, CLOTH_LIMITS, DRAPE_MATERIAL, DRAPE_SHEET, fabricPreset, GUST_PER_CHAOS, MAX_CLOTH_TRIANGLES, type ClothAnchor, type FabricKey } from '../data/fabrics';
+import { AUTO_DIVISIONS, CLOTH_DEFAULTS, CLOTH_LIMITS, DEFAULT_FABRIC, DRAPE_MATERIAL, DRAPE_SHEET, fabricPreset, GUST_PER_CHAOS, MAX_CLOTH_TRIANGLES, SOFT_MATERIALS, type ClothAnchor, type FabricKey } from '../data/fabrics';
 import { FLOOR_SURFACE } from '../data/physics';
 import type { Pose } from './animation';
+import type { MaterialInstance } from './materials';
 import { boxMaxDim, clamp, isEmptyBox, mat4Invert, transformPoint, type Mat4, type Vec3 } from './math';
 import { getMesh, hashIndices, type MeshData, type MeshId } from './meshes';
 import { boundsOf, effectiveVisible, partsUnder, topMost, treeOrder, worldMatrix, type FaceRange, type NodeId, type SceneNode } from './scene';
@@ -46,6 +47,12 @@ export interface ClothProps {
   weightGsm?: number;
   /** A factor on the preset's stretch, shear and bending stiffness; absent: 1. */
   stiffness?: number;
+  /** S9c: a factor on the bending rigidity alone, on top of `stiffness` (how easily it folds); absent: 1. */
+  bending?: number;
+  /** S9c: the damping of its motion, 1/s; absent: the preset's. */
+  damping?: number;
+  /** S9c: its friction against what it touches; absent: the preset's. */
+  friction?: number;
   /** The distance at which it collides, mm; absent: the preset's. */
   thicknessMm?: number;
   /** How it is held; absent: NONE. */
@@ -99,6 +106,9 @@ export function sanitizeClothProps(x: unknown): ClothProps | null {
   if (typeof c.fabric === 'string' && fabricPreset(c.fabric).key === c.fabric) out.fabric = c.fabric as FabricKey;
   if (num(c.weightGsm, CLOTH_LIMITS.weight.min, CLOTH_LIMITS.weight.max)) out.weightGsm = c.weightGsm as number;
   if (num(c.stiffness, CLOTH_LIMITS.stiffness.min, CLOTH_LIMITS.stiffness.max)) out.stiffness = c.stiffness as number;
+  if (num(c.bending, CLOTH_LIMITS.bending.min, CLOTH_LIMITS.bending.max)) out.bending = c.bending as number;
+  if (num(c.damping, CLOTH_LIMITS.damping.min, CLOTH_LIMITS.damping.max)) out.damping = c.damping as number;
+  if (num(c.friction, CLOTH_LIMITS.friction.min, CLOTH_LIMITS.friction.max)) out.friction = c.friction as number;
   if (num(c.thicknessMm, CLOTH_LIMITS.thickness.min, CLOTH_LIMITS.thickness.max)) out.thicknessMm = c.thicknessMm as number;
   if (c.anchor === 'NONE' || c.anchor === 'TOP_EDGE' || c.anchor === 'BOX') out.anchor = c.anchor;
   const triple = (v: unknown): v is Vec3 => Array.isArray(v) && v.length === 3 && v.every((n) => num(n, 0, 1));
@@ -129,6 +139,39 @@ export function clothPropsOf(state: ProjectState, part: NodeId): ClothProps {
   return {};
 }
 
+/** S9c: the part is cloth: its own role, or that of a node above it. */
+export function isClothPart(state: ProjectState, part: NodeId): boolean {
+  for (let cur: NodeId | null = part; cur; cur = state.scene.nodes[cur]?.parent ?? null) if (isClothRole(state.scene.nodes[cur])) return true;
+  return false;
+}
+
+/**
+ * S9c: what a part starts with as cloth because of the material it wears: the entry of `SOFT_MATERIALS` for the
+ * catalogue material it is (or was made from), the default fabric for any other material of the FABRIC category, or
+ * null for a material that is not soft (its parts can still be cloth from the Physics section, as the default fabric).
+ */
+export function softStart(material: Pick<MaterialInstance, 'preset' | 'origin' | 'category'> | undefined): ClothProps | null {
+  if (!material) return null;
+  const known = SOFT_MATERIALS[material.preset ?? material.origin ?? ''];
+  if (known) return { ...known };
+  return material.category === 'FABRIC' ? { fabric: DEFAULT_FABRIC } : null;
+}
+
+/** S9c: the parts that wear a material whole (not by a face), liquids apart: the ones its *Simulate physics* speaks for. */
+export function materialParts(state: ProjectState, material: string): NodeId[] {
+  return treeOrder(state).filter((id) => {
+    const n = state.scene.nodes[id];
+    return n?.kind === 'PART' && n.material === material && !!n.mesh && !n.liquid;
+  });
+}
+
+/** S9c: whether the parts of a material are cloth: all (`true`), none (`false`) or some (`null`); and the parts. */
+export function materialCloth(state: ProjectState, material: string): { parts: NodeId[]; on: boolean | null } {
+  const parts = materialParts(state, material);
+  const cloth = parts.filter((p) => isClothPart(state, p)).length;
+  return { parts, on: parts.length === 0 || cloth === 0 ? false : cloth === parts.length ? true : null };
+}
+
 /** The parts that are cloth: under a node whose role is CLOTH, visible, with a mesh, not locked; in tree order. */
 export function clothParts(state: ProjectState): NodeId[] {
   const roots = topMost(
@@ -144,14 +187,16 @@ export function clothParams(props: ClothProps): ClothParamsResolved {
   const finite = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
   const weight = clamp(finite(props.weightGsm, f.weightGsm), CLOTH_LIMITS.weight.min, CLOTH_LIMITS.weight.max);
   const k = clamp(finite(props.stiffness, CLOTH_DEFAULTS.stiffness), CLOTH_LIMITS.stiffness.min, CLOTH_LIMITS.stiffness.max);
+  // S9c: the fold's own factor, the damping and the friction; absent, what the fabric says (the same numbers as before).
+  const fold = clamp(finite(props.bending, 1), CLOTH_LIMITS.bending.min, CLOTH_LIMITS.bending.max);
   return {
     massPerArea: weight / 1000,
     stretch: f.stretch * k,
     shear: f.shear * k,
-    bend: f.bend * k,
-    damping: f.damping,
+    bend: f.bend * k * fold,
+    damping: clamp(finite(props.damping, f.damping), CLOTH_LIMITS.damping.min, CLOTH_LIMITS.damping.max),
     thickness: clamp(finite(props.thicknessMm, f.thicknessMm), CLOTH_LIMITS.thickness.min, CLOTH_LIMITS.thickness.max),
-    friction: f.friction,
+    friction: clamp(finite(props.friction, f.friction), CLOTH_LIMITS.friction.min, CLOTH_LIMITS.friction.max),
     area: props.keepArea === true ? f.stretch * k : 0,
     pressure: clamp(finite(props.pressure, CLOTH_DEFAULTS.pressure), CLOTH_LIMITS.pressure.min, CLOTH_LIMITS.pressure.max),
     warp: [1, 0, 0],
