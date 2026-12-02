@@ -6,7 +6,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 237.
+237. [ ] **Choosing a file keeps the window open.** In the installed build, with a project that has unsaved changes: *Import model* and choose a model, *Open project* and choose a `.repack`, then *Save as…* and choose a name. After each dialog the window must stay open, with no question about unsaved changes, and the log must not say `the window closed` until you close it yourself.
 
 ## v0.1.29
 

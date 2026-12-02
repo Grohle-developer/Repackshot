@@ -776,6 +776,7 @@ function Say([string]$tag, [string]$text) {
   [Console]::Out.WriteLine($tag + ' ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text)))
 }
 $form = $null
+$owner = $null
 try {
   Add-Type -AssemblyName System.Windows.Forms
   Add-Type -AssemblyName System.Drawing
@@ -865,6 +866,9 @@ try {
   Say 'ERROR' $_.Exception.Message
   exit 3
 } finally {
+  # The application's window is only borrowed: let go of it before this process ends, or .NET's
+  # shutdown posts WM_CLOSE to every window a NativeWindow still holds, and the application closes.
+  if ($owner -is [System.Windows.Forms.NativeWindow]) { $owner.ReleaseHandle() }
   if ($form -ne $null) { $form.Close(); $form.Dispose() }
 }
 "#;

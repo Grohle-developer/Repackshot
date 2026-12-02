@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Fixes
+
+- **Choosing a file no longer closes the Windows app.** Opening a project, importing a model or choosing any file or folder in a system dialog closed Repackshot's window as soon as the dialog went away: the dialog's helper process asked the window to close when it ended. It now lets go of the window first.
+
 ## v0.1.29 — 2026-12-01
 
 ### Import
