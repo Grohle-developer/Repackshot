@@ -10316,6 +10316,59 @@ Strings in English and Spanish. Tests: `automation-settings.test.ts` (5), the
 launcher's `automation::tests` (3). Capture `settings-cli-mcp.png`, from a
 portable folder's launcher in this container.
 
+## P9b · Android: updating from inside the app — **Fable** — done (a real tablet pending)
+
+**What.** Owner's report (2026-12-02): the Android app does not update itself
+when opened, and *Check for updates* does not download the update.
+
+**Cause.** Two things. The app had no network permission, so the page's
+check never reached GitHub (*No connection*), and nothing in the app could
+install a package. And every release's APK was signed with the debug key of
+the CI machine that built it, a different one each time: Android replaces an
+app only with a package signed by the same key, so even an APK downloaded by
+hand was refused over the one installed.
+
+**Done.**
+
+- **A release key**: the four `REPACKSHOT_ANDROID_*` secrets are set
+  (2026-12-02), so every release from 0.1.32 is signed with the same key.
+  The keystore and its password are in the owner's profile
+  (`~/.repackshot/android-signing/`), not in the repository.
+- **The app** (`Updater.java`): downloads the release's APK and
+  `SHA256SUMS.txt`, only from the feed's own releases (the rule of
+  `downloadUrlAllowed`, again in Java), checks the SHA-256, checks that the
+  package is `app.repackshot` and newer than the one running, and hands it to
+  Android's `PackageInstaller`; its answer comes to a receiver that is not
+  exported (the confirmation shown, a refusal taken as no failure, a
+  signature conflict reported as `signature`). No library: the session API
+  needs no FileProvider. Manifest: `INTERNET`, `REQUEST_INSTALL_PACKAGES`,
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (from Android 12, no question once the
+  app has updated itself).
+- **The page**: the Android app is an `InstallerPort` like the desktop
+  launcher (`src/io/android-update.ts`, over `RepackshotAndroid`'s
+  `updateStatus`, `updateInstall`, `updateCancel`); the package of a release
+  for it is `ANDROID_APK` (`core/updates.ts`); *Settings ▸ Updates*, the
+  startup window and the status bar offer *Install and restart*, follow the
+  app and say what happens in Android's terms; the new failure `signature`
+  says to uninstall and install once. English and Spanish.
+
+Tests: `tests/android-update.test.ts` (12: the package, the request, the
+bridge's answers and refusals, the interface following the app, and the Java
+and the manifest read as text for what must agree with the page). The Java
+compiles against Android 35's `android.jar` with `-Xlint:all`, and its pure
+functions (`fileOf`, `sumFor`, `validTag`, `hex`) were run on a JVM against
+the page's cases and the real `SHA256SUMS.txt` of v0.1.31.
+
+What did not fit the plan: **nothing ran on Android**. There is no SDK, no
+emulator and no tablet attached here: the APK is built by the release's CI
+for the first time, and the download, the installer's dialog and the restart
+are unchecked until the owner's tablet runs two releases signed with the new
+key (0.1.32, then the next). The first move to a release-signed version needs
+the app uninstalled once. The app does not start again by itself after
+Android replaces it (Android does not allow it from the background). The
+page asks before it installs, as on the desktop: nothing is downloaded
+without a press.
+
 ## P10 · Project files open with a double-click — **Fable** — done
 
 **What.** Owner's request (2026-12-02): once Repackshot is installed, a

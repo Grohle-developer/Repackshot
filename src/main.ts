@@ -62,6 +62,7 @@ import type { PendingModels } from './io/native';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
 import { readProjectFile, serializeProject } from './io/project';
+import { AndroidInstaller, androidUpdater } from './io/android-update';
 import { NativeInstaller } from './io/update-install';
 import { fetchLatestRelease } from './io/updates';
 import { focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
@@ -1296,7 +1297,14 @@ services.apiPing = async (endpoint, options, signal) => {
   await pingBackend(new ApiBackend(endpoint, options, browserKeys.key(host), { fetch: (input, init) => fetch(input, init) }), signal);
 };
 
+// The Android tablet app updates itself through its own bridge (io/android-update.ts): its package is the APK.
+const androidUpdates = androidUpdater();
+if (androidUpdates) {
+  services.updates.installer = new AndroidInstaller(androidUpdates);
+  services.updates.target = { desktop: false, android: true };
+}
 const app = mountApp(appEl, store, ui, services);
+if (androidUpdates) void syncInstall(app.ctx);
 watchPhysicsReset(app.ctx);
 void loadResults(app.ctx);
 

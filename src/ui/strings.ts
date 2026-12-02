@@ -3126,6 +3126,7 @@ const TABLE = {
   'up.downloadingOf': ['Downloading… {amount}', 'Descargando… {amount}'],
   'up.verifying': ['Verifying…', 'Comprobando…'],
   'up.installing': ['Installing… the application will restart', 'Instalando… la aplicación se reiniciará'],
+  'up.installingAndroid': ['Android asks to confirm the update. Repackshot closes while it installs: open it again afterwards', 'Android pide confirmar la actualización. Repackshot se cierra mientras se instala: vuelve a abrirlo después'],
   'up.restartNow': ['Restart now', 'Reiniciar ahora'],
   'up.restartWaiting': ['The new version is installed. Restart to use it.', 'La nueva versión está instalada. Reinicia para usarla.'],
   'up.retry': ['Try again', 'Reintentar'],
@@ -3140,6 +3141,10 @@ const TABLE = {
   'up.fail.notUpdatable': ['this copy is neither installed nor portable, so it cannot update itself. Download the new version instead', 'esta copia no está instalada ni es portable, así que no puede actualizarse sola. Descarga la nueva versión'],
   'up.fail.busy': ['an update is already under way', 'ya hay una actualización en curso'],
   'up.fail.lost': ['the application stopped answering while it updated', 'la aplicación dejó de responder mientras se actualizaba'],
+  'up.fail.signature': [
+    'the copy installed was signed with a different key (versions up to 0.1.31 were). Uninstall Repackshot and install the new version once; your files in Downloads/Repackshot stay',
+    'la copia instalada se firmó con otra clave (las versiones hasta la 0.1.31). Desinstala Repackshot e instala la nueva versión una vez; tus archivos de Downloads/Repackshot se quedan',
+  ],
   'up.fail.other': ['something went wrong. Nothing was changed', 'algo salió mal. No se cambió nada'],
   'up.webNote': ['Download opens the release page. To update from inside the application, use the desktop version.', 'Descargar abre la página de la versión. Para actualizar desde la propia aplicación, usa la versión de escritorio.'],
   'up.updated': ['Repackshot was updated to version {version}', 'Repackshot se actualizó a la versión {version}'],
