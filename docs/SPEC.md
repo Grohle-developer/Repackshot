@@ -2179,6 +2179,61 @@ adjustable after the render; furniture deliverables (cut-outs with alpha and
 dimensions, variants, 360). The decisions, sources and phases are in
 `INTERIORS.md`.
 
+### 3.11 · Video: the edit of the project's results
+
+Phase WS3 (`core/video-edit.ts`, `data/video.ts`). The project keeps **one
+edit** (`state.video`), undoable and saved with it: a track of **clips** cut
+from the project's results, a lane of **titles**, how it **ends**, and the
+**picture** it exports (`width`, `height`, even; `fps`; `background`, black
+or white).
+
+**A clip** shows a result (`source`, its id in the history): a video the
+history keeps, from `in` to `out` (seconds of the source) at `speed` (0.25 to
+4), forwards or in `reverse`; or an image, for `out` seconds. It lasts
+(out − in) / speed on screen, never less than 0.1 s. `fit` says how a source
+of another shape fills the picture (`FIT` whole with bars of the background,
+`FILL` with its edges cut). The clip keeps its source's name, size, length
+and rate, so the edit can be laid out and read without the history.
+
+**The track is magnetic**: clips follow one another with no gap. Each clip
+carries the **transition** that brings it in (`VIDEO_TRANSITIONS`: `CUT`,
+`DISSOLVE`, `DIP_BLACK`, `DIP_WHITE`, `WIPE`, `PUSH`, `SLIDE`, the last three
+with a direction):
+
+| Transition | What a frame is, at progress p |
+| --- | --- |
+| **Cut** | The clip on screen |
+| **Cross dissolve** | The clip before, and this one over it at opacity p |
+| **Wipe** | This one uncovers p of the picture, from the side it comes from |
+| **Push** | The clip before leaves by p as this one arrives from the opposite side |
+| **Slide** | This one arrives over the clip before, which stays |
+| **Dip to black / white** | The colour over the picture: up to full at the cut, and back |
+
+A transition that shows two clips at once **overlaps**: its clip starts that
+much before the one before it ends, never more than half of either, so the
+edit is that much shorter. A dip does not overlap. The first clip can fade in
+(a dip from its colour, a dissolve from the background). The **ending** is a
+cut or a fade to black or white over its seconds.
+
+**A title** is a line of text over the clips from `start` for `duration`
+seconds, at the top, the centre or the bottom, of a height that is a
+percentage of the picture's, white or black, fading in and out.
+
+**A frame** of the edit at an instant is a recipe (`frameAt`): the layers
+(which source, at which of its instants, with which opacity, uncovered part
+or shift), the colour washed over them, the titles and their opacity. The
+monitor and the export draw the same recipe (`ui/video-player.ts`), so what
+is exported is what was seen. The export asks for the **middle of each
+frame** (frame n at (n + 0.5) / fps), encodes with the same writer as the
+queue's videos (MP4 H.264 or WebM VP9, by what the system encodes), saves the
+file where renders go and records it as **a result of the project**: a video
+the history keeps, which is footage again.
+
+What is read from a file is checked (`sanitizeVideo`): a clip without a
+source or a video without a length is dropped, a part is kept inside its
+source, every number within its limits; a project of before WS3 has an empty
+edit.
+
 ## 4 · The Doctor
 
 Nineteen checks, each with detection and, when the project can

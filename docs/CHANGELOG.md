@@ -5,6 +5,14 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Video
+
+- **A Video workspace.** A new tab where what the project rendered is cut together: its videos and images go onto a track, in the order you want, and the monitor shows the result as you edit (WS3).
+- **Basic editing.** Trim a clip by its edges, split it at the playhead (`S`), drag it to another place, duplicate it, change its speed or play it backwards; an image stays the seconds you say (WS3).
+- **Transitions.** Cut, cross dissolve, dip to black or white, wipe, push and slide, with their duration and direction; a fade in at the start and a fade out at the end (WS3).
+- **Titles.** Text over the clips, at the top, the centre or the bottom, in white or black, fading in and out (WS3).
+- **Export.** *Export video* writes an MP4 (H.264) or a WebM (VP9), at the size and rate of the edit, and adds it to the project's results (WS3).
+
 ### Animation
 
 - **The product animator.** The Animation workspace's right panel makes an animation in one click, at the playhead: select a part and **Open** (it swings about a hinge), **Slide**, **Unscrew**, **Spin**, **Fade out** or **Fade in**; **Turntable**, **Explode** and **Assemble** for the whole product; **Orbit**, **Push in**, **Rise** and **Pan** for the camera (WS2).
