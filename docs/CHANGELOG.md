@@ -5,6 +5,14 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Physics
+
+- **A Physics workspace.** Its right panel is the physics of what you select, and nothing else; under the viewport, the physics bar, what can be done with the selection (*Drop*, *Drape over the part*, *Simulate as cloth*, *Convert to liquid*, *Convert to liquid source*) and a table of everything that takes part in the simulation: bodies, cloth, liquids and what stays still. A click on a row selects its part (WS4).
+- **Behaves like.** Eight presets (rubber, plastic, wood, metal, glass, stone, foam, cardboard) set a part's density, friction and bounciness in one click; *From the material* gives them back (WS4).
+- **Stop after.** How long a simulation of bodies and cloth runs before it stops by itself is now yours to set, from 1 to 120 s, and is saved with the project (WS4).
+- **Everything falls, Nothing moves.** Two buttons for the whole scene: every part of the product becomes a body, or everything is still again (WS4).
+- **Changed:** *Simulate physics* in a material's section no longer jumps to the Physics workspace, so the cloth's handles next to the switch stay at hand (WS4).
+
 ### Video
 
 - **A Video workspace.** A new tab where what the project rendered is cut together: its videos and images go onto a track, in the order you want, and the monitor shows the result as you edit (WS3).

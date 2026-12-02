@@ -7886,6 +7886,66 @@ count five tabs. Capture `docs/ui/video-workspace.png`.
 of half a second; a magnetic single track; the first clip deciding the
 picture; exported videos landing in the project's results.
 
+### WS4 · The Physics workspace — **Fable** — done
+
+**Done.**
+
+- **The right panel is the physics of the selection** in this workspace
+  (`panels/physics-panel.ts`, in place of the inspector): **Behaves like**,
+  eight body presets (`BODY_PRESETS`: density, friction, bounciness; one
+  click, one undo step; *From the material* gives them back), then the
+  Physics section itself and, for a liquid, its Liquid section. With nothing
+  selected, the simulation as a whole: **Stop after** (a project setting,
+  `state.simulation.seconds`, which the run is now given instead of a
+  constant), **Everything falls** and **Nothing moves** for the whole scene,
+  and the scene's Ambient section.
+- **The dock** keeps the physics bar and adds, under it, **what can be done
+  with the selection** (Drop, Drape over the part, Simulate as cloth, Convert
+  to liquid, Convert to liquid source: until now only in a context menu) and
+  **the table of what takes part** (`core/physics-overview.ts`): bodies with
+  the numbers the simulator is given, cloth with its fabric, liquids and
+  sources, and how many parts stay still; a row selects its part.
+- **A change on the way**: *Simulate physics* in a material's section no
+  longer opens the Physics workspace (its panel has no Material section: the
+  person would lose the switch they had just pressed and the cloth's handles
+  next to it). The block says where the cloth is started.
+
+Tests: `tests/ws4-physics.test.ts` (10: the presets and their limits, a
+preset as one undo step that reaches the simulator's spec, the table's
+groups, the two setups on the example and with a group that falls as one
+body, the run's seconds with their limits and the file, **the run given the
+project's seconds**, mutation checked, both languages).
+`tools/physics-workspace-check.mjs` in the built app (Chromium, with the
+engine): the panel with and without a selection, Everything falls and Nothing
+moves, a preset and its row, a row selecting its part, Stop after; **a run of
+the five parts of the bottle with Stop after 1 s** (it reports the bodies and
+never passes the second), Reset; achromatic and in Spanish.
+`tools/cloth-material-check.mjs` and `tests/s9c-cloth-material.test.ts`
+follow the change above. Captures `docs/ui/physics-workspace.png` and
+`docs/ui/cloth-material.png` (re-recorded: no physics bar under it now).
+
+**What did not fit the plan.**
+
+- **Gravity, the time scale and the solver's step are the simulator's
+  constants** (`rt-phys`: 9.81 m/s² along −Z in the bodies, the cloth, the
+  liquids and the weather, each pinned by its determinism tests). Making
+  them a project's settings is a phase of the engine, not of this workspace:
+  *Stop after* is the one setting of the run that is the page's to give.
+- **No wind, no forces, no joints between bodies, no motors**: what the
+  simulator does is what S2 to S9c built.
+- **A body's mass is not shown** (it is the density times the volume of the
+  hull the simulator builds, which the page does not compute); the table
+  shows the density.
+- **The presets are three numbers**: glass does not break, foam does not
+  squash.
+- The table is rebuilt from the scene; it does not show the last run's
+  numbers per body (the bar does, for all of them).
+
+**For the verdict** (rule 11, ◆): the eight presets and their numbers;
+*Stop after* from 1 to 120 s; *Everything falls* taking the product's parts
+one by one (not as one body); the material's switch no longer changing the
+workspace.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
