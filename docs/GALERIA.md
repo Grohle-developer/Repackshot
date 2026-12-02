@@ -29,7 +29,7 @@ From newest to oldest: Unreleased and 30 versions, 23 of the versions with new s
 #### No phase · Missing files in the import sheet (reported on 2026-12-02)
 
 <a id="c-import-missing-files"></a><img src="ui/import-missing-files.png" width="440" alt="The import sheet of quad.obj chosen alone, light theme, English: under the summary a box Missing files: 1 lists quad.mtl, says the model names these files and they did not come with it, and offers Choose files… and Ignore."> <img src="ui/import-missing-files-dark.png" width="440" alt="The same sheet in the dark theme and in Spanish: Archivos que faltan: 1, quad.mtl, Elegir archivos… and Ignorar."><br>
-`import-missing-files.png`, `import-missing-files-dark.png` · `6e92d85` · A model chosen without the files it names: the sheet lists them under *Missing files*, with *Choose files…*, *Ignore* and, on the desktop, *Search a folder…* (the browser, where these were taken, has no folder search). What is found goes with the model, which is read again with it. `tools/missing-files-check.mjs`.
+`import-missing-files.png`, `import-missing-files-dark.png` · `b995f7a` · A model chosen without the files it names: the sheet lists them under *Missing files*, with *Choose files…*, *Ignore* and, on the desktop, *Search a folder…* (the browser, where these were taken, has no folder search). What is found goes with the model, which is read again with it. `tools/missing-files-check.mjs`.
 
 ### v0.1.29 · 2026-12-01
 
