@@ -33,7 +33,12 @@ export type ViewportMode = 'FAST' | 'FULL';
 export type EngineState = 'LOADING' | 'READY' | 'NO_WASM' | 'NO_WORKERS' | 'OUTDATED' | 'FAILED';
 export type Tool = 'select' | 'orbit' | 'pan' | 'zoom' | 'move' | 'scale';
 export const TOOLS: readonly Tool[] = ['select', 'orbit', 'pan', 'zoom', 'move', 'scale'];
-export type Drawer = 'animation' | 'physics' | 'queue' | null;
+/**
+ * The workspaces of the top bar (phase WS1): Render is the scene as it is lit and framed; Animation, Physics and Queue
+ * give their own tools the room the bottom drawers did not have.
+ */
+export type Workspace = 'render' | 'animation' | 'physics' | 'queue';
+export const WORKSPACES: readonly Workspace[] = ['render', 'animation', 'physics', 'queue'];
 
 /**
  * The physics bar (phase S2): what the simulation is doing, only as the simulator reports it (rule 10). STOPPED is
@@ -355,7 +360,10 @@ export type QueueRun = 'IDLE' | 'ALL' | 'ONLY' | 'PAUSED';
 export interface UiState {
   sceneTab: SceneTab;
   tool: Tool;
-  drawer: Drawer;
+  /** The workspace on screen (the tabs of the top bar). */
+  workspace: Workspace;
+  /** Height of the Animation workspace's dock under the viewport, px (dragged by its top edge). */
+  dockHeight: number;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
   leftWidth: number;
@@ -588,13 +596,16 @@ function withLightGroup(state: UiState): UiState {
 }
 
 export const PANEL_MIN = 220;
+export const DOCK_MIN = 200;
+export const DOCK_MAX = 720;
 export const PANEL_MAX = 480;
 
 export function defaultUiState(): UiState {
   return {
     sceneTab: 'parts',
     tool: 'select',
-    drawer: null,
+    workspace: 'render',
+    dockHeight: 340,
     leftCollapsed: false,
     rightCollapsed: false,
     leftWidth: 260,

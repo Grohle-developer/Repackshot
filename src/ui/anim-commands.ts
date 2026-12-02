@@ -161,7 +161,7 @@ export function openWizard(ctx: Ctx, target: ClipTarget | null = animateTarget(c
     shot: null,
     step: 1,
   };
-  ctx.ui.set({ wizard: w, selectedClip: null, selectedClips: [], selectedShot: null, drawer: 'animation' });
+  ctx.ui.set({ wizard: w, selectedClip: null, selectedClips: [], selectedShot: null, workspace: 'animation' });
 }
 
 /** The wizard's Add: the new clip, selected. An explode starts with the parameters of `newExplode`. */

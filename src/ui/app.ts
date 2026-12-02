@@ -13,7 +13,7 @@ import { renderWindow } from './panels/render-window';
 import { settingsWindow } from './panels/settings-window';
 import { materialEditor } from './panels/material-editor';
 import { lensEditor } from './panels/lens-editor';
-import { renderBar } from './panels/renderbar';
+import { workspaceDock } from './panels/workspaces';
 import { scenePanel } from './panels/scene';
 import { statusBar } from './panels/status';
 import { tourOverlay } from './panels/tour';
@@ -168,13 +168,13 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const tourHost = dynamic(sc, (_s, u) => (u.tour ? 'on' : null), (tsc, key) => (key ? tourOverlay(ctx, tsc) : null), undefined, 'div', 'tour-mount');
     // The window that asks about a newer version at startup, over everything but the tour.
     const updateHost = dynamic(sc, (_s, u) => u.updates.prompt?.version ?? null, (usc, key) => (key ? updatePrompt(ctx, usc) : null), undefined, 'div', 'up-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, renderBar(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, settingsHost, tourHost, updateHost);
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, settingsHost, tourHost, updateHost);
     sc.watch(
-      (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.drawer] as const,
-      ([lc, rc, lw, rw, narrow, drawer]) => {
+      (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace] as const,
+      ([lc, rc, lw, rw, narrow, workspace]) => {
         next.dataset.left = lc ? 'collapsed' : 'open';
         next.dataset.right = rc ? 'collapsed' : 'open';
-        next.dataset.drawer = drawer ?? 'none';
+        next.dataset.workspace = workspace;
         next.toggleAttribute('data-narrow', narrow);
         next.style.setProperty('--left-w', narrow || lc ? 'var(--rail)' : `${lw}px`);
         next.style.setProperty('--right-w', narrow || rc ? 'var(--rail)' : `${rw}px`);

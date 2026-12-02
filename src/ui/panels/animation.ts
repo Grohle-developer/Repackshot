@@ -105,7 +105,6 @@ function head(ctx: Ctx, scope: Scope): HTMLElement {
     animate,
     presets,
     video,
-    h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('render.drawerClose'), 'data-tip': t('render.drawerClose'), onclick: () => ui.set({ drawer: null }) }, icon('close')),
   );
 }
 

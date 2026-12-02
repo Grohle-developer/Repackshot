@@ -114,8 +114,6 @@ export function physicsDrawer(ctx: Ctx, scope: Scope): HTMLElement {
       cloth,
       liquid,
       state,
-      h('span', { style: 'flex:1' }),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('render.drawerClose'), 'data-tip': t('render.drawerClose'), onclick: () => ui.set({ drawer: null }) }, icon('close')),
     ),
     h('div', { style: 'padding:8px var(--pad)' }, plan, note),
   );

@@ -292,7 +292,7 @@ try {
     // (e) Nothing overflows at 150 %.
     const overflow = await page.evaluate(() => {
       const out = {};
-      for (const sel of ['.hdr', '.side-left .side-body', '.side-right .side-body', '.bar', '.status', '.sw-nav', '.sw-content']) {
+      for (const sel of ['.hdr', '.side-left .side-body', '.side-right .side-body', '.status', '.sw-nav', '.sw-content']) {
         const el = document.querySelector(sel);
         if (!el) continue;
         out[sel] = { scroll: el.scrollWidth, client: el.clientWidth };

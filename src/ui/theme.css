@@ -39,10 +39,8 @@
   --radius: 4px;
   --pad: 12px;
   --header-h: 44px;
-  --bar-h: 56px;
   --status-h: 24px;
   --rail: 36px;
-  --drawer-h: 240px;
   --ease: 120ms ease;
   color-scheme: light;
 }
@@ -139,7 +137,7 @@
 /* Interface size: the chrome is zoomed; the viewport's image keeps one pixel per pixel. */
 .hdr,
 .side,
-.bar-wrap,
+.dock,
 .status,
 .toasts,
 .floating,

@@ -410,29 +410,7 @@
   color: var(--ink-0);
 }
 
-/* Render bar --------------------------------------------------------------------- */
-.bar .field-label {
-  font-size: var(--fs-aux);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
-.bar .num {
-  width: 84px;
-}
-.bar .select {
-  width: auto;
-}
-.render-btn-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Physics bar (S2): a short drawer, one row of controls and a note. */
-.drawer[data-drawer='physics'] {
-  height: auto;
-}
+/* Physics bar (S2): a short dock, one row of controls and a note. */
 .phys-head {
   height: 40px;
   flex-wrap: nowrap;
@@ -456,9 +434,6 @@
 /* Animation drawer (N6): three zones. Left the tree of what is animated, centre the ruler and the bars, right the
    properties of the selected animation; the transport above. The tree and the lanes are one grid: the tree column is
    sticky on the left and the ruler on the top while the lanes scroll. */
-.drawer.is-anim {
-  height: max(var(--drawer-h), 300px);
-}
 .anim {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -1121,12 +1096,6 @@
 .doctor-row.is-warn .doctor-title {
   font-weight: 600;
 }
-.drawer-host:empty {
-  display: none;
-}
-.bar .select {
-  max-width: 190px;
-}
 /* Scene tabs: icon over a short word, so four fit in the narrowest panel. */
 .side-left .side-head {
   padding-left: 6px;
@@ -1142,40 +1111,6 @@
   padding: 3px 6px 2px;
   font-size: calc(11px * var(--text-scale));
   min-width: 46px;
-}
-.bar .num {
-  width: 70px;
-}
-.bar .select {
-  max-width: 150px;
-}
-.bar .render-btn-wrap {
-  flex: none;
-}
-/* The middle of the bar gives way (scrolls) before the Render button does. */
-.bar-mid {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-.bar-mid::-webkit-scrollbar {
-  display: none;
-}
-/* Tighter windows: the section words go, the controls stay. */
-@media (max-width: 1720px) {
-  .bar .field-label {
-    display: none;
-  }
-}
-@media (max-width: 1400px) {
-  .bar .bar-group .aux {
-    display: none;
-  }
 }
 
 /* Import sheet (UI.md §2.3): in line in the inspector, never a dialog. */

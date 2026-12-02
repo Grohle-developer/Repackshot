@@ -1,12 +1,14 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 244) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 245) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 245.
+**The checklists of v0.1.2 to v0.1.32 still apply in full** (points 1 to 244), reading *the Animation, Physics or Queue button of the bottom bar* as *the Animation, Physics or Queue tab of the top bar*, and *Render…* as the button at the far right of the top bar. In addition:
+
+245. [ ] **The workspaces.** The top bar shows *Render*, *Animation*, *Physics* and *Queue* left of the undo and redo arrows, and *Render…* at its far right; there is no bar under the viewport and no theme button in the top bar (the theme is in the application menu and in *Settings ▸ General*). Load the example and press *Animation*: the timeline appears under the viewport; drag its top edge up and down: it grows and shrinks, and the viewport with it. *Physics*: the physics bar. *Queue*: the queue and the history fill the window; *Render*: the scene is back exactly as it was. With the window narrowed to about 1100 px the tabs keep only their icons, and hovering one says its name.
 
 ## v0.1.32
 

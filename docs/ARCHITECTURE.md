@@ -237,7 +237,7 @@ src/
       lens-section.ts       the SVG cross-section of a traced lens and the curves of its profile, from what the engine prepared (O2; imports only types: tools/lens-sheet.mjs uses it too)
       lens-peek.ts          the window of a lens's elements when the pointer or focus rests on it in Camera ▸ Lens (O2b): the window's DOM (taking neither focus nor pointer) and its placement; the logic without DOM, in `ui/lens-peek.ts`
       pick-menu.ts          a list drawn by the interface (button like a `select` and widgets.ts's menu), whose entries the page can see under the pointer and with focus: the lens one from O2b
-    panels/                 header, scene, viewport, inspector, renderbar, status
+    panels/                 header (with the workspaces' tabs and Render…, WS1), scene, viewport, inspector, workspaces (the dock of each workspace, WS1), status
       viewport-box.ts       the selection-box gesture over the viewer (U7)
       add-menu.ts           Add ▸ Primitive: the same entries in the header, Scene's + and the viewer's empty-space menu (U9)
       scale-panel.ts        right-click ▸ Scale…: the inline panel (uniform, per axis, custom, reset) (U9)
@@ -252,11 +252,11 @@ src/
       lens-editor.ts        the Lens editor window (O2c, UI.md §2.11): the engine's cross-section, the chosen element's tools, the element list and what the engine computes for the copy, or why it cannot be applied
       graph-canvas.ts       the editor canvas: cards, sockets by shape, connections, zoom and pan (M3a)
       viewport-labels.ts    the viewer's label tool: place with press and drag, Move label (M2a)
-      animation.ts          the animation drawer (N6): transport and the three zones; anim-tree.ts (what is animated), anim-timeline.ts (ruler, bars, magnet, camera track with its fades), anim-props.ts (properties, the three-step wizard, a shot's, presets); components/curve-editor.ts, the two-handle curve (N1)
+      animation.ts          the Animation workspace's timeline (N6; a drawer until WS1): transport and the three zones; anim-tree.ts (what is animated), anim-timeline.ts (ruler, bars, magnet, camera track with its fades), anim-props.ts (properties, the three-step wizard, a shot's, presets); components/curve-editor.ts, the two-handle curve (N1)
     texture-commands.ts     what the inspector's slots and labels do (M2a)
     physics.ts              the running simulation (S2): Drop, Start, Pause, Stop, Reset, the clips that grow; S3b: and the camera's scene-fed front glass; S3c: and the parts (`partsRun`, without those the simulation moves); S9: and the cloth (`clothRun`), and *Drape over the part* (`drape`); S7: and the liquids (`liquidRun`: their clips and tracks, each frame's surface in hand)
     physics-lines.ts        U16: the sentences of Physics ▸ Motion and Weather, the Material section's pointer and the drawer's line of what Start simulates, without the DOM (tested in Node)
-    panels/physics.ts  panels/insp-physics.ts  the physics bar (drawer of the bottom bar) and the inspector's Physics section (S2; S9: the cloth's fields; U16: the section in two groups, Motion and Weather, the Material section's pointer to it and the drawer's line of what Start simulates)
+    panels/physics.ts  panels/insp-physics.ts  the physics bar (the Physics workspace's dock; a drawer of the bottom bar until WS1) and the inspector's Physics section (S2; S9: the cloth's fields; U16: the section in two groups, Motion and Weather, the Material section's pointer to it and the drawer's line of what Start simulates)
     liquid.ts  panels/insp-liquid.ts  S7: Convert to liquid and the Liquid section's edits, and the inspector's Liquid section
     anim-commands.ts        what the timeline does (N6): animation selection in step with the scene and the viewer, Animate…, duplicate, delete, reverse, split, pin in the exploded view, transport and keys
     graph-commands.ts       what the material editor and the inspector do with a graph: open, Simple ↔ Nodes, examples, edits (M3a)

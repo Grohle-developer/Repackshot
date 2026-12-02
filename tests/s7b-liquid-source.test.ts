@@ -331,7 +331,7 @@ describe('Convert to liquid source', () => {
     convertToSource(ctx, [tap], 'OIL');
     const liquid = store.get().selection.ids[0];
     expect(isSource(store.get().scene.nodes[liquid])).toBe(true);
-    expect(ui.get().drawer).toBe('physics');
+    expect(ui.get().workspace).toBe('physics');
     expect(store.history().undo[0]).toMatch(/Make tap a source of Oil/);
     const steps = store.history().undo.length;
     setSource(ctx, [liquid], { flowLpm: 6 });

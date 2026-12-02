@@ -535,7 +535,7 @@ function simulate(ctx: Ctx, drop: NodeId[] | null, only?: SimulateOptions): void
   session.run = port.run(spec, { fps, maxSeconds }, (u) => update(session, u), glass?.spec ?? null, parts?.bytes ?? null, cloth?.bytes ?? null, liquid?.bytes ?? null);
   sessions.set(ctx.store, session);
   setUi(ctx, { state: 'STARTING', time: 0, awake: 0, bodies: spec.bodies.length, ended: null, glass: null, parts: null, cloth: null, noCloth: false, liquid: null });
-  ctx.ui.set({ drawer: 'physics' });
+  ctx.ui.set({ workspace: 'physics' });
   session.run.started.then(
     (st) => begin(session, st),
     (err: unknown) => fail(session, err),

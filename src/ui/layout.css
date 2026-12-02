@@ -1,5 +1,5 @@
 /* Five fixed regions (UI.md §2): header, scene, viewport, inspector, render
-   bar (with its drawer) and status bar. */
+   workspace's dock and status bar. */
 
 *,
 *::before,
@@ -45,7 +45,7 @@ textarea {
   grid-template-areas:
     'hdr hdr hdr'
     'left vp right'
-    'bar bar bar'
+    'dock dock dock'
     'status status status';
   background: var(--bg-0);
 }
@@ -62,8 +62,8 @@ textarea {
 .side-right {
   grid-area: right;
 }
-.bar-wrap {
-  grid-area: bar;
+.dock {
+  grid-area: dock;
 }
 .status {
   grid-area: status;
@@ -350,40 +350,148 @@ textarea {
   cursor: crosshair;
 }
 
-/* Render bar and drawer ---------------------------------------------- */
-.bar-wrap {
+/* The workspaces (WS1): the tabs of the top bar and the dock each one fills ---------------------------- */
+.ws-tabs {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--bg-0);
+}
+.ws-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink-1);
+  white-space: nowrap;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background var(--ease);
+}
+.ws-tab:last-child {
+  border-right: 0;
+}
+.ws-tab:hover:not([aria-selected='true']) {
+  background: var(--hover);
+}
+.ws-tab:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: -2px;
+}
+.ws-tab[aria-selected='true'] {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  font-weight: 600;
+}
+.ws-tab .badge {
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--ink-0);
+  color: var(--bg-0);
+  font-size: calc(10px * var(--text-scale));
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+.ws-tab[aria-selected='true'] .badge {
+  background: var(--inv-ink);
+  color: var(--inv-bg);
+}
+/* The queue's progress: a thin bar along the bottom edge of its tab. */
+.ws-tab .progress-edge {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--ink-0);
+  transition: width 200ms linear;
+}
+.ws-tab[aria-selected='true'] .progress-edge {
+  background: var(--inv-ink);
+}
+/* A top bar with little room names its workspaces by their icons (the tooltip says the rest) and keeps the search
+   as its magnifier. */
+@media (max-width: 1500px) {
+  .search-trigger {
+    width: auto;
+  }
+  .search-trigger span,
+  .search-trigger kbd {
+    display: none;
+  }
+}
+@media (max-width: 1240px) {
+  .ws-tab {
+    padding: 0 9px;
+  }
+  .ws-tab .ws-label {
+    display: none;
+  }
+  .mode-reason {
+    display: none;
+  }
+}
+
+.dock {
+  position: relative;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--line);
   background: var(--bg-1);
   min-width: 0;
-}
-.drawer {
-  height: var(--drawer-h);
-  border-bottom: 1px solid var(--line);
   min-height: 0;
-  overflow: hidden;
-  background: var(--bg-1);
 }
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  height: var(--bar-h);
-  padding: 0 var(--pad);
+.dock-body {
+  min-height: 0;
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
+  overflow: hidden;
 }
-.bar-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
+/* Render: nothing under the viewport. */
+.dock[data-workspace='render'] {
+  display: none;
 }
-.bar-spacer {
-  flex: 1 1 auto;
+/* Animation: the timeline, as tall as its top edge is dragged (never more than the window can give the viewport). */
+.dock[data-workspace='animation'] .dock-body {
+  height: min(var(--dock-h), 62vh);
+}
+.dock-resizer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 5;
+}
+.dock-resizer:hover,
+.dock-resizer.is-dragging,
+.dock-resizer:focus-visible {
+  background: var(--soft);
+  outline: none;
+}
+/* Queue: the jobs and the history take the window under the top bar; the scene waits behind, untouched (its size
+   does not change, so the viewport neither restarts nor resizes). */
+.dock[data-workspace='queue'] {
+  grid-row: 2 / 4;
+  grid-column: 1 / -1;
+  border-top: 0;
+  z-index: 6;
+}
+.dock[data-workspace='queue'] .dock-body {
+  flex: 1;
+}
+.app[data-workspace='queue'] > .side,
+.app[data-workspace='queue'] > .vp {
+  visibility: hidden;
 }
 
 /* Status bar --------------------------------------------------------- */

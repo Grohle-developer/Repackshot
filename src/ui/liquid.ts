@@ -21,7 +21,7 @@ export function convertToLiquid(ctx: Ctx, ids: readonly NodeId[], preset: string
   const label = L('undo.toLiquid', { target: targetLabel(s, parts), liquid: p.label });
   for (const source of parts) ctx.store.dispatch({ type: 'liquid/convert', source, preset: p.key, gesture, label });
   // The physics bar is where the liquid is poured.
-  ctx.ui.set({ drawer: 'physics' });
+  ctx.ui.set({ workspace: 'physics' });
 }
 
 /**
@@ -40,7 +40,7 @@ export function convertToSource(ctx: Ctx, ids: readonly NodeId[], preset: string
   const gesture = `liquid:${Date.now()}:${Math.random()}`;
   const label = L('undo.toSource', { target: targetLabel(s, parts), liquid: p.label });
   for (const source of parts) ctx.store.dispatch({ type: 'liquid/source', source, preset: p.key, gesture, label });
-  ctx.ui.set({ drawer: 'physics' });
+  ctx.ui.set({ workspace: 'physics' });
 }
 
 /** The Liquid section of a source: some of its fields (flow, pressure, direction, cone, seconds); a drag is one gesture. */

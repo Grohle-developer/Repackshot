@@ -195,7 +195,7 @@ async function main() {
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
 
     // default: the bar opens stopped, nothing simulated yet.
-    await page.click('.drawer-btn[data-drawer="physics"]');
+    await page.click('.ws-tab[data-workspace="physics"]');
     await settle(page, 150);
     let p = await physicsUi(page);
     log.default = p;
@@ -268,7 +268,7 @@ async function main() {
     log.paused = still;
     ok(still.state === 'Paused' && still.time === frozen.time && still.pause === 'Resume' && still.stop === false, `Pause: ${JSON.stringify(frozen)} then ${JSON.stringify(still)}`, f);
     await page.mouse.move(10, 500);
-    const barBox = await page.locator('.bar-wrap').boundingBox();
+    const barBox = await page.locator('.dock').boundingBox();
     await page.screenshot({ path: join(SHOTS, 'physics-bar.png'), clip: { x: 0, y: barBox.y - 8, width: 1600, height: 1000 - barBox.y + 8 } });
     await page.click('[data-action="phys.pause"]');
     await page.waitForFunction(() => document.querySelector('[data-field="phys.state"]')?.textContent?.startsWith('It stopped by itself'), null, { timeout: 120000 });
@@ -290,7 +290,7 @@ async function main() {
 
     // The clips: one Physics bar per part in N6's timeline, a row each in its tree; the properties of one have its time
     // and the note, no amount and no curve.
-    await page.click('.drawer-btn[data-drawer="animation"]');
+    await page.click('.ws-tab[data-workspace="animation"]');
     await settle(page, 400);
     const bars = await page.evaluate(() => [...document.querySelectorAll('.tl-lane.is-clip .tl-bar')].map((b) => ({ start: Number(b.getAttribute('data-start')), end: Number(b.getAttribute('data-end')) })));
     const rows = (await page.locator('.atr-clip').allTextContents()).map((r) => r.trim());
@@ -331,7 +331,7 @@ async function main() {
     writeFileSync(join(SHOTS, 'physics-drop-strip.png'), await strip(browser, frames, captions, 300));
 
     // reset: the clips go, the parts are back in the air; undo brings the drop back.
-    await page.click('.drawer-btn[data-drawer="physics"]');
+    await page.click('.ws-tab[data-workspace="physics"]');
     await settle(page, 200);
     await page.click('[data-action="phys.reset"]');
     await settle(page, 300);
@@ -348,7 +348,7 @@ async function main() {
     await pickRow(page, 'Box');
     const back = (await lowest(page, 'BOX')).z;
     ok(Math.abs(back - parts[0].after.z) < 0.01, `undo of Reset: the box at ${back}`, f);
-    await page.click('.drawer-btn[data-drawer="animation"]');
+    await page.click('.ws-tab[data-workspace="animation"]');
     await settle(page, 200);
     ok((await page.locator('.tl-lane.is-clip .tl-bar').count()) === 3, 'undo of Reset did not bring the clips back', f);
     log.errors = errors;

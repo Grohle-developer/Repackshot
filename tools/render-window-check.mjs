@@ -267,9 +267,9 @@ try {
     const stillOpen = await page.locator('.rw').isVisible();
     const toasts = await page.locator('.toast').allTextContents();
     await page.keyboard.press('Escape');
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    await page.locator('.ws-tab[data-workspace="queue"]').click();
     const waiting = await page.locator('.queue-row[data-status="QUEUED"]').count();
-    const badge = await page.locator('.drawer-btn[data-drawer="queue"] .badge').textContent();
+    const badge = await page.locator('.ws-tab[data-workspace="queue"] .badge').textContent();
     check('d_add_three', waiting === 3 && stillOpen && toasts.at(-1) === 'Added to queue · 3 jobs' && badge === '3', { waiting, badge, stillOpen, toasts });
 
     // (e) JPEG at 72 DPI: the JFIF density survives the canvas encoder.
@@ -370,8 +370,8 @@ try {
     // Closer in (= zooms about the centre), so the divider at 40 % cuts through the bottle.
     for (let i = 0; i < 4; i++) await page.keyboard.press('=');
     results.zoom = await page.locator('.rv-zoom').textContent();
-    // The queue drawer (open since (d)) folds away and the toasts go, for the screenshot.
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    // Back from the Queue workspace (open since (d)), and the toasts go, for the screenshot.
+    await page.locator('.ws-tab[data-workspace="render"]').click();
     await page.mouse.move(10, 990);
     await page.waitForTimeout(4600);
     await page.screenshot({ path: join(SHOTS, 'results-split.png') });
@@ -392,7 +392,7 @@ try {
     await page.goto(`${BASE_URL}/?${STUDIO}`);
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
     await page.waitForFunction(() => !document.querySelectorAll('.hdr .seg button')[1]?.disabled, null, { timeout: 60000 });
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    await page.locator('.ws-tab[data-workspace="queue"]').click();
     const note = (await page.locator('.queue-memory').isVisible()) ? await page.locator('.queue-memory').textContent() : null;
     await page.keyboard.press('Control+Enter');
     await page.waitForSelector('.rw');
@@ -446,7 +446,7 @@ try {
     await page.locator('.rw-titlebar .seg button', { hasText: 'Animation' }).click();
     await page.locator('.rw-foot .btn:not(.btn-primary)').click();
     await page.keyboard.press('Escape');
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    await page.locator('.ws-tab[data-workspace="queue"]').click();
     await page.locator('.queue-head .btn-primary').click();
     await page.waitForSelector('.queue-row[data-status="RUNNING"]', { timeout: 30000 });
     await page.mouse.move(700, 880);

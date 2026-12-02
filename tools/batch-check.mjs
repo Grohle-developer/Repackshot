@@ -429,7 +429,7 @@ try {
 
   // (c) The queue and the history.
   await page.keyboard.press('Escape');
-  if ((await page.locator('.queue').count()) === 0) await page.locator('.drawer-btn[data-drawer="queue"]').click();
+  if ((await page.locator('.queue').count()) === 0) await page.locator('.ws-tab[data-workspace="queue"]').click();
   await page.waitForSelector('.queue-row');
   await page.waitForTimeout(500);
   const rows = await page.locator('.queue-row').evaluateAll((els) => els.map((e) => ({ status: e.dataset.status, text: e.textContent.replace(/\s+/g, ' ').trim() })));
@@ -522,7 +522,7 @@ try {
   await page.locator('.rw-name').press('Enter');
   for (let i = 0; i < 3; i++) await page.locator('.rw-foot .btn', { hasText: 'Add to queue' }).click();
   await page.keyboard.press('Escape');
-  if ((await page.locator('.queue').count()) === 0) await page.locator('.drawer-btn[data-drawer="queue"]').click();
+  if ((await page.locator('.queue').count()) === 0) await page.locator('.ws-tab[data-workspace="queue"]').click();
   await page.waitForSelector('.queue-row');
   await page.locator('.queue-head .btn-primary').click();
   await page.waitForFunction(() => document.querySelectorAll('.queue-row')[0]?.dataset.status === 'DONE' && document.querySelectorAll('.queue-row')[1]?.dataset.status === 'RUNNING', null, { timeout: 300000 });
@@ -580,9 +580,9 @@ try {
     const dont = b.page.getByRole('button', { name: /Don.t save/ });
     if (await dont.isVisible().catch(() => false)) await dont.click();
     await (await chooser).setFiles(projectPath);
-    await b.page.waitForFunction(() => document.querySelector('.drawer-btn[data-drawer="queue"]'), null, { timeout: 60000 });
+    await b.page.waitForFunction(() => document.querySelector('.ws-tab[data-workspace="queue"]'), null, { timeout: 60000 });
     await b.page.waitForTimeout(1500);
-    if ((await b.page.locator('.queue').count()) === 0) await b.page.locator('.drawer-btn[data-drawer="queue"]').click();
+    if ((await b.page.locator('.queue').count()) === 0) await b.page.locator('.ws-tab[data-workspace="queue"]').click();
     await b.page.waitForSelector('.queue-row');
     const offered = await b.page.locator('.queue [data-adopt]').allTextContents();
     const library = await b.page.evaluate(() => localStorage.getItem('repackshot.library'));

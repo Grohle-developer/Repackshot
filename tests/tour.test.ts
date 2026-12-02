@@ -169,7 +169,7 @@ describe('every step points at something that exists', () => {
     for (const id of ['product', 'light', 'environment', 'camera']) expect(need(id)).toMatchObject({ panel: 'right', inspector: 'scene' });
     expect(need('material')).toMatchObject({ panel: 'right', inspector: 'part', catalog: true });
     for (const id of ['render-window', 'render-queue', 'render-ai']) expect(need(id).renderWindow).toBe(true);
-    expect(need('results').drawer).toBe('queue');
+    expect(need('results').workspace).toBe('queue');
     for (const s of TOUR_STEPS.filter((x) => x.chapter === 'settings')) expect(need(s.id).settings, s.id).toBe(s.id.replace('settings-', ''));
     // The areas that are always on screen need nothing.
     for (const id of ['menu', 'tools', 'mode', 'render']) expect(need(id), id).toEqual({});
@@ -195,9 +195,9 @@ describe('a step opens what it needs, and the tour puts everything back', () => 
     expect(ctx.ui.get().renderWindow).not.toBeNull();
     goToStep(ctx, at('results'));
     expect(ctx.ui.get().renderWindow).toBeNull();
-    expect(ctx.ui.get().drawer).toBe('queue');
+    expect(ctx.ui.get().workspace).toBe('queue');
     goToStep(ctx, at('settings-engine'));
-    expect(ctx.ui.get().drawer).toBeNull();
+    expect(ctx.ui.get().workspace).toBe('render');
     expect(ctx.ui.get().settingsWindow?.section).toBe('engine');
     goToStep(ctx, at('settings-ai'));
     expect(ctx.ui.get().settingsWindow?.section).toBe('ai');

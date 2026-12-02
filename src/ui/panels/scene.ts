@@ -146,7 +146,7 @@ function treeRows(ctx: Ctx, scope: Scope): HTMLElement {
     );
     el.addEventListener('click', (e) => {
       e.stopPropagation();
-      ui.set({ drawer: 'animation' });
+      ui.set({ workspace: 'animation' });
       anim.selectClips(ctx, [clip.id]);
     });
     return el;

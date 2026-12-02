@@ -1005,10 +1005,6 @@ export function resolveTheme(setting: ThemeSetting): 'dark' | 'light' {
   }
 }
 
-export function toggleTheme(ctx: Ctx): void {
-  setTheme(ctx, resolveTheme(ctx.store.get().meta.theme) === 'dark' ? 'light' : 'dark');
-}
-
 export function setLanguage(ctx: Ctx, lang: Lang): void {
   setSetting(ctx, 'general.lang', lang);
 }
@@ -2668,7 +2664,7 @@ export function toggleQueue(ctx: Ctx): void {
 export { isRendering, queueMode, stopJob };
 
 export function openQueue(ctx: Ctx): void {
-  ctx.ui.set({ drawer: 'queue' });
+  ctx.ui.set({ workspace: 'queue' });
 }
 
 // --- Results -------------------------------------------------------------------------------

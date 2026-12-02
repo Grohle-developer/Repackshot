@@ -31,7 +31,6 @@ const TABLE = {
   'theme.dark': ['Dark', 'Oscuro'],
   'theme.light': ['Light', 'Claro'],
   'theme.system': ['System', 'Sistema'],
-  'theme.toggle': ['Switch theme', 'Cambiar de tema'],
   'header.undo': ['Undo', 'Deshacer'],
   'header.redo': ['Redo', 'Rehacer'],
   'header.undoWhat': ['Undo: {label}', 'Deshacer: {label}'],
@@ -1464,8 +1463,17 @@ const TABLE = {
   'lightEdit.brightField': ['Bright field: the recipe wants the camera to see it.', 'Campo claro: la receta quiere que la cámara lo vea.'],
 
   // Render bar
-  'render.animation': ['Animation', 'Animación'],
-  'render.queue': ['Queue', 'Cola'],
+  // The workspaces of the top bar (WS1).
+  'workspace.label': ['Workspaces', 'Espacios de trabajo'],
+  'workspace.render': ['Render', 'Render'],
+  'workspace.animation': ['Animation', 'Animación'],
+  'workspace.physics': ['Physics', 'Físicas'],
+  'workspace.queue': ['Queue', 'Cola'],
+  'workspace.render.tip': ['Render: the scene, its light and its camera', 'Render: la escena, su luz y su cámara'],
+  'workspace.animation.tip': ['Animation: the timeline of what moves, and when', 'Animación: la línea de tiempo de lo que se mueve, y cuándo'],
+  'workspace.physics.tip': ['Physics: start, pause, stop and reset a simulation', 'Físicas: iniciar, pausar, parar y reiniciar una simulación'],
+  'workspace.queue.tip': ['Queue: the render jobs and the results history', 'Cola: los trabajos de render y el historial de resultados'],
+  'workspace.dockResize': ['Height of the timeline', 'Altura de la línea de tiempo'],
   'render.quality': ['Quality', 'Calidad'],
   'render.custom': ['Custom', 'A medida'],
   'render.resolution': ['Resolution', 'Resolución'],
@@ -1501,7 +1509,6 @@ const TABLE = {
     'Render usa el trazador al tamaño de salida, en cualquier modo del visor, y para en las muestras o en el tiempo, lo que llegue antes.',
   ],
   'render.noEngine': ['Render needs the engine, which is not built here (npm run engine:build); the preview is never used as a render', 'El render necesita el motor, que no está construido aquí (npm run engine:build); la vista previa nunca se usa como render'],
-  'render.drawerClose': ['Close the drawer', 'Cerrar el cajón'],
 
   // Animation drawer
   'anim.shots': ['Shots', 'Planos'],
@@ -1748,7 +1755,6 @@ const TABLE = {
   // Bottom bar (U5)
   'render.renderWindow': ['Render…', 'Render…'],
   'render.renderWindowTip': ['Render window: output, size, quality', 'Ventana de render: salida, tamaño, calidad'],
-  'render.barLabel': ['Animation, queue and render', 'Animación, cola y render'],
   'render.queueTip': ['Queue: {n} jobs waiting', 'Cola: {n} trabajos pendientes'],
   'render.queueEmptyTip': ['Queue: nothing waiting', 'Cola: nada pendiente'],
   'render.queueRunningTip': ['{name} · rendering', '{name} · renderizando'],
@@ -2104,8 +2110,6 @@ const TABLE = {
   'anim.physicsNote': ['A recorded simulation: drag it to move it in time, stretch it to slow it down', 'Una simulación grabada: arrástrala para moverla en el tiempo, estírala para que vaya más lenta'],
 
   // Physics (phase S2): the bar, the inspector's section, Drop
-  'render.physics': ['Physics', 'Físicas'],
-  'render.physicsTip': ['The physics bar: start, pause, stop and reset a simulation', 'La barra de físicas: iniciar, pausar, parar y reiniciar una simulación'],
   'phys.bar': ['Physics bar', 'Barra de físicas'],
   'phys.start': ['Start', 'Iniciar'],
   'phys.startTip': ['Simulate the parts whose role is Dynamic or Cloth (Physics section of the inspector), the rain, dust and snow of the effects that fall on the parts, and the camera’s front glass when it is fed by the scene', 'Simula las piezas cuyo papel es Dinámico o Tela (sección Físicas del inspector), la lluvia, el polvo y la nieve de los efectos que caen sobre las piezas, y el cristal frontal de la cámara cuando lo alimenta la escena'],
@@ -2374,7 +2378,7 @@ const TABLE = {
   'liquid.noSurface': ['The page’s engine is not loaded: the liquid shows its shape until it is (npm run engine:build)', 'El motor de la página no está cargado: el líquido muestra su forma hasta que lo esté (npm run engine:build)'],
   'action.drop': ['Drop the selection', 'Dejar caer la selección'],
   'action.drape': ['Drape cloth over the selection', 'Echar una tela sobre la selección'],
-  'action.physics': ['Physics bar', 'Barra de físicas'],
+  'action.physics': ['Open the Physics workspace', 'Abrir el espacio Físicas'],
   'action.renderNow': ['Render now with the last settings', 'Renderizar ya con los últimos ajustes'],
   'action.openQueue': ['Open the queue', 'Abrir la cola'],
   'action.openLastResult': ['Open the last result', 'Abrir el último resultado'],
@@ -2532,7 +2536,7 @@ const TABLE = {
   'set.general.onStart.EMPTY': ['Empty project', 'Proyecto vacío'],
   'set.general.onStart.LAST': ['Last project', 'Último proyecto'],
   'set.general.units': ['Interface units', 'Unidades de la interfaz'],
-  'set.general.units.aux': ['Lengths in the inspector and the animation drawer', 'Las longitudes del inspector y del cajón de animación'],
+  'set.general.units.aux': ['Lengths in the inspector and the animation timeline', 'Las longitudes del inspector y de la línea de tiempo de animación'],
   'set.general.units.mm': ['mm', 'mm'],
   'set.general.units.cm': ['cm', 'cm'],
   'set.general.units.m': ['m', 'm'],
@@ -3786,7 +3790,8 @@ const TABLE = {
   'action.themeLight': ['Light theme', 'Tema claro'],
   'action.langEn': ['Interface in English', 'Interfaz en inglés'],
   'action.langEs': ['Interface in Spanish', 'Interfaz en español'],
-  'action.animation': ['Open the animation drawer', 'Abrir el cajón de animación'],
+  'action.animation': ['Open the Animation workspace', 'Abrir el espacio Animación'],
+  'action.workspaceRender': ['Back to the Render workspace', 'Volver al espacio Render'],
   'action.newCamera': ['New camera from current view', 'Nueva cámara desde la vista actual'],
   'action.lookThrough': ['Look through the selected light or camera', 'Mirar a través de la luz o la cámara seleccionada'],
   'action.glyphs': ['Show or hide lights and cameras in the viewport', 'Mostrar u ocultar luces y cámaras en el visor'],
@@ -4160,8 +4165,8 @@ const TABLE = {
   ],
   'tour.render.title': ['Render', 'Render'],
   'tour.render.text': [
-    'Render… opens the render window ({kbd}). The viewport is the image you will get; this bar also opens the animation drawer and the queue.',
-    'Render… abre la ventana de render ({kbd}). El visor es la imagen que obtendrás; esta barra también abre los cajones de animación y de cola.',
+    'Render… opens the render window ({kbd}). The viewport is the image you will get. The tabs of this bar change the workspace: Animation, Physics and the Queue.',
+    'Render… abre la ventana de render ({kbd}). El visor es la imagen que obtendrás. Las pestañas de esta barra cambian de espacio de trabajo: Animación, Físicas y la Cola.',
   ],
   'tour.renderWindow.title': ['The render window', 'La ventana de render'],
   'tour.renderWindow.text': [
@@ -4170,8 +4175,8 @@ const TABLE = {
   ],
   'tour.renderQueue.title': ['Render now, or queue', 'Renderizar ya, o en cola'],
   'tour.renderQueue.text': [
-    'Render starts at once. Add to queue keeps the job with its own settings, so a batch can run later from the Queue drawer, one after another.',
-    'Render empieza ya. Añadir a la cola guarda el trabajo con sus propios ajustes, para lanzar un lote más tarde desde el cajón Cola, uno tras otro.',
+    'Render starts at once. Add to queue keeps the job with its own settings, so a batch can run later from the Queue workspace, one after another.',
+    'Render empieza ya. Añadir a la cola guarda el trabajo con sus propios ajustes, para lanzar un lote más tarde desde el espacio Cola, uno tras otro.',
   ],
   'tour.renderAi.title': ['AI post-processing', 'Post-procesado IA'],
   'tour.renderAi.text': [
