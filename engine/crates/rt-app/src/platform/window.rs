@@ -195,6 +195,9 @@ pub struct Frame {
     title: RefCell<String>,
     start_maximized: Cell<bool>,
     closed: Cell<bool>,
+    /// A `SC_CLOSE` (the close button, `Alt F4`, the system menu, the taskbar) is on its way to
+    /// `WM_CLOSE`: a `WM_CLOSE` without it was posted by another program, which the log says.
+    system_close: Cell<bool>,
     data_dir: PathBuf,
 }
 
@@ -210,6 +213,7 @@ impl Frame {
             title: RefCell::new(TITLE.to_string()),
             start_maximized: Cell::new(false),
             closed: Cell::new(false),
+            system_close: Cell::new(false),
             data_dir,
         }
     }
@@ -518,7 +522,18 @@ impl Frame {
                     target.take_focus();
                     0
                 }
+                WM_SYSCOMMAND if (w & 0xFFF0) == SC_CLOSE => {
+                    self.system_close.set(true);
+                    let r = DefWindowProcW(hwnd, msg, w, l);
+                    self.system_close.set(false);
+                    r
+                }
                 WM_CLOSE => {
+                    if !self.system_close.get() {
+                        // Not the window's own close: another program posted it (a dialog's
+                        // process once did, at its end). Still the page is asked, as for any close.
+                        crate::log!("native window: WM_CLOSE from outside the window's own close");
+                    }
                     if self.closed.get() || target.close_requested() {
                         self.destroy(target);
                     }

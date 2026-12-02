@@ -7,7 +7,10 @@
 //!   started hidden (`-NoProfile -NonInteractive -WindowStyle Hidden -STA`, no console window)
 //!   and owned by the application's window when the launcher knows it
 //!   ([`Dialogs::set_owner_window`]), else by a hidden top-most form, so the dialog comes up in
-//!   front of the app window. Everything the page sends (title, file name, filters, folder) goes
+//!   front of the app window. The owner is borrowed with a `NativeWindow` and always given back
+//!   (`ReleaseHandle`) before PowerShell ends: a `NativeWindow` still holding a window when its
+//!   process exits makes Windows Forms post that window `WM_CLOSE` (it cannot destroy a window of
+//!   another thread), which closed the application after every dialog. Everything the page sends (title, file name, filters, folder) goes
 //!   to the script through environment variables, never into its text, and the chosen paths come
 //!   back in base64 of UTF-8, whatever the console code page.
 //! * **Linux**: `zenity`, else `kdialog`, else a clear error.
@@ -865,6 +868,11 @@ try {
   Say 'ERROR' $_.Exception.Message
   exit 3
 } finally {
+  # The application's window was only borrowed: give it back, or Windows Forms posts it WM_CLOSE
+  # when this process ends, and the application closes after the dialog.
+  if ($env:RPX_OWNER -and $owner -ne $null -and $owner -is [System.Windows.Forms.NativeWindow]) {
+    try { $owner.ReleaseHandle() } catch { }
+  }
   if ($form -ne $null) { $form.Close(); $form.Dispose() }
 }
 "#;
@@ -1091,6 +1099,27 @@ mod tests {
         );
         // The encoded script fits a Windows command line (32767 characters) with room to spare.
         assert!(encoded_command(POWERSHELL_SCRIPT).len() < 24_000);
+    }
+
+    #[test]
+    fn the_borrowed_window_is_given_back_before_powershell_ends() {
+        // A NativeWindow that still holds the application's window when PowerShell exits makes
+        // Windows Forms post it WM_CLOSE: the application closed after every file dialog.
+        let s = POWERSHELL_SCRIPT;
+        let assign = s
+            .find("$owner.AssignHandle(")
+            .expect("the owner is borrowed");
+        let finally = s.rfind("} finally {").expect("a finally block");
+        let release = s
+            .rfind("$owner.ReleaseHandle()")
+            .expect("the owner is given back");
+        assert!(
+            assign < finally && finally < release,
+            "given back in the finally block"
+        );
+        // Before the hidden form's own cleanup, and only for the borrowed window.
+        assert!(release < s.rfind("$form.Close()").unwrap());
+        assert!(s[finally..release].contains("$env:RPX_OWNER"));
     }
 
     #[cfg(unix)]

@@ -1200,6 +1200,10 @@ const services: AppServices = {
       if (!native) throw new Error('not in the desktop application');
       await native.openFolder(target);
     },
+    async automation() {
+      const native = await nativeReady;
+      return native && (native.info.automationApi ?? 0) >= 1 ? native.automation() : null;
+    },
     // The app window of the launcher's browser closes from the page (it has one history entry).
     closeWindow: () => window.close(),
   },

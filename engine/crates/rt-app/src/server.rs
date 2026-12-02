@@ -196,6 +196,18 @@ impl App {
         api(match (m, parts.as_slice()) {
             ("GET", ["info"]) => self.info(),
             ("GET", ["startup-project"]) => self.get_startup_project(),
+            // P8: where this copy keeps the command line and `rt`, and its Node.js (Settings ▸ CLI and MCP).
+            ("GET", ["automation"]) => {
+                let a = crate::automation::locate(
+                    &self.paths.exe_dir,
+                    std::env::consts::OS,
+                    std::path::Path::new("/usr/bin"),
+                );
+                Response::json(
+                    200,
+                    crate::automation::to_json(&a, crate::automation::node_version().as_deref()),
+                )
+            }
             ("POST", ["alive"]) => {
                 self.alive();
                 Response::empty(204)
@@ -317,7 +329,7 @@ impl App {
             (
                 _,
                 ["info" | "alive" | "hardware" | "render" | "models" | "pending-models"
-                | "open-folder", ..],
+                | "open-folder" | "automation", ..],
             ) => Response::error(405, "method", "method not allowed"),
             _ => Response::error(404, "not-found", "no such endpoint"),
         })
@@ -391,6 +403,8 @@ impl App {
                 // Updating from inside the application (`/api/update/*`, version 1), and whether this
                 // launcher was started by an update (`--after-update`).
                 .num("updateApi", 1.0)
+                // P8: `GET /api/automation` (the command line, `rt` and Node.js of this copy).
+                .num("automationApi", 1.0)
                 .bool("afterUpdate", self.update.after_update())
                 .build(),
         )

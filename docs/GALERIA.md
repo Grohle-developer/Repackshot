@@ -22,11 +22,20 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 30 versions, 23 of the versions with new screenshots; the screenshots are spread over 69 ROADMAP phases and two groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 31 versions, 24 of the versions with new screenshots; the screenshots are spread over 70 ROADMAP phases and two groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.29).
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.30).
+
+### v0.1.30 · 2026-12-01
+
+The command line and MCP in Settings (P8b).
+
+#### P8b · CLI and MCP in Settings
+
+<a id="c-settings-cli-mcp"></a><img src="ui/settings-cli-mcp.png" width="720" alt="Settings, section CLI and MCP: the command line of this copy with its path and rt's, Node.js 22 found, a render command and Claude Code's mcp add command, each with Copy, under the blocks Command line and MCP for assistants."><br>
+`settings-cli-mcp.png` · `119ab1d` · *Settings ▸ CLI and MCP* in the desktop application of a Linux portable folder: where `repackshot-cli` and `rt` are, the Node.js found, and the commands with this computer's paths, each with *Copy*; below the capture, the JSON for Claude Desktop and other MCP clients and the link to `docs/CLI.md`.
 
 ### v0.1.29 · 2026-12-01
 
@@ -1090,6 +1099,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`desktop-linux.png`](#c-desktop-linux) (v0.1.0): the desktop application with the native engine (4 threads, AVX2) in the Full viewport.
 
+- [`settings-cli-mcp.png`](#c-settings-cli-mcp) · v0.1.30 · P8b
 - [`android-tablet.png`](#c-android-tablet) · v0.1.29 · P9
 - [`u15-settings-sliders.png`](#c-u15-settings-sliders) · v0.1.17 · U15
 - [`settings-plugins.png`](#c-settings-plugins) · v0.1.6 · P6

@@ -39,7 +39,7 @@ export const SETTINGS_SCHEMA = 2;
 export type LengthUnit = ImportUnit;
 export const LENGTH_UNITS: readonly LengthUnit[] = IMPORT_UNITS;
 
-export type SectionId = 'general' | 'preferences' | 'accessibility' | 'shortcuts' | 'engine' | 'ai' | 'plugins' | 'storage' | 'desktop' | 'updates' | 'about';
+export type SectionId = 'general' | 'preferences' | 'accessibility' | 'shortcuts' | 'engine' | 'ai' | 'automation' | 'plugins' | 'storage' | 'desktop' | 'updates' | 'about';
 export type SectionGroup = 'app' | 'render' | 'system';
 
 export interface SectionSpec {
@@ -57,6 +57,7 @@ export const SECTIONS: readonly SectionSpec[] = [
   { id: 'shortcuts', group: 'app' },
   { id: 'engine', group: 'render' },
   { id: 'ai', group: 'render' },
+  { id: 'automation', group: 'render' },
   { id: 'plugins', group: 'system' },
   { id: 'storage', group: 'system' },
   { id: 'desktop', group: 'system', desktopOnly: true },
@@ -526,6 +527,14 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('ai.apiAttempts', 'ai', 'api', num(API_ATTEMPTS_RANGE[0], API_ATTEMPTS_RANGE[1], 1), kw('attempts, tries, retry, retries, rate limit', 'intentos, reintentos, reintentar, límite de peticiones'), { aux: true }),
   setting('ai.apiConsent', 'ai', 'api', { kind: 'custom' }, kw('consent, allowed hosts, privacy, revoke, leaves this computer', 'consentimiento, servidores permitidos, privacidad, revocar, sale del equipo')),
   row('ai.hardware', 'ai', 'hardware', kw('hardware, gpu, vram, ram, webgpu, recommendation', 'equipo, gpu, vram, ram, webgpu, recomendación')),
+
+  // CLI and MCP (P8): renders without a window, and an assistant rendering through MCP (drawn by settings-sections.ts)
+  row('automation.where', 'automation', 'cli', kw('command line, cli, terminal, repackshot-cli, rt, headless, automation, batch, script', 'línea de comandos, cli, terminal, repackshot-cli, rt, sin ventana, automatización, lote, script')),
+  row('automation.node', 'automation', 'cli', kw('node, node.js, nodejs, runtime', 'node, node.js, nodejs, entorno'), { desktopOnly: true }),
+  row('automation.render', 'automation', 'cli', kw('render command, batch render, automated render, all cameras', 'comando de render, render por lotes, render automático, todas las cámaras')),
+  row('automation.claudeCode', 'automation', 'mcp', kw('mcp, model context protocol, claude code, assistant, agent, ai', 'mcp, model context protocol, claude code, asistente, agente, ia')),
+  row('automation.mcpConfig', 'automation', 'mcp', kw('mcp, claude desktop, mcp server, configuration, json, claude_desktop_config', 'mcp, claude desktop, servidor mcp, configuración, json, claude_desktop_config')),
+  row('automation.docs', 'automation', 'mcp', kw('documentation, help, cli.md', 'documentación, ayuda, cli.md')),
 
   // Plugins (P6): the registry with Install, Update and Remove, and Install from file… (drawn by settings-plugins.ts)
   row('plugins.list', 'plugins', 'plugins', kw('plugins, plugin, install, update, remove, film, film simulation, grain, aintfilm, closed licence, activation key', 'plugins, plugin, instalar, actualizar, quitar, película, simulación de película, grano, aintfilm, licencia cerrada, clave de activación')),

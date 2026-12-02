@@ -36,6 +36,7 @@ pub fn run(opts: RunOptions) -> Result<(), String> {
     if let Err(e) = log::open(&paths.logs()) {
         eprintln!("repackshot: no log file ({e})");
     }
+    log::install_panic_hook();
     crate::log!(
         "repackshot {} (engine {}), {} {}; data {}{}; interface {}",
         app_version(),

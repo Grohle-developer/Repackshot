@@ -84,6 +84,8 @@ export interface NativeInfo {
   aiRemote?: number;
   /** Updating from inside the application (`/api/update/*`, rt-app/src/update/, P5): its version, when there is one. */
   updateApi?: number;
+  /** P8: `GET /api/automation` (where this copy keeps the command line and `rt`, and its Node.js), version 1. */
+  automationApi?: number;
   /** This launcher was started by an update (`--after-update`): the page says so once. */
   afterUpdate?: boolean;
 }
@@ -285,6 +287,11 @@ export class NativeClient {
     if (refresh) q.set('refresh', '1');
     const s = q.toString();
     return this.json(`/api/hardware${s ? `?${s}` : ''}`);
+  }
+
+  /** P8: the command line of this copy (null where it has none) and the Node.js it would run with. */
+  automation(): Promise<{ cli: string | null; script: string | null; rt: string | null; node: string | null }> {
+    return this.json('/api/automation');
   }
 
   models(): Promise<StoreList> {

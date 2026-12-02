@@ -264,9 +264,22 @@ export interface WindowHostPort {
   closeOk(): void;
 }
 
+/**
+ * P8: renders without a window on this computer (Settings ▸ CLI and MCP): the command to type, the Node script an MCP
+ * client starts, `rt`, each null where this copy has none, and the Node.js version found (null: none).
+ */
+export interface AutomationInfo {
+  cli: string | null;
+  script: string | null;
+  rt: string | null;
+  node: string | null;
+}
+
 /** The desktop launcher's folders (P2), when the page runs in its window. */
 export interface DesktopPort {
   openFolder(target: 'data' | 'models' | 'logs' | 'results'): Promise<void>;
+  /** P8: where this copy keeps the command line and `rt`, and its Node.js; null from a launcher that cannot say. */
+  automation?(): Promise<AutomationInfo | null>;
   /** Closes the app window (Ctrl/⌘ W and Ctrl Q after the unsaved-changes question). */
   closeWindow?(): void;
 }
