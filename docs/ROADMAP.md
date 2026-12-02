@@ -7673,6 +7673,86 @@ images travel to the engine as RSB sections of their own.
 (a cube receives the texture unstretched on all six faces); the project
 saves the embedded images.
 
+## Workspaces, product animator and video editor — decision **Fable** (owner's request, 2026-12-02)
+
+**The request.** Improve and polish everything about video. A product
+animator (opening hinges and the like), intuitive, for quick animations of
+professional grade; what exists, better assembled, with transitions and
+basic editing. The interface split into workspaces, each with the whole
+window for its controls: *Render*, *Animation* (where animations are made,
+into a box of the project's results), *Physics* (much wider, customisable,
+professional), *Video* (where those results are assembled and edited) and
+the *Render queue*. Their buttons in the top bar, left of undo and redo;
+*Render* at the far right; the theme button out of the bar (it is in
+Settings).
+
+**The split** (one PR each, in this order; each leaves the application
+whole):
+
+| Phase | What |
+| --- | --- |
+| **WS1** | The workspaces of the top bar; the bottom bar and the theme button go |
+| **WS2** | Animation: the product animator (hinge, slide, unscrew), its panel, and the project's results box |
+| **WS3** | Video: a workspace that assembles and edits the project's results (cuts, transitions, export) |
+| **WS4** | Physics: the workspace widened (world, bodies, runs) |
+
+### WS1 · The workspaces of the top bar — **Fable** — done
+
+**Done.**
+
+- **Four tabs in the header**, left of undo and redo: *Render*,
+  *Animation*, *Physics* and *Queue* (`Workspace` and `ui.workspace` in
+  `src/ui/ui-state.ts`; `workspaceTabs` in `src/ui/panels/workspaces.ts`,
+  a `tablist` with `←` `→` `Home` `End`). The Physics tab carries the awake
+  bodies and the Queue tab the pending jobs and the progress edge the
+  drawer buttons carried.
+- **The bottom bar is gone** (`panels/renderbar.ts` deleted, with its
+  styles and `--bar-h` / `--drawer-h`). Its three drawers are now the
+  **dock** of their workspace (`workspaceDock`): the timeline under the
+  viewport, as tall as its top edge is dragged (`ui.dockHeight`, 200 to
+  720 px); the physics bar, as tall as it needs; the queue and the history
+  over the whole window under the header, with the scene behind kept at its
+  size (hidden, not resized: the viewport does not restart).
+- **Render… is the last control of the header**, after search, guide and
+  the last result (now its thumbnail, with the words in the tooltip).
+- **The theme button left the header**; the application menu and
+  *Settings ▸ General* keep the theme. `toggleTheme` and its string are
+  deleted.
+- What opened a drawer opens its workspace; `workspace=` in the URL, with
+  `drawer=` still read; *Back to the Render workspace* in the palette; the
+  drawers' close buttons are gone (the tabs change the workspace). The
+  guided tour shows every step in *Render* (the results in *Queue*) and
+  puts the person's workspace back: its areas are Render's, and before this
+  a tour begun in another workspace would have rung panels that are not on
+  screen there.
+
+Tests: `tests/ws1-workspaces.test.ts` (8; mutation checked: the tour falling
+back to the workspace it began in). `tools/workspaces-check.mjs` in the
+built app (Chromium): the bar's order and that Render… is its last and
+tallest control, no theme button and no bottom bar, `→` `←` between tabs;
+each dock in its place, the timeline's edge dragged 120 px, the Queue over
+the whole window with the viewport behind at the same size, Render… from
+the Queue; the bar at 1000 px (icons, no overflow); achromatic in both
+themes and in Spanish. The other browser checks (`tools/*-check.mjs`) click
+the tabs where they clicked the drawer buttons. Capture
+`docs/ui/workspaces.png`.
+
+**What did not fit the plan.**
+
+- **No Video tab yet**: it arrives with WS3, when there is something behind
+  it (rule 10: nothing is shown that is not done).
+- **The older captures in `docs/ui/` still show the bottom bar** (those of
+  the timeline, the physics bar and the queue among them); they are
+  re-recorded as their phases are touched (WS2 to WS4), not in this one.
+- **The dock's height is not remembered between sessions** (it is not part
+  of the settings document's `Layout` yet).
+- The Queue hides the scene instead of unmounting it; a viewport in *Full*
+  keeps converging behind it as it did behind the drawer.
+
+**For the verdict** (rule 11, ◆): the order of the tabs and Render as the
+first; the Queue taking the whole window; the last result reduced to its
+thumbnail.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

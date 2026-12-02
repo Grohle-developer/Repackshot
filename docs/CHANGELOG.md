@@ -5,6 +5,12 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Interface
+
+- **Workspaces in the top bar.** *Render*, *Animation*, *Physics* and *Queue* are now tabs at the top, left of undo and redo, and each one has the window to itself: the timeline under the viewport, as tall as you drag it; the physics bar; the queue and the results history over the whole window. The bar under the viewport is gone (WS1).
+- **Render… is at the far right of the top bar**, next to the last result (its thumbnail; a click opens it) (WS1).
+- **The theme button left the top bar.** The theme is still in the application menu and in *Settings ▸ General* (WS1).
+
 ## v0.1.32 — 2026-12-02
 
 ### Physics

@@ -91,17 +91,18 @@ value changes. `prefers-reduced-motion` turns them all off.
 
 ## 2 · Layout
 
-Desktop, 1280 px wide at minimum. Five fixed regions:
+Desktop, 1280 px wide at minimum. Four fixed regions and, in every workspace
+but *Render*, a **dock** (phase WS1, §2.5):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ HEADER  44 px                                                        │
+│ HEADER  44 px   menu · name · [Render|Animation|Physics|Queue] · …   │
 ├──────────┬──────────────────────────────────────────┬────────────────┤
 │ SCENE    │ VIEWPORT                                  │ INSPECTOR      │
 │ 260 px   │ (takes everything that is left)           │ 340 px         │
 │          │                                           │                │
 ├──────────┴──────────────────────────────────────────┴────────────────┤
-│ RENDER BAR  56 px (expandable: Animation · Queue)                    │
+│ DOCK  the workspace's tools (none in Render; Queue takes the window) │
 ├──────────────────────────────────────────────────────────────────────┤
 │ STATUS  24 px                                                        │
 └──────────────────────────────────────────────────────────────────────┘
@@ -135,7 +136,15 @@ From left to right:
    *Keyboard shortcuts* and *About*.
 2. **Project name**, editable on click (plain text, no box
    until it is edited). A dot in front when there are unsaved changes.
-3. Centre: **Undo / Redo** with the name of the action in the
+3. Centre, first: the **workspaces** (phase WS1; §2.5), a row of tabs with
+   icon and word: **Render**, **Animation**, **Physics** and **Queue**. One
+   is on screen at a time (inverted); `←` `→` `Home` `End` move between them
+   with the focus on the row. *Physics* shows, while a simulation runs, how
+   many bodies are still awake. *Queue* shows a counter of pending jobs and,
+   while one is running, a thin progress bar on its lower edge with the name
+   of the job and the time remaining in the tooltip. Under 1240 px the tabs
+   keep their icons and lose their words (the tooltip says them).
+   Then **Undo / Redo** with the name of the action in the
    tooltip ("Undo: Assign Gold to Body").
 4. To the right of the centre: the **viewport mode**, a two-position
    segment **Fast · Full** (shortcut `Ctrl/⌘ ⇧ R`). *Fast* is the
@@ -170,9 +179,16 @@ From left to right:
    as a denoise costs (§2.3, meter) and camera gestures
    continue at reduced resolution, without denoise.
 5. Right: **Search or run…** (`Ctrl/⌘ K`), a 240 px field that opens
-   the command palette; **Guide** icon; **Theme** icon.
+   the command palette (under 1500 px, its magnifier alone); **Guide**
+   icon; the **last result** as its thumbnail (*Jewellery_Camera 1 ·
+   1920 × 1080 · 2 min ago* in the tooltip; a click opens it in the results
+   viewer, §2.8; hidden until there is one); and, last, **Render…** (primary
+   button, the heaviest control of the bar; `Ctrl/⌘ ⏎`), which opens the
+   render window (§2.7) from any workspace. `Ctrl/⌘ ⇧ ⏎` renders directly
+   with the last settings, without opening the window.
 
-Nothing else. No icon ribbon or workspace tabs.
+Nothing else. No icon ribbon. The theme has no button here (it had one until
+phase WS1): it is in the application menu and in *Settings ▸ General*.
 
 ### 2.2 · Scene (left)
 
@@ -220,7 +236,7 @@ changing the structure of the menu.
 *Physics* section and of the *Part* section of the inspector, and the palette,
 *Drop the selection*) simulates the selection at once: what is
 selected becomes *Dynamic* and falls onto the floor and whatever is under it
-(the rest of the scene, still), the **Physics** drawer opens (§2.5) and the
+(the rest of the scene, still), the **Physics** workspace opens (§2.5) and the
 simulation stops by itself when everything is at rest. A group or a model falls
 as one body unless it has *As parts*. It is disabled with the
 selection locked. The whole fall is **one** undo entry
@@ -231,7 +247,7 @@ in this version: its place is this context menu.
 section and of the cloth's *Physics* section, and the palette, *Drape cloth over the
 selection*) lays a sheet of cloth over the selection —a plane named *Cloth*, of fine cotton
 and the catalogue's *Cotton*, square, its side 1.2 times the longer side of the selection's
-footprint plus 1.2 times its height, a little above its top— with the role *Cloth*, opens the **Physics** drawer and
+footprint plus 1.2 times its height, a little above its top— with the role *Cloth*, opens the **Physics** workspace and
 runs it alone: it falls and drapes over the selection and whatever is under it, and stops
 by itself when it settles. Adding it, its role and the run are **one** undo entry
 (*Undo: Drape cloth over Box*). Disabled with nothing visible selected.
@@ -239,7 +255,7 @@ by itself when it settles. Adding it, its role and the run are **one** undo entr
 **Simulate as cloth** (phase S9c; under *Drape over the part*, with *The part
 itself becomes cloth, whatever it is made of: it folds and drapes when the
 simulation starts*) gives the selection's parts the Cloth role, one undo entry
-(*Undo: Simulate Box as cloth*), and opens the **Physics** drawer. A part
+(*Undo: Simulate Box as cloth*), and opens the **Physics** workspace. A part
 whose material is a soft one starts with the fabric that material moves like
 (below); any other with the default fabric. Disabled without a part; on parts
 that are cloth or liquid already it says *Nothing to make cloth of…*.
@@ -251,7 +267,7 @@ any material of the *Fabric* category) ends with a **Physics** block:
 of the N part(s) that wear this material*, *The N part(s) that wear this
 material are cloth: they fold and drape with Start in the physics bar*, or
 *Some of the N parts…*. On, it makes every part that wears the material
-cloth (one undo entry, *Undo: Simulate physics of Denim*; the Physics drawer
+cloth (one undo entry, *Undo: Simulate physics of Denim*; the Physics workspace
 opens) and shows **Moves like** (the fabric: *Denim · 400 g/m²*), **Weight**,
 **Stiffness** and **Folds** (×, the resistance to bending alone), which edit
 all those parts at once, and the link *Anchors, thickness and the rest:
@@ -264,7 +280,7 @@ liquids of `src/data/liquids.ts` (*Water · Oil · Honey · Milk · Gel · Syrup
 Orange juice · Red wine*, with the auxiliary text *The part becomes a liquid that
 fills its shape and flows when the simulation starts*). Choosing one hides the
 selected parts and makes, for each, a liquid part at the top of the tree named
-after it (*Cap (Honey)*), selected, and opens the **Physics** drawer: **one**
+after it (*Cap (Honey)*), selected, and opens the **Physics** workspace: **one**
 undo entry (*Undo: Convert Cap to Honey*). It is disabled when nothing selected
 is a visible part with a shape that is not a liquid already; the *Liquid* role
 of the Physics section does the same with water.
@@ -273,7 +289,7 @@ of the Physics section does the same with water.
 presets, with *The part stays, and a liquid pours from its tip when the
 simulation starts: set its flow and pressure in the liquid's section*). The
 part is **not** hidden (it is the tap): a liquid part named after it (*Cap
-(Water)*) is born, selected, with the Physics drawer open; one undo entry
+(Water)*) is born, selected, with the Physics workspace open; one undo entry
 (*Undo: Make Cap a source of Water*). Its **Liquid** section has, under the
 preset, the source's fields: **Flow** (0.1 to 30 L/min), **Pressure** (0.02 to
 50 kPa at the mouth), **Direction** (*Down · Up · +X · −X · +Y · −Y*), **Cone**
@@ -1490,29 +1506,45 @@ scene, with its **Aspect ratio** (that of *that* camera: editing it does not tou
 size of the render window while it is not the active one), plus name,
 *Activate* and, if it is not the active one, *Look through* (phase L4).
 
-### 2.5 · Bottom bar: Animation · Physics · Queue · Render
+### 2.5 · Workspaces: Render · Animation · Physics · Queue
 
-Always visible, 48 px. The render configuration **does not live here**:
-it lives in the **render window** (§2.7), which opens with the
-*Render…* button. The bar keeps three things:
+Phase WS1 (owner's request, 2026-12-02). Until then a bar under the viewport
+held three drawers (*Animation*, *Physics*, *Queue*), the last result and
+*Render…*; a 240 px drawer was little room for a timeline or a queue. The
+bar is gone: the tabs of the header (§2.1) change the **workspace**, and
+each one has the window to itself.
 
-- On the left, the **Animation**, **Physics** (phase S2) and
-  **Queue** drawers (they open a 240 px drawer above the bar; the *Physics* one, only
-  as tall as it needs). *Physics* shows, while a simulation runs, how many
-  bodies are still awake. *Queue* shows a counter of pending jobs
-  and, while one is running, a thin progress bar on its lower
-  edge with the name of the job and the time remaining in the tooltip.
-- In the centre, in auxiliary text, the last result (*Jewellery_Camera 1
-  · 1920 × 1080 · 2 min ago*); a click opens it in the results viewer
-  (§2.8).
-- On the right, **Render…** (primary button, the largest on the
-  screen; `Ctrl/⌘ ⏎`), which opens the render window. `Ctrl/⌘ ⇧ ⏎`
-  renders directly with the last settings, without opening the window.
+- **Render** (the one a session starts in): the scene, its light and its
+  camera. Nothing under the viewport.
+- **Animation**: the scene and the viewport stay, and the **timeline**
+  below fills a dock under them, 340 px tall and as tall as its top edge is
+  dragged (200 to 720 px, never more than 62 % of the window; `↑` `↓` with
+  the focus on the edge).
+- **Physics**: the scene and the viewport stay, with the **physics bar**
+  in the dock, only as tall as it needs.
+- **Queue**: the jobs and the results history take the whole window under
+  the header. The scene waits behind, untouched: the viewport keeps its
+  size, so it neither resizes nor starts again when coming back.
 
-**Animation drawer** (N6): a timeline of **three zones**, like the
+What opened a drawer opens its workspace: *Drop*, *Drape over the part*,
+*Simulate as cloth* and the liquids open **Physics**; *Animate…* in the
+scene tree and the palette open **Animation**; *Open the queue* and
+starting it open **Queue**. *Back to the Render workspace* is in the
+palette. The URL parameter is `workspace=animation|physics|queue` (and
+`drawer=`, as it was called). The render configuration **does not live
+here**: it lives in the **render window** (§2.7), which *Render…* opens
+from any workspace. The guided tour shows its steps in *Render* (*Queue*
+for the results) and puts back the workspace the person was in.
+
+![the Animation workspace: the tabs in the header, Render… last, the timeline in the dock](ui/workspaces.png)
+
+In the paragraphs below, written when these were drawers, *drawer* reads
+as the workspace's dock.
+
+**Animation workspace, the timeline** (N6): a timeline of **three zones**, like the
 animation space of KeyShot and the strips of Blender or After Effects
 (copying nothing), so that it is clear **what** is animated (left),
-**when** (centre) and **how** (right). It is at least 300 px tall;
+**when** (centre) and **how** (right). It fills the dock (§2.5 above);
 the U1 version with shots and cards is superseded.
 
 - **Header** (transport): *Play / Pause* (`Space`), *Back to
@@ -1525,8 +1557,7 @@ the U1 version with shots and cards is superseded.
   (primary button, contextual: *Animate Cap…* with a part selected in
   the scene, *Animate…* with nothing), **Presets ▾** (`SEQUENCE_PRESETS`, which
   replace the animation in one go; undo brings it back),
-  *Render animation…* (the render window in *Animation* mode) and
-  close.
+  *Render animation…* (the render window in *Animation* mode).
 - **Left, the tree of what is animated** (*what*). One row per target,
   in this order: the **camera track** (always, even without shots),
   the model, its groups and parts in the order of the scene tree, the
@@ -1677,7 +1708,7 @@ a material— and the wizard at step 1), `docs/ui/animation-n1-cards.png`
 (step 2, the grid of types for a material) and
 `docs/ui/animation-n1-curve.png` (the custom curve with a handle moved).
 
-**Physics drawer, the physics bar** (phase S2; `SPEC.md` §3.1 and §3.7):
+**Physics workspace, the physics bar** (phase S2; `SPEC.md` §3.1 and §3.7):
 **▶ Start** (simulates the parts whose role is *Dynamic*, S3c the rain, dust
 and snow of the effects *On the parts* on the parts that take them and, S3b, the
 front glass of the active camera if the scene feeds it) · **⏸ Pause**,
@@ -1708,7 +1739,7 @@ note: how to start, and while it runs, that the viewport shows it in *Fast*
   the pose that is seen; all bodies going to sleep, or 30 s simulated, stop
   it and confirm the last frame.
 - **Every simulation is recorded**: on starting, each body has a
-  **Simulation** clip on the timeline (*Animation* drawer) that grows
+  **Simulation** clip on the timeline (*Animation* workspace) that grows
   frame by frame at the project's fps while it runs, with the
   playhead behind it; it stays where it stops. On the timeline (N6) its
   row in the tree says *falls as simulated · 0.83 s*; the bar
@@ -1798,7 +1829,7 @@ with both groups, on the example bottle's Body) and
 `docs/ui/cloth-inspector.png` and `docs/ui/cloth-sheet.png` (four fabrics of the contact sheet
 `out/cloth-sheet.html`, `tools/cloth-sheet.mjs`, rendered by the engine).
 
-**Queue drawer**: list of jobs in order (thumbnail, name, camera,
+**Queue workspace**: list of jobs in order (thumbnail, name, camera,
 size, *Finish by*, AI yes or no, state and progress), draggable to
 reorder; with a batch studio, its name follows the camera's (*Camera 1 · Studio A*),
 and the name carries at the end what the job adds (*+3 passes · ZIP*, with the passes in
@@ -2336,7 +2367,7 @@ shows a vertical **sliding divider**: on the left the engine's
 render, on the right the AI's, with a handle that is dragged (and the
 ← → keys), labels *Render* · *AI* in the corners and the buttons
 *Render only*, *AI only*, *Split*; both can be saved. The
-results stay in the project's history (*Queue* drawer,
+results stay in the project's history (*Queue* workspace,
 finished) and in the browser's storage until they are deleted.
 
 **With AI (X4).** An image job with post-processing on saves
@@ -3100,7 +3131,7 @@ tour) and **Fast and Full**; the inspector: **product and studio**,
 part, the inspector itself); the **Lights**, **Cameras** and
 **Studios** tabs; **Add ▸ Primitive**; **Render…**, the **render window**,
 the **queue** and **AI post-processing**; the **results** (the history of the
-*Queue* drawer, where the viewer opens) and **Settings** one section per step
+*Queue* workspace, where the viewer opens) and **Settings** one section per step
 (with the name and description of the section itself; *Desktop* only in
 the desktop application); and the close. 30 steps on the web, 31 on
 desktop. The zones are located by the `data-guide` attributes in the code (those of
@@ -3111,7 +3142,7 @@ of the inspector and of the render window, `render-window`, `rw-actions`,
 
 A step whose zone is not in view **puts it there**: it opens the tab, the side
 panel (in a narrow window, only the one needed), the render window or
-Settings at its section, the *Queue* drawer, the material
+Settings at its section, the *Queue* workspace, the material
 catalogue, and selects what the step needs (the selection is not
 undoable and does not touch the project); and **on finishing it leaves everything as it was**
 (tab, panels, drawer, windows, remembered Settings section,

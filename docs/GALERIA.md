@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 194 files: 192 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 195 files: 193 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 72 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 73 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.32).
+The workspaces of the top bar (WS1).
+
+#### WS1 · The workspaces of the top bar
+
+<a id="c-workspaces"></a><img src="ui/workspaces.png" width="480" alt="The Animation workspace with the example bottle: the top bar with the tabs Render, Animation (selected), Physics and Queue left of undo and redo, then Fast · Full and Denoise, search, the guide and, last, Render…; the scene panel, the viewport and the inspector; and under them the timeline of the hero sequence, with the tree of what is animated, the camera track, the bars and the presets. No bar under it but the status bar."><br>
+`workspaces.png` · `8a51b5a` · The *Animation* workspace (`tools/workspaces-check.mjs`), with the timeline's top edge dragged up: the tabs of the top bar change the workspace, each with the window to itself (the timeline here; the physics bar in *Physics*; the queue and the history over the whole window in *Queue*), and *Render…* is the last control of the bar. The bar that sat under the viewport is gone.
 
 ### v0.1.32 · 2026-12-02
 
@@ -1065,6 +1070,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-sheet.png`](#c-cloth-sheet) · v0.1.23 · S9
 - [`cloth-inspector.png`](#c-cloth-inspector) · v0.1.23 · S9
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
+- [`workspaces.png`](#c-workspaces) · Unreleased · WS1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
