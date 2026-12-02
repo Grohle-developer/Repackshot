@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 192 files: 190 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 193 files: 191 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,10 @@ From newest to oldest: Unreleased and 32 versions, 25 of the versions with new s
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.31).
+#### No phase — Preloaded HDRI library (owner's request, 2026-12-02)
+
+<a id="c-env-hdri-library"></a><img src="ui/env-hdri-library.png" width="480" alt="Environment with HDRI file chosen: the Library strip with eight 2:1 panoramas (hard light, soft light, window studio, loft, hall, room, day sky, sunset), the licence note Poly Haven, CC0, the Load HDRI… button, and under it the loaded hard-studio.hdr at 2 048 × 1 024."><br>
+`env-hdri-library.png` · `2466354` · *Environment ▸ HDRI file* with the library that ships: eight Poly Haven panoramas, all CC0, one click away; the note says the licence and each preview's tooltip names the author. `tools/hdri-library-check.mjs`.
 
 ### v0.1.31 · 2026-12-02
 
@@ -928,6 +931,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`env-hdri-library.png`](#c-env-hdri-library) · Unreleased · no phase
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
 - [`light-lights.png`](#c-light-lights) · v0.1.17 · L7
 - [`light-question.png`](#c-light-question) · v0.1.17 · L7
