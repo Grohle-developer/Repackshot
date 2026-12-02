@@ -6,6 +6,12 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 251.
+
+## v0.1.33
+
+For the workspaces of the top bar (WS1), the product animator and the project's results (WS2), the Video workspace (WS3) and the Physics workspace (WS4).
+
 **The checklists of v0.1.2 to v0.1.32 still apply in full** (points 1 to 244), reading *the Animation, Physics or Queue button of the bottom bar* as *the Animation, Physics or Queue tab of the top bar*, and *Render…* as the button at the far right of the top bar. In addition:
 
 245. [ ] **The workspaces.** The top bar shows *Render*, *Animation*, *Physics*, *Video* and *Queue* left of the undo and redo arrows, and *Render…* at its far right; there is no bar under the viewport and no theme button in the top bar (the theme is in the application menu and in *Settings ▸ General*). Load the example and press *Animation*: the timeline appears under the viewport; drag its top edge up and down: it grows and shrinks, and the viewport with it. *Physics*: the physics bar. *Queue*: the queue and the history fill the window; *Render*: the scene is back exactly as it was. With the window narrowed to about 1100 px the tabs keep only their icons, and hovering one says its name.

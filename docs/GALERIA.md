@@ -22,9 +22,13 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 33 versions, 26 of the versions with new screenshots; the screenshots are spread over 76 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 76 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.33).
+
+### v0.1.33 · 2026-12-02
 
 The workspaces of the top bar (WS1), the product animator (WS2), the Video workspace (WS3) and the Physics workspace (WS4).
 
@@ -63,7 +67,7 @@ Liquid sources (S7b) and cloth from the material (S9c).
 #### S9c · Cloth for any material, and from the material itself
 
 <a id="c-cloth-material"></a><img src="ui/cloth-material.png" width="480" alt="A plane wearing Denim under a white box, the plane selected. Its Material section, scrolled to the end, shows the Physics block: Simulate physics switched on, The 1 part(s) that wear this material are cloth: they fold and drape with Start in the physics bar, Moves like Denim · 400 g/m², Weight 400 g/m², Stiffness 1 ×, Folds 0.3 ×, and the link Anchors, thickness and the rest: Physics."><br>
-`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds). A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu. Re-recorded in WS4 (unreleased): the switch no longer opens the Physics workspace, so the scene is in the Render workspace, with nothing under the viewport.
+`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds). A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu. Re-recorded in v0.1.33 (WS4): the switch no longer opens the Physics workspace, so the scene is in the Render workspace, with nothing under the viewport.
 
 ### v0.1.31 · 2026-12-02
 
@@ -1088,11 +1092,11 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-sheet.png`](#c-cloth-sheet) · v0.1.23 · S9
 - [`cloth-inspector.png`](#c-cloth-inspector) · v0.1.23 · S9
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
-- [`workspaces.png`](#c-workspaces) · Unreleased · WS1
-- [`animator.png`](#c-animator) · Unreleased · WS2
-- [`project-results.png`](#c-project-results) · Unreleased · WS2
-- [`video-workspace.png`](#c-video-workspace) · Unreleased · WS3
-- [`physics-workspace.png`](#c-physics-workspace) · Unreleased · WS4
+- [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
+- [`animator.png`](#c-animator) · v0.1.33 · WS2
+- [`project-results.png`](#c-project-results) · v0.1.33 · WS2
+- [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
+- [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
