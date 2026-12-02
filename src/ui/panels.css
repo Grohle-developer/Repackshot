@@ -1251,6 +1251,10 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
 }
+/* `.stack` lays it out with display: flex, which would keep an empty box on screen. */
+.import-missing[hidden] {
+  display: none;
+}
 .import-missing-title {
   font-weight: 600;
   color: var(--ink-0);

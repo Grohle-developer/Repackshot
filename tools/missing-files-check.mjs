@@ -163,7 +163,10 @@ async function filesCheck(browser, fx) {
   log.toast1 = await page.locator('.toast').last().textContent().catch(() => '');
   ok(/Found 1 of 1/.test(log.toast1 ?? ''), `the toast says: ${log.toast1}`, f);
   await choose(page, page.locator('[data-missing="files"]'), fx.imagePaths);
-  await page.waitForSelector('[data-import-missing][hidden]', { state: 'attached', timeout: 30000 });
+  // Gone from the screen, not only marked hidden (a display rule could keep an empty box drawn).
+  await page.waitForSelector('[data-import-missing]', { state: 'hidden', timeout: 30000 });
+  const box = await page.locator('[data-import-missing]').boundingBox();
+  ok(box === null, `the empty section is still drawn: ${JSON.stringify(box)}`, f);
   log.toast2 = await page.locator('.toast').last().textContent().catch(() => '');
   ok(/Found \d+ of \d+/.test(log.toast2 ?? ''), `the toast says: ${log.toast2}`, f);
   const kept = await page.locator('[data-import-textures-kept]').getAttribute('data-import-textures-kept');
@@ -183,7 +186,7 @@ async function ignoreCheck(browser, fx) {
   await page.waitForSelector('[data-import-missing]:not([hidden])', { timeout: 60000 });
   await page.locator('[data-missing="ignore"]').click();
   await settle(page, 150);
-  ok(await page.locator('[data-import-missing]').evaluate((e) => e.hidden), 'Ignore left the section', f);
+  ok(!(await page.locator('[data-import-missing]').isVisible()), 'Ignore left the section on screen', f);
   await page.getByRole('button', { name: /^Import$/ }).click();
   await page.waitForFunction(() => document.querySelectorAll('.tree-row').length > 0, null, { timeout: 60000 });
   ok(errors.length === 0, `errors in the page: ${errors.join(' | ')}`, f);
