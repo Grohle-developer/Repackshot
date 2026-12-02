@@ -23,6 +23,7 @@ pub mod cli;
 pub mod client;
 pub mod dialogs;
 pub mod files;
+pub mod handoff;
 pub mod hardware;
 pub mod http;
 pub mod instance;

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <!-- A Repackshot project (.repack): the file managers open it in Repackshot and show its own icon. -->
+  <mime-type type="application/x-repackshot-project">
+    <comment>Repackshot project</comment>
+    <comment xml:lang="es">Proyecto de Repackshot</comment>
+    <sub-class-of type="application/json"/>
+    <glob pattern="*.repack"/>
+  </mime-type>
+</mime-info>

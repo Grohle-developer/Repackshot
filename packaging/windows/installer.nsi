@@ -58,6 +58,9 @@ RequestExecutionLevel user
 !define APP_KEY "Software\Repackshot"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Repackshot"
 !define DATA_DIR "$LOCALAPPDATA\Repackshot"
+; The file type of a project (.repack): its ProgID, under the user's own classes (no administrator).
+!define PROJECT_PROGID "Repackshot.Project"
+!define CLASSES "Software\Classes"
 
 Name "Repackshot"
 OutFile "${OUTFILE}"
@@ -103,6 +106,8 @@ LangString SecProgram ${LANG_ENGLISH} "Repackshot and its Start menu shortcut"
 LangString SecProgram ${LANG_SPANISH} "Repackshot y su acceso en el menú Inicio"
 LangString SecDesktop ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop ${LANG_SPANISH} "Acceso directo en el escritorio"
+LangString ProjectFileType ${LANG_ENGLISH} "Repackshot project"
+LangString ProjectFileType ${LANG_SPANISH} "Proyecto de Repackshot"
 LangString OpenRepackshot ${LANG_ENGLISH} "Open Repackshot"
 LangString OpenRepackshot ${LANG_SPANISH} "Abrir Repackshot"
 LangString CloseFirst ${LANG_ENGLISH} "Repackshot is running. Close its window, then press Retry."
@@ -178,6 +183,7 @@ Section "$(SecProgram)" SecProgram
   RMDir /r "$INSTDIR\app"
   File "${STAGE}/repackshot.exe"
   File "${STAGE}/WebView2Loader.dll"
+  File "${STAGE}/repack-file.ico"
   File "${STAGE}/LICENSE"
   File "${STAGE}/THIRD-PARTY-NOTICES.txt"
   File "${STAGE}/README.txt"
@@ -203,6 +209,7 @@ Section "$(SecProgram)" SecProgram
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
   IntFmt $0 "0x%08X" $0
   WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" "$0"
+  Call RegisterProjectFiles
 SectionEnd
 
 Section "$(SecDesktop)" SecDesktop
@@ -215,6 +222,30 @@ Section "$(SecDesktop)" SecDesktop
   ExecWait '"$INSTDIR\repackshot.exe" --shortcut-id "$DESKTOP\Repackshot.lnk"' $0
   done:
 SectionEnd
+
+; ---------------------------------------------------------------- project files
+
+; A project file (.repack) opens in Repackshot with a double-click and shows the project icon (the white
+; sheet with the sphere). Written for this user only, on every install and update (the paths follow
+; $INSTDIR). `.repack` points at our ProgID; a choice the person made in "Open with" stays theirs
+; (Windows keeps it apart, in UserChoice). The launcher takes the file as its only argument.
+Function RegisterProjectFiles
+  WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}" "" "$(ProjectFileType)"
+  WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}" "FriendlyTypeName" "$(ProjectFileType)"
+  WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}\DefaultIcon" "" "$INSTDIR\repack-file.ico"
+  WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}\shell" "" "open"
+  WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}\shell\open\command" "" '"$INSTDIR\repackshot.exe" "%1"'
+  WriteRegStr HKCU "${CLASSES}\.repack" "" "${PROJECT_PROGID}"
+  WriteRegStr HKCU "${CLASSES}\.repack" "Content Type" "application/json"
+  WriteRegStr HKCU "${CLASSES}\.repack" "PerceivedType" "document"
+  WriteRegNone HKCU "${CLASSES}\.repack\OpenWithProgids" "${PROJECT_PROGID}"
+  ; "Open with" lists Repackshot by name, for project files.
+  WriteRegStr HKCU "${CLASSES}\Applications\repackshot.exe" "FriendlyAppName" "Repackshot"
+  WriteRegStr HKCU "${CLASSES}\Applications\repackshot.exe\shell\open\command" "" '"$INSTDIR\repackshot.exe" "%1"'
+  WriteRegNone HKCU "${CLASSES}\Applications\repackshot.exe\SupportedTypes" ".repack"
+  ; SHCNE_ASSOCCHANGED: Explorer shows the new icon without signing out.
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+FunctionEnd
 
 ; ---------------------------------------------------------------- AI models
 
@@ -245,6 +276,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\app"
   Delete "$INSTDIR\repackshot.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
+  Delete "$INSTDIR\repack-file.ico"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\README.txt"
@@ -254,6 +286,15 @@ Section "Uninstall"
   Delete "$DESKTOP\Repackshot.lnk"
   DeleteRegKey HKCU "${UNINST_KEY}"
   DeleteRegKey HKCU "${APP_KEY}"
+  ; The project file type: ours goes; `.repack` goes only while it still points at ours.
+  DeleteRegKey HKCU "${CLASSES}\${PROJECT_PROGID}"
+  DeleteRegKey HKCU "${CLASSES}\Applications\repackshot.exe"
+  DeleteRegValue HKCU "${CLASSES}\.repack\OpenWithProgids" "${PROJECT_PROGID}"
+  ReadRegStr $0 HKCU "${CLASSES}\.repack" ""
+  ${If} $0 == "${PROJECT_PROGID}"
+    DeleteRegKey HKCU "${CLASSES}\.repack"
+  ${EndIf}
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${If} $DeleteData == ${BST_CHECKED}
     RMDir /r "${DATA_DIR}"
   ${EndIf}

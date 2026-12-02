@@ -62,6 +62,13 @@ pub fn run(opts: RunOptions) -> Result<(), String> {
                     running.port,
                     running.pid
                 );
+                // The file of this launch (a double-click on a project) is for the window it opens.
+                if let Some(file) = &opts.open_file {
+                    match crate::handoff::leave(&paths.handoff(), file) {
+                        Ok(()) => crate::log!("left {} for the new window", file.display()),
+                        Err(e) => crate::log!("cannot hand {} over: {e}", file.display()),
+                    }
+                }
                 let url = running.url();
                 // A handed-off browser exits at once; nothing else to wait for.
                 if let Some((Some(mut c), _)) =

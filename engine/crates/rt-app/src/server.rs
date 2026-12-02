@@ -89,8 +89,9 @@ pub struct App {
     pub ai: Arc<crate::ai::Ai>,
     /// Updating the application from inside it (`/api/update/*`, `src/update/`).
     pub update: Arc<crate::update::Updater>,
-    /// A project file passed on the command line, for `/api/startup-project` (None: no file was passed).
-    pub open_file: Option<std::path::PathBuf>,
+    /// The project file passed on the command line, until a window asks for it
+    /// (`/api/startup-project`); None when no file was passed, and once it was given.
+    open_file: Mutex<Option<std::path::PathBuf>>,
     last_alive: Mutex<Instant>,
     hardware: Mutex<Option<Hardware>>,
     connections: AtomicUsize,
@@ -335,14 +336,23 @@ impl App {
         })
     }
 
-    /// `GET /api/startup-project`: the project file passed on the command line, for the page to open at
-    /// startup (a double-click in the file manager). Only ever that one file: the path comes from the
-    /// command line, never from the request. 404 when no file was passed, or it cannot be read. The
-    /// file name rides in `X-Repackshot-File-Name`, percent-encoded (a header cannot carry UTF-8).
+    /// `GET /api/startup-project`: the project file the window that asks is to open at startup (a
+    /// double-click in the file manager), given once: the file passed on this launcher's command
+    /// line to its first window, then each file a later launch left for its own window
+    /// ([`crate::handoff`]), oldest first. A window opened without a file, and a page that
+    /// reloads, find none. The path never comes from the request. 404 when there is no file, or
+    /// it cannot be read. The file name rides in `X-Repackshot-File-Name`, percent-encoded (a
+    /// header cannot carry UTF-8).
     fn get_startup_project(&self) -> Response {
-        let Some(path) = &self.open_file else {
+        let own = self
+            .open_file
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let Some(path) = own.or_else(|| crate::handoff::take(&self.paths.handoff())) else {
             return Response::error(404, "not-found", "no project file was passed");
         };
+        let path = &path;
         let Ok(bytes) = std::fs::read(path) else {
             return Response::error(404, "not-found", "the project file cannot be read");
         };
@@ -943,7 +953,7 @@ impl Server {
                 None => crate::ai::Ai::new(&paths_data),
             },
             update,
-            open_file: options.open_file,
+            open_file: Mutex::new(options.open_file.map(|p| crate::handoff::absolute(&p))),
             last_alive: Mutex::new(Instant::now()),
             hardware: Mutex::new(None),
             connections: AtomicUsize::new(0),

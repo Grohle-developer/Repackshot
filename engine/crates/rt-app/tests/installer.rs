@@ -342,3 +342,59 @@ fn what_the_launcher_calls_an_installed_copy_is_what_the_installer_writes() {
     // Per user: no administrator rights, so the application can run it without asking for them.
     assert!(INSTALLER.contains("RequestExecutionLevel user"));
 }
+
+#[test]
+fn a_project_file_opens_with_a_double_click_and_shows_its_icon() {
+    // The file type, for this user only: `.repack` → our ProgID → the launcher with the file as its
+    // only argument (quoted: a path with spaces is one argument), and the project icon.
+    let f = function(INSTALLER, "RegisterProjectFiles");
+    assert!(f.contains(r#"WriteRegStr HKCU "${CLASSES}\.repack" "" "${PROJECT_PROGID}""#));
+    assert!(f.contains(
+        r#"WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}\shell\open\command" "" '"$INSTDIR\repackshot.exe" "%1"'"#
+    ));
+    assert!(f.contains(
+        r#"WriteRegStr HKCU "${CLASSES}\${PROJECT_PROGID}\DefaultIcon" "" "$INSTDIR\repack-file.ico""#
+    ));
+    assert!(
+        !f.contains("HKLM") && !f.contains("HKCR"),
+        "no administrator"
+    );
+    assert!(
+        f.contains("SHChangeNotify(i 0x08000000"),
+        "Explorer is told the association changed"
+    );
+    assert!(INSTALLER.contains(r#"!define CLASSES "Software\Classes""#));
+    // The icon is installed, the type registered on every install and update, and both go on uninstall;
+    // `.repack` goes only while it is still ours.
+    assert!(INSTALLER.contains("File \"${STAGE}/repack-file.ico\""));
+    let program = INSTALLER
+        .split("Section \"$(SecProgram)\" SecProgram")
+        .nth(1)
+        .unwrap()
+        .split("SectionEnd")
+        .next()
+        .unwrap();
+    assert!(program.contains("Call RegisterProjectFiles"));
+    let un = INSTALLER.split("Section \"Uninstall\"").nth(1).unwrap();
+    assert!(un.contains(r#"Delete "$INSTDIR\repack-file.ico""#));
+    assert!(un.contains(r#"DeleteRegKey HKCU "${CLASSES}\${PROJECT_PROGID}""#));
+    let guard = at(un, r#"${If} $0 == "${PROJECT_PROGID}""#, 0);
+    assert!(at(un, r#"DeleteRegKey HKCU "${CLASSES}\.repack""#, guard) > guard);
+    assert_eq!(
+        un.matches(r#"DeleteRegKey HKCU "${CLASSES}\.repack""#)
+            .count(),
+        1
+    );
+
+    // What that command passes is what the launcher opens at startup.
+    let parsed = rt_app::cli::parse(&[r"C:\Mis proyectos\botella azul.repack".to_string()]);
+    match parsed {
+        Ok(rt_app::cli::Command::Run(o)) => assert_eq!(
+            o.open_file.as_deref(),
+            Some(std::path::Path::new(
+                r"C:\Mis proyectos\botella azul.repack"
+            ))
+        ),
+        other => panic!("{other:?}"),
+    }
+}

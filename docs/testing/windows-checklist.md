@@ -1,12 +1,13 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 240) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 242) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 241.
+241. [ ] **A project opens with a double-click.** Install with the installer (or let the application update itself). In Explorer, a `.repack` shows the white sheet with the sphere and the type *Repackshot project*. With Repackshot closed, double-click one: it opens with that project. With Repackshot open on another project, double-click a second `.repack`: a new window opens with it and the first window keeps its own. A path with spaces and accents must open too.
+242. [ ] **Uninstalling takes the file type away.** Uninstall: `.repack` files go back to the blank icon and a double-click asks which program to use.
 
 ## v0.1.31
 

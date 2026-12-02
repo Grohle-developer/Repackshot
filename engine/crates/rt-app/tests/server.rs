@@ -768,6 +768,26 @@ fn startup_project_serves_the_file_passed_on_the_command_line() {
         r.header("x-repackshot-file-name"),
         Some("mi%20botella.repack")
     );
+    // Given once: a second window of this launcher, or the page reloading, opens nothing.
+    assert_eq!(t.api("GET", "/api/startup-project", b"").status, 404);
+
+    // A second launch (a double-click while the application is open) leaves its file for the
+    // window it opens: that window gets it, once, and the oldest first.
+    let second = dir.join("otra.repack");
+    std::fs::write(&second, b"{\"second\":true}").unwrap();
+    let third = dir.join("tercera.repack.json");
+    std::fs::write(&third, b"{\"third\":true}").unwrap();
+    rt_app::handoff::leave(&t.server.app.paths.handoff(), &second).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    rt_app::handoff::leave(&t.server.app.paths.handoff(), &third).unwrap();
+    let r = t.api("GET", "/api/startup-project", b"");
+    assert_eq!(r.text(), "{\"second\":true}");
+    assert_eq!(r.header("x-repackshot-file-name"), Some("otra.repack"));
+    let r = t.api("GET", "/api/startup-project", b"");
+    assert_eq!(r.text(), "{\"third\":true}");
+    assert_eq!(t.api("GET", "/api/startup-project", b"").status, 404);
+    std::fs::remove_file(&second).unwrap();
+    std::fs::remove_file(&third).unwrap();
     std::fs::remove_file(&file).unwrap();
     std::fs::remove_dir(&dir).unwrap();
 
