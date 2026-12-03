@@ -5,6 +5,12 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Product variants
+
+- **Variants.** A new *Variants* tab in the left panel keeps the looks of one product: the material of every part and what is hidden. Dress the product, press *Save this look as a variant*, change it, save another. A click on a variant shows it; each says what it would change (V1).
+- **Render every variant at once.** The render window has a *Variant* row: the product as it is, one variant, or *All variants*. With the cameras and the studios it makes one batch (cameras × studios × variants), and `{variant}` in the name tells the files apart. The scene keeps the look it had (V1).
+- **Not yet:** variants are for images (an animation renders the product as it is), have no thumbnails, and the command line has no option for them.
+
 ### Materials
 
 - **Wear is drawn.** The *Wear* section of a material was saved and shown nowhere. Now *Full* mode and every render draw its eight types: worn edges, scratches, fingerprints and smudges, dust on what faces up, dirt in crevices, patina and rust, roughness variation and dents, each with its own amount under one master. *Used*, *Old* and the nine basics (*Showroom*, *Handled*, *Scratched*, *Dusty*, *Workshop*, *Weathered*, *Aged*…) are one click (E7).

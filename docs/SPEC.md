@@ -2166,6 +2166,30 @@ whose chips say *Project*, *Camera* and *Studio*, gives four different files in 
 `{studio}` is the job's saved studio and, without one, the name of the product type as before). A job with a
 studio does not go through the AI (its passes are drawn from the open project).
 
+**The product's variants** (V1, `core/variants.ts`). A project holds up to
+64 **variants** of its product: each a name and, for every node that is
+not a set's decoration, whether it shows and, for a part, its material and
+the materials of its faces (`state.variants.list`, saved with the project;
+a project of before has none). `variant/add` takes the look of the scene,
+`variant/apply` puts one back (the nodes and materials that are gone are
+skipped; a node made after the variant is left as it is), `variant/update`
+takes the look again, and there are rename, remove and move; each is one
+undo step and none when nothing changes. A variant names material
+instances of the project: they are shared (editing one changes every
+variant that names it) and kept from pruning while a variant names them.
+The scene *shows* a variant when every node it holds is as it says.
+
+A render's **variant** is the product as it is, one variant, or *all*:
+with the studio and the camera, a **batch** is cameras × studios ×
+variants, one job each (camera first, variant last). A job with a variant
+renders a **copy** of the project with the variant applied (over its saved
+studio, when it has both): the open project is not touched. The name token
+`{variant}` is the job's variant and, for the product as it is, the variant
+the scene shows. An animation renders the product as it is. A job with a
+variant does not go through the AI, like one with a studio. A job whose
+variant was deleted fails with the reason; it never renders another look
+in its name.
+
 **The studio travels with the project** (N2b). When creating a job with a saved studio,
 the project stores a **copy** of that studio (what *Restore* sets: lights, environment,
 image, camera, per-part materials and visibility), one per studio and content

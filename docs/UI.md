@@ -376,6 +376,24 @@ cone of the beam angle), and *Look through* frames that cone, like a spot.
 + material set, as in KeyShot but without a separate screen: *Save
 as studio* takes the current scene; clicking a studio restores it.
 
+**Variants** (V1): the looks of the product, a fifth tab of the panel (the
+five fit its narrowest width in both languages). A variant keeps **the
+material of every part** (and of its faces) **and what is hidden**: the
+colourways of a bottle, a kit with and without its lid. **Save this look
+as a variant** asks for a name in place (*Variant 1* offered; a name taken
+is numbered) and lists it. Each row: the name, and under it *On the scene*
+when the product is dressed that way, or *Changes N part(s)*: what a click
+would change. A click on a row **shows the variant**: one undo step
+(*Show variant Blue*) that puts every material and every visibility back.
+Three buttons per row: *Take the look of the scene into this variant*
+(disabled for a variant already on the scene), *Rename* and *Delete*, each
+one undo step. Empty, the tab says what a variant is (*No variants yet.
+Dress the product… and save the look*); its foot says where they are
+rendered. A variant names materials of the project: two variants may share
+one (editing it changes both), and a material a variant names is kept
+while the variant is. The decoration of a set is not in a variant.
+![the Variants tab](ui/variants.png)
+
 ### 2.3 · Viewport (centre)
 
 The viewport **is** the render: there is no "preview" mode distinct from the
@@ -2168,11 +2186,13 @@ decides what is going to be rendered. Below, three collapsible sections.
 **1 · Output**
 
 - **Name**: template with insertable chips (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`) and the preview of the resulting
+  `{camera}`, `{studio}`, `{date}`, `{n}`, and `{variant}` since V1) and the preview of the resulting
   name in auxiliary text (*Bottle_Camera 1_0001.png*). `{studio}` is the saved
   studio of the job in a batch (N2) and, in any other, the product type;
+  `{variant}` is the job's variant and, for the product as it is, the variant
+  the scene shows (*Current* when it shows none);
   the keys of the chips are the same in every language (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`), only what each chip says changes.
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`), only what each chip says changes.
 - **Folder when done**: where it is saved. In the browser, *Downloads*
   by default or **Choose folder…** (with the browser's file system
   access where it exists; the permission is remembered and the
@@ -2222,6 +2242,17 @@ decides what is going to be rendered. Below, three collapsible sections.
   the job keeps in the project a copy of the studio, which is what it renders; when
   editing a job whose studio is no longer in the library but is in the project, the
   list names it *Studio A (in the project)* (without a copy either: *(no longer saved)*).
+- **Variant** (V1): dropdown with *The product as it is*, each variant of the
+  project and **All variants (N)** (disabled without variants, which says
+  so: *Save a variant in the Variants tab to render it*, and when editing a
+  queue job, which is one variant). The batch is then **cameras × studios ×
+  variants** (*Batch of 2 images: cameras 1 × studios 1 × variants 2*; one
+  job each, the variant last), and the warning about repeated names asks
+  for `{variant}`. The variant is put on a copy of the project when
+  rendering: the scene keeps the look it had. In *Animation* it is
+  disabled. A job whose variant was deleted fails saying so (*The variant
+  “Blue” is not in the project any more*); the list names a variant that is
+  gone *Blue (no longer in the project)*.
 - **ZIP** (N2): switch *Pack the files in one ZIP* with a note (*When the last
   job of this Render ends: one download, stored without compression*); without it,
   each file is saved as before. The summary at the foot adds what there is (*4 images ·
