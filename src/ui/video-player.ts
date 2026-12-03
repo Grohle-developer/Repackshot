@@ -4,11 +4,15 @@
 // asks for), a bitmap per image. A layer is drawn whole on a scratch canvas (the background where its picture does
 // not reach, then the picture, fitted) and laid on the frame with its opacity, its wipe or its shift, so a dissolve is
 // a true mix and a push carries its bars with it. Then the wash of a dip, then the titles.
+//
+// N7: while the edit plays, a video that goes forwards plays too (seeking to every frame of a long film would leave it
+// far behind) and is kept in step with the playhead, which follows the sound: a hair faster or slower when it is a little
+// off, sought when it is far. One that plays backwards, or is on screen twice at once, is sought as before.
 
-import { fitRect, frameAt, frameSources, type FrameLayer, type FrameRecipe, type VideoState } from '../core/video-edit';
+import { fitRect, frameAt, frameSources, layout, type FrameLayer, type FrameRecipe, type VideoState } from '../core/video-edit';
 import type { TransitionDirection, VideoTone } from '../data/video';
 
-type Media = { kind: 'VIDEO'; el: HTMLVideoElement; url: string } | { kind: 'IMAGE'; bitmap: ImageBitmap } | { kind: 'MISSING' };
+type Media = { kind: 'VIDEO'; el: HTMLVideoElement; url: string; lag: { s: number } } | { kind: 'IMAGE'; bitmap: ImageBitmap } | { kind: 'MISSING' };
 
 /** What a stage needs of the results history: a result's file, and its picture when the file is not one a page shows. */
 export type FootageLoader = (source: string) => Promise<{ file: Blob; display: Blob | null } | null>;
@@ -32,8 +36,36 @@ function once(el: HTMLMediaElement, event: string, ms: number): Promise<boolean>
   });
 }
 
+/** How a frame is drawn: `exact`, every video sought to its instant and waited for (an export); `still`, asked for it
+ * and drawn as it is now (the monitor: `onFrame` says when a late one has arrived); `playing`, as the edit plays. */
+export type DrawMode = 'exact' | 'still' | 'playing';
+
+/** What playing needs to know besides the frame: how fast each clip goes (negative: backwards), and what comes next. */
+export interface PlayAhead {
+  rate(clip: string): number;
+  next: { source: string; time: number; rate: number } | null;
+}
+
+/** What comes after the instant `t` within `ahead` seconds, for its video to be ready where it begins. */
+export function playAhead(video: VideoState, t: number, ahead = 1): PlayAhead {
+  const rates = new Map(video.clips.map((c) => [c.id, c.kind === 'VIDEO' ? (c.reverse ? -c.speed : c.speed) : 0]));
+  const coming = layout(video).find((p) => p.start > t && p.start - t <= ahead && p.clip.kind === 'VIDEO');
+  return { rate: (id) => rates.get(id) ?? 0, next: coming ? { source: coming.clip.source, time: coming.clip.reverse ? coming.clip.out : coming.clip.in, rate: rates.get(coming.clip.id) ?? 0 } : null };
+}
+
+/** Seconds a playing video may be off before its speed is touched, and before it is sought. */
+const DRIFT = { trim: 0.008, seek: 0.25 };
+
+/** The speed that brings a video `drift` seconds ahead (negative: behind) back in a third of a second, within a quarter of its own. */
+export function trimmedRate(rate: number, drift: number): number {
+  if (Math.abs(drift) < DRIFT.trim) return rate;
+  return rate * (1 - Math.min(0.25, Math.max(-0.25, (drift / rate) * 3)));
+}
+
 export class VideoStage {
   private media = new Map<string, Promise<Media>>();
+  /** The same, once open. */
+  private opened = new Map<string, Media>();
   private scratch: HTMLCanvasElement | null = null;
   private disposed = false;
   /** Called when a video that was still seeking has its frame: the monitor draws again. */
@@ -47,6 +79,7 @@ export class VideoStage {
     if (!m) {
       m = this.openNow(source, kind).catch((): Media => ({ kind: 'MISSING' }));
       this.media.set(source, m);
+      void m.then((x) => this.opened.set(source, x));
     }
     return m;
   }
@@ -67,7 +100,26 @@ export class VideoStage {
       return { kind: 'MISSING' };
     }
     el.addEventListener('seeked', () => this.onFrame?.());
-    return { kind: 'VIDEO', el, url };
+    // While it plays, the frame that can be drawn is a little older than the instant the element is at: by how much is
+    // measured as each one is shown, and the element is kept that much ahead.
+    const lag = { s: 0 };
+    const v = el as HTMLVideoElement & { requestVideoFrameCallback?(fn: (now: number, meta: { mediaTime: number }) => void): number };
+    const each = (_now: number, meta: { mediaTime: number }) => {
+      if (!el.paused && !el.seeking) lag.s += (Math.min(0.15, Math.max(0, el.currentTime - meta.mediaTime)) - lag.s) * 0.2;
+      if (!this.disposed) v.requestVideoFrameCallback!(each);
+    };
+    v.requestVideoFrameCallback?.(each);
+    return { kind: 'VIDEO', el, url, lag };
+  }
+
+  /** Opens again what was missing: a file from outside may have been located since. */
+  async retryMissing(): Promise<void> {
+    for (const [source, p] of [...this.media]) {
+      if ((await p).kind !== 'MISSING' || this.media.get(source) !== p) continue;
+      this.media.delete(source);
+      this.opened.delete(source);
+    }
+    this.onFrame?.();
   }
 
   /** Whether every source of the recipe is open and none is missing. */
@@ -83,11 +135,10 @@ export class VideoStage {
     return out;
   }
 
-  /**
-   * Draws a frame. `exact`: every video is seeked to its instant and waited for (an export); otherwise the videos are
-   * asked for their instant and drawn as they are now (the monitor: `onFrame` says when a late one has arrived).
-   */
-  async draw(g: CanvasRenderingContext2D, w: number, h: number, recipe: FrameRecipe, exact: boolean): Promise<void> {
+  /** Draws a frame, as `mode` says; `ahead` goes with `playing`. */
+  async draw(g: CanvasRenderingContext2D, w: number, h: number, recipe: FrameRecipe, mode: DrawMode, ahead?: PlayAhead): Promise<void> {
+    if (mode === 'still') this.pause();
+    else if (mode === 'playing') this.pause(new Set(frameSources(recipe)), ahead?.next ?? null);
     g.save();
     g.globalAlpha = 1;
     g.fillStyle = TONE[recipe.background];
@@ -95,7 +146,11 @@ export class VideoStage {
     for (const layer of recipe.layers) {
       const m = await this.open(layer.source, layer.kind);
       if (this.disposed) break;
-      if (m.kind === 'VIDEO') await this.seek(m.el, layer.time, exact);
+      if (m.kind === 'VIDEO') {
+        const rate = mode === 'playing' ? (ahead?.rate(layer.clip) ?? 0) : 0;
+        if (rate > 0 && recipe.layers.filter((l) => l.source === layer.source).length === 1) this.follow(m.el, layer.time + m.lag.s, rate);
+        else await this.seek(m.el, layer.time, mode === 'exact');
+      }
       const pic = this.layerPicture(m, layer, w, h, recipe.background);
       g.save();
       g.globalAlpha = Math.min(1, Math.max(0, layer.opacity));
@@ -159,7 +214,32 @@ export class VideoStage {
     return c;
   }
 
+  /** Keeps a video that plays in step with `time`, the instant of it the edit is at. */
+  private follow(el: HTMLVideoElement, time: number, rate: number): void {
+    if (el.seeking) return;
+    const drift = el.currentTime - time;
+    if (Math.abs(drift) > DRIFT.seek * Math.max(1, rate)) {
+      // Paused videos arrive where they are asked; one that plays has gone on by the time it lands.
+      el.currentTime = Math.max(0, Math.min(time + (el.paused ? 0 : 0.05 * rate), Number.isFinite(el.duration) ? el.duration - 0.001 : Infinity));
+      return;
+    }
+    const next = trimmedRate(rate, drift);
+    if (Math.abs(el.playbackRate - next) > 0.005) el.playbackRate = next;
+    if (el.paused && !el.ended) void el.play().catch(() => {});
+  }
+
+  /** Pauses every video but those of `but`; `next` waits where its clip will begin. */
+  private pause(but: ReadonlySet<string> = new Set(), next: PlayAhead['next'] = null): void {
+    if (next && !this.media.has(next.source)) void this.open(next.source, 'VIDEO');
+    for (const [source, m] of this.opened) {
+      if (but.has(source) || m.kind !== 'VIDEO') continue;
+      if (!m.el.paused) m.el.pause();
+      if (next?.source === source && next.rate > 0 && !m.el.seeking && Math.abs(m.el.currentTime - next.time) > 0.01) m.el.currentTime = next.time;
+    }
+  }
+
   private async seek(el: HTMLVideoElement, time: number, exact: boolean): Promise<void> {
+    if (!el.paused) el.pause();
     const t = Math.max(0, Number.isFinite(el.duration) ? Math.min(time, Math.max(0, el.duration - 0.001)) : time);
     if (Math.abs(el.currentTime - t) < 0.002 && !el.seeking) return;
     if (!exact) {
@@ -217,7 +297,7 @@ export async function drawEdit(stage: VideoStage, video: VideoState, frames: num
   for (let n = 0; n < frames; n++) {
     if (signal.aborted) throw new DOMException('aborted', 'AbortError');
     const recipe = frameAt(video, exportTime(n, video.fps));
-    await stage.draw(g, video.width, video.height, recipe, true);
+    await stage.draw(g, video.width, video.height, recipe, 'exact');
     const png = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (!png) throw new Error('the frame could not be made a picture');
     first ??= png;

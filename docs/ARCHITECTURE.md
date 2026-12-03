@@ -156,6 +156,8 @@ src/
     physics-recording.ts    what the runs left recorded in the animation (WS5): its span, its kinds and its frames; ui/physics-recording.ts plays it and renders it from the Physics workspace
     physics-overview.ts     what takes part in a simulation, one row each (WS4): bodies with the numbers the simulator gets, cloth, liquids and sources, what stays still; the body presets' patch and which one a body's numbers are
     video-edit.ts           the Video workspace's edit (WS3): clips, transitions, titles, where they fall (`layout`), what a frame is made of (`frameAt`), the edits as actions (`video/…`), what is read from a file (`sanitizeVideo`); its catalogues are data/video.ts
+    media.ts                N7: media from outside for the Video workspace: what the state keeps of a file (`MediaItem`), the registry of their Blobs, their content ids, what the project file carries (`MEDIA_EMBED_BYTES`), and the sounds on the sound tracks (`AudioClip`)
+    video-sound.ts          N7: what sounds in the edit and when (`soundPlan`): pieces of a source with their instant, speed and gain over time
     joints.ts               the joints of the product animator (WS2): a line in the node's own space, placed on the part's box (`jointFromAnchor`), guessed (`defaultJoint`, `openingSign`); HINGE, SLIDE and SCREW are evaluated with it in animation.ts
     camera-moves.ts         expands a camera move from data/camera-moves.json into the timeline bars for a camera (A6)
     doctor.ts               checks and fixes on the model
@@ -249,6 +251,7 @@ src/
     viewer360.ts            the package of a 360° viewer (R2): the page, the ZIP, the single HTML file and the iframe; viewer360/player.js and player.css, the viewer itself (§5.4 quinquies)
     passes.ts               the pass files (N2): from the engine's planes to 16-bit PNG (`encodePngWords`) or EXR (`encodeExrPlanes`), one per pass, and the id legend (§5.4 quater)
     video.ts                encoded video (N1): WebCodecs queried at run time, the frame-by-frame video writer (§5.4 ter); webm.ts and mp4.ts, the own *muxers*; video-track.ts, their types
+    sound-encode.ts         N7: the sound of a video: WebCodecs `AudioEncoder` into the muxers' packets, and the encoder's delay (§5.4 septies); media.ts reads a file from outside with what the browser decodes, media-start.ts when its sound begins, media-types.ts its type by its name
     rsb.ts                  writer of the engine's binary scene format (§5.2); `materialOrder`, the material order that the passes number (X3c); the node-material programs (`PROG`, M3b)
     phys.ts                 writer of PHY1, the simulator's scene (S2, §5.6)
     ai-runtime.ts           the launcher's AI execution engine (X3b); ai-post.ts, the desktop pipeline (`DesktopAiService`, X3c)
@@ -1458,6 +1461,7 @@ the light is chosen; it keeps the static choice (its light sample and the MIS of
 its BSDF ray) and keeps its look bit for bit. A shadow catcher that
 accumulates the two sums per pixel and divides on resolve would not depend on the
 choice (E13).
+
 ### 5.2 quater · Material graphs: the program, the interpreter and the noise (M3a, M3b contract)
 
 **The model** (`core/material-graph.ts`, catalogue in `data/material-nodes.ts`).
@@ -3884,6 +3888,62 @@ passes as files, the studio as the batch axis and the ZIP.
   `EXRLoader`), `tests/passes-engine.test.ts` (the real `rt.wasm`'s alpha against
   the pinned *hashes*) and `tools/batch-check.mjs` in Chromium.
 
+### 5.4 septies · Media and sound in the Video workspace (N7)
+
+No decoding library: a file from outside is read with what the browser
+decodes, and the sound of an export is encoded by WebCodecs and written by
+our own *muxers* (§5.4 ter).
+
+- **Reading** (`src/io/media.ts`, through the `media` port): a still with
+  `createImageBitmap`; a video with a `<video>` (its size, its length; a
+  recording without one is sought to its end to know it), its rate from the
+  times `requestVideoFrameCallback` gives while some frames play (the median
+  step, then the usual rate nearest to it; 0 when it cannot be measured) and
+  a small picture; the sound with `decodeAudioData` at 48 kHz. The browser's
+  samples do not say when in the file they begin, so `media-start.ts` reads
+  it: the empty edit of an MP4's sound track (`elst`; less the `media_time`
+  after it, which browsers leave in when there is one) or the time of the
+  first sound block of a WebM.
+- **The registry** (`src/core/media.ts`) keeps a Blob per content id
+  (`media:` and 16 digits of the SHA-256 of the size and sixteen 64 KB pieces
+  from the first byte to the last, or of all of it when small) and, for an
+  embedded file, its base64 as another Blob, made once in pieces of 3 MB:
+  saving a project neither reads nor encodes it again. `replaceProject`
+  forgets what the new project does not use.
+- **What sounds** (`src/core/video-sound.ts`, pure): `soundPlan` turns the
+  edit into pieces (`source`, `at`, `duration`, `offset`, `rate`, `gain` as
+  straight lines between instants). `src/ui/video-sound.ts` puts them on
+  `AudioBufferSourceNode`s with `GainNode`s, in an `AudioContext` for the
+  monitor or an `OfflineAudioContext` for the export, with the same code.
+- **The clock.** While it plays with sound, the playhead is the
+  `AudioContext`'s time less its `outputLatency`; without sound, or where the
+  browser gives none, the page's clock. A video that goes forwards **plays**
+  (`VideoStage.follow`): what its element shows is a little older than its
+  `currentTime`, by an amount measured at each frame shown; the element is
+  kept that much ahead by its `playbackRate` (up to a quarter off) and sought
+  when it is a quarter of a second away. The next clip's video waits at its
+  first frame.
+- **Encoding** (`src/io/sound-encode.ts`): 48 kHz stereo, Opus at 160 kbit/s
+  for WebM, AAC LC (`mp4a.40.2`) at 192 for MP4, each asked of
+  `AudioEncoder.isConfigSupported` at start-up (`ui.videoSound`). The
+  packets' own times are not used (they follow one another). The samples the
+  encoder puts before the sound: in Opus, the pre-skip of its `OpusHead`; in
+  AAC nothing says it and each system's encoder has its own, so a rising
+  tone goes once through the encoder and the decoder and where it comes out
+  is the delay (0 in Chrome on Windows). Silence after the end flushes the
+  last samples out, and the packets that hold nothing else are dropped.
+- **WebM**: a second `TrackEntry` (`A_OPUS`, `CodecPrivate`, `CodecDelay`,
+  `SeekPreRoll` 80 ms, `Audio`) and its blocks among the frames by their
+  time; a *cluster* still begins at each key frame. **MP4**: a second `trak`
+  (`mp4a` with its `esds`, ISO/IEC 14496-1 and -14) with an `elst` that
+  leaves the delay and the last packet's filling out, and both tracks in
+  *chunks* of a second in turns. Without sound both write the bytes they
+  wrote before.
+- **Tests.** `tests/n7-video-media.test.ts`: both writers re-read by the
+  tests' readers, the encoder with fake ones that have a delay, real AAC of
+  ffmpeg in our MP4 played back to the sample. `tools/video-media-check.mjs`:
+  the application with real files, exports read by ffmpeg and by the browser.
+
 ### 5.4 sexies · Colour spaces and profiles (C3)
 
 The engine's light is linear with the primaries of Rec.709 (sRGB's) and the
@@ -4779,6 +4839,20 @@ broken plane (without a normal, with numbers that are not numbers) as none, comp
 the missing flags (on and capped) and makes the
 normal unit length. The schema stays at 2 and there is no migration. The `SECTION` clips of
 the animation are ordinary clips, with target `{ kind: 'SCENE' }`.
+
+**Media of the Video workspace** (N7). `state.video.media` lists the files
+brought in from outside and `state.video.audio` the sounds on their tracks;
+an optional block `"media": [{ "id", "file" }]` of the envelope holds the
+embedded ones as they were, in base64, once each, as the HDRIs travel in
+`images`. They are **200 MB in all** at most (`MEDIA_EMBED_BYTES`): the
+project is one JSON text, base64 takes a third more (267 MB), and a browser's
+longest text is about 512 MB. A file that does not fit is **linked**
+(`embedded: false`): it is not in the file. On opening (`placeMedia`), a file
+that is linked, missing, or not the one its id names keeps its place in the
+footage and its clips, with the `MISSING_MEDIA` warning; *Locate…* registers
+the same file again (checked by its content). The schema stays at 2: a file
+from before N7 opens with none of it, and an older version opens a project
+with media without seeing them.
 
 **Textures** (M2a). The images of the slots and of the materials' labels
 go in the same `images` block, after the environment's, once each, as the PNG or JPEG

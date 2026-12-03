@@ -114,8 +114,9 @@ import { maybeStartTour } from './ui/tour';
 import type { AiPort, AppServices, EngineConfig, LensCheck, PluginsPort, ViewportPort } from './ui/ports';
 import { aiRuntimeQuery } from './ui/ai-query';
 import { isaLabel, L, setStringsPlatform, t } from './ui/strings';
-import { createUiStore, effectiveMode, type EngineInfo, type VideoSupportUi } from './ui/ui-state';
+import { createUiStore, effectiveMode, type EngineInfo, type SoundSupportUi, type VideoSupportUi } from './ui/ui-state';
 import { browserVideoEnv, createVideoWriter, probeVideo, type VideoSupport } from './io/video';
+import { browserSoundEnv, encodeSound, probeSound } from './io/sound-encode';
 import { installDoctorFacts } from './ui/doctor-facts';
 import { applyUrlParams, readUrlParams } from './ui/url-params';
 
@@ -1035,6 +1036,14 @@ let videoProbe: Promise<VideoSupport> | null = null;
 const videoSupport = (): Promise<VideoSupport> => (videoProbe ??= probeVideo(videoEnv));
 const videoUi = (v: VideoSupport): VideoSupportUi => ({ MP4: v.MP4 ? 'H264' : null, WEBM: v.WEBM ? (v.WEBM.track === 'VP8' ? 'VP8' : 'VP9') : null });
 void videoSupport().then((v) => ui.set({ video: videoUi(v) }));
+// N7: and the sound of each container (Opus in WebM, AAC in MP4).
+const soundEnv = browserSoundEnv();
+const soundUi = async (): Promise<SoundSupportUi> => {
+  const s = await probeSound(soundEnv);
+  return { MP4: s.MP4 ? 'AAC' : null, WEBM: s.WEBM ? 'OPUS' : null };
+};
+const soundProbe = soundUi();
+void soundProbe.then((videoSound) => ui.set({ videoSound }));
 
 /**
  * N2: who each id of the part-id pass is: the engine's instance order (`projectScene(...).ids`, what `partId` counts from 1),
@@ -1057,8 +1066,18 @@ const services: AppServices = {
       const choice = videoEnv ? (await probeVideo(videoEnv, o.width, o.height, o.fps))[o.container] : null;
       if (!videoEnv || !choice) throw new Error(t('render.videoCannot', { video: videoLabel(o.container) }));
       const w = createVideoWriter(videoEnv, { container: o.container, choice, width: o.width, height: o.height, fps: o.fps });
-      return { track: w.track, add: (picture, index) => w.add(picture, index), finish: () => w.finish(), close: () => w.close() };
+      return {
+        track: w.track,
+        add: (picture, index) => w.add(picture, index),
+        async addSound(sound, signal) {
+          if (!soundEnv) throw new Error(t('video.soundCannot', { video: videoLabel(o.container) }));
+          w.setSound(await encodeSound(soundEnv, o.container, sound, signal));
+        },
+        finish: () => w.finish(),
+        close: () => w.close(),
+      };
     },
+    sound: () => soundProbe,
   },
   async renderFrame(req) {
     // Render and every queue job use the path tracer, whatever the viewport shows; without the engine there is
@@ -1343,6 +1362,12 @@ const services: AppServices = {
       if (!entry) throw new Error(`no library HDRI called ${key}`);
       return loadHdri(entry.file, await fetchHdriBytes(entry));
     },
+  },
+  // N7: media from outside for the Video workspace (it loads with the first file).
+  media: {
+    read: async (file, room) => (await import('./io/media')).readMedia(file, room),
+    decode: async (file) => (await import('./io/media')).decodeSound(file),
+    locate: async (item, file) => (await import('./io/media')).locateMedia(item, file),
   },
   plugins: pluginsPort,
   // The rigid body simulator (S2): rt-phys in a worker of its own, with the scalar rt.wasm (started on the first
