@@ -16,10 +16,13 @@ import type { ImportResult, Library } from '../core/library';
 import type { MaterialInstance } from '../core/materials';
 import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
+import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
+import type { ColourSpace } from '../core/colour-space';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
+import type { ViewerLang } from '../core/viewer-output';
 import type { NodeId } from '../core/scene';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
@@ -328,6 +331,8 @@ export interface FrameRequest {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels; its profile goes in the file. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   /** Written into the file (PNG pHYs, JPEG JFIF, TIFF XResolution and YResolution). */
   dpi: number;
   /** An image job's camera. */
@@ -342,6 +347,12 @@ export interface FrameRequest {
    * named from `imageName`.
    */
   passes?: PassesOutput;
+  /**
+   * R1, an output template: `white`, the picture over pure white (it is rendered without its background, `transparent`);
+   * `maxBytes`, the most the file may take (a JPEG's quality goes down until it fits); `box`, where the product is in the
+   * image, so that what is around it can be measured.
+   */
+  output?: { white: boolean; maxBytes: number | null; box: FrameBox01 | null };
   /** N2: the name of the image this request writes: its companions (the pass files) are named from it. */
   imageName?: string;
   /** A frame of an animation: the instant rendered (the camera track's camera). */
@@ -415,7 +426,7 @@ export interface VideoWriterPort {
 export interface FrameResult {
   /** The file as it is saved. */
   file: Blob;
-  /** An 8-bit picture of it when the browser cannot show the file (EXR, TIFF, DNG; `needsDisplayCopy`); null otherwise. */
+  /** An 8-bit sRGB picture of it when the browser cannot show the file (EXR, TIFF, DNG) or it is not sRGB (`hasDisplayCopy`); null otherwise. */
   display: Blob | null;
   width: number;
   height: number;
@@ -432,6 +443,11 @@ export interface FrameResult {
   denoised?: boolean;
   /** E5b-1, Advanced ▸ Also save without denoise: the same render before denoise, in the same format. */
   noisyFile?: Blob;
+  /**
+   * R1, for a request with `output`: the share of the pixels around the product that are not pure white (null: not a white
+   * output, or nothing around it) and the JPEG quality the file was written with (null: a PNG).
+   */
+  measured?: { offWhite: number | null; quality: number | null };
   /** How its file was converted from the render's light. */
   tone?: FrameTone;
   /** N2: the files beside the image: the pass files and the part-id legend, each with its whole name. */
@@ -462,6 +478,8 @@ export interface AiEncodeOptions {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   dpi: number;
   transparent: boolean;
   /**
@@ -496,6 +514,31 @@ export interface AiPort {
   materials(state: ProjectState, camera: CameraId | null): AiGuardMaterial[];
   /** The service takes the `RENDER` source: the desktop launcher kept the final render with its passes (X3c). */
   renderSource(): Promise<boolean>;
+}
+
+/** R2: the package of a 360° viewer (src/io/viewer360.ts); `ui` does not import `io`. */
+export interface Viewer360Port {
+  build(p: {
+    /** The product's name: any text (it is escaped in the page). */
+    title: string;
+    lang: ViewerLang;
+    /** The pictures, ring by ring, `views` each. */
+    pictures: readonly Blob[];
+    views: number;
+    width: number;
+    height: number;
+    autoRotate: boolean;
+    folder: string;
+    single: boolean;
+  }): Promise<{
+    zip: Blob;
+    /** The single HTML file; null when it was not asked for or is too big (`singleBytes`). */
+    html: Blob | null;
+    singleBytes: number;
+    /** The iframe for the shop's page. */
+    embed: string;
+    folder: string;
+  }>;
 }
 
 /** N2: our own ZIP (src/io/zip.ts), for the files of a batch; `ui` does not import `io`. */
@@ -785,6 +828,8 @@ export interface AppServices {
   files: FilesPort;
   /** N2: packs the files of a batch into a ZIP (the render window's ZIP switch); absent, the switch is not offered. */
   archive?: ArchivePort;
+  /** R2: packs a 360° viewer; absent, a viewer job fails saying so. */
+  viewer360?: Viewer360Port;
   /** The viewport as it is now, PNG. */
   captureViewport(): Promise<Blob | null>;
   /** The engine's scene file (RSB, what `rt` renders on the command line) for the output image. */

@@ -17,7 +17,7 @@ import { cameraName, dyn } from '../names';
 import type { Ctx, Scope } from '../reactive';
 import { jobFileNames, jobFrames } from '../render-queue';
 import type { QueueRun } from '../ui-state';
-import { formatClock, formatNumber, framesText, getLang, t } from '../strings';
+import { formatClock, formatNumber, framesText, getLang, lbl, t } from '../strings';
 
 function finishByText(s: RenderSettings): string {
   const n = t('rw.summarySamples', { n: formatNumber(s.maxSamples, getLang(), 0) });
@@ -72,6 +72,8 @@ function variantBadge(r: ResultMeta): HTMLElement | null {
 export function statusTextOf(j: RenderJob, running: RenderProgress | null): string {
   if (j.status === 'RUNNING' && running?.jobId === j.id && running.ai) return aiStatusText(running.ai);
   if (j.status === 'RUNNING' && j.settings.mode === 'ANIMATION' && j.frames > 0) return t('queue.frameOf', { i: j.frame || 1, n: j.frames });
+  // R2: a 360° viewer's view.
+  if (j.status === 'RUNNING' && j.settings.mode === 'VIEWER' && j.frames > 0) return t('queue.viewOf', { i: j.frame || 1, n: j.frames });
   return t(dyn(`queue.status.${j.status}`));
 }
 
@@ -103,7 +105,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
     // N2: the saved studio of a batch job, the passes beside its image and the ZIP it goes into.
     const look = jobStudio(j);
     const passKeys = anim ? [] : j.settings.passes.keys;
-    const tags = [...(passKeys.length > 0 ? [passKeys.length === 1 ? t('queue.tagPass1') : t('queue.tagPasses', { n: passKeys.length })] : []), ...(j.zip ? [t('queue.tagZip')] : [])];
+    const tags = [...(passKeys.length > 0 ? [passKeys.length === 1 ? t('queue.tagPass1') : t('queue.tagPasses', { n: passKeys.length })] : []), ...(j.zip ? [t('queue.tagZip')] : []), ...(j.output ? [lbl(j.output.label)] : [])];
     // A result that went through the AI shows both pictures: the engine's and the AI's (its first image), side by side,
     // and how many AI images it has when there are several (X4b).
     const aiThumb = result ? aiImagesOf(result)[0]?.info.thumb : undefined;
@@ -147,7 +149,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
         tags.length > 0 ? h('span', { class: 'aux queue-tags', 'data-tags': '' }, ` ${tags.join(' · ')}`) : null,
       ),
       h('span', { class: 'aux', title: look ? look.name : undefined }, anim ? t('queue.timeline') : `${cam ? cameraName(s, cam) : '—'}${look ? ` · ${look.name}` : ''}`),
-      h('span', { class: 'tabular' }, anim ? `${j.settings.width} × ${j.settings.height} · ${framesText(frameCount)}` : `${j.settings.width} × ${j.settings.height}`),
+      h('span', { class: 'tabular' }, anim ? `${j.settings.width} × ${j.settings.height} · ${framesText(frameCount)}` : j.settings.mode === 'VIEWER' ? `${j.settings.width} × ${j.settings.height} · ${t('rw.viewerCount', { n: frameCount })}` : `${j.settings.width} × ${j.settings.height}`),
       h('span', { class: 'tabular' }, finishByText(j.settings)),
       h('span', { class: 'aux' }, !j.settings.ai.enabled ? t('queue.aiNo') : j.settings.ai.variants > 1 && !anim ? t('queue.aiVariants', { n: j.settings.ai.variants }) : t('queue.aiYes')),
       h(

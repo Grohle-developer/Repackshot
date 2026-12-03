@@ -549,8 +549,13 @@ textarea {
 }
 /* The window that asks about a newer version at startup: a dimmed ground over the whole application
    and the question centred, like the tour's card (tour.css). */
-.up-mount:empty {
+.up-mount:empty,
+.vd-mount:empty {
   display: none;
+}
+/* R2: after a 360° viewer's export, the same window a little wider, for its code. */
+.update-window.vd-window {
+  width: min(560px, calc((100vw - 40px) / var(--ui-zoom)));
 }
 .update-shield {
   position: fixed;

@@ -380,6 +380,18 @@ export interface UpdatesUi {
 /** The queue: not started, running every job, running Render's jobs, or paused (Resume goes on). */
 export type QueueRun = 'IDLE' | 'ALL' | 'ONLY' | 'PAUSED';
 
+/** R2: what the window that follows a 360° viewer's export says: its files, where they went and the iframe. */
+export interface ViewerDone {
+  zip: string;
+  html: string | null;
+  /** The folder they were saved to; null: Downloads. */
+  saved: string | null;
+  /** The folder inside the ZIP, the one to upload. */
+  folder: string;
+  embed: string;
+  views: number;
+}
+
 export interface UiState {
   sceneTab: SceneTab;
   tool: Tool;
@@ -500,6 +512,8 @@ export interface UiState {
   resultView: ResultViewState | null;
   /** U14: the live view of a queue job (the results viewer in progress); null: closed. Never open with `resultView`. */
   liveView: LiveViewState | null;
+  /** R2: the 360° viewer just exported, with the iframe to paste in a page; null: nothing to show. */
+  viewerDone: ViewerDone | null;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -697,6 +711,7 @@ export function defaultUiState(): UiState {
     lensEditor: null,
     resultView: null,
     liveView: null,
+    viewerDone: null,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',

@@ -2221,19 +2221,41 @@ closed with `Esc` or the ×, keeping the settings. The settings belong
 to the project (`state.render`) and are remembered. The whole window is
 achromatic, like the rest of the chrome.
 
-**Title bar**: *Render* and an **Image · Animation** segment that
+**Title bar**: *Render* and an **Image · Animation · 360° viewer** (R2) segment that
 decides what is going to be rendered. Below, three collapsible sections.
 
 **1 · Output**
 
+- **Output for** (R1): chips, any number pressed. *This window's size and
+  format* (none), **General** (square on white, transparent cut-out, social
+  4:5 and square, story 9:16, banner 3:1), **Shops** (Amazon, eBay, Google
+  Merchant Center, Etsy, Shopify, Walmart Canada, bol, Mercado Libre; names,
+  no logos) and, when there are any, **Mine**. Each chosen template is one job
+  and has its line: what it makes (*2000 × 2000 · JPEG 92 · pure white ·
+  product 90 % of the frame*), what it would not meet as things stand
+  (*product too small: 50 % of the frame, 85 % asked*; what is only advised
+  ends in *(recommended)*) or that it meets what the page asks, and the
+  **source**: the official page, as a link, and the day it was read. *Frame
+  the product* (on: each job frames its own camera; the project's does not
+  move) and, with a white or a transparent output of a scene that has one,
+  *Keep the contact shadow* (off). While a template is chosen the format, the
+  transparency and the *Size* section are hidden: the template decides them,
+  and they come back as they were. **Save as my template…** (with one or none
+  chosen) asks for a name and opens the editor of the new one: name, pixels,
+  background, *Product fills* (slider), format and quality, size limit in MB,
+  *Delete*; each change is an undo step. The batch note counts the outputs
+  (*Batch of 3 images: cameras 1 × studios 1 × variants 1 × outputs 3*), the
+  foot says *3 outputs*, and the results viewer says under the image's data
+  whether it meets its template. In *Animation* the chips are disabled.
+  ![the output templates](ui/output-templates.png)
 - **Name**: template with insertable chips (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`, and `{variant}` since V1) and the preview of the resulting
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}` since V1 and `{output}` since R1) and the preview of the resulting
   name in auxiliary text (*Bottle_Camera 1_0001.png*). `{studio}` is the saved
   studio of the job in a batch (N2) and, in any other, the product type;
   `{variant}` is the job's variant and, for the product as it is, the variant
   the scene shows (*Current* when it shows none);
   the keys of the chips are the same in every language (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`), only what each chip says changes.
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`, `{output}`), only what each chip says changes.
 - **Folder when done**: where it is saved. In the browser, *Downloads*
   by default or **Choose folder…** (with the browser's file system
   access where it exists; the permission is remembered and the
@@ -2247,14 +2269,13 @@ decides what is going to be rendered. Below, three collapsible sections.
   that needs an explanation carries **a help line** under the
   selector, the same as the tooltip of the button: *EXR: linear
   32-bit float, for compositing*; *TIFF: uncompressed, 8/16-bit
-  sRGB or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
+  for editing and print, or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
   like a camera raw*. The bit depth appears to the right of the
   selector only where it is chosen: PNG offers *8-bit* and *16-bit*; TIFF,
   *8-bit*, *16-bit* and *32-bit float* (linear, with the exposure of the
   render and no curve, like the EXR); RAW (DNG) offers nothing to choose and
   says *32-bit float*. TIFF carries the DPI of the window as its
-  resolution; the 8 and 16-bit TIFF and the DNG are read as sRGB and as
-  linear sRGB primaries, with no ICC profile. The file name ends in
+  resolution, and the profile of its colour space. The file name ends in
   `.tif` or `.dng`. When it finishes, the results viewer and the thumbnails
   use an **8-bit PNG copy** of the same render (Chromium and Firefox do not
   show TIFF or DNG, as they do not show EXR), and *Save again* writes
@@ -2262,6 +2283,16 @@ decides what is going to be rendered. Below, three collapsible sections.
   float → Downloads*. Capture: `docs/ui/render-format-tiff.png`
   (`tools/render-format-check.mjs`). An old or foreign configuration with a format
   that this version does not write opens as PNG.
+- **Colour space** (C3): a dropdown under the format with what the format
+  carries: *sRGB* (the default), *Display P3*, *Adobe RGB (1998) compatible*
+  and, for 16-bit PNG and TIFF, *Linear sRGB*. A note says what each is for: the
+  wide ones, *The colours on the screen, written in this space with its
+  profile… It adds no colour outside sRGB*; EXR and 32-bit TIFF, *Linear light in
+  the primaries of this space, with nothing clipped*. RAW (DNG) and a video show
+  *sRGB*, disabled, and why. Changing to a format without the space chosen goes
+  back to sRGB. The summary names it when it is not sRGB: *PNG 8-bit · Display
+  P3 → Downloads*. Capture: `docs/ui/render-colour-space.png`
+  (`tools/colour-check.mjs`).
 - **Passes** (N2): four chips that switch on and off, *Alpha*, *Depth*,
   *Normals* and *Part ID* (each with its sentence in the tooltip), and, with any
   on, the segment for the files' format: *EXR 32-bit float* (the
@@ -2402,6 +2433,30 @@ frames at 24 fps* (or, if the chosen container is not encoded here,
 1920 × 1080* when the size is odd. The *Output* format is still
 that of the frames; the summary at the foot says that of the video (*WebM VP9 →
 Downloads*). Capture: `docs/ui/render-window-video.png`.
+
+**2 ter · 360° viewer** (R2; above *Size*, when the segment is on *360°
+viewer*; *Output* then has no *Format*, *Transparent background*, *Passes* or
+*ZIP* rows, and the *AI* and *Plugins* sections are not there):
+
+- **Views per turn**: a number and *24 · 36 · 72*, with *One every 10°*.
+- **Heights**: *1 · 2 · 3 · 4 · 5* and, from 2, the degrees between them; the
+  note lists them (*The camera's own height and above it: 22°, 47°*).
+- **What turns**: *The product · The camera*, with a line on what each does
+  to the lights and the background.
+- **Pictures**: *JPEG* with its quality, or *PNG* with *Transparent
+  background*.
+- **Turns by itself**, **Language of the viewer** (*English · Español*) and
+  **Also one HTML file**, each with its note; **Package** names the ZIP
+  (*Bottle_Camera 1_0001_360.zip*).
+
+*Finish by* applies to each view; the estimate and the summary count them
+(*36 views · 1920 × 1080 · 256 samples per view · JPEG 92 · ZIP →
+Downloads*). The queue says *View 3 of 36*. When it ends, and *Show when
+done* is on, a window (*360° viewer saved*, `ui/panels/viewer-done.ts`) names
+the files and where they are, and shows the **iframe** to paste in the shop's
+page, with *Copy* (focused) and *Close*; `Esc` or a click outside close it.
+Captures: `docs/ui/viewer360-window.png`, `docs/ui/viewer360-done.png`,
+`docs/ui/viewer360-page.png`.
 
 **3 · AI post-processing** (X4; `AI-POST.md` §4): collapsed and off by
 default, in the body of the window (`ui/panels/ai-post.ts`).

@@ -4,7 +4,10 @@
 // is over its limits (oldest first).
 
 import type { GuardReport } from './ai';
+import type { OutputIssue } from './outputs';
+import type { Label } from '../data/types';
 import type { ResultProvenance } from './plugins';
+import type { ColourSpace } from './colour-space';
 import type { BitDepth, OutputFormat } from './render';
 
 /**
@@ -41,6 +44,8 @@ export interface ResultMeta {
   camera: string;
   format: OutputFormat;
   bitDepth: BitDepth;
+  /** C3: the colour space of the file, when it is not sRGB (every result of before is). */
+  colourSpace?: ColourSpace;
   /** Where it was saved: the downloads, or a folder by its name. */
   savedTo: { kind: 'DOWNLOADS' } | { kind: 'FOLDER'; id: string; name: string };
   /** Animation: the frame this image is, and the frames of the job. */
@@ -76,6 +81,11 @@ export interface ResultMeta {
    * kept of the work it had done.
    */
   partial?: boolean;
+  /**
+   * R1: the output template it was rendered for, and what the finished image does not meet of it (empty: it meets
+   * everything that is checked). Absent: no template.
+   */
+  output?: { key: string; label: Label; issues: OutputIssue[] };
 }
 
 /** Every AI variant of a result, the first one first (a result of before X4b has one at most). */

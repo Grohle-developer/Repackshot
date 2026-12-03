@@ -3,17 +3,17 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_NAME_TEMPLATE, expandTemplate, isoDate, NAME_TOKENS, outputFileName, safeFileName, type NameValues } from '../src/core/name-template';
 
-const values: NameValues = { project: 'Bottle', camera: 'Camera 1', studio: 'Jewellery', variant: 'Red', date: new Date(2026, 9, 3, 14, 5), n: 7 };
+const values: NameValues = { project: 'Bottle', camera: 'Camera 1', studio: 'Jewellery', variant: 'Red', output: 'eBay', date: new Date(2026, 9, 3, 14, 5), n: 7 };
 
 describe('name template', () => {
   it('has stable token keys and a default that numbers the renders', () => {
-    // V1: `variant` was added (keys are added, never renamed).
-    expect(NAME_TOKENS).toEqual(['project', 'camera', 'studio', 'date', 'n', 'variant']);
+    // V1: `variant` was added and R1 `output` (keys are added, never renamed).
+    expect(NAME_TOKENS).toEqual(['project', 'camera', 'studio', 'date', 'n', 'variant', 'output']);
     expect(outputFileName(DEFAULT_NAME_TEMPLATE, { ...values, n: 1 }, 'png')).toBe('Bottle_Camera 1_0001.png');
   });
 
   it('expands every token', () => {
-    expect(expandTemplate('{project}|{camera}|{studio}|{date}|{n}|{variant}', values)).toBe('Bottle|Camera 1|Jewellery|2026-10-03|0007|Red');
+    expect(expandTemplate('{project}|{camera}|{studio}|{date}|{n}|{variant}|{output}', values)).toBe('Bottle|Camera 1|Jewellery|2026-10-03|0007|Red|eBay');
     expect(isoDate(new Date(2027, 0, 9))).toBe('2027-01-09');
     expect(expandTemplate('{n}', { ...values, n: 12345 })).toBe('12345');
     // Unknown words in braces stay as typed.

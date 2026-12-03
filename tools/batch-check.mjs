@@ -334,7 +334,7 @@ try {
   const batchNote = await page.locator('.rw [data-batch-note]').textContent();
   const passesNote = await page.locator('.rw [data-passes-note]').textContent();
   const summary = await page.locator('.rw-summary').textContent();
-  const chipsOn = await page.locator('.rw .chip[aria-pressed="true"]').allTextContents();
+  const chipsOn = await page.locator('.rw .chip[data-pass][aria-pressed="true"]').allTextContents();
   await page.locator('.rw [data-passes-note]').scrollIntoViewIfNeeded();
   await page.mouse.move(10, 990);
   await page.screenshot({ path: join(SHOTS, 'batch-window.png') });
@@ -516,7 +516,7 @@ try {
   await page.locator('.queue-head .btn', { hasText: 'Clear finished' }).click().catch(() => undefined);
   await page.keyboard.press('Control+Enter');
   await page.waitForSelector('.rw');
-  await page.locator('.rw .chip[aria-pressed="true"]').evaluateAll((els) => els.forEach((e) => e.click()));
+  await page.locator('.rw .chip[data-pass][aria-pressed="true"]').evaluateAll((els) => els.forEach((e) => e.click()));
   await setNumber(page, '.rw .num[aria-label="Samples"]', 64);
   await page.locator('.rw-name').fill('cancel_{n}');
   await page.locator('.rw-name').press('Enter');
