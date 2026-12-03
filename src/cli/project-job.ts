@@ -7,6 +7,7 @@
 // decoder outside the browser yet, so a JPEG texture renders without its image and the result says so.
 
 import { activeCamera, type CameraId, type CameraState } from '../core/camera';
+import { finishOf } from '../core/image-finish';
 import { allParts } from '../core/scene';
 import type { ProjectState } from '../core/store';
 import { ImageFileError, type PixelDecoder } from '../io/hdri';
@@ -43,7 +44,17 @@ export async function openProject(bytes: Uint8Array, name: string): Promise<Open
     return img && !img.rgba8;
   });
   if (undecoded.length > 0) warnings.push(`${undecoded.length} texture image(s) render without their picture (${undecoded.map(([, ref]) => ref.name).join(', ')}): only PNG is decoded on the command line yet`);
+  const adjustments = adjustmentsWarning(r.state);
+  if (adjustments) warnings.push(adjustments);
   return { state: r.state, warnings };
+}
+
+/**
+ * E5b-2a: glow, sharpen, saturation, contrast and vignette are made by the application on the render's linear image
+ * (core/image-finish.ts); `rt` converts its own image and does not make them. A project that has any on is told so.
+ */
+export function adjustmentsWarning(state: ProjectState): string | null {
+  return finishOf(state.image) ? 'the image adjustments (glow, sharpen, saturation, contrast, vignette) are not applied on the command line yet: the image is written without them' : null;
 }
 
 function warningText(w: ProjectWarning): string {

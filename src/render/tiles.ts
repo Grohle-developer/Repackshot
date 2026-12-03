@@ -363,6 +363,36 @@ export class Accumulator {
     }
   }
 
+  /**
+   * The whole image as straight linear RGBA: the mean of every pixel of what is shown (a pixel without samples is
+   * nothing). What the image adjustments read (core/image-finish.ts, render/finish-view.ts).
+   */
+  straightImage(out: Float32Array = new Float32Array(this.width * this.height * 4)): Float32Array {
+    const shown = this.shownSums;
+    const perBlock = !shown && this.blockSamples.length > 0;
+    const src = shown ?? this.sum;
+    const px = [0, 0, 0, 0];
+    for (const t of this.tiles) {
+      const tileN = shown ? this.shownCount : this.samples[t.index];
+      for (let y = 0; y < t.h; y++) {
+        let p = (t.y + y) * this.width + t.x;
+        for (let x = 0; x < t.w; x++, p++) {
+          const n = perBlock ? this.blockSamples[Math.floor((t.y + y) / BLOCK) * this.blockCols + Math.floor((t.x + x) / BLOCK)] : tileN;
+          if (n === 0) {
+            out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = out[p * 4 + 3] = 0;
+            continue;
+          }
+          this.meanAt(p, n, px, src);
+          out[p * 4] = px[0];
+          out[p * 4 + 1] = px[1];
+          out[p * 4 + 2] = px[2];
+          out[p * 4 + 3] = px[3];
+        }
+      }
+    }
+    return out;
+  }
+
   /** The whole image as 8-bit RGBA with a display curve (tiles without samples are transparent). */
   imageBytes(curve: DisplayCurve, out: Uint8ClampedArray = new Uint8ClampedArray(this.width * this.height * 4)): Uint8ClampedArray {
     const tile = new Uint8ClampedArray(TILE * TILE * 4);

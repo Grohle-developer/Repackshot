@@ -28,6 +28,7 @@ import type { ProjectState } from '../core/store';
 import type { GizmoDelta, GizmoHandle, Space } from '../core/transform';
 import type { HardwareInfo, ModelsService } from '../core/models';
 import type { ImageRef } from '../core/images';
+import type { FinishSettings } from '../core/image-finish';
 import type { AiRuntimePort } from '../core/ai-runtimes';
 import type { HostEvent, HostInfo } from '../core/host-protocol';
 import type { HistoryLimits } from '../core/results';
@@ -373,6 +374,8 @@ export interface FrameRequest {
 export interface FrameTone {
   exposureEv: number;
   tonemap: number;
+  /** E5b-2a: the image adjustments the file was written with (core/image-finish.ts); absent: none. */
+  finish?: FinishSettings;
 }
 
 /** What a frame request gives back. */

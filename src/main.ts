@@ -90,8 +90,10 @@ import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
 import { bakeLaneCount, GraphWorkers } from './render/graph-client';
 import { ThumbnailRenderer } from './render/thumbs';
-import { exactWords16 as exactWords16Of, linearRgba, poolSize, straightBytes, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightWords16 } from './render/tiles';
+import { exactWords16 as exactWords16Of, linearRgba, poolSize, straightBytes, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
+import { exposureGain } from './render/tonemap';
 import { fadeDisplay, fadeLinear } from './core/fade';
+import { finishLinear, finishOf } from './core/image-finish';
 import { mountApp } from './ui/app';
 import { watchReset as watchPhysicsReset } from './ui/physics';
 import { cameraLabel, lightName } from './ui/names';
@@ -802,10 +804,13 @@ const blobOf = (bytes: Uint8Array, type: string): Blob => new Blob([bytes as Uin
 
 /** A linear image as a file in the job's format. */
 async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]): Promise<Blob> {
-  const { width, height, rgba } = img;
+  const { width, height } = img;
+  let { rgba } = img;
   if (o.tone) {
     // The render's own light (the RENDER source): written exactly as the engine's file was (render/tiles.ts).
     const { exposureEv, tonemap } = o.tone;
+    // E5b-2a: and with the render's image adjustments, which the light the launcher kept does not carry.
+    if (o.tone.finish) rgba = finishLinear(rgba, width, height, exposureGain(exposureEv), o.tone.finish);
     if (o.format === 'EXR') return new Blob([encodeExr({ width, height, data: straightExr(rgba, exposureEv) }, { alpha: o.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
     if (o.format === 'DNG') return blobOf(encodeDng({ width, height, data: straightLinear(rgba, exposureEv) }), DNG_TYPE);
     if (o.format === 'TIFF') {
@@ -1010,6 +1015,9 @@ const services: AppServices = {
     // M2b: the texture images the engine reads, decoded before the scene is written.
     await decodeTexturePixels(project);
     const linear = needsLinearSums(req.format, req.bitDepth);
+    // E5b-2a: the image adjustments (glow, sharpen, saturation, contrast, vignette) are made here, on the render's
+    // linear image, for every format; with none on, nothing below changes.
+    const fin = finishOf(project.image);
     // The AI step of a Render on the desktop: the launcher keeps the image with the guard's passes (X3c).
     const kept = req.aiPasses === true && tracer instanceof NativeEngine;
     // N2: the pass files asked for. With the AI step beside them the launcher renders both sets (and keeps them for the
@@ -1024,7 +1032,7 @@ const services: AppServices = {
       maxSeconds: req.maxSeconds,
       transparent: req.transparent,
       signal: req.signal,
-      keepLinear: linear,
+      keepLinear: linear || fin !== null,
       ...(req.state ? { state: req.state } : {}),
       ...(req.camera ? { camera: req.camera } : {}),
       ...(req.time !== undefined ? { time: req.time } : {}),
@@ -1044,13 +1052,16 @@ const services: AppServices = {
     // display picture in its own values, linear light in linear light (core/fade.ts).
     const fade = req.fade ?? null;
     const encode = async (raw: Uint8ClampedArray, sum: Float32Array | undefined): Promise<{ file: Blob; display: Blob | null }> => {
-      const data = fadeDisplay(raw, fade, 255);
+      // E5b-2a: with adjustments, every format is written from the adjusted image: the sums as a straight linear image
+      // (as the AI's images of the render's own light are, render/tiles.ts `straight…`), the adjustments, the format.
+      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
+      const data = fadeDisplay(fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw, fade, 255);
       const img = { ...px, data };
       const { width, height } = px;
-      const straightLinearRgba = (s: Float32Array, n: number, ev: number) => fadeLinear(straightLinearRgbaOf(s, n, ev), fade);
-      const exactWords16 = (s: Float32Array, n: number, ev: number, tm: number) => fadeDisplay(exactWords16Of(s, n, ev, tm), fade, 65535);
+      const straightLinearRgba = (s: Float32Array, n: number, ev: number) => fadeLinear(fine ? straightLinear(fine, ev) : straightLinearRgbaOf(s, n, ev), fade);
+      const exactWords16 = (s: Float32Array, n: number, ev: number, tm: number) => fadeDisplay(fine ? straightWords16(fine, ev, tm) : exactWords16Of(s, n, ev, tm), fade, 65535);
       if (req.format === 'EXR') {
-        const linear = fadeLinear(linearRgba(sum!, px.samples, px.exposureEv), fade);
+        const linear = fadeLinear(fine ? straightExr(fine, px.exposureEv) : linearRgba(sum!, px.samples, px.exposureEv), fade);
         const file = new Blob([encodeExr({ width, height, data: linear }, { alpha: req.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
         // Browsers do not show EXR: the viewer and the thumbnails use the 8-bit image of the same render.
         return { file, display: await encodePixels(img, 'PNG', 0.92, { dpi: req.dpi }) };
@@ -1093,7 +1104,7 @@ const services: AppServices = {
       height: px.height,
       samples: px.samples,
       seconds: px.seconds,
-      tone: { exposureEv: px.exposureEv, tonemap: px.tonemap },
+      tone: { exposureEv: px.exposureEv, tonemap: px.tonemap, ...(fin ? { finish: fin } : {}) },
       ...(kept && px.renderId !== undefined ? { renderId: String(px.renderId) } : {}),
       ...(px.partial ? { partial: true } : {}),
       ...(px.denoised ? { denoised: true } : {}),

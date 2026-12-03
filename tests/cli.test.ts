@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createMcpServer, MCP_PROTOCOL, objectSchema, type Tool } from '../src/cli/mcp';
-import { cameraOutput, nodeDecoder, openProject, parseSize, projectInfo, resolveCameras, rtArguments, sceneBytes } from '../src/cli/project-job';
+import { adjustmentsWarning, cameraOutput, nodeDecoder, openProject, parseSize, projectInfo, resolveCameras, rtArguments, sceneBytes } from '../src/cli/project-job';
 import { encodePng } from '../src/io/image';
 import { decodePngRgb, decodePngRgba } from '../src/io/png-rgb';
 import { projectScene, writeRsb } from '../src/io/rsb';
@@ -15,7 +15,9 @@ const box = () => openProject(readFileSync('tests/fixtures/project-v2.json'), 'p
 describe('a project on the command line', () => {
   it('opens with no browser and says what it holds', async () => {
     const { state, warnings } = await box();
-    expect(warnings).toEqual([]);
+    // E5b-2a: the fixture has image adjustments on, and `rt` does not make them: the one thing it is told.
+    expect(warnings).toEqual([adjustmentsWarning(state)]);
+    expect(warnings[0]).toMatch(/image adjustments/);
     expect(projectInfo(state)).toMatchObject({
       name: 'Box project',
       cameras: [
@@ -62,6 +64,18 @@ describe('a project on the command line', () => {
     expect(cameraOutput('out/bottle.png', 'Camera 1')).toBe('out/bottle-Camera-1.png');
     expect(cameraOutput('out/bottle.tif', 'Detalle / 2')).toBe('out/bottle-Detalle-2.tif');
     expect(cameraOutput('out/bottle', 'Top')).toBe('out/bottle-Top.png');
+  });
+});
+
+describe('the image adjustments on the command line (E5b-2a)', () => {
+  it('are not applied by rt, and a project that has any on is told so', async () => {
+    const { state } = await box();
+    const none = { ...state, image: { ...state.image, bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 } };
+    expect(adjustmentsWarning(none)).toBeNull();
+    const withVignette = { ...none, image: { ...none.image, vignette: 0.4 } };
+    expect(adjustmentsWarning(withVignette)).toMatch(/image adjustments .* are not applied on the command line yet/);
+    // The exposure and the curve are the engine's own: no warning for them.
+    expect(adjustmentsWarning({ ...none, image: { ...none.image, exposureEv: 1.5, viewTransform: 'AGX' } })).toBeNull();
   });
 });
 

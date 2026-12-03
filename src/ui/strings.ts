@@ -984,9 +984,9 @@ const TABLE = {
   'image.saturation': ['Saturation', 'Saturación'],
   'image.contrast': ['Contrast', 'Contraste'],
   'image.vignette': ['Vignette', 'Viñeta'],
-  'image.postSoon': [
-    'Glow, sharpen, saturation, contrast and vignette are stored; the final engine applies them (coming soon).',
-    'Halo, nitidez, saturación, contraste y viñeta se guardan; los aplica el motor final (próximamente).',
+  'image.postNote': [
+    'Glow, sharpen, saturation, contrast and vignette are drawn in Full mode and written into every render. Fast mode does not show them.',
+    'Halo, nitidez, saturación, contraste y viñeta se ven en el modo Completo y van en cada render. El modo Rápido no los muestra.',
   ],
 
   // Material
