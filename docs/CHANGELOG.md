@@ -9,6 +9,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
 
+- **Output for: a whole output in one click.** The render window starts with templates: square on white, transparent cut-out, social, story and banner, and those of Amazon, eBay, Google Merchant Center, Etsy, Shopify, Walmart Canada, bol and Mercado Libre, with the numbers of their own public pages, the link and the day they were read. Each sets the size, the background, the format and the size limit, and frames the product by itself; your camera does not move. Choose several and they are rendered at once, with every camera, studio and variant you ask for (R1).
+- **It tells you what an image does not meet**: product too small, background not pure white, under the size, file too big; before rendering what can be known, and in the result what was measured (R1).
+- **Your own templates**, saved with the project, made from any other or from the window. `{output}` in the name tells the files apart (R1).
+
 ### Image
 
 - **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).

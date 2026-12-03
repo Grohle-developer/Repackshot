@@ -2204,6 +2204,32 @@ command line takes `--variant <name|id|all>`. A job whose
 variant was deleted fails with the reason; it never renders another look
 in its name.
 
+**Output templates** (R1, `core/outputs.ts`, `data/output-templates.ts`). A
+render's **outputs** (`render.outputs`: the keys chosen, *Frame the product*,
+*Keep the contact shadow*) are none (the window's own size and format) or any
+number of templates: a size in pixels, a background (pure white, transparent
+or the scene's), the share of the frame the product fills, PNG or JPEG with
+its quality, a size limit and, where the page says it, a resolution. Images
+only. A batch is then cameras × studios × variants × outputs, the output
+last. Each job keeps its template whole (`output`) and renders a **copy** of
+the project whose camera is framed on the product (`core/output-frame.ts`):
+same orientation and lens, the outline's box centred and the larger of its
+width and its height, each over the image's, equal to the share asked. The
+project and its camera do not change. A white output is the render without
+its background over pure white; in a white or a transparent one the set's
+pieces, the flats and the backdrops are hidden to the camera and the contact
+shadow is left out unless it is kept. A JPEG is written at the best quality,
+50 at the least, that fits in the limit.
+
+`checkOutput` says what an image does not meet: what the shop's page requires,
+what the template itself set and what the page recommends, and nothing the
+page does not say. The result keeps it (`output.issues`). A person's **own
+templates** (32 at most) are saved with the project (`render.templates`,
+`render/addTemplate`, `render/setTemplate`, `render/removeTemplate`), with the
+catalogue entry whose rules they are checked against. A project of before has
+none of it and renders as it did. The name token `{output}` is the template's
+name and, without one, the size (`1920x1080`).
+
 **The studio travels with the project** (N2b). When creating a job with a saved studio,
 the project stores a **copy** of that studio (what *Restore* sets: lights, environment,
 image, camera, per-part materials and visibility), one per studio and content
