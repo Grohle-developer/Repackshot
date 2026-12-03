@@ -2183,7 +2183,7 @@ closed with `Esc` or the ×, keeping the settings. The settings belong
 to the project (`state.render`) and are remembered. The whole window is
 achromatic, like the rest of the chrome.
 
-**Title bar**: *Render* and an **Image · Animation** segment that
+**Title bar**: *Render* and an **Image · Animation · 360° viewer** (R2) segment that
 decides what is going to be rendered. Below, three collapsible sections.
 
 **1 · Output**
@@ -2364,6 +2364,30 @@ frames at 24 fps* (or, if the chosen container is not encoded here,
 1920 × 1080* when the size is odd. The *Output* format is still
 that of the frames; the summary at the foot says that of the video (*WebM VP9 →
 Downloads*). Capture: `docs/ui/render-window-video.png`.
+
+**2 ter · 360° viewer** (R2; above *Size*, when the segment is on *360°
+viewer*; *Output* then has no *Format*, *Transparent background*, *Passes* or
+*ZIP* rows, and the *AI* and *Plugins* sections are not there):
+
+- **Views per turn**: a number and *24 · 36 · 72*, with *One every 10°*.
+- **Heights**: *1 · 2 · 3 · 4 · 5* and, from 2, the degrees between them; the
+  note lists them (*The camera's own height and above it: 22°, 47°*).
+- **What turns**: *The product · The camera*, with a line on what each does
+  to the lights and the background.
+- **Pictures**: *JPEG* with its quality, or *PNG* with *Transparent
+  background*.
+- **Turns by itself**, **Language of the viewer** (*English · Español*) and
+  **Also one HTML file**, each with its note; **Package** names the ZIP
+  (*Bottle_Camera 1_0001_360.zip*).
+
+*Finish by* applies to each view; the estimate and the summary count them
+(*36 views · 1920 × 1080 · 256 samples per view · JPEG 92 · ZIP →
+Downloads*). The queue says *View 3 of 36*. When it ends, and *Show when
+done* is on, a window (*360° viewer saved*, `ui/panels/viewer-done.ts`) names
+the files and where they are, and shows the **iframe** to paste in the shop's
+page, with *Copy* (focused) and *Close*; `Esc` or a click outside close it.
+Captures: `docs/ui/viewer360-window.png`, `docs/ui/viewer360-done.png`,
+`docs/ui/viewer360-page.png`.
 
 **3 · AI post-processing** (X4; `AI-POST.md` §4): collapsed and off by
 default, in the body of the window (`ui/panels/ai-post.ts`).

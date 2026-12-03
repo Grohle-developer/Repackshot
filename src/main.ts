@@ -68,6 +68,7 @@ import { fetchLatestRelease } from './io/updates';
 import { focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
 import { decodeTexturePixels } from './io/texture-pixels';
 import { encodePassFiles } from './io/passes';
+import { buildViewer } from './io/viewer360';
 import { zipStore } from './io/zip';
 import { loadCameraPictures } from './io/aperture';
 import { onAperturePicture } from './core/aperture';
@@ -1153,6 +1154,8 @@ const services: AppServices = {
   },
   // N2: the ZIP of a batch, written by our own store-method writer.
   archive: { zip: (entries) => zipStore(entries) },
+  // R2: the package of a 360° viewer.
+  viewer360: { build: (p) => buildViewer(p) },
   results: {
     persistent: async () => (await resultsReady).persistent,
     list: async () => (await resultsReady).list(),

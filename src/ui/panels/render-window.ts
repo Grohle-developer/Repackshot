@@ -1,10 +1,11 @@
 // Render window (UI.md §2.7), KeyShot style: a floating window of about
 // 760 × 640 over the dimmed viewport, moved by its title bar, closed with Esc
 // or × keeping the settings (they are the project's: `state.render`, every
-// change undoable). Title bar: Render and an Image · Animation segment.
+// change undoable). Title bar: Render and an Image · Animation · 360° viewer segment.
 // Sections: Output (name template with token chips, folder when done,
 // format, camera), Size (pixels with an aspect lock, and the print size with
-// its DPI: pixels rule) or, in Animation, the animation output; Quality
+// its DPI: pixels rule) or, in Animation, the animation output; in 360° viewer
+// (R2), the viewer's own section before the size; Quality
 // (finish by samples or time, the estimate from what the engine measured,
 // Advanced); AI post-processing (ui/panels/ai-post.ts). Footer: a
 // one-line summary, + Add to queue and Render; editing a queued job shows
@@ -14,6 +15,7 @@ import { totalDuration } from '../../core/animation';
 import { variantById } from '../../core/variants';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
+import { MAX_RING_STEP, MAX_RINGS, MAX_VIEWS, MIN_RING_STEP, MIN_VIEWS, ringElevations, SINGLE_HTML_MAX, VIEW_CHOICES, viewerPictures, VIEWER_PICTURES, VIEWER_TURNS, type ViewerOutput, type ViewerPicture } from '../../core/viewer-output';
 import { outputFileName, repeatedNames } from '../../core/name-template';
 import { PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
 import { QUALITY_KEYS, QUALITY_PRESETS, RESOLUTION_PRESETS } from '../../data/quality';
@@ -98,6 +100,11 @@ export function summaryLine(s: RenderSettings, frames: number, video: VideoSuppo
   if (s.mode === 'ANIMATION') {
     return [t('rw.summaryFrames', { frames: framesText(frames), fps: s.animation.fps }), `${s.width} × ${s.height}`, t('rw.perFrameShort', { x: finishText(s) }), out, ai].join(' · ');
   }
+  // R2: a 360° viewer: its views, each with its budget, as pictures in one package.
+  if (s.mode === 'VIEWER') {
+    const picture = s.viewer.picture === 'JPEG' ? `JPEG ${s.jpegQuality}` : 'PNG';
+    return [t('rw.viewerCount', { n: frames }), `${s.width} × ${s.height}`, t('rw.viewerPerViewShort', { x: finishText(s) }), `${picture} · ZIP → ${dest}`, ...(images > 1 ? [t('rw.viewerBatch', { n: images })] : [])].join(' · ');
+  }
   // N2: a batch says how many images it makes, passes how many files go beside each, and a ZIP that they are packed.
   const extra = [
     ...(images > 1 ? [t('rw.summaryBatch', { n: images })] : []),
@@ -117,6 +124,10 @@ function throughputOf(ctx: Ctx): number | null {
  * and expects from its last pass (`noise`), scaled to the output's pixels; nothing before it said so.
  */
 export function estimateLine(s: RenderSettings, tp: number | null, frames: number, noise: { seconds: number; pixels: number; target: number } | null = null): string {
+  if (s.mode === 'VIEWER') {
+    const each = estimateSeconds(s, tp, 1);
+    return each === null ? t('rw.estimateNone') : t('rw.viewerEstimate', { each: formatDuration(each), total: formatDuration(each * frames), views: t('rw.viewerCount', { n: frames }) });
+  }
   if (s.finishBy === 'NOISE' && s.mode !== 'ANIMATION') {
     if (!noise || noise.target !== noiseFraction(s.noiseThreshold) || !(noise.pixels > 0) || !(noise.seconds >= 0)) return t('rw.estimateNoiseNone');
     return t('rw.estimateNoise', { time: formatDuration((noise.seconds * s.width * s.height) / noise.pixels), t: noiseText(s.noiseThreshold) });
@@ -154,6 +165,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     [
       { value: 'IMAGE' as const, label: t('rw.image') },
       { value: 'ANIMATION' as const, label: t('rw.animation') },
+      { value: 'VIEWER' as const, label: t('rw.viewer') },
     ],
     s0.mode,
     (m) => set({ mode: m }),
@@ -172,6 +184,10 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const st = store.get();
     const cam = s.mode === 'ANIMATION' ? null : s.camera.kind === 'ONE' ? s.camera.id : st.camera.active;
     const job = { seq: st.render.seq + 1, settings: s };
+    if (s.mode === 'VIEWER') {
+      namePreview.textContent = `→ ${outputFileName(`${nameInput.value}_360`, nameValues(st, job, cam), 'zip')}`;
+      return;
+    }
     const name = outputFileName(nameInput.value, nameValues(st, job, cam, s.mode === 'ANIMATION' ? frameRange(s.animation, totalDuration(st)).first : job.seq), formatExtension(s.format), s.mode === 'ANIMATION');
     namePreview.textContent = `→ ${name}`;
   };
@@ -306,19 +322,24 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const zipToggle = toggle(s0.zip, (v) => set({ zip: v }), t('rw.zipToggle'));
   const zipNote = h('span', { class: 'note' });
 
+  // R2: what a 360° viewer has no use for (its pictures have their own format, and the package is one ZIP).
+  const formatRow = row(t('rw.format'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, format.el, bitsPng.el, bitsTiff.el, bitsFixed, jpegBox), formatNote));
+  const transparentRow = row(t('rw.transparent'), h('div', { class: 'rw-inline' }, transparent.el, transparentNote));
+  const passesRow = row(t('rw.passes'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, h('div', { class: 'chips', role: 'group', 'aria-label': t('rw.passes') }, ...passChips), passFormat.el), passesNote));
+  const zipRow = row(t('rw.zip'), h('div', { class: 'rw-inline' }, zipToggle.el, zipNote));
   const outputBody = h(
     'div',
     { class: 'rw-section' },
     row(t('rw.name'), h('div', { class: 'rw-stack' }, nameInput, chips, namePreview)),
     row(t('rw.folder'), h('div', { class: 'rw-stack' }, destSeg, destNote)),
     row(t('rw.showWhenDone'), showDone.el),
-    row(t('rw.format'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, format.el, bitsPng.el, bitsTiff.el, bitsFixed, jpegBox), formatNote)),
-    row(t('rw.transparent'), h('div', { class: 'rw-inline' }, transparent.el, transparentNote)),
-    row(t('rw.passes'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, h('div', { class: 'chips', role: 'group', 'aria-label': t('rw.passes') }, ...passChips), passFormat.el), passesNote)),
+    formatRow,
+    transparentRow,
+    passesRow,
     row(t('rw.camera'), h('div', { class: 'rw-stack' }, cameraSel.el, cameraNote)),
     row(t('rw.studio'), h('div', { class: 'rw-stack' }, studioSel.el, studioNote)),
     row(t('rw.variant'), h('div', { class: 'rw-stack' }, variantSel.el, variantNote, batchNote, namesNote)),
-    row(t('rw.zip'), h('div', { class: 'rw-inline' }, zipToggle.el, zipNote)),
+    zipRow,
   );
 
   // ------------------------------------------------------------------ size
@@ -489,6 +510,66 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.cameraShort'), h('div', { class: 'note' }, t('rw.cameraTrack'))),
   );
 
+  // ------------------------------------------------------------------ 360° viewer (R2)
+  const setViewer = (patch: Partial<ViewerOutput>, gesture?: string) => set({ viewer: { ...get().viewer, ...patch } }, gesture);
+  const viewChoices = segmented(
+    VIEW_CHOICES.map((n) => ({ value: String(n), label: String(n) })),
+    null as string | null,
+    (v) => setViewer({ views: Number(v) }),
+    { ariaLabel: t('rw.viewerViews') },
+  );
+  const views = numberField({ value: s0.viewer.views, min: MIN_VIEWS, max: MAX_VIEWS, step: 1, ariaLabel: t('rw.viewerViews'), onChange: (v, g) => setViewer({ views: v }, g) });
+  const viewsNote = h('span', { class: 'note tabular' });
+  const rings = segmented(
+    Array.from({ length: MAX_RINGS }, (_, i) => ({ value: String(i + 1), label: String(i + 1) })),
+    String(s0.viewer.rings),
+    (v) => setViewer({ rings: Number(v) }),
+    { ariaLabel: t('rw.viewerRings') },
+  );
+  const ringStep = numberField({ value: s0.viewer.ringStepDeg, min: MIN_RING_STEP, max: MAX_RING_STEP, step: 5, unit: '°', ariaLabel: t('rw.viewerRingStep'), onChange: (v, g) => setViewer({ ringStepDeg: v }, g) });
+  const ringsNote = h('div', { class: 'note tabular', 'data-rings-note': '' });
+  const turnOf = segmented(
+    VIEWER_TURNS.map((k) => ({ value: k, label: t(dyn(`rw.viewerTurn.${k}`)) })),
+    s0.viewer.turn,
+    (v) => setViewer({ turn: v }),
+    { ariaLabel: t('rw.viewerTurn') },
+  );
+  const turnNote = h('div', { class: 'note' });
+  const picture = segmented<ViewerPicture>(
+    VIEWER_PICTURES.map((k) => ({ value: k, label: k })),
+    s0.viewer.picture,
+    (v) => setViewer({ picture: v }),
+    { ariaLabel: t('rw.viewerPicture') },
+  );
+  const viewerQuality = slider({ value: s0.jpegQuality, min: 1, max: 100, step: 1, ariaLabel: t('rw.jpegQuality'), onChange: (v, g) => set({ jpegQuality: v }, g) });
+  const viewerQualityBox = h('span', { class: 'rw-inline' }, h('span', { class: 'aux' }, t('rw.jpegQuality')), viewerQuality.el);
+  const viewerClear = toggle(s0.viewer.transparent, (v) => setViewer({ transparent: v }), t('rw.transparent'));
+  const viewerClearBox = h('span', { class: 'rw-inline' }, h('span', { class: 'aux' }, t('rw.transparent')), viewerClear.el);
+  const autoTurn = toggle(s0.viewer.autoRotate, (v) => setViewer({ autoRotate: v }), t('rw.viewerAuto'));
+  const viewerLang = segmented(
+    [
+      { value: 'en' as const, label: 'English' },
+      { value: 'es' as const, label: 'Español' },
+    ],
+    s0.viewer.lang,
+    (v) => setViewer({ lang: v }),
+    { ariaLabel: t('rw.viewerLang') },
+  );
+  const single = toggle(s0.viewer.single, (v) => setViewer({ single: v }), t('rw.viewerSingle'));
+  const packageNote = h('div', { class: 'note', 'data-package-note': '' });
+  const viewerBody = h(
+    'div',
+    { class: 'rw-section', 'data-viewer-section': '' },
+    row(t('rw.viewerViews'), h('div', { class: 'rw-inline' }, views.el, viewChoices.el, viewsNote)),
+    row(t('rw.viewerRings'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, rings.el, ringStep.el), ringsNote)),
+    row(t('rw.viewerTurn'), h('div', { class: 'rw-stack' }, turnOf.el, turnNote)),
+    row(t('rw.viewerPicture'), h('div', { class: 'rw-inline' }, picture.el, viewerQualityBox, viewerClearBox)),
+    row(t('rw.viewerAuto'), h('div', { class: 'rw-inline' }, autoTurn.el, h('span', { class: 'note' }, t('rw.viewerAutoNote')))),
+    row(t('rw.viewerLang'), viewerLang.el),
+    row(t('rw.viewerSingle'), h('div', { class: 'rw-inline' }, single.el, h('span', { class: 'note' }, t('rw.viewerSingleNote', { max: SINGLE_HTML_MAX / (1024 * 1024) })))),
+    row(t('rw.viewerPackage'), packageNote),
+  );
+
   // ------------------------------------------------------------------ quality
   const finishBy = segmented(
     [
@@ -603,6 +684,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const outputSec = section(ctx, 'rw.output', t('rw.output'), outputBody);
   const sizeSec = section(ctx, 'rw.size', t('rw.size'), sizeBody);
   const animSec = section(ctx, 'rw.anim', t('rw.animSection'), animBody);
+  const viewerSec = section(ctx, 'rw.viewer', t('rw.viewer'), viewerBody);
   const qualitySec = section(ctx, 'rw.quality', t('rw.quality'), qualityBody);
   const aiSec = section(ctx, 'rw.ai', t('rw.ai'), aiBody, runtimeBadge(ctx, scope), true);
   // P6: the installed plugins after the AI (ui/panels/plugins.ts); folded at first while none is installed.
@@ -610,7 +692,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const pluginsSec = section(ctx, 'rw.plugins', t('rw.plugins'), pluginsBodyEl, null, renderPlugins(ui.get().plugins?.installed).length === 0);
   // A queued job being edited has no result to work on: the section is the project's.
   if (editing) pluginsSec.style.display = 'none';
-  const body = h('div', { class: 'rw-body' }, outputSec, sizeSec, animSec, qualitySec, aiSec, pluginsSec);
+  const body = h('div', { class: 'rw-body' }, outputSec, viewerSec, sizeSec, animSec, qualitySec, aiSec, pluginsSec);
 
   // ------------------------------------------------------------------ footer
   const summary = h('div', { class: 'rw-summary aux tabular' });
@@ -629,6 +711,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const s = get();
     const st = store.get();
     const anim = s.mode === 'ANIMATION';
+    const viewer = s.mode === 'VIEWER';
     mode.set(s.mode);
     win.dataset.mode = s.mode;
     if (document.activeElement !== nameInput) nameInput.value = s.name;
@@ -710,14 +793,14 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     }
     vsel.value = studioValue(s.variant);
     if (vsel.value === '') vsel.value = 'CURRENT';
-    variantNote.textContent = variants.length === 0 ? t('rw.variantNone') : s.variant.kind === 'ALL' ? t(anim ? 'rw.variantAllAnimation' : 'rw.variantAllNote') : '';
+    variantNote.textContent = variants.length === 0 ? t('rw.variantNone') : s.variant.kind === 'ALL' ? t(anim ? 'rw.variantAllAnimation' : viewer ? 'rw.viewerVariantsNote' : 'rw.variantAllNote') : '';
     // The batch: cameras × studios × variants, and any names it would give twice.
     const cameraCount = anim ? 1 : s.camera.kind === 'ALL' ? cams.length : 1;
     const studioCount = anim ? 1 : s.studio.kind === 'ALL' ? Math.max(1, refs.length) : 1;
     const variantCount = s.variant.kind === 'ALL' ? Math.max(1, variants.length) : 1;
     const images = batchSize(st, s, refs);
     batchNote.style.display = images > 1 ? '' : 'none';
-    batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
+    batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : viewer ? t('rw.batchNoteViewers', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
     let again = '';
     if (images > 1 && !editing) {
       const names = expandJobs(st, s, 0, refs).flatMap((j) => jobFileNames(st, j));
@@ -755,8 +838,11 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     printH.set(printLength(s.height, s.dpi, s.printUnit));
     unitSel.set(s.printUnit);
     dpi.set(s.dpi);
-    // Sections by mode: Size for an image, Animation for an animation.
+    // Sections by mode: Size for an image, Animation for an animation, the viewer's own and Size for a 360° viewer (R2).
     sizeSec.style.display = anim ? 'none' : '';
+    viewerSec.style.display = viewer ? '' : 'none';
+    for (const el of [formatRow, transparentRow, passesRow, zipRow, aiSec]) el.style.display = viewer ? 'none' : '';
+    if (!editing) pluginsSec.style.display = viewer ? 'none' : '';
     animSec.style.display = anim ? '' : 'none';
     // Animation.
     const a = s.animation;
@@ -785,6 +871,29 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
       if (s.width % 2 !== 0 || s.height % 2 !== 0) lines.push(t('rw.videoEven', { w: s.width - (s.width % 2), h: s.height - (s.height % 2) }));
       videoNote.textContent = lines.join(' · ');
     }
+    // 360° viewer (R2).
+    const vw = s.viewer;
+    views.set(vw.views);
+    viewChoices.set(VIEW_CHOICES.includes(vw.views) ? String(vw.views) : null);
+    viewsNote.textContent = t('rw.viewerViewsNote', { deg: formatNumber(360 / vw.views, getLang(), 1) });
+    const seenBy = (s.camera.kind === 'ONE' && st.camera.cameras[s.camera.id]) || active;
+    const heights = ringElevations(seenBy.elevation, vw);
+    rings.set(String(vw.rings));
+    ringStep.set(vw.ringStepDeg);
+    ringStep.el.style.display = vw.rings > 1 ? '' : 'none';
+    ringsNote.textContent = t(heights.length > 1 ? 'rw.viewerRingsNote' : 'rw.viewerRingNote1', { list: heights.map((x) => `${formatNumber(x, getLang(), 0)}°`).join(', ') });
+    turnOf.set(vw.turn);
+    turnNote.textContent = t(vw.turn === 'CAMERA' ? 'rw.viewerTurn.CAMERANote' : 'rw.viewerTurn.PRODUCTNote');
+    picture.set(vw.picture);
+    viewerQuality.set(s.jpegQuality);
+    viewerQualityBox.style.display = vw.picture === 'JPEG' ? '' : 'none';
+    viewerClear.set(vw.transparent);
+    viewerClearBox.style.display = vw.picture === 'PNG' ? '' : 'none';
+    autoTurn.set(vw.autoRotate);
+    viewerLang.set(vw.lang);
+    single.set(vw.single);
+    if (viewer) packageNote.textContent = t('rw.viewerPackageNote', { name: outputFileName(`${s.name}_360`, nameValues(st, { seq: st.render.seq + 1, settings: s }, seenBy.id), 'zip') });
+    const count = viewer ? viewerPictures(seenBy.elevation, vw) : anim ? fr.count : 1;
     // Quality.
     finishBy.set(s.finishBy === 'FIRST' ? null : s.finishBy);
     firstNote.style.display = s.finishBy === 'FIRST' ? '' : 'none';
@@ -810,13 +919,14 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     saveNoisy.set(s.advanced.saveNoisy);
     // Only a render that is denoised has an image without denoise to save.
     saveNoisyRow.style.display = denoiseIn(s.advanced.denoise, 'RENDER') ? '' : 'none';
-    perFrame.style.display = anim ? '' : 'none';
-    estimate.textContent = estimateLine(s, throughputOf(ctx), anim ? fr.count : 1, ctx.ui.get().noiseEstimate);
-    summary.textContent = summaryLine(s, fr.count, ui.get().video, images);
+    perFrame.style.display = anim || viewer ? '' : 'none';
+    perFrame.textContent = t(viewer ? 'rw.viewerPerView' : 'rw.perFrame');
+    estimate.textContent = estimateLine(s, throughputOf(ctx), count, ctx.ui.get().noiseEstimate);
+    summary.textContent = summaryLine(s, viewer ? count : fr.count, ui.get().video, images);
     // Edit mode.
     const w = ui.get().renderWindow;
     const job = w?.kind === 'EDIT' ? st.render.queue.find((j) => j.id === w.jobId) : undefined;
-    editNote.textContent = job ? t('rw.editing', { name: outputFileName(job.settings.name, nameValues(st, job, job.settings.camera.kind === 'ONE' ? job.settings.camera.id : null), formatExtension(job.settings.format)) }) : '';
+    editNote.textContent = job ? t('rw.editing', { name: job.settings.mode === 'VIEWER' ? (jobFileNames(st, job)[0] ?? '') : outputFileName(job.settings.name, nameValues(st, job, job.settings.camera.kind === 'ONE' ? job.settings.camera.id : null), formatExtension(job.settings.format)) }) : '';
   };
   // Settings, not progress: a running job's ticks change `s.render` but none of these.
   scope.watch(
