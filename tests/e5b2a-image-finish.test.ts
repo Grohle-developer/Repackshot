@@ -7,7 +7,9 @@ import { boxRadius, contrastPower, FINISH, finishKey, finishLinear, finishOf, gl
 import { createInitialState } from '../src/core/store';
 import { activeCamera, cameraFrameRect } from '../src/core/camera';
 import { finishedBytes, FinishView, frameInImage } from '../src/render/finish-view';
+import { liveImage } from '../src/render/live-frame';
 import { Accumulator, straightBytes, straightOf } from '../src/render/tiles';
+import { fnv1a, pinned } from './wasm-engine';
 import { DisplayCurve } from '../src/render/tonemap';
 
 const NONE: FinishSettings = { bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 };
@@ -317,6 +319,34 @@ describe('a picture inside a larger image (the output frame in a viewport)', () 
     expect(frameInImage(cam, 1000, 800, 2000, 1600)).toEqual({ x: r.x * 2, y: r.y * 2, width: r.width * 2, height: r.height * 2 });
     expect(frameInImage(cam, 1000, 800, 250, 200)).toEqual({ x: r.x / 4, y: r.y / 4, width: r.width / 4, height: r.height / 4 });
     expect(frameInImage(cam, 0, 0, 100, 100)).toBeNull();
+  });
+});
+
+describe('the same adjustments in rt (E5b-2b, engine/crates/rt-cli/src/finish.rs)', () => {
+  it('give the same bits: the hash both sides pin', () => {
+    const w = 60;
+    const h = 800;
+    const img = image(w, h, (x, y) => {
+      const lit = (x * 7 + y * 13) % 97 === 0 ? 40 : 0;
+      return [((x * 3 + y) % 64) / 64 + lit, ((x + y * 5) % 128) / 128 + lit / 2, (y % 32) / 16, x < 4 ? 0 : 0.25 * (1 + (x % 4))];
+    });
+    const out = finishLinear(img, w, h, 1.5, { bloom: 0.7, sharpen: 0.4, saturation: -0.3, contrast: 0.6, vignette: 0.5 });
+    expect(fnv1a(out).toString(16)).toBe(pinned('engine/crates/rt-cli/src/finish.rs', 'PINNED_FINISH').toString(16));
+  });
+});
+
+describe('the live view of a render (E5b-2b)', () => {
+  it('shows the adjustments, as the file will have them', () => {
+    const w = 80;
+    const h = 60;
+    const sum = image(w, h, (x, y) => (x > 30 && x < 40 && y > 20 && y < 30 ? [6, 5, 4] : [0.4, 0.2, 0.1]));
+    const curve = new DisplayCurve(0.5, 1);
+    const all: FinishSettings = { bloom: 0.8, sharpen: 0.3, saturation: -0.5, contrast: 0.3, vignette: 0.9 };
+    const live = liveImage({ sum, width: w, height: h, samples: 1 }, 1, curve, all).rgba;
+    const file = straightBytes(finishLinear(sum, w, h, 2 ** 0.5, all), 0.5, 1);
+    expect(Math.max(...live.map((v, i) => Math.abs(v - file[i])))).toBeLessThanOrEqual(1);
+    const plain = liveImage({ sum, width: w, height: h, samples: 1 }, 1, curve).rgba;
+    expect(Math.max(...live.map((v, i) => Math.abs(v - plain[i])))).toBeGreaterThan(20);
   });
 });
 

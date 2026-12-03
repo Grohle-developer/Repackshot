@@ -54,7 +54,9 @@ import { resolveSection } from '../core/section';
 import { TexturePreview } from './texture-preview';
 import { filterActive, filtersOf, opticsOf } from '../core/optics';
 import { filterKernel, type FilterKernel } from './lens-filter-image';
-import { LensFilterPass, type GlassDraw } from './lens-filter-pass';
+import { LensFilterPass, type FinishDraw, type GlassDraw } from './lens-filter-pass';
+import { frameInImage } from './finish-view';
+import { finishOf } from '../core/image-finish';
 import { dropTransmittance, footprintRadiusMm, paneGrid, paneMapping, seenRect, type PaneGrid, type PaneLayout } from './glass-overlay';
 import { frontGlassOf, glassFromScene } from '../core/optics';
 import { WeatherPreview } from './weather-preview';
@@ -638,7 +640,7 @@ export class PreviewEngine implements RenderEngine {
       this.drawPanorama(pano, this.width, this.height, true);
       return;
     }
-    if (this.drawFiltered(cam, c)) return;
+    if (this.drawFiltered(cam, c, this.finishDraw(c, true))) return;
     const samples = this.msaaPath();
     if (samples === null) {
       this.aaTarget?.dispose();
@@ -1823,14 +1825,26 @@ export class PreviewEngine implements RenderEngine {
    * space with the engine's kernels (render/lens-filter-pass.ts, into its own multisampled target); an orthographic
    * camera has none, as in the engine. False, and nothing drawn, without filters.
    */
-  private drawFiltered(cam: THREE.Camera, c: CameraState): boolean {
+  private drawFiltered(cam: THREE.Camera, c: CameraState, finish: FinishDraw | null = null): boolean {
     const kernels = this.filterKernels(cam, c);
     const profile = this.viewProfile(cam);
     // S3b: and its front glass, an approximation of the engine's (render/glass-overlay.ts).
     const glass = this.glassDraw(cam, c);
-    if (kernels.length === 0 && !profile && !glass) return false;
-    this.filterPass.render(this.renderer!, this.scene, cam, kernels, profile, glass);
+    if (kernels.length === 0 && !profile && !glass && !finish) return false;
+    this.filterPass.render(this.renderer!, this.scene, cam, kernels, profile, glass, finish);
     return true;
+  }
+
+  /**
+   * E5b-2b: the image adjustments of the project on a drawing from camera `c`, or null without any: the exposure of the
+   * renderer and the picture inside the buffer, the camera's output frame of the viewport (`inset`) or all of it.
+   */
+  private finishDraw(c: CameraState, inset: boolean): FinishDraw | null {
+    const settings = this.state ? finishOf(this.state.image) : null;
+    if (!settings) return null;
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const whole = { x: 0, y: 0, width: size.x, height: size.y };
+    return { settings, gain: this.renderer.toneMappingExposure, frame: (inset && frameInImage(c, this.width, this.height, size.x, size.y)) || whole };
   }
 
   // ------------------------------------------------------------------ the front glass (S3b)
@@ -2899,7 +2913,7 @@ export class PreviewEngine implements RenderEngine {
       const three = cam.projection === 'ORTHOGRAPHIC' ? this.ortho : this.persp;
       // K3: a panorama through its six cube faces, the output frame the whole picture.
       if (isPanoramic(cam.projection)) this.drawPanorama(cam, opts.width, opts.height, false);
-      else if (!this.drawFiltered(three, cam)) this.renderer.render(this.scene, three);
+      else if (!this.drawFiltered(three, cam, this.finishDraw(cam, false))) this.renderer.render(this.scene, three);
       out.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0);
     } finally {
       this.scene.background = bg;

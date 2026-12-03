@@ -1,5 +1,6 @@
 //! Command line parsing and the `rt` command itself.
 
+use crate::finish::Finish;
 use crate::{encode_film, render_progressive, sheet, write_file, OutputFormat, OutputSpec};
 use rt_core::color::Tonemap;
 use rt_core::pixel_filter::{
@@ -86,6 +87,9 @@ OPTIONS:
         --size <WxH>        image size in pixels, overriding the scene (sheet: 480x360)
         --max-seconds <S>   time budget, overriding the scene's RNDR.max_seconds; rendering
                             stops between sample passes once it is spent (0: no limit)
+        --finish <G,S,SA,C,V> the application's image adjustments: glow, sharpen, saturation,
+                            contrast and vignette (glow, sharpen, vignette 0 to 1; the other
+                            two -1 to 1), before the tone curve
         --denoise           write the denoised image (RNDR.denoise bit 0), guided by the
                             albedo, normal, depth and id passes rendered with it
         --denoise-strength <S>
@@ -318,6 +322,8 @@ pub struct Options {
     pub max_seconds: Option<f32>,
     /// `--denoise`: hand out the denoised image.
     pub denoise: bool,
+    /// `--finish`: the image adjustments (E5b-2b, [`crate::finish`]).
+    pub finish: Option<Finish>,
     /// `--keep-noisy`: also the image without denoise.
     pub keep_noisy: bool,
     /// `--denoise-strength`: how much of the denoised image (U11b), overriding the scene's.
@@ -844,6 +850,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             "--size" => options.size = Some(parse_size(value(&mut it, arg)?)?),
             "--max-seconds" => options.max_seconds = Some(seconds(value(&mut it, arg)?, arg)?),
             "--denoise" => options.denoise = true,
+            "--finish" => options.finish = Finish::parse(value(&mut it, arg)?)?,
             "--keep-noisy" => options.keep_noisy = true,
             "--ai-inputs" => options.ai_inputs = Some(PathBuf::from(value(&mut it, arg)?)),
             "--denoise-strength" => {
@@ -1881,6 +1888,10 @@ pub fn run(command: Command) -> Result<(), String> {
                 Tonemap::from_u32(scene.render.tonemap),
             );
             let write = |path: &std::path::Path, film: &rt_core::image::Film| {
+                let finished = options
+                    .finish
+                    .map(|f| f.apply(film, rt_core::color::exposure(exposure_ev)));
+                let film = finished.as_ref().unwrap_or(film);
                 write_file(path, &encode_film(film, exposure_ev, tonemap, spec))
                     .map_err(|e| format!("{}: {e}", path.display()))
             };

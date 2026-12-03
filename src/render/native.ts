@@ -69,6 +69,7 @@ import { parsePasses } from './pass-planes';
 import { abortError, adaptiveProgress, budgetProgress, type PassBudget } from './schedule';
 import { Accumulator, chooseScale, exactBytes, scaledSize } from './tiles';
 import { DisplayCurve } from './tonemap';
+import { finishOf } from '../core/image-finish';
 import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, retryDelay, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
 import { ScanCache, scanFrame } from './frame-scan';
@@ -1267,7 +1268,7 @@ export class NativeEngine {
       if (!this.liveCurve || this.liveCurve.state !== state || this.liveCurve.curve.ev !== ev) {
         this.liveCurve = { state, curve: new DisplayCurve(ev, tone.tonemap) };
       }
-      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }));
+      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }, finishOf(state.image)));
     } catch (err) {
       if (isAbort(err) || init.signal?.aborted) throw err;
       console.warn(`render ${id}: no live picture (${err instanceof Error ? err.message : String(err)})`);

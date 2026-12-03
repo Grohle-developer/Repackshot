@@ -153,8 +153,8 @@ try {
     BASE_URL = `http://localhost:${PORT}`;
   }
   await waitFor(BASE_URL);
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const STUDIO = 'example=1&lang=en&mode=fast&ai=synthetic';
 
   {

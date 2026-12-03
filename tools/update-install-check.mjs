@@ -243,7 +243,7 @@ function findChromium() {
   for (const p of ['/opt/pw-browsers/chromium', ...[1194, 1200, 1217].map((v) => `/opt/pw-browsers/chromium-${v}/chrome-linux/chrome`)]) if (existsSync(p) && p !== '/opt/pw-browsers/chromium') return p;
   return '/opt/pw-browsers/chromium';
 }
-const chromium = (await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+const chromium = (await import('playwright-core')).chromium;
 const browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
 const settle = (page, ms = 80) => page.evaluate((wait) => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, wait)))), ms);

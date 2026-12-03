@@ -180,8 +180,8 @@ try {
   fakeServer = fake.server;
   const HOST = `127.0.0.1:${fake.port}`;
   const URL_ = `http://${HOST}/v1/img`;
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
   const { page, context, errors } = await open(browser, `${STUDIO}&lang=en&theme=dark&settings=ai.source`);
   // ---------------------------------------------------------------- (a) Settings ▸ Model by API

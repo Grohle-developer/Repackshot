@@ -71,7 +71,7 @@ const sheet = JSON.parse(readFileSync(join(WORK, 'sheet.json'), 'utf8'));
 console.log(`${sheet.entries.length} examples`);
 
 // WebP with the local Chromium.
-const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
+const { chromium } = await import('playwright-core');
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox'] });
 const page = await browser.newPage();
 const encode = async (file) => {

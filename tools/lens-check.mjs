@@ -142,7 +142,7 @@ async function lensList(page, sub, pick) {
 let server = null;
 let browser = null;
 try {
-  const chromium = (await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+  const chromium = (await import('playwright-core')).chromium;
   const base = BASE ?? `http://localhost:${PORT}`;
   if (!BASE) {
     if (!existsSync(join(ROOT, 'dist', 'index.html'))) fail('dist/ is missing: run npm run build first');

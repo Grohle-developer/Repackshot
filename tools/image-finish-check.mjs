@@ -2,7 +2,7 @@
 // Browser check of phase E5b-2a in the built app (the image adjustments applied), with the local Chromium; it needs
 // the engine (public/engine/rt.wasm).
 //
-//   npm run engine:build && npm run build && node tools/image-finish-check.mjs [--url http://localhost:4203] [--shots docs/ui] [--only view,render,chrome]
+//   npm run engine:build && npm run build && node tools/image-finish-check.mjs [--url http://localhost:4203] [--shots docs/ui] [--only view,fast,render,chrome]
 //
 // Without --url it serves dist/ with `vite preview` on port 4203 and stops it at the end.
 //
@@ -12,6 +12,9 @@
 //           Contrast 1: the picture's values spread; −1: they gather. Sharpen: more local contrast. Glow: more light
 //           around what is brightest, none taken away. Back at zero the picture is the one of before. One undo step
 //           per slider. The note under the sliders says where they are seen.
+//   fast    E5b-2b: the same in Fast mode, whose picture is the WebGL canvas: a page screenshot of the camera's frame
+//           (nothing selected). Vignette darkens its corners and not its centre, saturation -1 greys it, contrast
+//           spreads it, sharpen raises its local contrast, glow adds light and takes none; at zero, the same picture.
 //   render  the render's file carries them: the same small render twice, without adjustments and with saturation −1
 //           and vignette 1, as an 8-bit PNG and as a 16-bit one (the path of the linear sums): the second is grey and
 //           its corners darker by the vignette's share; the first is neither.
@@ -206,7 +209,7 @@ async function viewCheck(browser) {
   const f = [];
   const log = {};
   const note = await page.evaluate(() => document.querySelector('[data-field="image.postNote"]')?.textContent ?? null);
-  ok(/drawn in Full mode and written into every render\. Fast mode does not show them/.test(note ?? ''), `the note: ${note}`, f);
+  ok(/drawn as you move them and written into every render\. Fast mode draws them on its own approximate picture/.test(note ?? ''), `the note: ${note}`, f);
   log.sliders = await sliderValues(page);
   ok(['Glow', 'Sharpen', 'Saturation', 'Contrast', 'Vignette'].every((k) => log.sliders[k] === 0), `the sliders of a new project: ${JSON.stringify(log.sliders)}`, f);
   const before = await viewStats(page);
@@ -288,6 +291,55 @@ async function viewCheck(browser) {
   await context.close();
 }
 
+// ------------------------------------------------------------------ fast
+
+async function fastCheck(browser) {
+  const { page, context, errors } = await open(browser, `${EXAMPLE}&mode=fast`);
+  const f = [];
+  const log = {};
+  await settle(page, 1500);
+  // The camera's frame, inside its edge line.
+  const clip = await page.evaluate(() => {
+    const r = document.querySelector('.frame-edge').getBoundingClientRect();
+    return { x: Math.round(r.x) + 2, y: Math.round(r.y) + 2, width: Math.round(r.width) - 4, height: Math.round(r.height) - 4 };
+  });
+  const shot = async () => {
+    await page.mouse.move(clip.x + 20, clip.y + clip.height + 40);
+    await settle(page, 400);
+    return fileStats(page, await page.screenshot({ clip }));
+  };
+  const plain = await shot();
+  const at = async (label, value) => {
+    await setSlider(page, label, value);
+    const s = await shot();
+    await setSlider(page, label, 0);
+    return s;
+  };
+  // The least of a vignette: the picture as it was (the background went dark through the filters' targets).
+  const least = await at('Vignette', 0.01);
+  log.least = Math.max(...least.grid.map((v, i) => Math.abs(v - plain.grid[i])));
+  ok(log.least < 4, `a vignette of 0.01 moves a cell by ${log.least.toFixed(2)} levels`, f);
+  const vig = await at('Vignette', 1);
+  ok(vig.corners < plain.corners * 0.75 && Math.abs(vig.centre - plain.centre) < Math.max(2, plain.centre * 0.04), `vignette: corners ${plain.corners.toFixed(1)} → ${vig.corners.toFixed(1)}, centre ${plain.centre.toFixed(1)} → ${vig.centre.toFixed(1)}`, f);
+  const grey = await at('Saturation', -1);
+  ok(plain.chroma > 1.5 && grey.chroma < 0.6, `saturation −1: chroma ${plain.chroma.toFixed(2)} → ${grey.chroma.toFixed(2)}`, f);
+  const hard = await at('Contrast', 1);
+  ok(hard.spread > plain.spread * 1.1, `contrast 1: spread ${plain.spread.toFixed(1)} → ${hard.spread.toFixed(1)}`, f);
+  const sharp = await at('Sharpen', 1);
+  ok(sharp.edges > plain.edges * 1.2, `sharpen 1: local contrast ${plain.edges.toFixed(2)} → ${sharp.edges.toFixed(2)}`, f);
+  const glow = await at('Glow', 1);
+  const rise = glow.grid.map((v, i) => v - plain.grid[i]);
+  ok(Math.max(...rise) > 1 && Math.min(...rise) > -1, `glow 1: cells from ${Math.min(...rise).toFixed(2)} to +${Math.max(...rise).toFixed(2)}`, f);
+  const back = await shot();
+  const apart = Math.max(...back.grid.map((v, i) => Math.abs(v - plain.grid[i])));
+  ok(apart < 0.5, `back at zero the picture is ${apart.toFixed(2)} levels apart`, f);
+  Object.assign(log, { corners: [plain.corners, vig.corners], chroma: [plain.chroma, grey.chroma], spread: [plain.spread, hard.spread], edges: [plain.edges, sharp.edges], glow: [Math.min(...rise), Math.max(...rise)], apart });
+  ok(errors.length === 0, `page errors: ${errors.join(' | ')}`, f);
+  results.fast = { ok: f.length === 0, failures: f, ...log };
+  console.log(`fast: ${f.length === 0 ? 'ok' : f.join('\n      ')}`);
+  await context.close();
+}
+
 // ------------------------------------------------------------------ render
 
 async function renderCheck(browser) {
@@ -350,7 +402,7 @@ async function chromeCheck(browser) {
       const [r, g, b] = m[1].split(',').map((v) => Number(v.trim()));
       return Math.abs(r - g) <= 2 && Math.abs(g - b) <= 2;
     };
-    ok(note && /se ven en el modo Completo y van en cada render\. El modo Rápido no los muestra/.test(note.text), `${theme}: the note in Spanish: ${note?.text}`, f);
+    ok(note && /se ven al moverlos y van en cada render\. El modo Rápido los dibuja sobre su propia imagen aproximada/.test(note.text), `${theme}: the note in Spanish: ${note?.text}`, f);
     ok(note && grey(note.color) && grey(note.background), `${theme}: the note is not grey: ${JSON.stringify(note)}`, f);
     const labels = await page.evaluate(() => [...document.querySelectorAll('[data-section="image"] input[type="range"]')].map((r) => r.getAttribute('aria-label')));
     ok(['Halo', 'Nitidez', 'Saturación', 'Contraste', 'Viñeta'].every((k) => labels.includes(k)), `${theme}: the sliders in Spanish: ${labels.join(', ')}`, f);
@@ -372,8 +424,9 @@ try {
   }
   const { chromium } = await import('playwright-core');
   browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox', '--disable-gpu', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const only = opt('only', 'view,render,chrome').split(',');
+  const only = opt('only', 'view,fast,render,chrome').split(',');
   if (only.includes('view')) await viewCheck(browser);
+  if (only.includes('fast')) await fastCheck(browser);
   if (only.includes('render')) await renderCheck(browser);
   if (only.includes('chrome')) await chromeCheck(browser);
   writeFileSync(join(OUT, 'image-finish-check.json'), JSON.stringify(results, null, 2));

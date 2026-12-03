@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from '../core/version';
 import { createMcpServer, objectSchema, type Tool, type ToolContent } from './mcp';
-import { cameraLabel, cameraOutput, freeOutput, openProject, parseSize, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, type RenderRequest, type SceneRequest } from './project-job';
+import { cameraLabel, cameraOutput, finishArgument, freeOutput, openProject, parseSize, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, type RenderRequest, type SceneRequest } from './project-job';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -200,7 +200,7 @@ async function render(job: RenderJob, log: (line: string) => void): Promise<stri
         // Size, samples and time go into the scene (the camera's frame follows the size); rt then just renders it.
         writeFileSync(scene, sceneBytes(state, { camera: cam.id, width: job.width, height: job.height, samples: job.samples, seconds: job.seconds, transparent: job.transparent }));
         log(`${basename(path)} · ${name} → ${output}`);
-        await runRt(rt, rtArguments(scene, { output, threads: job.threads, denoise: job.denoise }), log);
+        await runRt(rt, rtArguments(scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }), log);
         written.push(output);
       }
     }

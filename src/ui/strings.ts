@@ -1005,8 +1005,8 @@ const TABLE = {
   'image.contrast': ['Contrast', 'Contraste'],
   'image.vignette': ['Vignette', 'Viñeta'],
   'image.postNote': [
-    'Glow, sharpen, saturation, contrast and vignette are drawn in Full mode and written into every render. Fast mode does not show them.',
-    'Halo, nitidez, saturación, contraste y viñeta se ven en el modo Completo y van en cada render. El modo Rápido no los muestra.',
+    'Glow, sharpen, saturation, contrast and vignette are drawn as you move them and written into every render. Fast mode draws them on its own approximate picture, and not on a panorama.',
+    'Halo, nitidez, saturación, contraste y viñeta se ven al moverlos y van en cada render. El modo Rápido los dibuja sobre su propia imagen aproximada, y no en una panorámica.',
   ],
 
   // Material
