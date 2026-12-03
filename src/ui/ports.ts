@@ -675,6 +675,11 @@ export interface ImagesPort {
   loadHdri(file: File): Promise<ImageRef>;
   /** Reads a background image (.png, .jpg, .webp) into the image registry; rejects like `loadHdri`. */
   loadBackplate(file: File): Promise<ImageRef>;
+  /**
+   * Reads a preloaded panorama of the library (public/hdris/, src/data/hdris.json) into the image registry;
+   * rejects like `loadHdri`. The bytes ship with the app, so this needs no picker and no network.
+   */
+  loadLibraryHdri(key: string): Promise<ImageRef>;
 }
 
 /**

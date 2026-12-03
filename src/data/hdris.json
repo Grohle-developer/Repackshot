@@ -1,0 +1,147 @@
+{
+  "generator": "tools/assets/hdris.mjs",
+  "licence": "CC0-1.0",
+  "source": "https://polyhaven.com",
+  "note": "Poly Haven assets are CC0 1.0: commercial use and redistribution are allowed, no attribution is required. sha256 is of the file in public/hdris; md5 is Poly Haven's own, of the file as downloaded.",
+  "assets": [
+    {
+      "id": "HARD_STUDIO",
+      "polyhaven": "studio_small_03",
+      "file": "hard-studio.hdr",
+      "thumb": "hard-studio.png",
+      "width": 2048,
+      "height": 1024,
+      "bytes": 6673807,
+      "sha256": "156c2946a6cd0c1d8b662cd97e8a492436331ec2418a33901a324f4420618076",
+      "md5": "ec6591c2a18e9bbb27206b99b28dade5",
+      "resolution": "2k",
+      "authors": {
+        "Greg Zaal": "All"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/studio_small_03"
+    },
+    {
+      "id": "SOFT_STUDIO",
+      "polyhaven": "studio_small_08",
+      "file": "soft-studio.hdr",
+      "thumb": "soft-studio.png",
+      "width": 2048,
+      "height": 1024,
+      "bytes": 5930381,
+      "sha256": "6e677b7421f4a14f0844dece04243c4ab3f4bf1a05bf4bb79e29368b3ecc7746",
+      "md5": "18571cc63a24b0b7b9e9e7c909b3e8ee",
+      "resolution": "2k",
+      "authors": {
+        "Sergej Majboroda": "All"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/studio_small_08"
+    },
+    {
+      "id": "DAYLIGHT_STUDIO",
+      "polyhaven": "brown_photostudio_02",
+      "file": "daylight-studio.hdr",
+      "thumb": "daylight-studio.png",
+      "width": 2048,
+      "height": 1024,
+      "bytes": 6492863,
+      "sha256": "153ca0cb899575c00f5b23065958d250a0f73e8789c8cf5957ccea313baf2bb6",
+      "md5": "15f9d0a5bde4a67e0b7d266f07bc166c",
+      "resolution": "2k",
+      "authors": {
+        "Sergej Majboroda": "All"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/brown_photostudio_02"
+    },
+    {
+      "id": "LOFT_STUDIO",
+      "polyhaven": "photo_studio_loft_hall",
+      "file": "loft-studio.hdr",
+      "thumb": "loft-studio.png",
+      "width": 1024,
+      "height": 512,
+      "bytes": 1640243,
+      "sha256": "2243ac7b3418e0f4ade3a39ebf29856e6c581134ce8e557d9e6464ff15459513",
+      "md5": "bc32a903ad3ac00bfcea0ec815ef4cea",
+      "resolution": "1k",
+      "authors": {
+        "Sergej Majboroda": "All"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/photo_studio_loft_hall"
+    },
+    {
+      "id": "WINDOW_HALL",
+      "polyhaven": "studio_country_hall",
+      "file": "window-hall.hdr",
+      "thumb": "window-hall.png",
+      "width": 1024,
+      "height": 512,
+      "bytes": 1684515,
+      "sha256": "3e5b7ed89e94b0d5ab5c2e5fd8012a9c89503f10a5690e35481553b0dc802026",
+      "md5": "4b0399205216c56612a91939c54a79a6",
+      "resolution": "1k",
+      "authors": {
+        "Sergej Majboroda": "All"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/studio_country_hall"
+    },
+    {
+      "id": "ROOM",
+      "polyhaven": "lebombo",
+      "file": "room.hdr",
+      "thumb": "room.png",
+      "width": 1024,
+      "height": 512,
+      "bytes": 1476953,
+      "sha256": "a02c9615adeba91a753c3e4737c3ce7a719273df822eeaa85d24982bd43c9ecb",
+      "md5": "eb75d6df7d824e83940e2c7f2ef65c70",
+      "resolution": "1k",
+      "authors": {
+        "Greg Zaal": "All"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/lebombo"
+    },
+    {
+      "id": "DAYLIGHT_SKY",
+      "polyhaven": "kloofendal_48d_partly_cloudy_puresky",
+      "file": "daylight-sky.hdr",
+      "thumb": "daylight-sky.png",
+      "width": 1024,
+      "height": 512,
+      "bytes": 1435119,
+      "sha256": "fd94c84997b8a3c353b62c2125a9b44e19509956986a126e472684432a02d798",
+      "md5": "c69498687e876bf68d2a8b8a62234eb9",
+      "resolution": "1k",
+      "authors": {
+        "Greg Zaal": "Original",
+        "Jarod Guest": "Sky edits"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky"
+    },
+    {
+      "id": "SUNSET_SKY",
+      "polyhaven": "belfast_sunset_puresky",
+      "file": "sunset-sky.hdr",
+      "thumb": "sunset-sky.png",
+      "width": 1024,
+      "height": 512,
+      "bytes": 1190247,
+      "sha256": "cec532d8dd382bcdca98d7010fa951a782f3295f98e8bd72ee453be8d0a64e98",
+      "md5": "38890f597727936a44d17a97f7f73354",
+      "resolution": "1k",
+      "authors": {
+        "Greg Zaal": "Processing",
+        "Dimitrios Savva": "Photography",
+        "Jarod Guest": "Sky edits"
+      },
+      "licence": "CC0-1.0",
+      "sourceUrl": "https://polyhaven.com/a/belfast_sunset_puresky"
+    }
+  ]
+}

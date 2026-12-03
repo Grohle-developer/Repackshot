@@ -185,6 +185,21 @@ indoor ones are baked by rendering a room with our engine.
 **Decided:** no downloads of third-party HDRIs are offered (this is removed from
 K7); the user can import any HDRI of their own.
 
+**Owner's request (2026-12-02): a preloaded library of eight CC0 panoramas.**
+The recipes above stay; on top of them, *Environment ▸ HDRI* lists eight
+Poly Haven panoramas that ship in `public/hdris/` (26.5 MB), all **CC0 1.0**
+(Poly Haven's own licence allows commercial use and redistribution inside a
+product that is sold). They are real photographs and are what *HDRI file* was
+missing without leaving the app: three studios (hard light, soft light, window
+studio), a loft, a hall, a room and two skies. `tools/assets/hdris.mjs`
+downloads them, records the provenance and the two hashes per file in
+`src/data/hdris.json`, and makes the 2:1 previews from the HDR pixels
+themselves (Poly Haven's gallery renders are not CC0). The sources, the
+licences verified and the ones ruled out are in `docs/research/cc0-assets.md`.
+This supersedes the *Decided* line above **only for the preloaded library**:
+no third-party download is offered at run time, the files are part of the
+package, and the 39 recipes are untouched.
+
 ## 3 · Light: placement and shaping tools
 
 On top of the own lights of L4 and the placement by reflection of L1:

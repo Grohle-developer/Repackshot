@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 204 files: 202 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 212 files: 210 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -54,6 +54,11 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 
 <a id="c-viewer360-page"></a><img src="ui/viewer360-page.png" width="480" alt="A plain web page titled Bottle with the viewer in it: the bottle seen from its back, rendered by the engine, and eight white buttons along the bottom: left, play, right, up, down, zoom out, zoom in and full screen.">
 `viewer360-page.png` · `b4f26da` · The exported viewer inside a web page, half a turn round (480 × 270, 24 samples a view).
+
+#### No phase — Preloaded HDRI library (owner's request, 2026-12-02)
+
+<a id="c-env-hdri-library"></a><img src="ui/env-hdri-library.png" width="480" alt="Environment with HDRI file chosen: the Library strip with eight 2:1 panoramas (hard light, soft light, window studio, loft, hall, room, day sky, sunset), the licence note Poly Haven, CC0, the Load HDRI… button, and under it the loaded hard-studio.hdr at 2 048 × 1 024."><br>
+`env-hdri-library.png` · `2466354` · *Environment ▸ HDRI file* with the library that ships: eight Poly Haven panoramas, all CC0, one click away; the note says the licence and each preview's tooltip names the author. `tools/hdri-library-check.mjs`.
 
 ### v0.1.34 · 2026-12-03
 
@@ -1037,6 +1042,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`lights-spot-full.png`](#c-lights-spot-full) · v0.1.5 · L4
 - [`library-setups.png`](#c-library-setups) · v0.1.0 · U4
 - [`library-studios.png`](#c-library-studios) · v0.1.0 · U4
+- [`env-hdri-library.png`](#c-env-hdri-library) · Unreleased · no phase
 
 ### Camera and lens
 

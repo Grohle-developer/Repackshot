@@ -13,6 +13,8 @@ export interface ThumbProps {
   caption: string;
   active: boolean;
   sphere?: boolean;
+  /** A 2:1 picture (the HDRI library's panoramas) instead of the square-ish crop of the rest. */
+  panorama?: boolean;
   title?: string;
   onClick(): void;
   /** Drag payload (a material: "preset:GOLD"), when the thumbnail can be dragged onto a part (pointer events). */
@@ -25,7 +27,7 @@ export function thumb(p: ThumbProps): HTMLButtonElement {
     'button',
     {
       type: 'button',
-      class: `thumb${p.sphere ? ' sphere' : ''}${p.active ? ' is-active' : ''}`,
+      class: `thumb${p.sphere ? ' sphere' : ''}${p.panorama ? ' pano' : ''}${p.active ? ' is-active' : ''}`,
       'aria-pressed': String(p.active),
       'data-tip': p.title,
       onclick: p.onClick,

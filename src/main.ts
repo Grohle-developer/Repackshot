@@ -1320,6 +1320,14 @@ const services: AppServices = {
       const { loadBackplate } = await import('./io/hdri');
       return loadBackplate(file.name, new Uint8Array(await file.arrayBuffer()));
     },
+    async loadLibraryHdri(key) {
+      const { hdriLibrary } = await import('./data/hdris');
+      const { fetchHdriBytes } = await import('./io/hdri-library');
+      const { loadHdri } = await import('./io/hdri');
+      const entry = hdriLibrary(key);
+      if (!entry) throw new Error(`no library HDRI called ${key}`);
+      return loadHdri(entry.file, await fetchHdriBytes(entry));
+    },
   },
   plugins: pluginsPort,
   // The rigid body simulator (S2): rt-phys in a worker of its own, with the scalar rt.wasm (started on the first
