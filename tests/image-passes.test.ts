@@ -100,7 +100,8 @@ describe('the exposure the image is converted with', () => {
 
   it('the passes of the image state keep their order, and two of them are applied', () => {
     expect(IMAGE_PASSES).toEqual(['exposure', 'bloom', 'sharpen', 'color', 'vignette', 'curve']);
-    expect([...APPLIED_PASSES]).toEqual(['exposure', 'curve']);
+    // E5b-2a: every pass is applied (core/image-finish.ts).
+    expect([...APPLIED_PASSES]).toEqual([...IMAGE_PASSES]);
   });
 });
 

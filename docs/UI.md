@@ -1231,6 +1231,19 @@ except the two that build things: *Create studio* and *Render*.
 7. **Image** — Exposure (EV), view transform (Standard /
    Filmic / AgX), glow, sharpen, saturation, contrast, vignette. All with
    slider and value.
+   E5b-2a: the five adjustments are **drawn in Full mode and written into
+   every render** (they were stored and applied by nothing). *Glow* (0…1):
+   what is brighter than white bleeds around it; *Sharpen* (0…1): an
+   unsharp mask of one pixel; *Saturation* (−1…1): grey at −1, twice the
+   colour at 1; *Contrast* (−1…1): about middle grey, half the slope at −1
+   and twice at 1; *Vignette* (0…1): the corners of the frame darken. A
+   slider answers within a moment and never starts the image over; each is
+   one undo step (*Image: Vignette*). In the viewport the picture is the
+   camera's frame: the vignette's corners are the frame's, not the
+   viewport's. The note under them: *Glow, sharpen, saturation, contrast
+   and vignette are drawn in Full mode and written into every render. Fast
+   mode does not show them.*
+   ![the image adjustments in Full](ui/image-adjustments.png)
    K3: **Exposure mode**, segmented *By hand · Automatic*; in
    automatic the field is renamed **Brightness (EV)** (the compensation
    over what is metered, 0 when switched on) and a note says what was metered (*Metered

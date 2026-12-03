@@ -46,7 +46,7 @@
 // to the view's box (render/live-frame.ts); while it wants none, nothing more
 // is done than before.
 
-import type { CameraState } from '../core/camera';
+import { activeCamera, type CameraState } from '../core/camera';
 import { passMask, type PassKey, type RenderPasses } from '../core/passes';
 import { adaptiveOf, advancedTouchesView, denoiseFraction, engineFieldsOf, type AdvancedSettings, type RenderProgress } from '../core/render';
 import type { ViewportLimit as Limit } from '../core/settings';
@@ -64,6 +64,7 @@ import { Accumulator, assignTiles, chooseScale, Generations, LIVE_ALBEDO_SAMPLES
 import { AdaptiveState, BLOCK, rescaledPlane, rescaledSums, rescaledSumsTiles, type BlockWork } from './adaptive';
 import type { ViewportLimit } from '../core/settings';
 import { DisplayCurve } from './tonemap';
+import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
 import { ScanCache, scanFrame } from './frame-scan';
 import { autoExposure, ExposureMeter, meterExposure } from '../core/image-passes';
@@ -613,6 +614,8 @@ export class PathTracerEngine implements RenderEngine {
   private curve: DisplayCurve | null = null;
   private readonly dirty = new Set<number>();
   private presentAll = false;
+  /** E5b-2a: the image adjustments of the view (render/finish-view.ts). */
+  private readonly finish = new FinishView();
   private restartWanted = true;
   private lastUpdate: Uint8Array | null = null;
   private gesture: { patch: Partial<Omit<CameraState, 'id'>> | null } | null = null;
@@ -1273,6 +1276,14 @@ export class PathTracerEngine implements RenderEngine {
     const ctx = this.ctx;
     if (!acc || !ctx || !this.canvas) return;
     const curve = this.displayCurve();
+    // E5b-2a: the image adjustments; a change of them draws the view again.
+    if (this.finish.update(this.state!.image)) {
+      if (this.accScale === 1) for (const t of acc.tiles) if (acc.samples[t.index] > 0) this.dirty.add(t.index);
+      this.presentAll = true;
+    }
+    const fin = this.finish.settings;
+    // The output frame inside the view: the glow's sizes and the vignette's shape are the picture's, not the canvas's.
+    const frame = fin ? frameInImage(this.viewCamera?.(this.state!) ?? activeCamera(this.state!), this.viewW, this.viewH, acc.width, acc.height) : null;
     if (this.accScale > 1) {
       if (!this.presentAll || !acc.complete) return;
       this.presentAll = false;
@@ -1281,7 +1292,7 @@ export class PathTracerEngine implements RenderEngine {
         low.width = acc.width;
         low.height = acc.height;
       }
-      const img = new ImageData(acc.imageBytes(curve) as Uint8ClampedArray<ArrayBuffer>, acc.width, acc.height);
+      const img = new ImageData(fin ? this.finish.picture(acc, curve, frame) : (acc.imageBytes(curve) as Uint8ClampedArray<ArrayBuffer>), acc.width, acc.height);
       low.getContext('2d')!.putImageData(img, 0, 0);
       ctx.save();
       ctx.globalCompositeOperation = 'copy';
@@ -1296,6 +1307,15 @@ export class PathTracerEngine implements RenderEngine {
     this.presentAll = false;
     // An image of another size than the canvas cannot be drawn tile by tile: the watchdog notices.
     if (acc.width !== this.canvas.width || acc.height !== this.canvas.height) return;
+    if (fin) {
+      // With adjustments the view is drawn whole, at its cadence (a glow crosses tiles).
+      if (this.dirty.size === 0 || !this.finish.due(performance.now())) return;
+      this.finish.draw(ctx, acc, curve, frame);
+      this.dirty.clear();
+      if (acc.complete) this.shownKey = this.accKey;
+      this.pendingSince = 0;
+      return;
+    }
     const t0 = performance.now();
     let drawn = 0;
     for (const i of this.dirty) {

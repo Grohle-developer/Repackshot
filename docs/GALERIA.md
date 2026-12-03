@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 200 files: 198 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 201 files: 199 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 77 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 78 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-An effect's animation from the Physics workspace (WS5).
+An effect's animation from the Physics workspace (WS5) and the image adjustments applied (E5b-2a).
+
+#### E5b-2a · The image adjustments applied
+
+<a id="c-image-adjustments"></a><img src="ui/image-adjustments.png" width="480" alt="The example bottle in Full mode after some 200 samples, with the scene inspector scrolled to the Image section: Glow 0.6, Sharpen 0.3, Saturation 0, Contrast 0.2, Vignette 0.55. The gold cap's highlight has a soft halo, the picture's corners are darker inside the camera's frame, and the note under the sliders says they are drawn in Full mode and written into every render, and that Fast mode does not show them."><br>
+`image-adjustments.png` · `54fd572` · The five adjustments of *Scene ▸ Image* drawn by the Full viewport (`tools/image-finish-check.mjs`): glow around what is brighter than white, a little sharpening and contrast, and a vignette whose corners are the camera frame's.
 
 #### WS5 · An effect's animation, from the Physics workspace
 
@@ -1103,6 +1108,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
 - [`physics-recording.png`](#c-physics-recording) · Unreleased · WS5
+- [`image-adjustments.png`](#c-image-adjustments) · Unreleased · E5b-2a
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7

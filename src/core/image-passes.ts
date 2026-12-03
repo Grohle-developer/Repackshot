@@ -1,7 +1,7 @@
 // The passes of the image state (SPEC §3.6, K3): what is done to the image after the render, in a fixed order, from
-// `state.image`. Today two of them are real, the exposure and the curve; the others (glow, sharpen, colour, vignette)
-// are stored and come later (`image.postSoon`). Neither pass restarts a render: the engines convert their sums with
-// them (render/tonemap.ts) as they show or save an image.
+// `state.image`. No pass restarts a render: the engines convert their sums with them as they show or save an image
+// (the exposure and the curve in render/tonemap.ts; glow, sharpen, colour and vignette, E5b-2a, in
+// core/image-finish.ts, between the two).
 //
 //   exposure  manual: `exposureEv` stops. Automatic (K3, INTERIORS.md §3.4): metered from the image itself, plus
 //             `exposureEv` as the compensation (one dial, *Brightness (EV)*). The meter reads the linear sums of the
@@ -9,6 +9,7 @@
 //             its log2 by the engine's own f32 function (core/f32math.ts), sorted, the darkest and brightest shares
 //             left out (black corners, the windows and the lamps), the mean of the rest put at middle grey, clamped
 //             and rounded to a hundredth of a stop. A preset sets the exposure by hand from a photographic EV.
+//   bloom, sharpen, color, vignette   core/image-finish.ts: drawn by Full mode and written by every render.
 //   curve     the view transform (Standard, Filmic, AgX): `RNDR.tonemap`.
 //
 // Pure: no DOM, no engine. The numbers are a proposal pending the decision (data/interior-camera.ts).
@@ -25,10 +26,10 @@ import {
 import { f, log2 } from './f32math';
 import type { ImageState } from './store';
 
-/** The order of the passes of the image state (SPEC §3.6) and which of them are applied today. */
+/** The order of the passes of the image state (SPEC §3.6) and which of them are applied (since E5b-2a, all). */
 export const IMAGE_PASSES = ['exposure', 'bloom', 'sharpen', 'color', 'vignette', 'curve'] as const;
 export type ImagePass = (typeof IMAGE_PASSES)[number];
-export const APPLIED_PASSES: ReadonlySet<ImagePass> = new Set<ImagePass>(['exposure', 'curve']);
+export const APPLIED_PASSES: ReadonlySet<ImagePass> = new Set<ImagePass>(IMAGE_PASSES);
 
 /** True when the exposure is metered from the image (K3; absent: by hand, every project of before). */
 export function autoExposure(img: Pick<ImageState, 'exposureMode'>): boolean {

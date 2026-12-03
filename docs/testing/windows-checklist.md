@@ -1,6 +1,6 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 251) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 252) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
@@ -9,6 +9,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 **The checklists of v0.1.2 to v0.1.33 still apply in full** (points 1 to 250). In addition:
 
 251. [ ] **An effect's animation from Physics.** In the *Physics* workspace, with a new project: add a *Box* (application menu ▸ *Add*), raise it with the Move tool and press *Drop*. When it stops, the **Recording** row under the physics bar says how long it is and *1 body*. Press its play button: the box falls again in the viewport; drag the slider: it follows. Press **Render animation…**: the render window opens in *Animation* mode with *From–to* set to the recording; choose *Video*, a small size and few samples, and *Render*. The video appears in *Animation ▸ Project results* and plays the fall. *Reset* in *Physics* takes the recording away (*Nothing recorded yet…*).
+252. [ ] **The image adjustments.** Open the example and switch the viewport to *Full*. In the right panel with nothing selected, *Scene ▸ Image*: move **Vignette** to 1: the corners of the camera's frame darken within a moment and the sample count in the meter keeps growing (the image does not start over). **Saturation** to −1: the picture is grey; back to 0. **Glow** to 1: a soft halo around the brightest highlight. **Contrast** and **Sharpen** change the picture too. Leave Vignette at 0.6 and Saturation at −1 and press *Render…* ▸ *Render*: the saved file is grey and has the dark corners, as the viewport showed. In *Fast* mode the picture has neither, and the note under the sliders says so. *Ctrl+Z* takes each change back, one at a time.
 
 ## v0.1.33
 

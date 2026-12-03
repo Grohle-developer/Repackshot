@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Image
+
+- **Glow, sharpen, saturation, contrast and vignette now work.** The five sliders of *Scene ▸ Image* were saved with the project and applied by nothing. They are now drawn in *Full* mode as you move them, without starting the image over, and written into every render: PNG, JPEG, TIFF, EXR, DNG and the frames of an animation. In the viewport the vignette follows the camera's frame, so what you see inside the frame is the file (E5b-2a).
+- **Not yet:** *Fast* mode does not show them (the section says so), and renders made from the command line come out without them, with a warning.
+
 ### Physics
 
 - **An effect's animation, from Physics.** After a simulation, the *Physics* workspace has a **Recording** row: play what was simulated, drag through it, and press **Render animation…** to render exactly that span as a video. It lands in the project's results, ready for the *Video* workspace (WS5).

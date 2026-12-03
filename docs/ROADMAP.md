@@ -1096,7 +1096,8 @@ What did not fit the plan:
 
 **Request from the owner (2026-10-13):** “also integrate caustics,
 *denoise*…”. This part of E5b is brought forward; floor reflection, image
-effects and the render region stay in **E5b-2**.
+effects and the render region stay in **E5b-2** (the image effects are
+done: **E5b-2a**, below WS5).
 
 **Lead's decisions.**
 - **Own *denoise***, in dependency-free Rust (in `rt-post` or in a
@@ -7697,6 +7698,10 @@ whole):
 | **WS4** | Physics: the workspace widened (world, bodies, runs) |
 | **WS5** | Physics: an effect's animation from the workspace (owner's request, 2026-12-03) |
 
+After them, from the same request (2026-12-03, “go ahead with everything you
+propose”: what was half done), in this order: **E5b-2a** (the image
+adjustments applied), E7 (visible wear), V1 (product variants).
+
 ### WS1 · The workspaces of the top bar — **Fable** — done
 
 **Done.**
@@ -7992,6 +7997,79 @@ recording's frames**, and Reset taking the recording away. Capture
 **For the verdict** (rule 11, ◆): the last frame being the recording's end
 (25 frames for a second at 24 fps, not 24); one row instead of a timeline in
 this workspace.
+
+## E5b-2a · The image adjustments applied — **Fable** — done
+
+**What.** Glow, sharpen, saturation, contrast and vignette had their
+sliders in *Scene ▸ Image* since E1 and a note saying the final engine would
+apply them, *coming soon*. Nothing drew them. This is the image-effects part
+of **E5b-2**; floor reflection in Fast mode and the render region stay there.
+
+**Done.**
+
+- **One function for every picture** (`core/image-finish.ts`,
+  `finishLinear`): the adjustments on a straight linear image, in SPEC
+  §3.6's order (glow → sharpen → colour → vignette, then the transform),
+  said of the exposed image, alpha untouched, deterministic. With every one
+  at zero the image is not touched and nothing costs anything.
+- **Renders** (`main.ts` ▸ `renderFrame`, the one place every file is
+  written): with any adjustment on, the engine's sums are kept, made a
+  straight image, adjusted, and every format written from that (8 and 16
+  bits, EXR, 32-bit TIFF, DNG), also an animation's frames (before their
+  fade), the image without denoise, and an AI image written from the
+  render's own light (`FrameTone.finish`).
+- **The Full viewport, both engines** (`render/finish-view.ts`,
+  `present()` of `pathtracer.ts` and `native.ts`): a view with adjustments
+  is drawn whole (a glow crosses tiles) no sooner than every 180 ms and
+  never taking more than a third of the time; a gesture's small frames get
+  them too. The picture is the **camera's output frame** inside the
+  viewport, so the vignette's corners and the glow's sizes on screen are
+  the file's. A slider never restarts the image.
+- **The interface**: the *coming soon* note is gone; the note says where
+  the adjustments are seen (Full and Render; not Fast).
+- **The command line** warns of a project with adjustments on: `rt` writes
+  its own conversion, without them.
+
+Tests: `tests/e5b2a-image-finish.test.ts` (25: each adjustment's rule, the
+order, the coverage, the frame, determinism, and **the view's bytes against
+the file's**: within one level for the three curves; mutation checked: the
+vignette and the glow ignoring the frame, the adjustments on unexposed
+values, the sharpening without its cap), `tests/cli.test.ts`,
+`tests/image-passes.test.ts`. `tools/image-finish-check.mjs` in the built
+app (Chromium): each slider changes the Full view as it should without
+restarting it, and the render's 8-bit and 16-bit PNG carry saturation and
+vignette (mutation checked: with the render path skipping them, the check
+fails). Capture `docs/ui/image-adjustments.png`.
+
+Cost, measured (Node, one thread): everything on, 74 ms at a 1000 × 932
+viewport, 139 ms at 1920 × 1080, 470 ms at 3840 × 2160.
+
+**What did not fit the plan.**
+
+- **Fast mode does not draw them.** The note says so. A scene set up in
+  Fast and rendered will get them in the file; they are judged in Full.
+- **The queue's live view and its thumbnails** of a job in progress show
+  the image without them; the finished file and its thumbnail have them.
+- **The command line** (`rt`, `repackshot-cli`, the MCP server) does not
+  apply them: they are made by the application, not by the engine. It
+  warns. Bringing them into `rt` means the same arithmetic in Rust and a
+  chunk of the scene file for them.
+- **A transparent background**: coverage is never changed, so a glow does
+  not spread over pixels the background shows through entirely.
+- **Made on the main thread**: half a second at 4K with everything on,
+  once per image; an animation pays it per frame.
+- The EXR, TIFF and DNG files were checked by the unit tests of the
+  functions that write them from the adjusted image, not by a render in the
+  browser check (which decodes PNG).
+- Not run in the desktop window nor on Android.
+
+**For the verdict** (rule 11, ◆): the numbers of `FINISH`: the glow's
+threshold at 1.0 with a knee of 0.25, its sizes (0.8 % and 4 % of the
+height, 60 / 40) and gain (0.9); the sharpening's amount (1.6) and its cap;
+contrast as a power about 0.18 from ½ to 2; the vignette's 0.85 at the
+corners with a cubic falloff. On the example the glow at 1 is restrained (a
+halo around the cap's highlight): chosen so, since a packshot's whites must
+stay clean.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
