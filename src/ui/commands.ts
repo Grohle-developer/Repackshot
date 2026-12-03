@@ -116,6 +116,7 @@ import type { Ctx } from './reactive';
 import { isRendering, pauseQueue, queueMode, runOnly, startQueue, stopJob, studiosForJobs } from './render-queue';
 import { effectiveMode, type CadReadState, type PendingImport, type Tool, type ViewportMode } from './ui-state';
 import { L, formatClock, formatNumber, getLang, t, type StringKey } from './strings';
+import { freeName, VARIANT_LIMITS, variantById } from '../core/variants';
 
 export type { ConfirmSpec };
 
@@ -2393,6 +2394,46 @@ export function suggestSetupName(ctx: Ctx): string {
 export function suggestTypeName(ctx: Ctx): string {
   const s = ctx.store.get();
   return studioLabel(s.studio.preset, s.studio.customPreset)[getLang()];
+}
+
+// --- V1: the product's variants (core/variants.ts) ---------------------------------------------------------
+
+/** The name a new variant is offered: "Variant n", the first that is free. */
+export function suggestVariantName(ctx: Ctx): string {
+  const list = ctx.store.get().variants.list;
+  return freeName(list, t('variants.default', { n: list.length + 1 }));
+}
+
+/** Takes the look of the scene as a new variant. One undo entry. */
+export function saveVariant(ctx: Ctx, name: string): void {
+  const s = ctx.store.get();
+  if (s.variants.list.length >= VARIANT_LIMITS.max) {
+    ctx.ui.toast(t('variants.full', { n: VARIANT_LIMITS.max }));
+    return;
+  }
+  ctx.store.dispatch({ type: 'variant/add', name, label: L('undo.variant.add', { name: name.trim() }) });
+}
+
+/** Puts a variant on the scene: the material and the visibility of every node it holds. One undo entry. */
+export function applyVariant(ctx: Ctx, id: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/apply', id, label: L('undo.variant.apply', { name: v.name }) });
+}
+
+/** Takes the look of the scene again into a variant. One undo entry. */
+export function updateVariant(ctx: Ctx, id: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/update', id, label: L('undo.variant.update', { name: v.name }) });
+}
+
+export function renameVariant(ctx: Ctx, id: string, name: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/rename', id, name, label: L('undo.variant.rename', { name: v.name }) });
+}
+
+export function deleteVariant(ctx: Ctx, id: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/remove', id, label: L('undo.variant.remove', { name: v.name }) });
 }
 
 export function suggestStudioName(ctx: Ctx): string {

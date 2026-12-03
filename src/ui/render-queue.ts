@@ -63,11 +63,12 @@ import { shotFadeAt, totalDuration } from '../core/animation';
 import { restoreStudio } from '../core/lighting';
 import { findItem, savedStudioOf } from '../core/library';
 import { resolveStudio } from '../core/job-studios';
+import { activeVariant, applyVariant, variantById } from '../core/variants';
 import type { AiPostProgress, AiPostRequest } from '../core/ai';
 import { aiFileName, pipelineOf, variantSettings } from '../core/ai-post';
 import { FrameCadence, liveBox } from '../core/live-frame';
 import { outputFileName, zipFileName, type NameValues } from '../core/name-template';
-import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, needsDisplayCopy, videoExtension, videoLabel, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
+import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
 import { controlsFor, frameControls, seedProvenance, type PluginLabel, type PluginManifest, type PluginRenderSettings } from '../core/plugins';
 import type { AiResultInfo, ResultMeta } from '../core/results';
 import type { ProjectState } from '../core/store';
@@ -121,6 +122,8 @@ export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'se
     project: state.meta.name || tIn(lang, 'app.untitled'),
     camera: cameraName(state, cam, lang),
     studio: jobStudio(job)?.name ?? studioLabel(state.studio.preset, state.studio.customPreset)[lang],
+    // V1: the job's variant; for the scene as it is, the variant it shows, if it shows one.
+    variant: jobVariant(job)?.name ?? state.variants.list.find((v) => v.id === activeVariant(state))?.name ?? tIn(lang, 'variants.currentLook'),
     date,
     n,
   };
@@ -444,15 +447,25 @@ export function studiosForJobs(ctx: Ctx, settings: Pick<RenderSettings, 'studio'
 
 /**
  * The project a job renders: the open one, or, for a job with a saved studio, a copy with the studio on and the job's
- * camera kept. The studio is the project's copy of it (N2b), else the library's, else an older project's own.
+ * camera kept. The studio is the project's copy of it (N2b), else the library's, else an older project's own. V1: and
+ * for a job with a variant of the product, a copy with the variant applied (over the studio, when it has both).
  */
 export function jobProject(ctx: Ctx, job: RenderJob): ProjectState {
   const look = jobStudio(job);
-  const state = ctx.store.get();
-  if (!look) return state;
-  const found = resolveStudio(state, ctx.ui.get().library, look.id, look.hash);
-  if (!found) throw new Error(t('render.studioMissing', { name: look.name }));
-  return restoreStudio(state, found.studio, { camera: false });
+  let state = ctx.store.get();
+  if (look) {
+    const found = resolveStudio(state, ctx.ui.get().library, look.id, look.hash);
+    if (!found) throw new Error(t('render.studioMissing', { name: look.name }));
+    state = restoreStudio(state, found.studio, { camera: false });
+  }
+  const variant = jobVariant(job);
+  if (variant) {
+    const v = variantById(state, variant.id);
+    // A variant deleted since the job was made: the job says so, it does not render another look in its name.
+    if (!v) throw new Error(t('render.variantMissing', { name: variant.name }));
+    state = applyVariant(state, v);
+  }
+  return state;
 }
 
 /** The files of a ZIP waiting for the last job of its group. */
@@ -588,6 +601,8 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   // N2: the project the job renders (a saved studio on a copy; the open project is not touched) and where its files go.
   const look = jobStudio(job);
   const project = jobProject(ctx, job);
+  // V1: a job with a variant of the product renders its copy too.
+  const own = jobVariant(job) !== null;
   const save = (name: string, blob: Blob) => saveOutput(ctx, job, name, blob);
   // WS2: the results are filed under the project they were rendered from.
   const projectId = ensureProjectId(ctx);
@@ -613,8 +628,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     let lastTick = 0;
     // AI post-processing: single images only (animations arrive later), after the engine's image is safe.
     // A studio of a batch is not posted to the AI: the passes it works from are drawn from the open project (N2).
-    const withAi = s.ai.enabled && !anim && !!ctx.services.ai && !look;
+    const withAi = s.ai.enabled && !anim && !!ctx.services.ai && !look && !own;
     if (s.ai.enabled && !anim && look && ctx.services.ai) ctx.ui.toast(t('render.aiNoStudio', { name: look.name }));
+    // V1: nor on a variant of the product: the AI step reads the open project.
+    else if (s.ai.enabled && !anim && own && ctx.services.ai) ctx.ui.toast(t('render.aiNoVariant', { name: jobVariant(job)?.name ?? '' }));
     // N2: the pass files of an image (not of an animation), named from the image.
     const passes = !anim && s.passes.keys.length > 0 ? s.passes : null;
     // Plugins switched on for render jobs (decision 9): every image, a frame's seed its own (a video's frames: not yet).
@@ -660,7 +677,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         // N1: the camera track's fade to a colour at this frame (a change of shot with a fade).
         ...(anim && f.time !== undefined ? { fade: shotFadeAt(state, f.time) } : {}),
         // N2: a saved studio on a copy of the project, and the passes beside the image.
-        ...(look ? { state: project } : {}),
+        ...(look || own ? { state: project } : {}),
         ...(passes ? { passes, imageName: names[k] } : {}),
         signal,
         // Stopped (Pause, Stop this job): the engine hands back the accumulation so far, saved below as `-partial`.

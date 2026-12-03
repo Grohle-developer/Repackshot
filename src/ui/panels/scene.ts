@@ -1,6 +1,7 @@
 // Scene panel (UI.md §2.2): tabs Parts · Cameras · Lights · Studios.
 
 import { lightSetup } from '../../data/light-setups';
+import { showsVariant, variantChanges } from '../../core/variants';
 import type { StudioItem } from '../../core/library';
 import type { NodeId, SceneNode, SelectionLevel } from '../../core/scene';
 import { ancestors, effectiveVisible, levelForKind, SELECTION_LEVELS } from '../../core/scene';
@@ -26,8 +27,8 @@ import { kbdFor } from '../shortcuts';
 import { L, formatNumber, getLang, lbl, t } from '../strings';
 import type { SceneTab } from '../ui-state';
 
-const TAB_ICONS: Record<SceneTab, IconName> = { parts: 'part', cameras: 'camera', lights: 'light', studios: 'studio' };
-const TABS: readonly SceneTab[] = ['parts', 'cameras', 'lights', 'studios'];
+const TAB_ICONS: Record<SceneTab, IconName> = { parts: 'part', cameras: 'camera', lights: 'light', studios: 'studio', variants: 'variants' };
+const TABS: readonly SceneTab[] = ['parts', 'cameras', 'lights', 'studios', 'variants'];
 const KIND_ICON: Record<string, IconName> = { MODEL: 'model', GROUP: 'group', PART: 'part', LIGHT: 'light' };
 
 /** Four-position level selector with shortcuts 1–4 (UI.md §4.1). */
@@ -463,6 +464,67 @@ function studiosTab(ctx: Ctx, scope: Scope): HTMLElement {
   );
 }
 
+/**
+ * V1: the product's variants (core/variants.ts): its looks, each a material and a visibility for every node. A click
+ * puts a variant on the scene; the one the scene shows says so, the others say how many parts they would change.
+ */
+function variantsTab(ctx: Ctx, scope: Scope): HTMLElement {
+  const { store } = ctx;
+  const list = h('div', { class: 'list', 'data-variants': '' });
+  const promptHost = h('div', { style: 'padding:0 var(--pad) 8px' });
+  const renameHost = h('div', { style: 'padding:0 var(--pad) 8px' });
+  scope.watch(
+    (s) => [s.variants.list, s.scene.nodes, s.materials],
+    () => {
+      const s = store.get();
+      if (s.variants.list.length === 0) {
+        const empty = h('p', { class: 'note', 'data-field': 'variants.empty', style: 'padding:12px' }, t('variants.empty'));
+        list.replaceChildren(empty);
+        return;
+      }
+      list.replaceChildren(
+        ...s.variants.list.map((v) => {
+          // Two variants of the same look are both on the scene.
+          const active = showsVariant(s, v);
+          const changes = active ? 0 : variantChanges(s, v);
+          const button = (key: 'variants.update' | 'common.rename' | 'common.delete', name: 'refresh' | 'edit' | 'trash', run: () => void, disabled = false) =>
+            h('button', { type: 'button', class: 'icon-btn sm', 'aria-label': t(key), 'data-tip': t(key), 'data-action': key, disabled, onclick: (e: MouseEvent) => {
+              e.stopPropagation();
+              run();
+            } }, icon(name, 14));
+          const el = h(
+            'div',
+            { class: `list-row${active ? ' is-selected' : ''}`, role: 'button', tabindex: 0, 'data-variant': v.id, 'data-shown': String(active), 'data-tip': t('variants.apply') },
+            icon('variants', 14),
+            h('span', { class: 'list-main' }, h('div', null, v.name), h('div', { class: 'aux' }, active ? t('variants.shown') : t('variants.changes', { n: changes }))),
+            // Taking the look again is for a variant the scene does not show as it is.
+            button('variants.update', 'refresh', () => cmd.updateVariant(ctx, v.id), active),
+            button('common.rename', 'edit', () => namePrompt(renameHost, { label: t('variants.renamePrompt'), initial: v.name, onSave: (name) => cmd.renameVariant(ctx, v.id, name) })),
+            button('common.delete', 'trash', () => cmd.deleteVariant(ctx, v.id)),
+          );
+          el.addEventListener('click', () => cmd.applyVariant(ctx, v.id));
+          el.addEventListener('keydown', (e) => e.key === 'Enter' && e.target === el && cmd.applyVariant(ctx, v.id));
+          return el;
+        }),
+      );
+    },
+    shallowEq,
+  );
+  const save = h(
+    'button',
+    { type: 'button', class: 'btn btn-block', 'data-action': 'variants.save', onclick: () => namePrompt(promptHost, { label: t('variants.savePrompt'), initial: cmd.suggestVariantName(ctx), onSave: (name) => cmd.saveVariant(ctx, name) }) },
+    icon('plus', 14),
+    t('variants.save'),
+  );
+  return h(
+    'div',
+    { class: 'tab-body' },
+    h('div', { class: 'side-foot', style: 'border-top:0;border-bottom:1px solid var(--line)' }, save, promptHost),
+    h('div', { class: 'side-scroll' }, list, renameHost),
+    h('div', { class: 'side-foot' }, h('p', { class: 'note', 'data-field': 'variants.note' }, t('variants.note'))),
+  );
+}
+
 export function scenePanel(ctx: Ctx, scope: Scope): HTMLElement {
   const { ui } = ctx;
   const tabItems = TABS.map((id) => ({ id, label: t(dyn(`tab.${id}`)), icon: TAB_ICONS[id] }));
@@ -479,7 +541,7 @@ export function scenePanel(ctx: Ctx, scope: Scope): HTMLElement {
   const body = dynamic(
     scope,
     (_s, u) => u.sceneTab,
-    (sc, tab) => (tab === 'parts' ? partsTab(ctx, sc) : tab === 'cameras' ? camerasTab(ctx, sc) : tab === 'lights' ? lightsTab(ctx, sc) : studiosTab(ctx, sc)),
+    (sc, tab) => (tab === 'parts' ? partsTab(ctx, sc) : tab === 'cameras' ? camerasTab(ctx, sc) : tab === 'lights' ? lightsTab(ctx, sc) : tab === 'variants' ? variantsTab(ctx, sc) : studiosTab(ctx, sc)),
     undefined,
     'div',
     'side-tab',

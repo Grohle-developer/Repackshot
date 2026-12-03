@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 203 files: 201 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 204 files: 202 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 79 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 80 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a) and visible wear (E7).
+An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
+
+#### V1 · Product variants
+
+<a id="c-variants"></a><img src="ui/variants.png" width="480" alt="The example bottle in Fast mode with its body in copper. The left panel is on its fifth tab, Variants: the button Save this look as a variant, and two rows, Blue (Changes 1 part(s)) and Copper (On the scene, highlighted), each with buttons to take the look of the scene, rename and delete. At the foot: A variant keeps the material of every part and what is hidden. Render one, or all of them, from the render window."><br>
+`variants.png` · `cd24a54` · Two variants of the example bottle (`tools/variants-check.mjs`): the one it comes as and one with the body in copper, which is on the scene. A click on *Blue* would change one part.
 
 #### E7 · Visible wear
 
@@ -1119,6 +1124,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`image-adjustments.png`](#c-image-adjustments) · Unreleased · E5b-2a
 - [`wear.png`](#c-wear) · Unreleased · E7
 - [`wear-sheet.png`](#c-wear-sheet) · Unreleased · E7
+- [`variants.png`](#c-variants) · Unreleased · V1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7

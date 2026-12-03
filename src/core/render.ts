@@ -73,6 +73,11 @@ export type CameraChoice = { kind: 'ACTIVE' } | { kind: 'ALL' } | { kind: 'ONE';
  */
 export type StudioChoice = { kind: 'CURRENT' } | { kind: 'ALL' } | { kind: 'ONE'; id: string; name: string };
 /**
+ * V1: the variant of the product an image shows: the scene as it is, one variant of the project (core/variants.ts), or
+ * each of them (cameras × studios × variants). The same shape as a studio choice, read by the same function.
+ */
+export type VariantChoice = StudioChoice;
+/**
  * A saved studio as the batch lists them: its id (library or project) and its name. N2b: when it comes to make jobs it
  * also brings the studio itself (`snapshot`, what `restoreStudio` applies), so the project keeps a copy of it, and the
  * hash of that copy (`hash`, `studioHash`), worked out from the snapshot when it is not given.
@@ -228,6 +233,11 @@ export interface RenderSettings {
    * Images only: an animation renders the scene as it is.
    */
   studio: StudioChoice;
+  /**
+   * V1: the variant of the product each image shows: the scene as it is, one variant, or each of them. Images only: an
+   * animation renders the scene as it is.
+   */
+  variant: VariantChoice;
   /**
    * N2: the passes written next to each image (alpha, depth, normals, part id), as 16-bit PNG or EXR, one file each.
    * Images only. `NO_PASSES`: none.
@@ -442,6 +452,7 @@ export function defaultRenderSettings(): RenderSettings {
     transparent: false,
     camera: { kind: 'ACTIVE' },
     studio: { kind: 'CURRENT' },
+    variant: { kind: 'CURRENT' },
     passes: NO_PASSES,
     zip: false,
     width: 1920,
@@ -463,6 +474,7 @@ export function defaultRenderSettings(): RenderSettings {
 }
 
 const DEFAULT_STUDIO: StudioChoice = { kind: 'CURRENT' };
+const DEFAULT_VARIANT: VariantChoice = { kind: 'CURRENT' };
 
 export function defaultRenderState(): RenderState {
   return { ...defaultRenderSettings(), queue: [], running: null, seq: 0, studios: [] };
@@ -481,6 +493,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     transparent: r.transparent,
     camera: r.camera,
     studio: r.studio ?? DEFAULT_STUDIO,
+    variant: r.variant ?? DEFAULT_VARIANT,
     passes: r.passes ?? NO_PASSES,
     zip: r.zip ?? false,
     width: r.width,
@@ -594,6 +607,8 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
   if (p.jpegQuality !== undefined) next.jpegQuality = clampInt(p.jpegQuality, 1, 100);
   // N2: the studio, the passes and the ZIP; a settings object of before has none of them.
   next.studio = normaliseStudio(next.studio, s.studio ?? DEFAULT_STUDIO);
+  // V1: the variant; a settings object of before has none.
+  next.variant = normaliseStudio(next.variant, s.variant ?? DEFAULT_VARIANT);
   next.passes = normalisePasses(next.passes, s.passes ?? NO_PASSES);
   next.zip = typeof next.zip === 'boolean' ? next.zip : (s.zip ?? false);
   // Engine.
@@ -643,10 +658,34 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
  * The settings a job keeps: the camera resolved (an animation follows the camera track) and, N2, the studio resolved
  * (null: the scene as it is). An animation renders the scene as it is and writes no pass files, whatever the window says.
  */
-function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioRef | null = null): RenderSettings {
+function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioRef | null = null, variant: VariantRef | null = null): RenderSettings {
   const base = { ...s, camera: camera ? { kind: 'ONE' as const, id: camera } : { kind: 'ACTIVE' as const } };
-  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, passes: NO_PASSES };
-  return { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO };
+  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: DEFAULT_VARIANT, passes: NO_PASSES };
+  return { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: variant ? { kind: 'ONE', id: variant.id, name: variant.name } : DEFAULT_VARIANT };
+}
+
+/** V1: a variant of the product as a job names it: its id in the project and its name when the job was made. */
+export interface VariantRef {
+  id: string;
+  name: string;
+}
+
+/** V1: the variant a job renders; null for the scene as it is (and always for an animation). */
+export function jobVariant(job: Pick<RenderJob, 'settings'>): VariantRef | null {
+  const { variant, mode } = job.settings;
+  if (mode === 'ANIMATION' || variant?.kind !== 'ONE') return null;
+  return { id: variant.id, name: variant.name };
+}
+
+/**
+ * V1: the variants a choice stands for, in the project's order: the scene as it is (null), the one named (with its
+ * name of now when the project still has it), or each of them (the scene as it is when the project has none).
+ */
+export function variantsOf(state: Pick<ProjectState, 'variants'>, choice: VariantChoice | undefined, animation = false): (VariantRef | null)[] {
+  if (animation || !choice || choice.kind === 'CURRENT') return [null];
+  const all = state.variants?.list ?? [];
+  if (choice.kind === 'ONE') return [{ id: choice.id, name: all.find((v) => v.id === choice.id)?.name ?? choice.name }];
+  return all.length > 0 ? all.map((v) => ({ id: v.id, name: v.name })) : [null];
 }
 
 /**
@@ -740,22 +779,26 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
   // The jobs of one action share a ZIP when the settings ask for one; its id is the render number of the first.
   const zip = s.zip ? `z${r.seq + 1}` : null;
   const jobs: RenderJob[] = [];
+  // V1, × variants: every camera in each studio shows each variant.
+  const variants = variantsOf(state, s.variant, animation);
   for (const cam of cams) {
     for (const look of looks) {
-      const id = nextId('j', taken);
-      taken.push(id);
-      // N2b: the job names the project's copy of its studio when the studio itself came with the ref.
-      const copy = look?.hash ?? (look?.snapshot ? studioHash(look.snapshot) : undefined);
-      jobs.push({ id, seq: r.seq + jobs.length + 1, settings: jobSettings(sizedFor(state, s, cam), cam, look), createdAt: at, ...freshRuntime(), zip, ...(look && copy && look.snapshot ? { studioCopy: copy } : {}) });
+      for (const variant of variants) {
+        const id = nextId('j', taken);
+        taken.push(id);
+        // N2b: the job names the project's copy of its studio when the studio itself came with the ref.
+        const copy = look?.hash ?? (look?.snapshot ? studioHash(look.snapshot) : undefined);
+        jobs.push({ id, seq: r.seq + jobs.length + 1, settings: jobSettings(sizedFor(state, s, cam), cam, look, variant), createdAt: at, ...freshRuntime(), zip, ...(look && copy && look.snapshot ? { studioCopy: copy } : {}) });
+      }
     }
   }
   return jobs;
 }
 
-/** N2: how many jobs a Render of these settings makes: cameras × studios (an animation is one). */
+/** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) (an animation is one). */
 export function batchSize(state: ProjectState, settings: RenderSettings, studios: readonly StudioRef[] = []): number {
   const animation = settings.mode === 'ANIMATION';
-  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length;
+  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant, animation).length;
 }
 
 export type RenderAction =
@@ -863,7 +906,9 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const own = jobStudio(job);
       const looks = hashed(action.studios ?? []);
       const look = s.studio.kind === 'ALL' ? own : studiosOf(s.studio, looks, s.mode === 'ANIMATION')[0];
-      const settings = jobSettings(s, cam, look);
+      // V1: one job is one variant: "All variants" in an edit keeps the job's own.
+      const variant = s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant, s.mode === 'ANIMATION')[0];
+      const settings = jobSettings(s, cam, look, variant);
       // N2b: the same studio keeps the job's copy (the copy wins: an edit does not swap it for the library's); another
       // one, or a job of before N2b without a copy, takes a copy of the studio the window brings, if it brings it.
       const keeps = !!look && !!own && look.id === own.id && !!findEmbedded(r.studios, own.id, job.studioCopy);
@@ -1055,6 +1100,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
     camera,
     // N2: before it there was no studio choice, no passes and no ZIP: the scene as it is, none, one file each.
     studio: isObj(raw.studio) ? normaliseStudio(raw.studio, DEFAULT_STUDIO) : undefined,
+    // V1: before it there was no variant choice: the scene as it is.
+    variant: isObj(raw.variant) ? normaliseStudio(raw.variant, DEFAULT_VARIANT) : undefined,
     passes: isObj(raw.passes) ? normalisePasses(raw.passes, NO_PASSES) : undefined,
     zip: bool(raw.zip),
     aspectLock: bool(raw.aspectLock),
@@ -1119,7 +1166,7 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
   return {
     id: raw.id,
     seq: Math.max(1, Math.round(num(raw.seq) ?? index + 1)),
-    settings: jobSettings(settings, settings.mode === 'ANIMATION' ? null : settings.camera.kind === 'ONE' ? settings.camera.id : null, settings.studio.kind === 'ONE' ? { id: settings.studio.id, name: settings.studio.name } : null),
+    settings: jobSettings(settings, settings.mode === 'ANIMATION' ? null : settings.camera.kind === 'ONE' ? settings.camera.id : null, settings.studio.kind === 'ONE' ? { id: settings.studio.id, name: settings.studio.name } : null, settings.variant?.kind === 'ONE' ? { id: settings.variant.id, name: settings.variant.name } : null),
     zip: settings.zip ? (str(raw.zip) ?? `z${Math.max(1, Math.round(num(raw.seq) ?? index + 1))}`) : null,
     // N2b: the hash of its studio's copy (a job of before N2b, or of the scene as it is, has none).
     ...(settings.mode !== 'ANIMATION' && settings.studio.kind === 'ONE' && typeof raw.studioCopy === 'string' && HASH_RE.test(raw.studioCopy) ? { studioCopy: raw.studioCopy } : {}),

@@ -1310,21 +1310,21 @@
 .doctor-row.is-warn .doctor-title {
   font-weight: 600;
 }
-/* Scene tabs: icon over a short word, so four fit in the narrowest panel. */
+/* Scene tabs: icon over a short word, so the five fit in the narrowest panel, in both languages (V1: Variants). */
 .side-left .side-head {
   padding-left: 6px;
   min-height: 46px;
 }
 .side-left .tabs {
-  gap: 0;
+  gap: 1px;
 }
 .side-left .tab {
   flex-direction: column;
   gap: 2px;
   height: 40px;
-  padding: 3px 6px 2px;
-  font-size: calc(11px * var(--text-scale));
-  min-width: 46px;
+  padding: 3px 2px 2px;
+  font-size: calc(10.5px * var(--text-scale));
+  min-width: 0;
 }
 
 /* Import sheet (UI.md §2.3): in line in the inspector, never a dialog. */

@@ -8157,6 +8157,71 @@ corners with a cubic falloff. On the example the glow at 1 is restrained (a
 halo around the cap's highlight): chosen so, since a packshot's whites must
 stay clean.
 
+## V1 · Product variants — **Fable** — done
+
+**What.** Owner's request (2026-12-03): what the application lacked to be
+a complete packshot tool; first on that list, the variants of a product:
+its colourways and material options, rendered as a batch. One project and
+one geometry had one look; a second colourway was a second project, or
+materials assigned by hand before every render.
+
+**Done.**
+
+- **A variant is a look** (`core/variants.ts`): for every node of the
+  product, whether it shows and, for a part, its material and its faces'.
+  Taken from the scene, put back on it, taken again, renamed, deleted,
+  reordered: actions of the store, one undo step each. Saved with the
+  project (`state.variants`; the schema does not change: a project of
+  before has none).
+- **Materials are shared, and kept**: a variant names material instances;
+  `pruneMaterials` keeps the ones a variant names though no part wears
+  them now.
+- **The Variants tab** of the left panel: save the look, the list with what
+  each would change, a click to show one, update, rename, delete. The tabs
+  of the panel were made narrower so that the five fit.
+- **The batch**: the render window's *Variant* row (the product as it is,
+  one, all), `expandJobs` as cameras × studios × variants, the name token
+  `{variant}`, and each job on a copy of the project with its variant
+  applied (`render-queue.ts` ▸ `jobProject`), over its studio when it has
+  both.
+
+Tests: `tests/v1-variants.test.ts` (14: the look a variant holds, taking
+and applying it, what is gone skipped, materials kept from pruning, the
+list's edits and their undo, the project file and its damage, the choice,
+the jobs and their names, a job's copy and the open project untouched, a
+deleted variant, a queued job through a save and an edit; mutation checked:
+pruning forgetting the variants, visibility not given back, a batch of one
+variant, a job rendering the scene as it is), `tests/name-template.test.ts`.
+`tools/variants-check.mjs` in the built app: the tab from empty to two
+variants, showing one and undoing it, update, rename, delete; the render
+window's row, the batch note, **two files rendered by the engine, one per
+variant, that are different pictures**, the scene left as it was; the tab
+achromatic and in Spanish with its five tabs fitting. Capture
+`docs/ui/variants.png`.
+
+**What did not fit the plan.**
+
+- **Materials and visibility only.** A variant does not hold a part's
+  place, the labels of a material (they are the material's: two variants
+  with different labels are two materials), the lights or the camera
+  (those are a studio's).
+- **Shared materials**: editing a material changes every variant that
+  wears it. There is no "this colour only in this variant" short of a
+  material of its own (*Make it my own material* in the Material section).
+- **No thumbnails** in the tab: the rows say what they would change, in
+  words.
+- **Images only**: an animation renders the product as it is.
+- **The AI step** does not run on a job with a variant (as with a saved
+  studio): its passes are drawn from the open project.
+- **The command line** renders the product as the project was saved; it
+  has no option for a variant.
+- A part made after a variant is not in it until the variant is updated.
+- Not run in the desktop window nor on Android.
+
+**For the verdict** (rule 11, ◆): the tab as a fifth one of the left panel
+(the tabs are narrower: 10.5 px, less padding); a variant holding the
+visibility as well as the materials; the limit of 64.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
