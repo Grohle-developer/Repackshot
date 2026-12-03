@@ -80,12 +80,13 @@ import { NativeEngine } from './render/native';
 import { GpuLane } from './render/gpu/choice';
 import { DualEngine } from './render/gpu/dual';
 import { GpuTracer } from './render/gpu/tracer';
-import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type SceneSource } from './render/pathtracer';
+import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type RenderedPixels, type SceneSource } from './render/pathtracer';
 import { msaaSamples } from './core/antialias';
 import { PreviewEngine } from './render/preview';
 import { hasParticleExport } from './render/particles';
 import { hasLensInfoExport, readLensVerdict } from './render/lens-info';
 import { enginePick, focusSolverOf, hasFocusExports, settledFocusPick, settledScenePick } from './render/focus-pick';
+import { renderStack, type ChiefRay } from './render/focus-stack';
 import { setFocusSolver } from './core/focus';
 import { parseLensInfo, type EngineLensInfo } from './core/traced-lens';
 import { engineParticleCap, particleCapFor, setEngineParticleCap } from './core/effects';
@@ -93,6 +94,7 @@ import { PhysicsClient } from './render/physics';
 import { writePhysicsScene } from './io/phys';
 import { wetBytes } from './core/wet';
 import { engineGlassPane, hasGlassExports } from './render/glass-pane';
+import type { RenderOptions } from './render/engine';
 import { readsGlassLayout, readsNested, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
 import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
@@ -1101,7 +1103,8 @@ const services: AppServices = {
     // AI all the same), but then the page reads the planes back too, so they do not stay in the launcher alone.
     const wanted = req.passes && req.passes.keys.length > 0 ? req.passes : null;
     const passKeys = [...new Set([...(kept ? AI_GUARD_PASSES : []), ...(wanted ? enginePasses(wanted.keys) : [])])];
-    const px = await tracer.renderPixels({
+    const engine = tracer;
+    const options: RenderOptions = {
       width: req.width,
       height: req.height,
       finishBy: req.finishBy,
@@ -1123,12 +1126,12 @@ const services: AppServices = {
       // Stopped (Pause, Stop this job): the queue keeps the accumulation so far as a partial image.
       ...(req.partialOnAbort ? { partialOnAbort: true } : {}),
       onProgress: (p) => req.onProgress?.(p.progress, p.samples, p.seconds, p.adaptive),
-    });
+    };
     // The file in the job's format from the 8-bit pixels and, for 16 bits, EXR, the 32-bit TIFF and DNG, the linear sums.
     // N1: a frame of an animation under a fade to a colour (the camera track's change of shot) is mixed with it: the
     // display picture in its own values, linear light in linear light (core/fade.ts).
     const fade = req.fade ?? null;
-    const encode = async (raw: Uint8ClampedArray, sum: Float32Array | undefined): Promise<{ file: Blob; display: Blob | null }> => {
+    const encode = async (px: RenderedPixels, raw: Uint8ClampedArray, sum: Float32Array | undefined): Promise<{ file: Blob; display: Blob | null }> => {
       // E5b-2a: with adjustments, every format is written from the adjusted image: the sums as a straight linear image
       // (as the AI's images of the render's own light are, render/tiles.ts `straight…`), the adjustments, the format.
       const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
@@ -1173,8 +1176,8 @@ const services: AppServices = {
     // R1, an output template: over pure white, within its size limit, and what is around the product measured.
     const spec = req.output ?? null;
     let measured: { offWhite: number | null; quality: number | null } | undefined;
-    const encodeOutput = async (raw: Uint8ClampedArray, sum: Float32Array | undefined, measure: boolean): Promise<{ file: Blob; display: Blob | null }> => {
-      if (!spec || linear) return encode(raw, sum);
+    const encodeOutput = async (px: RenderedPixels, raw: Uint8ClampedArray, sum: Float32Array | undefined, measure: boolean): Promise<{ file: Blob; display: Blob | null }> => {
+      if (!spec || linear) return encode(px, raw, sum);
       const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
       const seen = fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw;
       const data = spec.white ? overWhite(seen) : seen;
@@ -1183,10 +1186,36 @@ const services: AppServices = {
       if (measure) measured = { offWhite: spec.white ? offWhiteShare(data, px.width, px.height, spec.box) : null, quality: jpeg ? made.quality : null };
       return { file: made.file, display: null };
     };
-    const { file, display } = await encodeOutput(px.data, px.sum, true);
+    // O5: a focus stack, its shots rendered one after another and merged (render/focus-stack.ts); otherwise one render.
+    const shooter = req.stack && req.camera ? project.camera.cameras[req.camera] : undefined;
+    let px: RenderedPixels;
+    if (req.stack && shooter) {
+      const stack = req.stack;
+      // A traced lens breathes: the engine's chief rays give each shot the framing of the camera's own focus.
+      const exports = shooter.optics?.traced ? await pageEngine() : null;
+      const chief: ChiefRay | null =
+        exports && hasFocusExports(exports) ? (st, sensorScale, u, v) => enginePick(exports, focusPickRsb(st, { width: req.width, height: req.height, camera: shooter.id, sensorScale }), u, v)?.dir ?? null : null;
+      px = await renderStack({
+        state: project,
+        camera: shooter,
+        plan: stack.plan,
+        merge: stack.merge,
+        options,
+        render: (o) => engine.renderPixels(o),
+        tone: (st) => sceneSource.tone(st),
+        chief,
+        ...(stack.keepShots && stack.onShot
+          ? {
+              onShot: async (i, shot) => stack.onShot!(i, (await encodeOutput(shot, shot.data, shot.sum, false)).file),
+            }
+          : {}),
+        onProgress: (p) => req.onProgress?.(p.progress, p.samples, p.seconds, p.adaptive, p.shot),
+      });
+    } else px = await engine.renderPixels(options);
+    const { file, display } = await encodeOutput(px, px.data, px.sum, true);
     // E5b-1, Also save without denoise: the same render before the engine's denoiser, in the same format.
     // A partial image carries only its main image: no noisy companion, no pass files (the queue saves neither).
-    const noisyFile = px.noisy && !px.partial ? (await encodeOutput(px.noisy.data, px.noisy.sum, false)).file : undefined;
+    const noisyFile = px.noisy && !px.partial ? (await encodeOutput(px, px.noisy.data, px.noisy.sum, false)).file : undefined;
     // N2: the pass files, from the planes the engine rendered with the image.
     let extras: { name: string; blob: Blob }[] | undefined;
     if (wanted && !px.partial) {

@@ -975,6 +975,22 @@ except the two that build things: *Create studio* and *Render*.
    focus point with a small glyph in the same style as those of lights and cameras:
    a ring with four marks in *Point* and four corners in *Object*,
    with a dot in the centre, where the point is at the playhead.
+   **Focus stacking** (O5, `src/ui/panels/insp-stack.ts`; capture
+   `docs/ui/o5-stack-inspector.png`) is a switch below the note on depth of
+   field, off on a new camera. On, it opens: what it is for, and when a small
+   aperture does the same; *Sharp between* **The product · Two distances**
+   (the second starts from the product's) with, for two distances, *From* and
+   *To* and ***Click two points*** (the first click the nearest, the second
+   the farthest, in either order; one undo entry, *Focus stacking between two
+   points*; `Esc` cancels; the distances then follow the points and a note
+   names their parts; typing one lets its point go); *Shots* **Automatic · By
+   hand** (2 to 100, starting from the automatic number); the line of the
+   plan (how many shots, from where to where, the depth a shot is sharp in,
+   and the most blur left; with too few, how many would overlap); *Merge by*
+   **Depth · Contrast**, each with its note; *Keep the shots*; and that the
+   viewport shows one shot. The render window says the shots under its
+   estimate and multiplies it (*× 11 shots*), or why the stack does not apply;
+   the job reads *Shot 3 of 11* and its result *Focus stack of 11*.
    **Keep the size of what is in focus** (C2, `core/focal.ts`; capture
    `docs/ui/c2-focal-switch.png`) is a switch just below the
    focal length, off on a new camera. Off (as on a camera), changing
@@ -3247,6 +3263,9 @@ view: *Focus on a point (click on it)* and *Focus on an object (click
 on it)* start the pick, *Keep the selection in focus* switches to
 *Object* with the selection and *Focus by distance* returns to
 *Distance* with the distance it was at.
+
+Focus stacking (O5) has one: *Focus stacking of the camera (on or
+off)*, for the camera in view.
 
 The focal length switch (C2) has its own: *Focal length: keep the size
 of what is in focus (on or off)*, for the camera in view, in one

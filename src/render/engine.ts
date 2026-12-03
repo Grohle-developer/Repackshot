@@ -315,6 +315,11 @@ export interface RenderOptions {
   camera?: CameraId;
   /** Animation: the instant whose pose is rendered, seconds. */
   time?: number;
+  /**
+   * O5, a shot of a focus stack: the sensor the image covers over the frame's (default 1), which undoes the breathing of a
+   * traced lens (render/focus-stack.ts).
+   */
+  sensorScale?: number;
   /** Engine settings of the window's Advanced section. */
   advanced?: AdvancedSettings;
   /** Path tracer: also hand back the accumulated linear sums (16-bit PNG, EXR). */

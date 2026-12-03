@@ -16,6 +16,7 @@ import { totalDuration } from '../../core/animation';
 import { variantById } from '../../core/variants';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
+import { isStackPlan } from '../../core/focus-stack';
 import type { ColourSpace } from '../../core/colour-space';
 import { MAX_RING_STEP, MAX_RINGS, MAX_VIEWS, MIN_RING_STEP, MIN_VIEWS, ringElevations, SINGLE_HTML_MAX, VIEW_CHOICES, viewerPictures, VIEWER_PICTURES, VIEWER_TURNS, type ViewerOutput, type ViewerPicture } from '../../core/viewer-output';
 import { outputFileName, repeatedNames } from '../../core/name-template';
@@ -65,6 +66,7 @@ import type { Ctx, Scope } from '../reactive';
 import type { VideoSupportUi } from '../ui-state';
 import { jobFileNames, nameValues, studioRefs } from '../render-queue';
 import { kbdText } from '../shortcuts';
+import { shownStackPlan } from '../stack-commands';
 import { formatClock, formatNumber, framesText, getLang, lbl, t } from '../strings';
 
 /** Seconds in words for estimates: "45 s", "4 min", "1 h 20 min". */
@@ -349,6 +351,9 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   variantSel.el.setAttribute('data-variant-select', '');
   const variantNote = h('div', { class: 'note', 'data-variant-note': '' });
   const batchNote = h('div', { class: 'note tabular', 'data-batch-note': '' });
+  // O5: the focus stacking of the camera, and its shots (1: none, or several cameras), for the estimate.
+  const stackNote = h('div', { class: 'note tabular', 'data-stack-note': '' });
+  let stackShots = 1;
   const namesNote = h('div', { class: 'note warn-text', 'data-names-note': '', role: 'status' });
   const zipToggle = toggle(s0.zip, (v) => set({ zip: v }), t('rw.zipToggle'));
   const zipNote = h('span', { class: 'note' });
@@ -710,7 +715,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     noiseRow,
     samplesRow,
     timeRow,
-    row(t('rw.estimateLabel'), h('div', { class: 'rw-stack' }, estimate, perFrame)),
+    row(t('rw.estimateLabel'), h('div', { class: 'rw-stack' }, estimate, perFrame, stackNote)),
     row(t('rw.caustics'), h('div', { class: 'rw-stack' }, caustics.el, causticsNote)),
     section(ctx, 'rw.advanced', t('rw.advanced'), advancedBody, null, true),
   );
@@ -853,6 +858,22 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const images = batchSize(st, s, refs);
     batchNote.style.display = images > 1 ? '' : 'none';
     batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : viewer ? t('rw.batchNoteViewers', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : outs.length > 1 ? t('rw.batchNoteOutputs', { n: images, c: cameraCount, s: studioCount, v: variantCount, o: outs.length }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
+    const many = anim || viewer;
+    // O5: the focus stacking of the cameras this renders with: how many shots, or why it does not apply.
+    const shooters = (s.camera.kind === 'ALL' ? Object.keys(st.camera.cameras) : [s.camera.kind === 'ONE' ? s.camera.id : st.camera.active]).map((id) => st.camera.cameras[id]).filter((c) => c?.focusStack?.on);
+    const plans = many ? [] : shooters.map((c) => ({ c, plan: shownStackPlan(st, c, s.width, s.height) }));
+    stackNote.textContent = many
+      ? shooters.length > 0
+        ? t(viewer ? 'rw.stackNoteViewer' : 'rw.stackNoteAnimation')
+        : ''
+      : plans
+          .map(({ c, plan }) => {
+            const camera = cameraName(st, c);
+            return isStackPlan(plan) ? t('rw.stackNote', { n: plan.distances.length, camera }) : t('rw.stackNoteNot', { camera, reason: t(dyn(`camera.stackWhy.${plan}`)) });
+          })
+          .join('. ');
+    stackNote.style.display = stackNote.textContent ? '' : 'none';
+    stackShots = plans.length === 1 && isStackPlan(plans[0].plan) ? plans[0].plan.distances.length : 1;
     let again = '';
     if (images > 1 && !editing) {
       const names = expandJobs(st, s, 0, refs).flatMap((j) => jobFileNames(st, j));
@@ -979,7 +1000,8 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
       const one = estimateSeconds(withTemplate(s, o), throughputOf(ctx), 1);
       return sec === null || one === null ? null : sec + one;
     }, 0) : null;
-    estimate.textContent = together !== null ? t('rw.estimateOutputs', { time: formatDuration(together), n: outs.length }) : estimateLine(first, throughputOf(ctx), count, ctx.ui.get().noiseEstimate);
+    const line = together !== null ? t('rw.estimateOutputs', { time: formatDuration(together), n: outs.length }) : estimateLine(first, throughputOf(ctx), count, ctx.ui.get().noiseEstimate);
+    estimate.textContent = stackShots > 1 ? t('rw.estimateStack', { line, n: stackShots }) : line;
     summary.textContent = summaryLine(first, viewer ? count : fr.count, ui.get().video, images, outs.length);
     // Edit mode.
     const w = ui.get().renderWindow;

@@ -39,6 +39,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### O5 · Focus stacking
+
+<a id="c-o5-stack-compare"></a><img src="ui/o5-stack-compare.png" width="480" alt="The example bottle three times, cut at its edges. Left, f/1.4 in one render: the cap, the collar and the label's edges are soft, the floor's horizon is a wide blur. Middle, f/1.4 as a focus stack of 16 shots: the bottle is sharp from the cap to the base and the horizon is still a wide blur. Right, f/32 in one render: the bottle is as sharp and the horizon is a hard line.">
+`o5-stack-compare.png` · `9d870a6` · The same camera in one render at f/1.4, as a stack at f/1.4 and at f/32 (`tools/focus-stack-check.mjs --shots docs/ui`): the stack has the product sharp and keeps the background of the open lens.
+
+<a id="c-o5-stack-inspector"></a><img src="ui/o5-stack-inspector.png" width="339" alt="The Focus stacking block of the camera, in the dark theme: the switch on, the note on what it is for, Sharp between with The product pressed, Shots with Automatic pressed, the line 31 shots from 526 mm to 611.7 mm and why, Merge by with Depth pressed, Keep the shots on, and the note that the viewport shows one shot.">
+`o5-stack-inspector.png` · `9d870a6` · *Camera ▸ Focus stacking*: the range, the shots with the reason of their number, the merge and the shots kept.
+
 #### E7b · Wear everywhere
 
 <a id="c-wear-around"></a><img src="ui/wear-around.png" width="480" alt="Two renders of the same three red painted parts side by side: a block with rounded upright edges, a post standing on it and a bar lying in front. Left: only the sharp edges are worn, the joint is clean and the lying bar has dust on none of its sides that face up. Right: the rounded edges are bare metal too, there is dirt round the foot of the post and the lying bar is dusty on top.">
@@ -1069,6 +1077,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o5-stack-compare.png`](#c-o5-stack-compare) · Unreleased · O5
+- [`o5-stack-inspector.png`](#c-o5-stack-inspector) · Unreleased · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
 - [`lens-glass.png`](#c-lens-glass) · v0.1.20 · S3
 - [`o2c-lens-editor.png`](#c-o2c-lens-editor) · v0.1.19 · O2c

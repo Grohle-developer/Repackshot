@@ -8,6 +8,8 @@ import { unzipSync } from 'three/examples/jsm/libs/fflate.module.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cameraPosition } from '../src/core/camera';
 import { add, boxCenter, rotateAbout, sub, type Vec3 } from '../src/core/math';
+import { activeCamera } from '../src/core/camera';
+import { defaultFocusStack } from '../src/core/focus-stack';
 import { defaultRenderSettings, expandJobs, migrateRender, patchSettings, settingsOf, type RenderSettings } from '../src/core/render';
 import { defaultParams } from '../src/core/primitives';
 import { productBounds } from '../src/core/scene';
@@ -243,6 +245,16 @@ const unzip = async (b: Blob) => unzipSync(new Uint8Array(await b.arrayBuffer())
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
 describe('a viewer in the queue', () => {
+  it('takes one shot a view of a camera with focus stacking on (O5)', async () => {
+    const st = exampleState();
+    const cam = activeCamera(st);
+    const f = makeCtx(apply(st, { type: 'camera/set', id: cam.id, patch: { focusStack: { ...defaultFocusStack(cam), on: true, shots: 3 } } }));
+    f.ctx.store.dispatch({ type: 'render/set', patch: { mode: 'VIEWER', viewer: viewer({ views: 4, rings: 1 }) } });
+    await cmd.renderNow(f.ctx);
+    await queueSettled(f.ctx);
+    expect(f.requests.map((r) => r.stack)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
   it('renders every view of the job and writes one ZIP and one HTML file, with the open project as it was', async () => {
     const f = makeCtx(exampleState());
     const { ctx } = f;

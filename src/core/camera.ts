@@ -5,6 +5,7 @@ import { CAMERA_AZIMUTH_DEG, CAMERA_ELEVATION_DEG } from '../data/light-setups';
 import { lensPreset } from '../data/lenses';
 import { aspectNearPixels, DEFAULT_ASPECT, normaliseAspect, type CameraAspect } from './aspect';
 import type { CameraOptics } from './optics';
+import type { FocusStack } from './focus-stack';
 import type { TracedLens } from './traced-lens';
 import { polar } from './light-math';
 import type { ActionBase, ProjectState } from './store';
@@ -85,6 +86,12 @@ export interface CameraState {
    * stays where it is and the framing changes, as on a real camera.
    */
   keepFocusSize?: boolean;
+  /**
+   * O5, focus stacking (core/focus-stack.ts): the range it is sharp between, how many shots and how they are merged. An
+   * image of this camera made with the render queue is then several renders merged into one. Absent (every camera of
+   * before O5) or off: one render, as always.
+   */
+  focusStack?: FocusStack;
 }
 
 /** F1: how a camera's focus is set (CameraState.focusMode). */

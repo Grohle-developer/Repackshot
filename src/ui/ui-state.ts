@@ -11,6 +11,7 @@ import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { NodeId } from '../core/scene';
 import type { CameraId } from '../core/camera';
+import type { StackEnd } from '../core/focus-stack';
 import type { ImageRef } from '../core/images';
 import type { Space } from '../core/transform';
 import type { Vec3 } from '../core/math';
@@ -108,6 +109,8 @@ export type PickMode =
   | { kind: 'section'; pick: SectionPick }
   /** O4: the plane of sharp focus of camera `camera` through two points of the product (the first, once clicked). */
   | { kind: 'tiltPlane'; camera: string; first: Vec3 | null }
+  /** O5: the two ends of camera `camera`'s focus stack (the first, once clicked). */
+  | { kind: 'stack'; camera: string; near: StackEnd | null }
   | null;
 
 /**

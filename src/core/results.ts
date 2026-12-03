@@ -81,6 +81,8 @@ export interface ResultMeta {
    * kept of the work it had done.
    */
   partial?: boolean;
+  /** O5: the picture is a focus stack of this many shots, `samples` samples each. */
+  stack?: number;
   /**
    * R1: the output template it was rendered for, and what the finished image does not meet of it (empty: it meets
    * everything that is checked). Absent: no template.

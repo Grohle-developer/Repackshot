@@ -53,6 +53,11 @@
 // when the job was, and renders in that copy whatever the library holds now (core/job-studios.ts `resolveStudio`); a
 // job of before N2b, without one, looks its studio up in the library as then, and fails with the reason without it.
 //
+// Focus stacking (O5): an image of a camera with its stack on is several renders, one per shot, merged by the engine's
+// port into the one image the rest of the job sees (`FrameRequest.stack`); the shots are worked out here, from the camera
+// and the product as they are when the job starts (core/focus-stack.ts `stackPlan`). With Keep the shots each one is saved
+// (`<name>_shot01`…) as soon as it is done, so a stopped stack keeps them. An animation takes one shot a frame, a 360° viewer (R2) one a view.
+//
 // Output templates (R1): a job with one (`job.output`) renders a copy of the project whose camera is framed on the product
 // for that image (core/output-frame.ts), and its result keeps what the finished image does not meet of the template.
 //
@@ -68,7 +73,8 @@
 // the page is visible), kept in `ui.liveFrame`; when it ends with a result,
 // the view becomes the results viewer of that result.
 
-import { shotFadeAt, totalDuration } from '../core/animation';
+import { playheadPose, shotFadeAt, totalDuration } from '../core/animation';
+import { focusStackOf, isStackPlan, shotName, stackPlan } from '../core/focus-stack';
 import { restoreStudio } from '../core/lighting';
 import { findItem, savedStudioOf } from '../core/library';
 import { resolveStudio } from '../core/job-studios';
@@ -644,7 +650,7 @@ export function flushIdleZips(ctx: Ctx): Promise<void> {
  * Renders one job: every frame with the path tracer, each saved under its name where the job
  * says, the first image kept in the history. Throws an AbortError when stopped.
  */
-export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now: () => number = Date.now): Promise<{ resultIds: string[]; names: string[]; extras: number; viewer?: ViewerDone }> {
+export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now: () => number = Date.now): Promise<{ resultIds: string[]; names: string[]; extras: number; shots: number; viewer?: ViewerDone }> {
   const state = ctx.store.get();
   const s = job.settings;
   const cam = jobCamera(job, state);
@@ -694,7 +700,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     return metered === null ? st : { ...st, image: { ...st.image, exposureMode: 'MANUAL', exposureEv: metered } };
   }
 
-  async function renderFrames(): Promise<{ resultIds: string[]; names: string[]; extras: number; viewer?: ViewerDone }> {
+  async function renderFrames(): Promise<{ resultIds: string[]; names: string[]; extras: number; shots: number; viewer?: ViewerDone }> {
     const resultIds: string[] = [];
     const saved: string[] = [];
     let extras = 0;
@@ -708,7 +714,16 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     };
     // AI post-processing: single images only (animations arrive later), after the engine's image is safe.
     // A studio of a batch is not posted to the AI: the passes it works from are drawn from the open project (N2).
-    const aiWanted = s.ai.enabled && !anim && !!ctx.services.ai;
+    // O5: the shots of the camera's focus stack; null: one render. A stack the camera's lens cannot make is said once.
+    const shooter = !many && cam ? project.camera.cameras[cam] : undefined;
+    const plan = shooter ? stackPlan(project, shooter, Math.max(s.width, s.height), playheadPose(project)) : 'OFF';
+    const stack = isStackPlan(plan) ? plan : null;
+    if (!isStackPlan(plan) && plan !== 'OFF') ctx.ui.toast(t('render.stackNot', { reason: t(dyn(`camera.stackWhy.${plan}`)) }));
+    const keptShots: string[] = [];
+    // The launcher's AI works from the render it keeps, and a stack is made here: the AI does not run on it there.
+    const stackNoAi = stack !== null && s.ai.enabled && !!ctx.services.ai && (await renderSource());
+    if (stackNoAi) ctx.ui.toast(t('render.aiNoStack'));
+    const aiWanted = s.ai.enabled && !anim && !!ctx.services.ai && !stackNoAi;
     // V1b: a variant is posted where the launcher keeps the render with its own passes (desktop).
     // R1: nor is an output template: its white, its frame and its size limit are the engine image's.
     const withAi = aiWanted && !look && !framing && (!own || (await renderSource()));
@@ -727,12 +742,12 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     for (let k = 0; k < total; k++) {
       if (signal.aborted) throw new DOMException('aborted', 'AbortError');
       const f = frames[k];
-      const tick = (p: number, samples: number, seconds: number, force = false, adaptive?: RenderProgress['adaptive']) => {
+      const tick = (p: number, samples: number, seconds: number, force = false, adaptive?: RenderProgress['adaptive'], shot = 0) => {
         const t = now();
         if (!force && t - lastTick < 200) return;
         lastTick = t;
         const progress = Math.min(1, (k + p) / total);
-        ctx.store.dispatch({ type: 'render/running', running: { jobId: job.id, progress, samples, seconds, ...(many ? { frame: k + 1, frames: total } : {}), ...(adaptive ? { adaptive } : {}) } });
+        ctx.store.dispatch({ type: 'render/running', running: { jobId: job.id, progress, samples, seconds, ...(many ? { frame: k + 1, frames: total } : {}), ...(adaptive ? { adaptive } : {}), ...(stack ? { shot: shot + 1, shots: stack.distances.length } : {}) } });
         patchJob(ctx, job.id, { progress, frame: many ? k + 1 : 0 });
       };
       tick(0, 0, 0, true);
@@ -763,7 +778,22 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         // Stopped (Pause, Stop this job): the engine hands back the accumulation so far, saved below as `-partial` (half a
         // view of a viewer is of no use).
         partialOnAbort: !viewer,
-        onProgress: (p, samples, seconds, adaptive) => tick(p, samples, seconds, false, adaptive),
+        onProgress: (p, samples, seconds, adaptive, shot) => tick(p, samples, seconds, false, adaptive, shot),
+        // O5: the shots of the camera's focus stack, each saved as it ends when it is to be kept.
+        ...(stack && shooter
+          ? {
+              stack: {
+                plan: stack,
+                merge: focusStackOf(shooter).merge,
+                keepShots: focusStackOf(shooter).keepShots,
+                onShot: async (i: number, file: Blob) => {
+                  const name = shotName(names[k], i, stack.distances.length);
+                  await save(name, file);
+                  keptShots.push(name);
+                },
+              },
+            }
+          : {}),
         frameBox: live.frameBox,
         onFrame: live.onFrame,
         ...(cam ? { camera: cam } : {}),
@@ -781,7 +811,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         const name = partialName(frameName);
         const where = await save(name, out.file);
         saved.push(name);
-        if (out.seconds > 0 && out.samples > 0) ctx.ui.set({ throughput: (out.samples * out.width * out.height) / out.seconds });
+        if (out.seconds > 0 && out.samples > 0 && !stack) ctx.ui.set({ throughput: (out.samples * out.width * out.height) / out.seconds });
         if (k === 0) {
           const camId = cam ?? st.camera.active;
           const meta: ResultMeta = {
@@ -805,6 +835,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
             bytes: out.file.size + (out.display?.size ?? 0),
             ...(anim ? { frame: frames[0].n ?? 1, frames: total } : {}),
             partial: true,
+            ...(stack ? { stack: stack.distances.length } : {}),
           };
           await recordResult(ctx, meta, out);
           resultIds.push(meta.id);
@@ -838,7 +869,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         extras++;
       }
       // A measured throughput for the window's estimate (the whole render, upload and conversion included).
-      if (out.seconds > 0 && out.samples > 0) ctx.ui.set({ throughput: (out.samples * out.width * out.height) / out.seconds });
+      if (out.seconds > 0 && out.samples > 0) ctx.ui.set({ throughput: (out.samples * out.width * out.height * (stack?.distances.length ?? 1)) / out.seconds });
+      // O5: the shots it kept, after the image in the list (they were saved before it).
+      saved.push(...keptShots);
+      extras += keptShots.length;
       // The history keeps the image of a job (the first frame of an animation).
       let first: ResultMeta | null = null;
       if (k === 0) {
@@ -893,6 +927,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           thumb: await thumbnailOf(out.display ?? out.file),
           bytes: out.file.size + (out.display?.size ?? 0) + variants.reduce((n, v) => n + (v.blob?.size ?? 0), 0),
           ...(many ? { frame: frames[0].n ?? 1, frames: total } : {}),
+          ...(stack ? { stack: stack.distances.length } : {}),
           ...(firstVariant ? { ai: firstVariant.info } : {}),
           ...(more.length > 0 ? { aiMore: more.map((v) => v.info) } : {}),
           ...(framing ? { output: { key: job.output!.key, label: job.output!.label, issues: outputIssues(job, framing, out) } } : {}),
@@ -929,7 +964,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     }
     const done = viewer ? await packViewer() : null;
     if (done) saved.push(done.zip, ...(done.html ? [done.html] : []));
-    return { resultIds, names: saved, extras, ...(done ? { viewer: done } : {}) };
+    return { resultIds, names: saved, extras, shots: stack?.distances.length ?? 0, ...(done ? { viewer: done } : {}) };
   }
 
   /** R2: every view rendered: the package, saved as its ZIP and, when it was asked for and fits, its single HTML file. */
@@ -989,6 +1024,7 @@ async function loop(ctx: Ctx, r: Runner): Promise<void> {
         const first = out.names[0] ?? '';
         if (out.viewer) ctx.ui.toast(t(dest.kind === 'FOLDER' ? 'render.doneFolder' : 'render.done', { name: first, folder: dest.kind === 'FOLDER' ? dest.name : '' }));
         else if (job.zip) ctx.ui.toast(out.extras > 0 ? t('render.donePassesPacked', { name: first, n: out.extras }) : t('render.donePacked', { name: first }));
+        else if (out.shots > 0) ctx.ui.toast(t('render.doneStack', { name: first, n: out.shots }));
         else if (n > 1) ctx.ui.toast(t('render.doneFrames', { n }));
         else if (out.extras > 0) ctx.ui.toast(t('render.donePasses', { name: first, n: out.extras }));
         else ctx.ui.toast(dest.kind === 'FOLDER' ? t('render.doneFolder', { name: first, folder: dest.name }) : t('render.done', { name: first }));

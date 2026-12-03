@@ -26,6 +26,7 @@ import type { ViewerLang } from '../core/viewer-output';
 import type { NodeId } from '../core/scene';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
+import type { StackMergeKind, StackPlan } from '../core/focus-stack';
 import type { ViewObject } from '../core/view-objects';
 import type { ProjectState } from '../core/store';
 import type { GizmoDelta, GizmoHandle, Space } from '../core/transform';
@@ -359,12 +360,20 @@ export interface FrameRequest {
   time?: number;
   /** N1: the camera track's fade to a colour at that instant (core/animation.ts `shotFadeAt`): mixed into the file. */
   fade?: FadeToColor | null;
+  /**
+   * O5, focus stacking: take these shots of `camera` (required with it) and merge them into the image; the budget is each
+   * shot's. With `keepShots`, each one is also encoded and handed to `onShot` as soon as it is done.
+   */
+  stack?: { plan: StackPlan; merge: StackMergeKind; keepShots: boolean; onShot?: (i: number, file: Blob) => Promise<void> };
   advanced?: AdvancedSettings;
   /** E10, Finish by Noise: its threshold, percent (core/render.ts `adaptiveOf` makes it the engine's). */
   noiseThreshold?: number;
   signal?: AbortSignal;
-  /** 0..1, the samples every pixel has so far, and seconds; E10, an adaptive render: the engine's numbers of it. */
-  onProgress?: (progress: number, samples: number, seconds: number, adaptive?: RenderProgress['adaptive']) => void;
+  /**
+   * 0..1, the samples every pixel has so far, and seconds; E10, an adaptive render: the engine's numbers of it; O5, a focus
+   * stack: the shot in progress (0-based; its samples, the whole stack's progress and seconds).
+   */
+  onProgress?: (progress: number, samples: number, seconds: number, adaptive?: RenderProgress['adaptive'], shot?: number) => void;
   /**
    * The AI step follows (X3c): render the guard's passes too and let the desktop launcher keep them with the linear
    * image by the render's id (AI-POST.md §7.3), for the `RENDER` source. Ignored where there is no launcher.

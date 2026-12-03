@@ -36,6 +36,7 @@ import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
 import { L, formatNumber, getLang, lbl, t, type StringKey } from '../strings';
 import { aspectRows } from './insp-aspect';
 import { focusRows } from './insp-focus';
+import { stackRows } from './insp-stack';
 
 /** URL of a light-setup thumbnail in public/thumbs/setups. */
 export function setupThumb(key: string, small = false): string {
@@ -689,6 +690,8 @@ export function cameraFields(ctx: Ctx, scope: Scope, camId: () => CameraId): HTM
     field(t('camera.fstop'), fstop.el),
     focus,
     h('div', { class: 'note' }, t('camera.dofNote')),
+    // O5: focus stacking, under the focus it goes through.
+    stackRows(ctx, scope, camId),
     field(t('camera.projection'), proj.el),
     interior,
     aspectRows(ctx, scope, camId),

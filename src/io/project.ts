@@ -144,6 +144,7 @@ import { CAMERA_PROJECTIONS, withCameraAspects, type CameraState } from '../core
 import { exteriorOf } from '../core/interior-camera';
 import { fisheyeFov } from '../core/panorama';
 import { withNormalFocus } from '../core/focus';
+import { normaliseFocusStack } from '../core/focus-stack';
 import { migrateRender, syncOutputSize } from '../core/render';
 import { isAnchor, isTrack, type PhysicsProps } from '../core/physics';
 import { isGlassTrack } from '../core/wet';
@@ -485,6 +486,18 @@ function checkState(raw: RawState): ProjectState {
       const read = withNormalFocus(c);
       const node = read.focusMode === 'POINT' ? read.focusPoint?.node : read.focusMode === 'OBJECT' ? read.focusObject : null;
       cameras[id] = node && !isObject(s.scene.nodes[node]) ? (({ focusMode: _m, focusPoint: _p, focusObject: _o, ...rest }) => rest)(read) : read;
+    }
+    s.camera = { ...s.camera, cameras };
+  }
+  // O5: a camera's focus stacking (absent on every camera of before O5: one shot, as always): what can be read of it, and
+  // a picked end whose part is not in the scene keeps its distance.
+  if (Object.values(s.camera.cameras).some((c) => 'focusStack' in c)) {
+    const cameras = { ...s.camera.cameras };
+    for (const [id, c] of Object.entries(cameras)) {
+      const { focusStack: raw, ...rest } = c;
+      const read = raw === undefined ? undefined : normaliseFocusStack(raw, c);
+      const kept = (end: NonNullable<typeof read>['near']) => (end.point && !isObject(s.scene.nodes[end.point.node]) ? { ...end, point: null } : end);
+      cameras[id] = read ? { ...rest, focusStack: { ...read, near: kept(read.near), far: kept(read.far) } } : rest;
     }
     s.camera = { ...s.camera, cameras };
   }

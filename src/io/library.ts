@@ -10,6 +10,7 @@ import type { IesRef, LightSpec, RGB, RGBA, StudioPreset, WearProps, WorldKind }
 import { WEAR_PROP_DEFAULTS } from '../data/wear';
 import { normaliseAspect } from '../core/aspect';
 import { normaliseFocus } from '../core/focus';
+import { normaliseFocusStack } from '../core/focus-stack';
 import { CAMERA_PROJECTIONS, type CameraState } from '../core/camera';
 import {
   COLLECTION,
@@ -383,6 +384,8 @@ function camera(v: unknown, path: string): CameraState {
     ...(o.straightVerticals === true ? { straightVerticals: true } : {}),
     // C2: the focal length's switch, when it is on (a studio saved before C2 has none: off).
     ...(o.keepFocusSize === true ? { keepFocusSize: true } : {}),
+    // O5: its focus stacking, when the camera has one that can be read.
+    ...(o.focusStack !== undefined ? ((stack) => (stack ? { focusStack: stack } : {}))(normaliseFocusStack(o.focusStack, { focusDistance: Number(o.focusDistance) })) : {}),
   };
 }
 
