@@ -44,8 +44,11 @@ import { autoExposure } from './core/image-passes';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
-import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, needsLinearSums, videoLabel } from './core/render';
-import { encodeDng, encodeExr, encodeImage, encodePixels, encodePng16, encodeTiff } from './io/image';
+import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, isLinearFile, needsLinearSums, videoLabel } from './core/render';
+import { encodeDng, encodeExr, encodeImage, encodePixels, encodePng16, encodeTiff, withPngProfile } from './io/image';
+import { decodeRenderExr, encodeDisplayFile } from './io/display-file';
+import { iccProfile } from './io/icc';
+import { convertLinear, PRIMARIES } from './core/colour-space';
 import { exportLibrary, importLibrary } from './io/library';
 import { connectHost, downloadsFor } from './io/host';
 import { AiRuntimeClient } from './io/ai-runtime';
@@ -62,15 +65,20 @@ import type { PendingModels } from './io/native';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
 import { readProjectFile, serializeProject } from './io/project';
+import { AndroidInstaller, androidUpdater } from './io/android-update';
 import { NativeInstaller } from './io/update-install';
 import { fetchLatestRelease } from './io/updates';
 import { focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
 import { decodeTexturePixels } from './io/texture-pixels';
 import { encodePassFiles } from './io/passes';
+import { buildViewer } from './io/viewer360';
 import { zipStore } from './io/zip';
 import { loadCameraPictures } from './io/aperture';
 import { onAperturePicture } from './core/aperture';
 import { NativeEngine } from './render/native';
+import { GpuLane } from './render/gpu/choice';
+import { DualEngine } from './render/gpu/dual';
+import { GpuTracer } from './render/gpu/tracer';
 import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type SceneSource } from './render/pathtracer';
 import { msaaSamples } from './core/antialias';
 import { PreviewEngine } from './render/preview';
@@ -89,8 +97,10 @@ import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
 import { bakeLaneCount, GraphWorkers } from './render/graph-client';
 import { ThumbnailRenderer } from './render/thumbs';
-import { exactWords16 as exactWords16Of, linearRgba, poolSize, straightBytes, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightWords16 } from './render/tiles';
-import { fadeDisplay, fadeLinear } from './core/fade';
+import { exactWords16 as exactWords16Of, linearRgba, poolSize, straightBytes, straightDisplay, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
+import { exposureGain } from './render/tonemap';
+import { fadeDisplay, fadeDisplayLight, fadeLinear } from './core/fade';
+import { finishLinear, finishOf } from './core/image-finish';
 import { mountApp } from './ui/app';
 import { watchReset as watchPhysicsReset } from './ui/physics';
 import { cameraLabel, lightName } from './ui/names';
@@ -199,7 +209,7 @@ ui.subscribe((u, prev) => u.settings !== prev.settings && saveSettings());
 window.addEventListener('pagehide', () => {
   // The launcher stops this window's render jobs at once (the requests outlive the page); were the page to come
   // back from the browser's cache, the viewport posts its view again.
-  if (tracer instanceof NativeEngine) tracer.release();
+  nativeOf(tracer)?.release();
   if (saveTimer) {
     window.clearTimeout(saveTimer);
     saveTimer = 0;
@@ -251,13 +261,29 @@ const sceneSource: SceneSource = {
       ...(view.time !== undefined ? { pose: evaluate(state, view.time) } : {}),
       ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed } : {}),
     });
-    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }) };
+    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }), scene };
   },
   // K3: the exposure pass of the image state: by hand, or (auto) the compensation over what the engine's image meters.
   tone: (state) => ({ exposureEv: state.image.exposureEv, tonemap: tonemapFor(state.image.viewTransform), ...(autoExposure(state.image) ? { auto: true } : {}) }),
 };
 
-let tracer: PathTracerEngine | NativeEngine | null = null;
+let tracer: PathTracerEngine | NativeEngine | DualEngine | null = null;
+/** The launcher's engine, alone or with the GPU beside it (G2). */
+const nativeOf = (e: typeof tracer): NativeEngine | null => (e instanceof DualEngine ? e.native : e instanceof NativeEngine ? e : null);
+/** G2: the graphics card, opened the first time something may render on it (again if it was lost). */
+let gpuCard: Promise<GpuTracer | null> | null = null;
+const openGpuCard = async (): Promise<GpuTracer | null> => {
+  const held = await gpuCard;
+  if (!held || held.lost) gpuCard = GpuTracer.open({ spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }) });
+  const card = await gpuCard!;
+  ui.set({ gpuCard: card?.name ?? null });
+  return card;
+};
+/** G2: Settings ▸ Render engine ▸ Render with, on the engine that runs. */
+const applyDevice = async (t: PathTracerEngine | DualEngine, device: EngineConfig['device']): Promise<void> => {
+  const card = device === 'CPU' ? null : await openGpuCard();
+  if (tracer === t && engineCfg?.device === device) t.setGpu(card ? new GpuLane(card, device) : null);
+};
 const physicsClient = new PhysicsClient(
   async () => {
     const loaded = await loadEngineModule(base, { simd: false });
@@ -290,7 +316,7 @@ ui.subscribe(applyMode);
 /** The engine settings in force (Settings ▸ Render engine); configure() changes them. */
 let engineCfg: EngineConfig | null = null;
 /** The configuration the running engine was made with (backend, pool size, SIMD build). */
-let poolCfg: { backend: 'native' | 'wasm'; threads: number; simd: EngineConfig['simd'] } | null = null;
+let poolCfg: { backend: 'native' | 'wasm'; threads: number; simd: EngineConfig['simd']; gpu: boolean } | null = null;
 let engineGen = 0;
 let restartTimer = 0;
 const base = new URL(import.meta.env.BASE_URL, window.location.href).href;
@@ -463,7 +489,7 @@ window.setInterval(doctorFacts.sync, 1000);
 
 const cores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 ? navigator.hardwareConcurrency : null;
 
-const useTracer = (t: PathTracerEngine | NativeEngine, cfg: EngineConfig, info: EngineInfo) => {
+const useTracer = (t: PathTracerEngine | NativeEngine | DualEngine, cfg: EngineConfig, info: EngineInfo) => {
   t.setGestureResolution(cfg.gestureResolution);
   t.setViewportLimit(cfg.viewportLimit);
   t.setWhileRender(cfg.whileRender);
@@ -503,8 +529,26 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
   const simdOk = simdSupported();
   if (native && cfg.backend !== 'WASM') {
     const i = native.info;
-    const t = new NativeEngine(native, sceneSource, i);
-    poolCfg = { backend: 'native', threads: cfg.threads, simd: cfg.simd };
+    const n = new NativeEngine(native, sceneSource, i);
+    // G2: the GPU beside it, with a few workers of the page's engine (its denoise, its guides, the exact 8 bits).
+    let t: NativeEngine | DualEngine = n;
+    const card = cfg.device === 'CPU' ? null : await openGpuCard();
+    if (card) {
+      try {
+        const module = await loadEngineModule(base, { simd: cfg.simd !== 'OFF' });
+        if ('error' in module) throw new Error(module.detail);
+        const pool = await Pool.create(module.module, Math.min(4, poolSize(navigator.hardwareConcurrency)), () => new Worker(new URL('./render/worker.ts', import.meta.url), { type: 'module' }));
+        t = new DualEngine(n, new PathTracerEngine(pool, sceneSource, module.simd));
+      } catch (err) {
+        console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (gen !== engineGen) {
+      t.dispose();
+      return;
+    }
+    if (t instanceof DualEngine && card && cfg.device !== 'CPU') t.setGpu(new GpuLane(card, cfg.device));
+    poolCfg = { backend: 'native', threads: cfg.threads, simd: cfg.simd, gpu: cfg.device !== 'CPU' };
     useTracer(t, cfg, {
       backend: 'native',
       version: i.engineVersion,
@@ -542,7 +586,8 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
       return;
     }
     const t = new PathTracerEngine(pool, sceneSource, loaded.simd);
-    poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd };
+    poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd, gpu: false };
+    void applyDevice(t, cfg.device);
     useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
@@ -570,10 +615,11 @@ function configureEngine(cfg: EngineConfig): void {
   tracer?.setViewportLimit(cfg.viewportLimit);
   tracer?.setWhileRender(cfg.whileRender);
   tracer?.setPixelFilter(cfg.pixelFilter);
+  if (tracer && !(tracer instanceof NativeEngine)) void applyDevice(tracer, cfg.device);
   void nativeReady.then((native) => {
     const backend = native && cfg.backend !== 'WASM' ? 'native' : 'wasm';
     // The native engine's threads are the launcher's (--threads): only the backend restarts it.
-    const needs = !poolCfg || poolCfg.backend !== backend || (backend === 'wasm' && (poolCfg.threads !== cfg.threads || poolCfg.simd !== cfg.simd));
+    const needs = !poolCfg || poolCfg.backend !== backend || (backend === 'wasm' && (poolCfg.threads !== cfg.threads || poolCfg.simd !== cfg.simd)) || (backend === 'native' && poolCfg.gpu !== (cfg.device !== 'CPU'));
     if (needs && (tracer || ui.get().engine !== 'LOADING')) {
       // A field being dragged restarts the engine once, when it settles.
       window.clearTimeout(restartTimer);
@@ -801,20 +847,31 @@ const blobOf = (bytes: Uint8Array, type: string): Blob => new Blob([bytes as Uin
 
 /** A linear image as a file in the job's format. */
 async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]): Promise<Blob> {
-  const { width, height, rgba } = img;
+  const { width, height } = img;
+  let { rgba } = img;
+  // C3: the job's colour space, as the engine's own file has it (see `encode` in renderFrame).
+  const space = o.colourSpace ?? 'SRGB';
+  const icc = iccProfile('SRGB');
+  const primaries = PRIMARIES[space];
+  const linearIcc = iccProfile(space, true);
+  const displayFile = (light: Float32Array) => encodeDisplayFile(light, width, height, { ...o, colourSpace: space });
+  const converted = space !== 'SRGB' && !isLinearFile(o.format, o.bitDepth);
   if (o.tone) {
     // The render's own light (the RENDER source): written exactly as the engine's file was (render/tiles.ts).
     const { exposureEv, tonemap } = o.tone;
-    if (o.format === 'EXR') return new Blob([encodeExr({ width, height, data: straightExr(rgba, exposureEv) }, { alpha: o.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
+    // E5b-2a: and with the render's image adjustments, which the light the launcher kept does not carry.
+    if (o.tone.finish) rgba = finishLinear(rgba, width, height, exposureGain(exposureEv), o.tone.finish);
+    if (o.format === 'EXR') return new Blob([encodeExr({ width, height, data: convertLinear(straightExr(rgba, exposureEv), space) }, { alpha: o.transparent, primaries }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
     if (o.format === 'DNG') return blobOf(encodeDng({ width, height, data: straightLinear(rgba, exposureEv) }), DNG_TYPE);
+    if (converted) return displayFile(straightDisplay(rgba, exposureEv, tonemap));
     if (o.format === 'TIFF') {
-      const tiff = { alpha: o.transparent, dpi: o.dpi };
-      if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: straightLinear(rgba, exposureEv) }, { bits: 32, ...tiff }), TIFF_TYPE);
+      const tiff = { alpha: o.transparent, dpi: o.dpi, icc };
+      if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: convertLinear(straightLinear(rgba, exposureEv), space) }, { bits: 32, ...tiff, icc: linearIcc }), TIFF_TYPE);
       if (o.bitDepth === 16) return blobOf(encodeTiff({ width, height, data: straightWords16(rgba, exposureEv, tonemap) }, { bits: 16, ...tiff }), TIFF_TYPE);
       return blobOf(encodeTiff({ width, height, data: straightBytes(rgba, exposureEv, tonemap) }, { bits: 8, ...tiff }), TIFF_TYPE);
     }
-    if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: straightWords16(rgba, exposureEv, tonemap) }, { dpi: o.dpi })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
-    return encodePixels({ width, height, data: straightBytes(rgba, exposureEv, tonemap) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi });
+    if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: straightWords16(rgba, exposureEv, tonemap) }, { dpi: o.dpi, icc })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+    return encodePixels({ width, height, data: straightBytes(rgba, exposureEv, tonemap) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi, icc });
   }
   if (o.format === 'EXR') {
     // EXR holds premultiplied alpha.
@@ -826,7 +883,7 @@ async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]
       data[i + 2] = rgba[i + 2] * a;
       data[i + 3] = a;
     }
-    return new Blob([encodeExr({ width, height, data }, { alpha: o.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
+    return new Blob([encodeExr({ width, height, data: convertLinear(data, space) }, { alpha: o.transparent, primaries }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
   }
   // A picture in display light (decoded from 8 bits): the 16-bit words are its sRGB encoding.
   const words16 = () => {
@@ -838,14 +895,15 @@ async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]
     return words;
   };
   if (o.format === 'DNG') return blobOf(encodeDng({ width, height, data: rgba }), DNG_TYPE);
+  if (converted) return displayFile(rgba);
   if (o.format === 'TIFF') {
-    const tiff = { alpha: o.transparent, dpi: o.dpi };
-    if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: rgba }, { bits: 32, ...tiff }), TIFF_TYPE);
+    const tiff = { alpha: o.transparent, dpi: o.dpi, icc };
+    if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: convertLinear(rgba, space) }, { bits: 32, ...tiff, icc: linearIcc }), TIFF_TYPE);
     if (o.bitDepth === 16) return blobOf(encodeTiff({ width, height, data: words16() }, { bits: 16, ...tiff }), TIFF_TYPE);
     return blobOf(encodeTiff({ width, height, data: linearToRgba8(img) }, { bits: 8, ...tiff }), TIFF_TYPE);
   }
-  if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: words16() }, { dpi: o.dpi })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
-  return encodePixels({ width, height, data: linearToRgba8(img) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi });
+  if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: words16() }, { dpi: o.dpi, icc })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+  return encodePixels({ width, height, data: linearToRgba8(img) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi, icc });
 }
 
 const aiPort: AiPort | null = preview
@@ -939,7 +997,7 @@ const pluginsService = new PluginsService({
   registry: pluginEntries,
   result: async (id) => (await resultsReady).get(id),
   decode: decodeRgba,
-  decodeExr: async (bytes) => (await import('./io/hdri')).decodeExr(bytes),
+  decodeExr: decodeRenderExr,
   encodePng: (img) => encodePixels({ width: img.width, height: img.height, data: img.rgba }, 'PNG'),
   store: pluginStore,
   now: () => performance.now(),
@@ -964,7 +1022,8 @@ const pluginsPort: PluginsPort = {
   hasBase: (id) => pluginsService.hasBase(id),
   runImage: (req, signal) => pluginsService.runImage(req, signal),
   thumbnails: (id, onThumb, signal) => pluginsService.thumbnails(id, onThumb, signal),
-  encode: (img, format, dpi) => encodePixels({ width: img.width, height: img.height, data: img.rgba }, format, 0.92, { dpi }),
+  // A plugin works in sRGB, whatever the space of the render it was given (C3): its image is sRGB and says so.
+  encode: (img, format, dpi) => encodePixels({ width: img.width, height: img.height, data: img.rgba }, format, 0.92, { dpi, icc: iccProfile('SRGB') }),
 };
 
 // N1: encoded video. What this system encodes is asked of the browser once (WebCodecs, for a 1080p frame at 24 fps)
@@ -1008,9 +1067,14 @@ const services: AppServices = {
     const project = req.state ?? store.get();
     // M2b: the texture images the engine reads, decoded before the scene is written.
     await decodeTexturePixels(project);
-    const linear = needsLinearSums(req.format, req.bitDepth);
+    // C3: the file's colour space. Every one but sRGB is converted from the linear sums (core/colour-space.ts says the order).
+    const space = req.colourSpace ?? 'SRGB';
+    const linear = needsLinearSums(req.format, req.bitDepth, space);
+    // E5b-2a: the image adjustments (glow, sharpen, saturation, contrast, vignette) are made here, on the render's
+    // linear image, for every format; with none on, nothing below changes.
+    const fin = finishOf(project.image);
     // The AI step of a Render on the desktop: the launcher keeps the image with the guard's passes (X3c).
-    const kept = req.aiPasses === true && tracer instanceof NativeEngine;
+    const kept = req.aiPasses === true && nativeOf(tracer) !== null;
     // N2: the pass files asked for. With the AI step beside them the launcher renders both sets (and keeps them for the
     // AI all the same), but then the page reads the planes back too, so they do not stay in the launcher alone.
     const wanted = req.passes && req.passes.keys.length > 0 ? req.passes : null;
@@ -1023,7 +1087,7 @@ const services: AppServices = {
       maxSeconds: req.maxSeconds,
       transparent: req.transparent,
       signal: req.signal,
-      keepLinear: linear,
+      keepLinear: linear || fin !== null,
       ...(req.state ? { state: req.state } : {}),
       ...(req.camera ? { camera: req.camera } : {}),
       ...(req.time !== undefined ? { time: req.time } : {}),
@@ -1043,36 +1107,46 @@ const services: AppServices = {
     // display picture in its own values, linear light in linear light (core/fade.ts).
     const fade = req.fade ?? null;
     const encode = async (raw: Uint8ClampedArray, sum: Float32Array | undefined): Promise<{ file: Blob; display: Blob | null }> => {
-      const data = fadeDisplay(raw, fade, 255);
+      // E5b-2a: with adjustments, every format is written from the adjusted image: the sums as a straight linear image
+      // (as the AI's images of the render's own light are, render/tiles.ts `straight…`), the adjustments, the format.
+      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
+      const data = fadeDisplay(fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw, fade, 255);
       const img = { ...px, data };
       const { width, height } = px;
-      const straightLinearRgba = (s: Float32Array, n: number, ev: number) => fadeLinear(straightLinearRgbaOf(s, n, ev), fade);
-      const exactWords16 = (s: Float32Array, n: number, ev: number, tm: number) => fadeDisplay(exactWords16Of(s, n, ev, tm), fade, 65535);
+      const icc = iccProfile('SRGB');
+      // What the results viewer, the thumbnails, the AI step and the plugins read when the file is not one they can: sRGB, 8 bits.
+      const displayCopy = () => encodePixels(img, 'PNG', 0.92, { dpi: req.dpi, icc });
+      const straightLinearRgba = (s: Float32Array, n: number, ev: number) => fadeLinear(fine ? straightLinear(fine, ev) : straightLinearRgbaOf(s, n, ev), fade);
+      const exactWords16 = (s: Float32Array, n: number, ev: number, tm: number) => fadeDisplay(fine ? straightWords16(fine, ev, tm) : exactWords16Of(s, n, ev, tm), fade, 65535);
       if (req.format === 'EXR') {
-        const linear = fadeLinear(linearRgba(sum!, px.samples, px.exposureEv), fade);
-        const file = new Blob([encodeExr({ width, height, data: linear }, { alpha: req.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
+        const linear = fadeLinear(fine ? straightExr(fine, px.exposureEv) : linearRgba(sum!, px.samples, px.exposureEv), fade);
+        const file = new Blob([encodeExr({ width, height, data: convertLinear(linear, space) }, { alpha: req.transparent, primaries: PRIMARIES[space] }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
         // Browsers do not show EXR: the viewer and the thumbnails use the 8-bit image of the same render.
-        return { file, display: await encodePixels(img, 'PNG', 0.92, { dpi: req.dpi }) };
+        return { file, display: await displayCopy() };
+      }
+      if (space !== 'SRGB' && !isLinearFile(req.format, req.bitDepth)) {
+        const light = fadeDisplayLight(straightDisplay(fine ?? straightOf(sum!, px.samples), px.exposureEv, px.tonemap), fade);
+        return { file: await encodeDisplayFile(light, width, height, { ...req, colourSpace: space }), display: await displayCopy() };
       }
       if (req.format === 'DNG' || req.format === 'TIFF') {
         // TIFF and DNG keep straight alpha, so the linear data is divided by its coverage (EXR keeps it premultiplied).
-        const tiff = { alpha: req.transparent, dpi: req.dpi };
+        const tiff = { alpha: req.transparent, dpi: req.dpi, icc };
         const dng = req.format === 'DNG';
         const file = dng
           ? blobOf(encodeDng({ width, height, data: straightLinearRgba(sum!, px.samples, px.exposureEv) }), DNG_TYPE)
           : req.bitDepth === 32
-            ? blobOf(encodeTiff({ width, height, data: straightLinearRgba(sum!, px.samples, px.exposureEv) }, { bits: 32, ...tiff }), TIFF_TYPE)
+            ? blobOf(encodeTiff({ width, height, data: convertLinear(straightLinearRgba(sum!, px.samples, px.exposureEv), space) }, { bits: 32, ...tiff, icc: iccProfile(space, true) }), TIFF_TYPE)
             : req.bitDepth === 16
               ? blobOf(encodeTiff({ width, height, data: exactWords16(sum!, px.samples, px.exposureEv, px.tonemap) }, { bits: 16, ...tiff }), TIFF_TYPE)
               : blobOf(encodeTiff({ width, height, data }, { bits: 8, ...tiff }), TIFF_TYPE);
         // A browser shows neither: the viewer and the thumbnails get the 8-bit picture of the same render.
-        return { file, display: await encodePixels(img, 'PNG', 0.92, { dpi: req.dpi }) };
+        return { file, display: await displayCopy() };
       }
       if (req.format === 'PNG' && req.bitDepth === 16) {
         const words = exactWords16(sum!, px.samples, px.exposureEv, px.tonemap);
-        return { file: new Blob([(await encodePng16({ width, height, data: words }, { dpi: req.dpi })) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), display: null };
+        return { file: new Blob([(await encodePng16({ width, height, data: words }, { dpi: req.dpi, icc })) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), display: null };
       }
-      return { file: await encodePixels(img, req.format === 'JPEG' ? 'JPEG' : 'PNG', req.jpegQuality / 100, { dpi: req.dpi }), display: null };
+      return { file: await encodePixels(img, req.format === 'JPEG' ? 'JPEG' : 'PNG', req.jpegQuality / 100, { dpi: req.dpi, icc }), display: null };
     };
     const { file, display } = await encode(px.data, px.sum);
     // E5b-1, Also save without denoise: the same render before the engine's denoiser, in the same format.
@@ -1092,7 +1166,7 @@ const services: AppServices = {
       height: px.height,
       samples: px.samples,
       seconds: px.seconds,
-      tone: { exposureEv: px.exposureEv, tonemap: px.tonemap },
+      tone: { exposureEv: px.exposureEv, tonemap: px.tonemap, ...(fin ? { finish: fin } : {}) },
       ...(kept && px.renderId !== undefined ? { renderId: String(px.renderId) } : {}),
       ...(px.partial ? { partial: true } : {}),
       ...(px.denoised ? { denoised: true } : {}),
@@ -1102,6 +1176,8 @@ const services: AppServices = {
   },
   // N2: the ZIP of a batch, written by our own store-method writer.
   archive: { zip: (entries) => zipStore(entries) },
+  // R2: the package of a 360° viewer.
+  viewer360: { build: (p) => buildViewer(p) },
   results: {
     persistent: async () => (await resultsReady).persistent,
     list: async () => (await resultsReady).list(),
@@ -1129,12 +1205,16 @@ const services: AppServices = {
     if (!req.quick) {
       if (!tracer) throw new Error(t('render.noEngine'));
       await decodeTexturePixels(store.get());
-      return encodePixels(await tracer.renderPixels(opts), req.format);
+      return encodePixels(await tracer.renderPixels(opts), req.format, 0.92, { icc: iccProfile('SRGB') });
     }
     if (!preview) throw new Error('WebGL');
     return encodeImage(await preview.render(opts), req.format);
   },
-  captureViewport: () => (full && tracer ? tracer.capture() : preview ? preview.capture() : Promise.resolve(null)),
+  async captureViewport() {
+    const png = await (full && tracer ? tracer.capture() : preview ? preview.capture() : Promise.resolve(null));
+    // C3: a canvas writes the picture without saying it is sRGB.
+    return png && new Blob([(await withPngProfile(new Uint8Array(await png.arrayBuffer()), iccProfile('SRGB'))) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+  },
   exportScene(state) {
     // M2b: with the textures `rt` reads (the images decoded since the materials took them); M3b: and the programs; L5: and the IES lights.
     const { scene } = projectScene(state, { width: state.render.width, height: state.render.height, maxSamples: state.render.maxSamples, maxSeconds: state.render.maxSeconds, transparent: state.render.transparent && state.render.format === 'PNG', textures: true, programs: true, ies: true, drops: true, glassLayout: true, wetParts: true, wetFlight: true, wetShapes: true, nested: true });
@@ -1175,7 +1255,8 @@ const services: AppServices = {
       const px = await tracer.renderPixels({ state: example.get(), width, height, finishBy: 'TIME', maxSamples: 100000, maxSeconds: seconds, transparent: false, signal, onProgress: (p) => onProgress?.(p.seconds) });
       if (px.samples <= 0 || px.seconds <= 0) throw new Error('no samples');
       const workers = tracer.workers;
-      const engine = tracer instanceof NativeEngine ? t('viewport.native', { threads: tracer.info.threads, isa: isaLabel(tracer.info.isa) }) : t('viewport.pool', { workers, isa: tracer.simd ? t('status.isaSimd') : t('status.isaScalar') });
+      const native = nativeOf(tracer);
+      const engine = px.gpu ? t('viewport.gpu', { name: px.gpu.name }) : native ? t('viewport.native', { threads: native.info.threads, isa: isaLabel(native.info.isa) }) : t('viewport.pool', { workers, isa: tracer.simd ? t('status.isaSimd') : t('status.isaScalar') });
       return {
         width,
         height,
@@ -1304,7 +1385,14 @@ services.apiPing = async (endpoint, options, signal) => {
   await pingBackend(new ApiBackend(endpoint, options, browserKeys.key(host), { fetch: (input, init) => fetch(input, init) }), signal);
 };
 
+// The Android tablet app updates itself through its own bridge (io/android-update.ts): its package is the APK.
+const androidUpdates = androidUpdater();
+if (androidUpdates) {
+  services.updates.installer = new AndroidInstaller(androidUpdates);
+  services.updates.target = { desktop: false, android: true };
+}
 const app = mountApp(appEl, store, ui, services);
+if (androidUpdates) void syncInstall(app.ctx);
 watchPhysicsReset(app.ctx);
 void loadResults(app.ctx);
 

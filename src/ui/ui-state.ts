@@ -26,14 +26,34 @@ import { defaultLayout, defaultSettings, type EditorRect, type Layout, type Sect
 import type { SetupGroup } from '../core/setup-groups';
 import { NO_INSTALL, type InstallRequest, type InstallStatus, type ReleaseInfo, type UpdateFault } from '../core/updates';
 
-export type SceneTab = 'parts' | 'cameras' | 'lights' | 'studios';
+export type SceneTab = 'parts' | 'cameras' | 'lights' | 'studios' | 'variants';
 /** What the viewport shows (UI.md §2.1): the rasterised preview or the path tracer. */
 export type ViewportMode = 'FAST' | 'FULL';
 /** Whether the path tracer can run, and why not (main.ts finds out). */
 export type EngineState = 'LOADING' | 'READY' | 'NO_WASM' | 'NO_WORKERS' | 'OUTDATED' | 'FAILED';
 export type Tool = 'select' | 'orbit' | 'pan' | 'zoom' | 'move' | 'scale';
 export const TOOLS: readonly Tool[] = ['select', 'orbit', 'pan', 'zoom', 'move', 'scale'];
-export type Drawer = 'animation' | 'physics' | 'queue' | null;
+/**
+ * The workspaces of the top bar (phase WS1): Render is the scene as it is lit and framed; Animation, Physics and Queue
+ * give their own tools the room the bottom drawers did not have.
+ */
+export type Workspace = 'render' | 'animation' | 'physics' | 'video' | 'queue';
+export const WORKSPACES: readonly Workspace[] = ['render', 'animation', 'physics', 'video', 'queue'];
+
+/** WS3: the Video workspace's interface state: where its playhead is, what is selected, how its track is zoomed. */
+export interface VideoEditUi {
+  /** Seconds of the edit. */
+  playhead: number;
+  playing: boolean;
+  /** The clip the inspector edits, or null. */
+  selected: string | null;
+  /** The title the inspector edits, or null (a clip and a title are not selected at once). */
+  title: string | null;
+  /** 1: the whole edit fits the track; more scrolls. */
+  zoom: number;
+  /** The container an export is encoded in (when this system encodes it). */
+  container: 'MP4' | 'WEBM';
+}
 
 /**
  * The physics bar (phase S2): what the simulation is doing, only as the simulator reports it (rule 10). STOPPED is
@@ -352,10 +372,29 @@ export interface UpdatesUi {
 /** The queue: not started, running every job, running Render's jobs, or paused (Resume goes on). */
 export type QueueRun = 'IDLE' | 'ALL' | 'ONLY' | 'PAUSED';
 
+/** R2: what the window that follows a 360° viewer's export says: its files, where they went and the iframe. */
+export interface ViewerDone {
+  zip: string;
+  html: string | null;
+  /** The folder they were saved to; null: Downloads. */
+  saved: string | null;
+  /** The folder inside the ZIP, the one to upload. */
+  folder: string;
+  embed: string;
+  views: number;
+}
+
 export interface UiState {
   sceneTab: SceneTab;
   tool: Tool;
-  drawer: Drawer;
+  /** The workspace on screen (the tabs of the top bar). */
+  workspace: Workspace;
+  /** Height of the Animation workspace's dock under the viewport, px (dragged by its top edge). */
+  dockHeight: number;
+  /** WS3: the Video workspace. */
+  videoEdit: VideoEditUi;
+  /** WS3: the export of the edit in flight (its frame of how many, the file it writes), or null. */
+  videoExport: { frame: number; frames: number; name: string } | null;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
   leftWidth: number;
@@ -465,6 +504,8 @@ export interface UiState {
   resultView: ResultViewState | null;
   /** U14: the live view of a queue job (the results viewer in progress); null: closed. Never open with `resultView`. */
   liveView: LiveViewState | null;
+  /** R2: the 360° viewer just exported, with the iframe to paste in a page; null: nothing to show. */
+  viewerDone: ViewerDone | null;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -519,6 +560,8 @@ export interface UiState {
   hardware: { state: 'IDLE' | 'DETECTING' | 'DONE'; info: HardwareInfo | null };
   perf: PerfState;
   engineInfo: EngineInfo | null;
+  /** G2: the graphics card the page can render with, as the browser names it; null: none; undefined: not asked yet (the CPU was chosen). */
+  gpuCard?: string | null;
   /** E11: the preview's multisampling now and the most the device can do (Settings ▸ Edge smoothing says it); null before it starts. */
   fastAa: { samples: number; max: number } | null;
   desktop: DesktopInfo | null;
@@ -588,13 +631,18 @@ function withLightGroup(state: UiState): UiState {
 }
 
 export const PANEL_MIN = 220;
+export const DOCK_MIN = 200;
+export const DOCK_MAX = 720;
 export const PANEL_MAX = 480;
 
 export function defaultUiState(): UiState {
   return {
     sceneTab: 'parts',
     tool: 'select',
-    drawer: null,
+    workspace: 'render',
+    dockHeight: 340,
+    videoEdit: { playhead: 0, playing: false, selected: null, title: null, zoom: 1, container: 'MP4' },
+    videoExport: null,
     leftCollapsed: false,
     rightCollapsed: false,
     leftWidth: 260,
@@ -653,6 +701,7 @@ export function defaultUiState(): UiState {
     lensEditor: null,
     resultView: null,
     liveView: null,
+    viewerDone: null,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',

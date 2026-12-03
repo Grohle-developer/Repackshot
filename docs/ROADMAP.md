@@ -1096,7 +1096,8 @@ What did not fit the plan:
 
 **Request from the owner (2026-10-13):** “also integrate caustics,
 *denoise*…”. This part of E5b is brought forward; floor reflection, image
-effects and the render region stay in **E5b-2**.
+effects and the render region stay in **E5b-2** (the image effects are
+done: **E5b-2a**, below WS5).
 
 **Lead's decisions.**
 - **Own *denoise***, in dependency-free Rust (in `rt-post` or in a
@@ -1363,7 +1364,8 @@ a photograph, in order of how much it shows in a product photo.
 only adds value in dispersion and metamerism; dispersion is solved with
 one wavelength per path. Bidirectional or Metropolis: caustics
 are already given by the photon map and adaptive sampling solves the rest better.
-GPU: outside the engine's rules (portable, dependency-free, deterministic).
+GPU: outside the engine's rules (portable, dependency-free, deterministic);
+since 2026-12-03 there is a tracer beside the engine, on WebGPU (**G1**).
 
 **Order.** Wave A, in parallel: U11, E9 (a, then b, then c if it fits) and
 E6 (bevel first). Wave B: E10 (touches the render loop, after U11)
@@ -6572,7 +6574,7 @@ smoke-test fix, E9 a, b and c, the `GRADIENT_POOL` adjustment).
   §5.2 septies (bevel) and §5.2 octies (wood and fabric); E6's CHANGELOG
   lines go in *Unreleased*, not in v0.1.6.
 
-## E7 · Visible wear — **Opus**, with sign-off **Fable**
+## E7 · Visible wear — **Opus**, with sign-off **Fable** — done (by **Fable**, 2026-12-03)
 
 **What.** The eight wear types of `src/data/wear.ts` as shading
 layers in `rt-core` (edges by curvature and bevel, scratches by level
@@ -6589,6 +6591,94 @@ After the sign-off, the wear panel stops saying
 **Acceptance.** Sheet `out/wear-sheet.html`; with the master at 0 the image is
 identical to without wear (pixel test); the same material on two parts
 with `wearPerObject` does not repeat the pattern (low correlation between masks).
+
+**Done** (owner's request, 2026-12-03: finish what was half done).
+
+- **Wear as a graph, not as engine code.** Since M3b the engine runs a
+  material's program point by point, with noise, curvature and bump; the
+  plan of E7 predates it. The eight types are a graph of the node
+  catalogue laid over the material (`core/wear-graph.ts`,
+  `buildWearGraph`): over its own graph in Nodes mode, over the minimal
+  graph of its parameters otherwise. It is made when the scene is written
+  (`io/rsb.ts`), compiled like any graph and run by the engine there is:
+  **no line of Rust changed**, no RSB section added, no earlier hash moved.
+- **The layers** in SPEC §3.3's table: roughness variation, patina, worn
+  edges, scratches, dents, dirt, smudges, dust; each its own amount times
+  the master, with the physical scale (`refSize`, `scale`), the seed, the
+  colours of the recipe and its realism knobs (`accumInside`,
+  `accumOutside`, `relief`, `colorVar`). A family has only its types.
+- **Per-part variation**: a part's variant (one of 16, from its id) moves
+  every noise; the scene carries a copy of the material per variant in use.
+- **A node for the dust**: *Geometry* (the normal, and *Facing up*), a node
+  like any other in the editor, compiled to instructions that existed.
+- **Fast mode** bakes the same graph (`preview.ts` ▸ `bakeGraph`): what a
+  bake holds of it.
+- **A new material is clean** and the wear nobody chose in a project of
+  before is made clean on opening (`core/wear.ts`, `settleWear`, the mark
+  `wear.drawn`): see *What did not fit*.
+- **The panel** no longer says *coming soon*; it says where wear is seen.
+
+Acceptance: `out/wear-sheet.html` and `docs/ui/wear-sheet.png`
+(`tests/e7-wear-sheet.test.ts`, the real `rt.wasm`: nine materials under
+the nine basics); the master at 0 gives **the same bytes of scene**, which
+is more than the same pixels (`tests/e7-wear.test.ts`); two variants'
+patina masks correlate under 0.25, and so does a change of seed.
+
+Tests: `tests/e7-wear.test.ts` (24: each type's rule point by point with
+the reference interpreter, the order of the layers, the family's types, the
+scene's programs and variants, a wood's pattern not drawn twice, an engine
+without programs, every library material compiling inside the limits,
+sizes in part sizes, wear over a graph, and the wear of files from
+before), the catalogue tests with the new node. `tools/wear-check.mjs` in
+the built app: Fast (the bake arrives, undo gives the picture back), Full
+(the image starts over, the body is another picture, *New* gives it back),
+the render's file, the same render twice byte for byte, the note in both
+languages. Captures `docs/ui/wear.png`, `docs/ui/wear-sheet.png`.
+
+Cost, measured again for the release (copper, car paint and gloss ABS of the
+sheet, 240 px, 96 samples, one thread of `rt.wasm`, no other test running):
+a clean cell 3.6, 4.1 and 4.4 s; with the eight types on, 8.9, 9.3 and
+9.5 s: 2.2 to 2.5 times slower where the worn material is seen; a clean one
+costs nothing. (The figures first noted here came from a run of the whole
+sheet with other tests running at the same time; their ratio was the same.)
+
+**What did not fit the plan.**
+
+- **Not in `rt-core`**, as said: in the graph. The price: what the node
+  catalogue cannot say, wear cannot do (below).
+- **The curvature is M3b's**: sharp folds (more than 20°) and open rims of
+  the part's own mesh. A smooth, modelled fillet wears no edge; the joint
+  between two parts holds no dirt (the sheet's cylinder stands on its box
+  without a ring of dirt). The curvature of the mesh itself, and occlusion
+  between parts, are engine work that is still to do (the comment in
+  `bevel.rs` says so).
+- **Dust settles along the part's own Z**, not the scene's: right for a
+  part modelled upright, wrong for one that was turned.
+- **Fast mode** shows no worn edges and no dirt (its bake has no curvature)
+  and a part's variant is not in it: every part shows variant 0.
+- **The material thumbnails** show the material without wear.
+- **The command line** renders wear (it writes the same scene).
+- **A new material is clean, and old projects are made so** (◆ below). The
+  data's intention was a master of 0.45 in every library material: with
+  wear drawn, every project made before would have changed its look on
+  opening and rendered more than twice as slowly. The mix is kept; only
+  the master starts at 0.
+- Not run in the desktop window nor on Android. The desktop launcher's
+  engine runs programs since M3b; an older launcher draws no wear.
+
+**For the verdict** (rule 11, ◆; the sheet is `docs/ui/wear-sheet.png`):
+
+1. **Clean by default** (`NEW_WEAR_AMOUNT = 0`), and the wear of old
+   projects that nobody touched made clean. The alternative is one line:
+   the catalogue's 0.45.
+2. **The look's numbers** (`WEAR_LOOK`): the thresholds of each mask, the
+   patina at 55 % on what is not a metal, the scratches' width, tint and
+   depth, the dents' height, the dust's opacity. Seen on the sheet: the
+   patina of *Weathered* and *Aged* takes about half the surface; the
+   scratches of *Scratched* are fine and read at 240 px only as a sheen.
+3. **Sixteen variants** per material for the parts that share it.
+4. *Aged*, *Weathered* and *Everything at once* on glass give a
+   frosted, limescaled glass that is noisy at 96 samples.
 
 ## E8 · Native batches and performance — **Sonnet**
 
@@ -7672,6 +7762,834 @@ images travel to the engine as RSB sections of their own.
 **Acceptance.** Capture with a labelled bottle; box projection test
 (a cube receives the texture unstretched on all six faces); the project
 saves the embedded images.
+
+## Workspaces, product animator and video editor — decision **Fable** (owner's request, 2026-12-02)
+
+**The request.** Improve and polish everything about video. A product
+animator (opening hinges and the like), intuitive, for quick animations of
+professional grade; what exists, better assembled, with transitions and
+basic editing. The interface split into workspaces, each with the whole
+window for its controls: *Render*, *Animation* (where animations are made,
+into a box of the project's results), *Physics* (much wider, customisable,
+professional), *Video* (where those results are assembled and edited) and
+the *Render queue*. Their buttons in the top bar, left of undo and redo;
+*Render* at the far right; the theme button out of the bar (it is in
+Settings).
+
+**The split** (one PR each, in this order; each leaves the application
+whole):
+
+| Phase | What |
+| --- | --- |
+| **WS1** | The workspaces of the top bar; the bottom bar and the theme button go |
+| **WS2** | Animation: the product animator (hinge, slide, unscrew), its panel, and the project's results box |
+| **WS3** | Video: a workspace that assembles and edits the project's results (cuts, transitions, export) |
+| **WS4** | Physics: the workspace widened (world, bodies, runs) |
+| **WS5** | Physics: an effect's animation from the workspace (owner's request, 2026-12-03) |
+
+After them, from the same request (2026-12-03, “go ahead with everything you
+propose”: what was half done), in this order: **E5b-2a** (the image
+adjustments applied), E7 (visible wear), V1 (product variants).
+
+### WS1 · The workspaces of the top bar — **Fable** — done
+
+**Done.**
+
+- **Four tabs in the header**, left of undo and redo: *Render*,
+  *Animation*, *Physics* and *Queue* (`Workspace` and `ui.workspace` in
+  `src/ui/ui-state.ts`; `workspaceTabs` in `src/ui/panels/workspaces.ts`,
+  a `tablist` with `←` `→` `Home` `End`). The Physics tab carries the awake
+  bodies and the Queue tab the pending jobs and the progress edge the
+  drawer buttons carried.
+- **The bottom bar is gone** (`panels/renderbar.ts` deleted, with its
+  styles and `--bar-h` / `--drawer-h`). Its three drawers are now the
+  **dock** of their workspace (`workspaceDock`): the timeline under the
+  viewport, as tall as its top edge is dragged (`ui.dockHeight`, 200 to
+  720 px); the physics bar, as tall as it needs; the queue and the history
+  over the whole window under the header, with the scene behind kept at its
+  size (hidden, not resized: the viewport does not restart).
+- **Render… is the last control of the header**, after search, guide and
+  the last result (now its thumbnail, with the words in the tooltip).
+- **The theme button left the header**; the application menu and
+  *Settings ▸ General* keep the theme. `toggleTheme` and its string are
+  deleted.
+- What opened a drawer opens its workspace; `workspace=` in the URL, with
+  `drawer=` still read; *Back to the Render workspace* in the palette; the
+  drawers' close buttons are gone (the tabs change the workspace). The
+  guided tour shows every step in *Render* (the results in *Queue*) and
+  puts the person's workspace back: its areas are Render's, and before this
+  a tour begun in another workspace would have rung panels that are not on
+  screen there.
+
+Tests: `tests/ws1-workspaces.test.ts` (8; mutation checked: the tour falling
+back to the workspace it began in). `tools/workspaces-check.mjs` in the
+built app (Chromium): the bar's order and that Render… is its last and
+tallest control, no theme button and no bottom bar, `→` `←` between tabs;
+each dock in its place, the timeline's edge dragged 120 px, the Queue over
+the whole window with the viewport behind at the same size, Render… from
+the Queue; the bar at 1000 px (icons, no overflow); achromatic in both
+themes and in Spanish. The other browser checks (`tools/*-check.mjs`) click
+the tabs where they clicked the drawer buttons. Capture
+`docs/ui/workspaces.png`.
+
+**What did not fit the plan.**
+
+- **No Video tab yet**: it arrives with WS3, when there is something behind
+  it (rule 10: nothing is shown that is not done).
+- **The older captures in `docs/ui/` still show the bottom bar** (those of
+  the timeline, the physics bar and the queue among them); they are
+  re-recorded as their phases are touched (WS2 to WS4), not in this one.
+- **The dock's height is not remembered between sessions** (it is not part
+  of the settings document's `Layout` yet).
+- The Queue hides the scene instead of unmounting it; a viewport in *Full*
+  keeps converging behind it as it did behind the drawer.
+
+**For the verdict** (rule 11, ◆): the order of the tabs and Render as the
+first; the Queue taking the whole window; the last result reduced to its
+thumbnail.
+
+### WS2 · The product animator and the project's results — **Fable** — done
+
+**Done.**
+
+- **Three joints**, new kinds of the catalogue (appended: `HINGE`, `SLIDE`,
+  `SCREW`), for one part or group. A joint is a line kept in the node's own
+  space (`core/joints.ts`, `MotionClip.joint`), so it travels with the part
+  and with what carries it; the evaluation (`jointMove` in
+  `core/animation.ts`) turns the node about it, moves it along it, or both.
+  Only TypeScript: the engine receives posed scenes, as with every kind.
+- **The product animator**, the Animation workspace's right panel
+  (`panels/animator.ts`, in place of the inspector there): thirteen **quick
+  moves** in three groups (the selected part, the product, the camera), each
+  one click, one undo step, at the playhead, with the bar selected and drawn
+  in the viewport; *More kinds…* is N1's wizard. A joint starts where the
+  part most likely has it and opens or leaves **away from the rest of the
+  product** (`defaultJoint`, `openingSign`).
+- **Placing a joint**: the axis (X, Y, Z of the world) and a grid of nine
+  places, the part's box seen along the axis (`panels/anim-joint.ts`);
+  *Open the other way*; a screw's travel. The viewport draws the line across
+  the part and the swing (`core/motion-hint.ts`).
+- **There and back** (`bounce`) for every kind with a curve, and **Add the
+  way back** for a joint.
+- **The project's results**: the right zone of the Animation dock
+  (`panels/project-results.ts`), where the properties were (they moved to the
+  animator). The project gets an identity the first time it renders
+  (`meta.id`, not an edit) and its results are filed under it. **A finished
+  video is kept as the result it is** (its first frame is its picture), so it
+  plays in the box's monitor; the desktop launcher keeps `mp4` and `webm`
+  results (`appdata.rs`, the only change in the engine's tree, with its
+  test).
+
+Tests: `tests/ws2-animator.test.ts` (22: the hinge's line stays still while
+the part swings, a slide's millimetres, a screw's turn and travel, the joint
+following a part moved or carried by a sliding group, the guesses, there and
+back, the split, the quick moves and the joint's edits as undo steps, the
+viewport's hint, the identity and the results; mutations checked: the opening
+sign ignored, the turn made about the node's origin).
+`engine/crates/rt-app/tests/appdata.rs` (a video replaces its first frame and
+keeps it as its picture). `tools/animator-check.mjs` in the built app
+(Chromium): the panel and its quick moves, the hinge's controls and the
+picture of the cap opening (pixels compared), **a 12-frame WebM rendered by
+the engine, listed and played in the results box**, achromatic and in
+Spanish. Captures `docs/ui/animator.png` and `docs/ui/project-results.png`.
+
+**What did not fit the plan.**
+
+- **The joint is a clip's, not the part's**: two bars of the same hinge each
+  carry their line (the way back copies it). A joint defined once on the part
+  and reused by its animations, with limits, is not here.
+- **The axis is one of the world's three**, through one of nine places of the
+  part's box as it stands. A hinge along a slanted edge needs the part turned
+  so, or its line typed in the project file; there is no picking of an edge
+  on the model yet.
+- **A project's identity is saved with the project**: results rendered from a
+  project that is then closed without saving are in the Queue's history, not
+  in the box of the file opened again.
+- **A video that is stopped leaves its first frame** as the result, as
+  before; only a finished one is kept as a video.
+- The older captures of the timeline still show the properties in the dock
+  and the bottom bar; `animator.png` and `project-results.png` are the
+  current look.
+- Splitting a clip that goes there and back is refused.
+
+**For the verdict** (rule 11, ◆): the list of quick moves and their defaults
+(2 s to open, 8 s a turntable, two turns to unscrew); the guess of where a
+hinge is; the nine places instead of picking an edge; the results box in the
+dock.
+
+### WS3 · The Video workspace — **Fable** — done
+
+**Done.**
+
+- **A fifth tab, Video**, between Physics and Queue, which takes the window
+  under the header (`panels/video.ts`): the **footage** (the project's kept
+  videos and its images), the **monitor**, the **inspector** and the
+  **track**.
+- **The edit is the project's** (`state.video`, `core/video-edit.ts`): saved
+  with it, every change an undoable action (`video/add`, `set`, `split`,
+  `move`, `duplicate`, `remove`, `output`, titles). A clip is a part of a
+  result at a speed, forwards or backwards, fitted whole or filling; the
+  track is magnetic.
+- **Seven transitions** (`data/video.ts`): cut, cross dissolve, dip to black,
+  dip to white, wipe, push and slide (the last three in four directions); a
+  fade in on the first clip and an ending that fades out. **Titles** over the
+  clips. **Trim** by a clip's edges, **split** at the playhead, **reorder**
+  by dragging, duplicate, speed, reverse.
+- **One recipe for the monitor and the export** (`frameAt`, drawn by
+  `ui/video-player.ts`): each layer whole on a scratch canvas, then laid on
+  the frame with its opacity, wipe or shift (a dissolve is a true mix).
+- **Export** (`ui/video-export.ts`): frame by frame at the edit's size
+  through the queue's video writer (MP4 H.264 or WebM VP9), saved where
+  renders go and recorded as a result of the project: footage again.
+
+Tests: `tests/ws3-video.test.ts` (23: where the clips fall with overlaps and
+dips, the instant of its source a clip shows, what a frame is made of for
+every transition, the ending and the titles, the fit, the export's instants,
+trim, split, move, duplicate, the output's limits, the file round trip and
+what is dropped from a damaged one, the footage, the commands as undo steps,
+the keys, the export's container and name, both languages).
+`tools/video-edit-check.mjs` in the built app (Chromium, the engine and the
+real WebCodecs): a video and an image **rendered**, put on the track, the
+image shortened, a cross dissolve, the monitor's pictures read from its
+canvas, split and undo, a trim and a reorder with the pointer, a title, and
+**the export, which lands in the footage and plays**; achromatic and in
+Spanish. `tools/workspaces-check.mjs` and `tests/ws1-workspaces.test.ts`
+count five tabs. Capture `docs/ui/video-workspace.png`.
+
+**What did not fit the plan.**
+
+- **One video track and one lane of titles.** No picture over picture, no
+  second track, no keyframes: a cut-together of product clips, not a
+  compositor.
+- **No sound.** The renders have none and the writer muxes none.
+- **The monitor seeks; it does not stream**: playing asks each video for the
+  instant under the playhead, one seek at a time, so a long or heavy clip
+  plays at the rate its seeks allow. The export waits for every frame and is
+  exact.
+- **The export draws PNG frames for the encoder** (the writer's contract),
+  which costs more than handing it canvases; a 4K edit exports slowly.
+- **Footage is this project's results in the history**: a file from the disk
+  cannot be brought in yet, and a clip whose result was evicted from the
+  history (its limits are in Settings ▸ Storage) shows the background and
+  blocks the export, saying which.
+- **Titles are one typeface** (the system's), centred, in white or black.
+- **Colour correction, speed ramps and stabilisation** are not here.
+- The export goes on if the workspace changes, but not if the page is
+  closed; it is not a job of the queue.
+
+**For the verdict** (rule 11, ◆): the list of transitions and their default
+of half a second; a magnetic single track; the first clip deciding the
+picture; exported videos landing in the project's results.
+
+### WS4 · The Physics workspace — **Fable** — done
+
+**Done.**
+
+- **The right panel is the physics of the selection** in this workspace
+  (`panels/physics-panel.ts`, in place of the inspector): **Behaves like**,
+  eight body presets (`BODY_PRESETS`: density, friction, bounciness; one
+  click, one undo step; *From the material* gives them back), then the
+  Physics section itself and, for a liquid, its Liquid section. With nothing
+  selected, the simulation as a whole: **Stop after** (a project setting,
+  `state.simulation.seconds`, which the run is now given instead of a
+  constant), **Everything falls** and **Nothing moves** for the whole scene,
+  and the scene's Ambient section.
+- **The dock** keeps the physics bar and adds, under it, **what can be done
+  with the selection** (Drop, Drape over the part, Simulate as cloth, Convert
+  to liquid, Convert to liquid source: until now only in a context menu) and
+  **the table of what takes part** (`core/physics-overview.ts`): bodies with
+  the numbers the simulator is given, cloth with its fabric, liquids and
+  sources, and how many parts stay still; a row selects its part.
+- **A change on the way**: *Simulate physics* in a material's section no
+  longer opens the Physics workspace (its panel has no Material section: the
+  person would lose the switch they had just pressed and the cloth's handles
+  next to it). The block says where the cloth is started.
+
+Tests: `tests/ws4-physics.test.ts` (10: the presets and their limits, a
+preset as one undo step that reaches the simulator's spec, the table's
+groups, the two setups on the example and with a group that falls as one
+body, the run's seconds with their limits and the file, **the run given the
+project's seconds**, mutation checked, both languages).
+`tools/physics-workspace-check.mjs` in the built app (Chromium, with the
+engine): the panel with and without a selection, Everything falls and Nothing
+moves, a preset and its row, a row selecting its part, Stop after; **a run of
+the five parts of the bottle with Stop after 1 s** (it reports the bodies and
+never passes the second), Reset; achromatic and in Spanish.
+`tools/cloth-material-check.mjs` and `tests/s9c-cloth-material.test.ts`
+follow the change above. Captures `docs/ui/physics-workspace.png` and
+`docs/ui/cloth-material.png` (re-recorded: no physics bar under it now).
+
+**What did not fit the plan.**
+
+- **Gravity, the time scale and the solver's step are the simulator's
+  constants** (`rt-phys`: 9.81 m/s² along −Z in the bodies, the cloth, the
+  liquids and the weather, each pinned by its determinism tests). Making
+  them a project's settings is a phase of the engine, not of this workspace:
+  *Stop after* is the one setting of the run that is the page's to give.
+- **No wind, no forces, no joints between bodies, no motors**: what the
+  simulator does is what S2 to S9c built.
+- **A body's mass is not shown** (it is the density times the volume of the
+  hull the simulator builds, which the page does not compute); the table
+  shows the density.
+- **The presets are three numbers**: glass does not break, foam does not
+  squash.
+- The table is rebuilt from the scene; it does not show the last run's
+  numbers per body (the bar does, for all of them).
+
+**For the verdict** (rule 11, ◆): the eight presets and their numbers;
+*Stop after* from 1 to 120 s; *Everything falls* taking the product's parts
+one by one (not as one body); the material's switch no longer changing the
+workspace.
+
+### WS5 · An effect's animation, from the Physics workspace — **Fable** — done
+
+**What.** Owner's request (2026-12-03): let an animation of an effect be
+generated in Physics. Every run already recorded itself as `PHYSICS` clips;
+to see them play or to render them one had to go to the Animation workspace,
+find their span and type it into the render window.
+
+**Done.**
+
+- **The Recording row** of the Physics dock (`recordingRow`,
+  `panels/physics-panel.ts`): *Play the recording*, a slider through it, what
+  it holds, and **Render animation…**.
+- **What is recorded, from the project alone** (`core/physics-recording.ts`):
+  the span of the `PHYSICS` clips, their kinds (bodies, cloth, liquids, the
+  weather on the parts, the front glass) and the frames that show them, the
+  last one being the instant the recording ends.
+- **Render animation…** (`ui/physics-recording.ts`) sets the render to
+  *Animation* with the range of the recording, counted at the render's own
+  rate, as one undo step, and opens the render window; the video goes where
+  every render goes, and so to the project's results and the Video
+  workspace's footage.
+
+Tests: `tests/ws5-physics-recording.test.ts` (6; mutation checked: the
+frames counted at the animation's rate instead of the render's).
+`tools/physics-workspace-check.mjs` ▸ `run`: the row before and after a run,
+Play, the render window with the recording's range, **a video of the
+recording rendered by the engine and found in the project's results with the
+recording's frames**, and Reset taking the recording away. Capture
+`docs/ui/physics-recording.png`.
+
+**What did not fit the plan.**
+
+- **One recording**: every `PHYSICS` clip of the project is part of it. Two
+  runs made at different places of the timeline render as one span, with
+  whatever is between them.
+- **The camera does not move by itself**: the recording is rendered through
+  the camera track as it is (the active camera when there are no shots). A
+  camera move is added in the Animation workspace.
+- The capture shows the example bottle's parts thrown apart: its parts
+  overlap, and the simulator pushes overlapping bodies away from each other.
+  That is how bodies behave since S2, not this phase's.
+
+**For the verdict** (rule 11, ◆): the last frame being the recording's end
+(25 frames for a second at 24 fps, not 24); one row instead of a timeline in
+this workspace.
+
+## E5b-2a · The image adjustments applied — **Fable** — done
+
+**What.** Glow, sharpen, saturation, contrast and vignette had their
+sliders in *Scene ▸ Image* since E1 and a note saying the final engine would
+apply them, *coming soon*. Nothing drew them. This is the image-effects part
+of **E5b-2**; floor reflection in Fast mode and the render region stay there.
+
+**Done.**
+
+- **One function for every picture** (`core/image-finish.ts`,
+  `finishLinear`): the adjustments on a straight linear image, in SPEC
+  §3.6's order (glow → sharpen → colour → vignette, then the transform),
+  said of the exposed image, alpha untouched, deterministic. With every one
+  at zero the image is not touched and nothing costs anything.
+- **Renders** (`main.ts` ▸ `renderFrame`, the one place every file is
+  written): with any adjustment on, the engine's sums are kept, made a
+  straight image, adjusted, and every format written from that (8 and 16
+  bits, EXR, 32-bit TIFF, DNG), also an animation's frames (before their
+  fade), the image without denoise, and an AI image written from the
+  render's own light (`FrameTone.finish`).
+- **The Full viewport, both engines** (`render/finish-view.ts`,
+  `present()` of `pathtracer.ts` and `native.ts`): a view with adjustments
+  is drawn whole (a glow crosses tiles) no sooner than every 180 ms and
+  never taking more than a third of the time; a gesture's small frames get
+  them too. The picture is the **camera's output frame** inside the
+  viewport, so the vignette's corners and the glow's sizes on screen are
+  the file's. A slider never restarts the image.
+- **The interface**: the *coming soon* note is gone; the note says where
+  the adjustments are seen (Full and Render; not Fast).
+- **The command line** warns of a project with adjustments on: `rt` writes
+  its own conversion, without them.
+
+Tests: `tests/e5b2a-image-finish.test.ts` (25: each adjustment's rule, the
+order, the coverage, the frame, determinism, and **the view's bytes against
+the file's**: within one level for the three curves; mutation checked: the
+vignette and the glow ignoring the frame, the adjustments on unexposed
+values, the sharpening without its cap), `tests/cli.test.ts`,
+`tests/image-passes.test.ts`. `tools/image-finish-check.mjs` in the built
+app (Chromium): each slider changes the Full view as it should without
+restarting it, and the render's 8-bit and 16-bit PNG carry saturation and
+vignette (mutation checked: with the render path skipping them, the check
+fails). Capture `docs/ui/image-adjustments.png`.
+
+Cost, measured (Node, one thread): everything on, 74 ms at a 1000 × 932
+viewport, 139 ms at 1920 × 1080, 470 ms at 3840 × 2160.
+
+**What did not fit the plan.**
+
+- **Fast mode does not draw them.** The note says so. A scene set up in
+  Fast and rendered will get them in the file; they are judged in Full.
+- **The queue's live view and its thumbnails** of a job in progress show
+  the image without them; the finished file and its thumbnail have them.
+- **The command line** (`rt`, `repackshot-cli`, the MCP server) does not
+  apply them: they are made by the application, not by the engine. It
+  warns. Bringing them into `rt` means the same arithmetic in Rust and a
+  chunk of the scene file for them.
+- **A transparent background**: coverage is never changed, so a glow does
+  not spread over pixels the background shows through entirely.
+- **Made on the main thread**: half a second at 4K with everything on,
+  once per image; an animation pays it per frame.
+- The EXR, TIFF and DNG files were checked by the unit tests of the
+  functions that write them from the adjusted image, not by a render in the
+  browser check (which decodes PNG).
+- Not run in the desktop window nor on Android.
+
+**For the verdict** (rule 11, ◆): the numbers of `FINISH`: the glow's
+threshold at 1.0 with a knee of 0.25, its sizes (0.8 % and 4 % of the
+height, 60 / 40) and gain (0.9); the sharpening's amount (1.6) and its cap;
+contrast as a power about 0.18 from ½ to 2; the vignette's 0.85 at the
+corners with a cubic falloff. On the example the glow at 1 is restrained (a
+halo around the cap's highlight): chosen so, since a packshot's whites must
+stay clean.
+
+## V1 · Product variants — **Fable** — done
+
+**What.** Owner's request (2026-12-03): what the application lacked to be
+a complete packshot tool; first on that list, the variants of a product:
+its colourways and material options, rendered as a batch. One project and
+one geometry had one look; a second colourway was a second project, or
+materials assigned by hand before every render.
+
+**Done.**
+
+- **A variant is a look** (`core/variants.ts`): for every node of the
+  product, whether it shows and, for a part, its material and its faces'.
+  Taken from the scene, put back on it, taken again, renamed, deleted,
+  reordered: actions of the store, one undo step each. Saved with the
+  project (`state.variants`; the schema does not change: a project of
+  before has none).
+- **Materials are shared, and kept**: a variant names material instances;
+  `pruneMaterials` keeps the ones a variant names though no part wears
+  them now.
+- **The Variants tab** of the left panel: save the look, the list with what
+  each would change, a click to show one, update, rename, delete. The tabs
+  of the panel were made narrower so that the five fit.
+- **The batch**: the render window's *Variant* row (the product as it is,
+  one, all), `expandJobs` as cameras × studios × variants, the name token
+  `{variant}`, and each job on a copy of the project with its variant
+  applied (`render-queue.ts` ▸ `jobProject`), over its studio when it has
+  both.
+
+Tests: `tests/v1-variants.test.ts` (14: the look a variant holds, taking
+and applying it, what is gone skipped, materials kept from pruning, the
+list's edits and their undo, the project file and its damage, the choice,
+the jobs and their names, a job's copy and the open project untouched, a
+deleted variant, a queued job through a save and an edit; mutation checked:
+pruning forgetting the variants, visibility not given back, a batch of one
+variant, a job rendering the scene as it is), `tests/name-template.test.ts`.
+`tools/variants-check.mjs` in the built app: the tab from empty to two
+variants, showing one and undoing it, update, rename, delete; the render
+window's row, the batch note, **two files rendered by the engine, one per
+variant, that are different pictures**, the scene left as it was; the tab
+achromatic and in Spanish with its five tabs fitting. Capture
+`docs/ui/variants.png`.
+
+**What did not fit the plan.**
+
+- **Materials and visibility only.** A variant does not hold a part's
+  place, the labels of a material (they are the material's: two variants
+  with different labels are two materials), the lights or the camera
+  (those are a studio's).
+- **Shared materials**: editing a material changes every variant that
+  wears it. There is no "this colour only in this variant" short of a
+  material of its own (*Make it my own material* in the Material section).
+- **No thumbnails** in the tab: the rows say what they would change, in
+  words.
+- **Images only**: an animation renders the product as it is.
+- **The AI step** does not run on a job with a variant (as with a saved
+  studio): its passes are drawn from the open project.
+- **The command line** renders the product as the project was saved; it
+  has no option for a variant.
+- A part made after a variant is not in it until the variant is updated.
+- Not run in the desktop window nor on Android.
+
+**For the verdict** (rule 11, ◆): the tab as a fifth one of the left panel
+(the tabs are narrower: 10.5 px, less padding); a variant holding the
+visibility as well as the materials; the limit of 64.
+
+### E5b-2b · The image adjustments everywhere — **Opus** — done
+
+**What.** What E5b-2a left out (owner's request, 2026-12-03): Fast mode, the
+live view of a render and the command line.
+
+**Done.** Fast mode draws the five adjustments with shaders in the chain of
+the lens's filters (`LensFilterPass.adjust`); the queue's live view makes
+them on its picture (`LivePicture`); `rt --finish` makes them with the bits
+of the interface (`rt-cli/src/finish.rs`), and `repackshot-cli` passes the
+project's, instead of its warning.
+
+**Bug fixed on the way.** In Fast mode any effect filter, a traced lens's
+profile or a front glass darkened a flat background: three.js does not tone
+map it on the canvas, and through the chain's targets it was. The
+background now goes through it as it is (`drawBackdrop`). Test:
+`tools/image-finish-check.mjs` ▸ `fast` (a vignette of 0.01 moves no cell by
+4 levels; before the fix the glow check found cells 18 levels darker).
+
+**Tools on Windows.** Thirty-two of them imported `playwright-core` by an
+absolute path and did not start on Windows; they import the package now,
+and the ones with a fixed Chromium take `REPACKSHOT_CHROMIUM`. Run for the
+first time there: `tour-check`, `animation-check`, `lens-check`,
+`lens-filters-check`, `batch-check` (its point (e) expected no partial image
+of a stopped job, saved since the partial images: corrected).
+`video-check` and `queue-live-check` still start or stop their server with
+commands Windows lacks.
+
+Tests: `tests/e5b2a-image-finish.test.ts` (27: the hash shared with `rt`,
+the live view against the file), `tests/cli.test.ts`, three Rust tests;
+`tools/image-finish-check.mjs` ▸ `fast`. The real `rt` through
+`repackshot-cli`: a project at saturation −1 and vignette 1 comes out grey
+with its corners dark.
+
+**What did not fit the plan.**
+
+- **A panoramic camera** in Fast mode shows no adjustments.
+- **Fast mode is its own picture**: with any adjustment on it goes through
+  the chain's 4 × targets (whatever *Anti-aliasing* says, as with a filter),
+  and a shadow on a flat background is up to a few levels apart.
+- The live view's glow and sharpening are made at its small size.
+- **A scene file** exported for `rt` does not carry them: `rt --finish` says
+  them.
+
+### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
+
+**What.** What V1 left out (owner's request, 2026-12-03: finish it for the
+next version).
+
+**Done.** One animation per variant (`variantsOf` no longer asks for the
+mode); a picture of each look in the tab (`ProductVariant.thumb`, made by
+`captureThumb` before the look is taken, left out if the scene changed
+meanwhile); `repackshot-cli render|scene --variant`, `info` and the MCP
+tools with the variants (`resolveVariants`, `resolveLook`; two names that
+read the same as files do not overwrite each other, `freeOutput`); the AI
+step on a variant in the desktop app, from the passes the launcher keeps
+of that render.
+
+Tests: `tests/v1-variants.test.ts` (18), `tests/cli.test.ts` (16); mutation
+checked: the AI posted without the kept render, an animation without its
+variant. `tools/variants-check.mjs`: the rows' pictures. The real command
+line with the real `rt` wrote the two variants of the example, two
+different images. Capture `docs/ui/variants.png` re-recorded.
+
+**What did not fit the plan.**
+
+- **The AI in the browser** still does not run on a variant, and the
+  desktop path was tested with fakes, not in the desktop window.
+- A picture is the look when it was taken: editing a shared material does
+  not make it again (*Take the look of the scene…* does, once the look
+  differs).
+- A variant still holds materials and visibility only.
+
+## G1 · The GPU tracer — **Opus** — done
+
+**What.** The owner's request (2026-12-03): choose CPU or GPU. In phases:
+**G1**, the tracer, proven equal to the engine; **G2**, the choice in
+*Settings ▸ Engine*, the Full viewport and the final render, with the CPU
+for what the GPU does not do and the meter saying so; **G3** onwards, glass,
+textures, nodes and wear, bevel, HDRI, caustics, media and traced lenses.
+
+**Done.** `src/render/gpu` (ARCHITECTURE §5.3 bis): the engine's integrator,
+surfaces, lights and cameras in WGSL, the scene's buffers and BVH in
+TypeScript, and `gpuGaps`, the list of what makes a scene the CPU's. No
+interface yet.
+
+**Measured** (`tools/gpu-check.mjs`, NVIDIA RTX 5070 Ti, 4096 samples, ten
+scenes against `rt`): the means of the pictures within 0.04 % in nine, and
+blocks of 8 × 8 pixels within 0.08–0.51 % (RMS), falling with the samples as
+noise does. The tenth, the shadow catcher on a transparent background, is
+compared with 512 samples of `rt.wasm` (`rt` writes no alpha): 0.15 % and
+1.7 %. Speed of the example at 1920 × 1080: 1,335 million samples a second
+against 35 of `rt` with every core (its start included): 38 times. It is
+one scene on one machine.
+
+**Found on the way.** The first version let the light from under the
+visible floor through in the shadow rays: 2 % too bright in a flat world,
+invisible under a strong lamp. `flat` in `tests/g1-gpu-browser.test.ts`
+fails with it back (checked).
+
+Tests: `tests/g1-gpu.test.ts` (39), `tests/g1-gpu-browser.test.ts` (3,
+skipped without a Chromium: the local CI in WSL has none; run on Windows).
+Capture `docs/ui/gpu-cpu.png`.
+
+**What did not fit the plan.**
+
+- **The bevel** in shading is in every material of the catalogue and is not
+  in the GPU: its edges are sharp. The scenes compared have it at 0. G3
+  starts there.
+- **The desktop window and other cards** (AMD, Intel, Android) are not
+  tried.
+- The example, as it opens, is the GPU's except for the bevel; a product
+  with a textured label or a glass is not yet.
+
+## G2 · CPU or GPU — **Opus** — done
+
+**What.** The choice the owner asked for (2026-12-03), over G1's tracer.
+
+**Done.** *Settings ▸ Render engine ▸ Render with*:
+
+- **CPU**: as before.
+- **GPU**: the card whenever it does the scene whole, also with sharp edges
+  where the CPU rounds them; the meter says so.
+- **Automatic** (the default): the card only when its picture is the CPU's.
+  While the bevel is not ported, that is a scene without rounded edges:
+  most scenes stay on the CPU.
+
+The Full viewport, *Render*, the queue and *Measure performance* follow it.
+A scene with something the GPU does not do (`gpuGaps`), an adaptive render
+(*Finish by Noise*) and one with pass files or the AI's passes go to the CPU,
+whole. With *GPU* chosen the meter names why. A card that fails (memory, a
+driver reset) leaves the view and the render to the CPU **from the start**:
+its samples are not mixed. The denoise runs as before, with 8 samples of
+the engine for its guides. On the desktop the native engine is the CPU
+side and the GPU sits beside it (`render/gpu/dual.ts`). The parts stay on
+the card while the camera, the light or the materials change; their BVH is
+made in a worker.
+
+**Measured** (NVIDIA RTX 5070 Ti, i.e. one machine; the example): the Full
+viewport, 136 samples a second against 2.7 of the browser's CPU engine and
+154 against 8.1 of the native one; *Measure performance*, 754 million pixel
+samples a second. The mean brightness of the view is 0.001 % (browser) and
+0.02 % (desktop) away from the CPU's, the worst of its 1,728 cells 3 levels
+of 255. The catcher of G1, with 4096 samples on both sides: means within
+0.01 %, blocks within 0.76 % RMS (what was left in G1 was noise).
+
+**Bug fixed on the way.** A row of Settings watched the multisampling of
+the device but did not compare it: its line did not follow it, nor the card
+now. `tools/gpu-choice-check.mjs` ▸ `none` failed with it (checked).
+
+Tests: `tests/pathtracer.test.ts` ▸ G2 (10), `tests/g2-gpu-dual.test.ts`
+(4), `tests/g1-gpu.test.ts`; `tools/gpu-choice-check.mjs`, also
+`--desktop` through the real launcher, in Chrome. Captures
+`docs/ui/gpu-setting.png`, `docs/ui/gpu-meter.png`.
+
+**What did not fit the plan.**
+
+- **The launcher's own window** (Edge, WebView2) and **Android** are not
+  tried: the launcher's page was, in Chrome. Without WebGPU there the
+  setting says so and the CPU renders.
+- **AMD and Intel** cards are not tried.
+- The card's name is what the browser tells (*nvidia blackwell*).
+- The first time a big model is shown its BVH takes time (a million
+  triangles: 3 s in the worker), and again when a part moves.
+- `rt` and `repackshot-cli` render on the CPU.
+
+◆ *Automatic* as the default and its rule (only when the picture is the
+same): the lead decides; recorded in *Judgement calls*, G1.
+
+## G3 · Rounded edges on the GPU — **Opus** — done
+
+**What.** The edge bevel of the shading (ARCHITECTURE §5.2 septies), which
+almost every material of the catalogue has and which kept *Automatic* on the
+CPU.
+
+**Done.** `render/gpu/edges.ts` ports `geometry/edges.rs` (welding, what is
+sharp, borders, the edges' BVH, the clearance) and what `bevel.rs` works out
+once (a border that goes on in another mesh of the same part); the worker
+makes them with the triangles' BVH and keeps them while the meshes are the
+same. The rounded normal, the corners, the walls thinner than their rounding
+and the lift of the rays are in the shader. *Automatic* now uses the GPU for
+every scene it does whole; the note about sharp edges is gone.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`): wide bevels on
+a box, a cylinder's rim and a thin wall, 0.17 % RMS in blocks of 8 × 8
+pixels; a part sent as a mesh per face, an open tray and a mirrored, unevenly
+scaled part, 0.14 %; the example with its own bevels, 0.23 %; means within
+0.01 %. With the bevel off in the shader the first two fail (17.6 % and
+9.3 %). In the app the worst of the view's 1,728 cells is 0.5 levels of 255
+away from the CPU's (3 in G2). Speed of the example at 1920 × 1080: 991
+million samples a second (1,335 with sharp edges in G1), 35 of `rt`. Parts
+of a million triangles with 51,000 sharp edges take 4 s to make ready, in
+the worker.
+
+Tests: `tests/g3-gpu-edges.test.ts` (9), `bevels` in
+`tests/g1-gpu-browser.test.ts`. `gpu-cpu.png` and the two captures of G2
+re-recorded.
+
+**What did not fit the plan.**
+
+- While a big model is being made ready for the card the view shows what it
+  had; it does not render on the CPU meanwhile.
+- The edges the shader reads are 192 bytes each, written out whole.
+- **Still the CPU's**: glass, opacity, images and labels, node materials
+  and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
+  the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
+
+## C3 · Colour management: ICC profiles and the output colour space — **Opus** — done
+
+**What.** The images Repackshot writes say what colour space they are in, and
+can be written in others: an ICC profile in every format that takes one, a
+*Colour space* in the render window, profiles made by our own code.
+
+**Done.** `core/colour-space.ts` (the spaces from their published primaries,
+white and curves, the matrices worked out from them, the conversion) and
+`io/icc.ts` (ICC.1:2001-04 matrix/TRC profiles, version 2.4: D50 colorants by
+Bradford that add up to the white to the last bit, sRGB's curve in 1024
+points, Adobe RGB (1998)'s exact gamma 563/256, the identity for linear;
+2.6 KB, or 0.6 without a table). PNG `iCCP`, JPEG APP2, TIFF tag 34675; an EXR
+says its primaries in `chromaticities`; a DNG's matrix already said them. (A
+JPEG already had a profile, the one Chrome's canvas writes: ours takes its
+place.) The passes have none: they are data. *Render window ▸ Colour space*: sRGB (the
+default), Display P3, Adobe RGB (1998) compatible, and Linear sRGB for 16-bit
+PNG and TIFF; in EXR and the 32-bit TIFF, which are linear always, the choice
+is of primaries. Queue jobs, frame sequences, the image before denoise, the
+partial image of a stopped job, the AI image and *Export viewport* go through
+it; a plugin works in sRGB and its image says so. A result that is not sRGB
+keeps an 8-bit sRGB picture beside its file, as an EXR does: the viewer, the
+AI step and the plugins read that one. `repackshot-cli render --colour-space`
+and the `colour_space` of its MCP tool (default: the project's).
+
+**Verified.** The sRGB files of a render before and after the phase have the
+same pixels, byte for byte, in PNG, JPEG, TIFF and EXR (the DNG is the same
+file). Chrome, reading the profile, shows the Display P3, Adobe and linear
+PNGs of a render as its sRGB one (1 level of 255 at most in Display P3, 2 in
+Adobe RGB, one channel of 129,600 over 1); without the profile they are 16 to 74
+levels away. LittleCMS 2.18 (Pillow) says the same of PNG and TIFF, and of the
+command line's files. Windows' own decoders read the 16-bit ones (0.2 levels in
+sRGB and linear, 2.2 in the darkest saturated pixels of Adobe RGB, which is that
+engine's own error: the profiles' arithmetic in double precision gives 0.02) and
+find the profile in the float TIFFs. The EXRs were only read with our own
+decoder. The desktop application was not run: its page writes the files with
+this same code. `tests/colour-management.test.ts` (29),
+`tools/colour-check.mjs`, `tools/colour-check.py`, `tools/colour-wic.ps1`.
+
+**What did not fit the plan.**
+
+- **A wide space adds no colour.** The engine's light has Rec.709 primaries
+  and the view transforms end between 0 and 1 there, so a Display P3 file
+  holds exactly the sRGB colours, in P3 numbers: right for a workflow that asks
+  for that space, not more vivid. Nothing can fall out of gamut (the test says
+  why: sRGB's triangle is inside both). The window says it in a sentence.
+- **`rt` is not touched**: its PNG and TIFF have no profile, and
+  `encodeTiff` without one is still byte for byte `rt_core::tiff` (the
+  fixtures did not change). `repackshot-cli` adds it to `rt`'s file, or
+  converts `rt`'s 16-bit picture. Whoever runs `rt` directly gets untagged sRGB.
+- **Not read**: the profile of a texture, a backplate or an HDRI, or the
+  `chromaticities` of an EXR used as one. They are taken as before (sRGB, or
+  linear Rec.709), so a Display P3 file of Repackshot used as a texture comes
+  out slightly duller.
+- **No CMYK**, nor black generation or ink profiles: a print shop converts from
+  the RGB file and its profile.
+- **Videos** are encoded from sRGB frames, as they were.
+- Chrome keeps 8 bits of a 16-bit PNG before it converts: *Linear* shows
+  up to 6 levels off in the darks there. The file has its 16 bits.
+- The choice is the project's; *Settings ▸ Render* has no default for it.
+
+**For the lead's verdict (◆).**
+
+- ◆ **The matrix goes after the view transform, not before it** (and before the
+  transfer curve): ARCHITECTURE §5.4 sexies says why. The other way would
+  let the *Standard* transform reach colours outside sRGB, at the price of a
+  file that is not the picture on the screen.
+- ◆ **ICC version 2.4 and not 4**: older programs and print software read it;
+  the difference is 2 KB a file.
+- ◆ **The names**: *Display P3* and *Adobe RGB (1998) compatible* in the window;
+  inside the profiles, "Repackshot" first and "compatible with". They are named
+  to describe the file; no vendor's profile, logo or text is used.
+- ◆ **The profile's copyright text** is *No copyright, use freely*: it travels in
+  the images of whoever renders.
+- ◆ **No *Linear* at 8 bits**: it would band in the darks.
+
+## R2 · 360° viewer to export — **Opus** — done
+
+**What.** An output of the render window that renders the product from many
+views round it and writes one package a shop can put on its web page: a
+viewer of our own with the pictures, as a ZIP and, when it is small enough,
+as one HTML file.
+
+**Done.**
+
+- **A third mode of the render window**, *Image · Animation · 360° viewer*
+  (`RenderMode` VIEWER, `core/viewer-output.ts`). It is an image job in
+  everything else: its camera (or all), its studio, its variant (a viewer for
+  each) and its size, which follows the camera's ratio. Its own section:
+  views per turn (4 to 180; 24, 36 and 72 one click away), one to five
+  heights and the degrees between them, what turns, JPEG or PNG (with or
+  without background), turning by itself, the language of the page and the
+  single HTML file. Saved with the project; a project of before has the
+  defaults.
+- **The views** (`core/viewer-views.ts`) are made with the animation's
+  machinery on copies of the project: a HINGE clip (WS2) on each node of the
+  product about the vertical through its middle, over the pose of the
+  playhead. The first view is the image as it is. The open project, its
+  clips and its cameras are not touched.
+- **The queue** (`ui/render-queue.ts`) renders the views one after another
+  like an animation's frames (*View 3 of 36*), and packs them at the end.
+  With the automatic exposure all of them have the first one's.
+- **The package** (`io/viewer360.ts`, `io/viewer360/player.js` and `.css`,
+  some 570 lines, no library): `index.html`, `frames/` and `embed.txt` in a folder
+  with a plain name. Dragging, a finger, two fingers, the wheel, the keys and
+  the buttons turn it, change the height and zoom; full screen; it starts
+  with a small picture, then the first view, then coarse to fine, showing the
+  nearest one there is; it fits any size; it never starts by itself for a
+  visitor with `prefers-reduced-motion`; it is a slider to a screen reader.
+  English or Spanish, chosen on export.
+- **Content security.** Every text of the project is escaped in the page, in
+  its data and in the iframe; the page's own policy allows its pictures and
+  its one script and one style, by their hashes, and nothing else.
+- **After the export**, a window with the files, where they went and the
+  iframe with *Copy* (when *Show when done* is on); the same is in the ZIP.
+
+**Verified** in Chrome 158 with the real engine (`tools/viewer360-check.mjs`):
+24 views (12 × 2 heights) of the example exported from the built app; the
+unpacked `index.html` and the single HTML opened from disk in a fresh
+browser, each way of turning checked by the view on the canvas, 12 different
+pictures a turn, and no request but the package's own files (25 and 1); the
+iframe in a page over HTTP with slow pictures; a foreign image and a foreign
+script stopped by the policy. Tests: `tests/r2-viewer360.test.ts` (22).
+
+**What did not fit the plan.**
+
+- A stopped or paused viewer starts again: its pictures are in memory until
+  the last one, so a Pause loses the views already made (an animation's
+  frames are files by then).
+- The history keeps the first view as a picture, not the package: *Save
+  again* saves that picture.
+- No WebP or AVIF pictures (the render writes PNG and JPEG); no AI, plugins
+  or passes on the views; not in the command line.
+- With *What turns: The product*, drops already recorded on the studio
+  floor, ambient particles and a liquid's own shape as a primitive outside
+  the product stay as they are while it turns.
+- A product whose parts hang from a group that also holds a pedestal, and
+  whose group an animation moves at the playhead, turns about where the
+  group was at rest.
+- The desktop launcher was not run in this phase: its files go through the
+  same port as every other output.
+- The labels of the exported page live with it (`PLAYER_TEXT`), not in
+  `src/ui/strings.ts`: they are the package's text and `io` cannot import
+  `ui`; both languages have the same keys by type.
+
+◆ For the verdict:
+
+- *The product turns* by default, and the camera as the other choice: a
+  turntable keeps the lighting, the floor and the backdrop as they were set
+  up, and the reflections move as on a real one; going round with the camera
+  shows the back of the set.
+- 36 views, one height, JPEG at the window's quality and *Turns by itself*
+  off as the defaults; 25° between heights, and never above 85°.
+- The focus of every view is the first one's: a camera that follows a point
+  of a part would take the focus to the back.
+- 20 MB as the most a single HTML file may be.
+- In an iframe the wheel scrolls the shop's page until the visitor has
+  clicked the viewer; zoomed in, a drag moves the picture instead of turning.
+- *Language of the viewer* is English until it is changed, also in a Spanish
+  interface.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
@@ -10318,6 +11236,103 @@ Strings in English and Spanish. Tests: `automation-settings.test.ts` (5), the
 launcher's `automation::tests` (3). Capture `settings-cli-mcp.png`, from a
 portable folder's launcher in this container.
 
+## P9b · Android: updating from inside the app — **Fable** — done (a real tablet pending)
+
+**What.** Owner's report (2026-12-02): the Android app does not update itself
+when opened, and *Check for updates* does not download the update.
+
+**Cause.** Two things. The app had no network permission, so the page's
+check never reached GitHub (*No connection*), and nothing in the app could
+install a package. And every release's APK was signed with the debug key of
+the CI machine that built it, a different one each time: Android replaces an
+app only with a package signed by the same key, so even an APK downloaded by
+hand was refused over the one installed.
+
+**Done.**
+
+- **A release key**: the four `REPACKSHOT_ANDROID_*` secrets are set
+  (2026-12-02), so every release from 0.1.32 is signed with the same key.
+  The keystore and its password are in the owner's profile
+  (`~/.repackshot/android-signing/`), not in the repository.
+- **The app** (`Updater.java`): downloads the release's APK and
+  `SHA256SUMS.txt`, only from the feed's own releases (the rule of
+  `downloadUrlAllowed`, again in Java), checks the SHA-256, checks that the
+  package is `app.repackshot` and newer than the one running, and hands it to
+  Android's `PackageInstaller`; its answer comes to a receiver that is not
+  exported (the confirmation shown, a refusal taken as no failure, a
+  signature conflict reported as `signature`). No library: the session API
+  needs no FileProvider. Manifest: `INTERNET`, `REQUEST_INSTALL_PACKAGES`,
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (from Android 12, no question once the
+  app has updated itself).
+- **The page**: the Android app is an `InstallerPort` like the desktop
+  launcher (`src/io/android-update.ts`, over `RepackshotAndroid`'s
+  `updateStatus`, `updateInstall`, `updateCancel`); the package of a release
+  for it is `ANDROID_APK` (`core/updates.ts`); *Settings ▸ Updates*, the
+  startup window and the status bar offer *Install and restart*, follow the
+  app and say what happens in Android's terms; the new failure `signature`
+  says to uninstall and install once. English and Spanish.
+
+Tests: `tests/android-update.test.ts` (12: the package, the request, the
+bridge's answers and refusals, the interface following the app, and the Java
+and the manifest read as text for what must agree with the page). The Java
+compiles against Android 35's `android.jar` with `-Xlint:all`, and its pure
+functions (`fileOf`, `sumFor`, `validTag`, `hex`) were run on a JVM against
+the page's cases and the real `SHA256SUMS.txt` of v0.1.31.
+
+What did not fit the plan: **nothing ran on Android**. There is no SDK, no
+emulator and no tablet attached here: the APK is built by the release's CI
+for the first time, and the download, the installer's dialog and the restart
+are unchecked until the owner's tablet runs two releases signed with the new
+key (0.1.32, then the next). The first move to a release-signed version needs
+the app uninstalled once. The app does not start again by itself after
+Android replaces it (Android does not allow it from the background). The
+page asks before it installs, as on the desktop: nothing is downloaded
+without a press.
+
+## P10 · Project files open with a double-click — **Fable** — done
+
+**What.** Owner's request (2026-12-02): once Repackshot is installed, a
+`.repack` opens with a double-click and shows Repackshot's own file icon, a
+white sheet with the sphere on it.
+
+**Done.**
+
+- **The icon** (`docs/media/file.svg`, black and white like the logo): the
+  sheet with its folded corner and the logo's sphere, floor line and highlight.
+  `packaging/release.mjs` renders it as `repack-file.ico` (the sizes of the
+  application's icon) and as a 256 px PNG for Linux.
+- **Windows installer** (`installer.nsi`, `RegisterProjectFiles`): for this user
+  only (`HKCU\Software\Classes`, no administrator), `.repack` →
+  `Repackshot.Project` → `"$INSTDIR\repackshot.exe" "%1"` with
+  `$INSTDIR\repack-file.ico` as its icon, *Open with* listing Repackshot, and
+  Explorer told of the change (`SHCNE_ASSOCCHANGED`). Written on every install
+  and update; the uninstaller removes it, and `.repack` itself only while it
+  still points at ours. A choice the person made in *Open with* stays theirs.
+- **Linux** (`.deb` and the portable's `install-desktop-entry.sh`): the MIME
+  type `application/x-repackshot-project` (`*.repack`), its icon, and the
+  desktop entry opening it (`Exec=repackshot %f`).
+- **A double-click while the application is open** (`rt-app/src/handoff.rs`):
+  the second launch leaves the file's path in `<data>/handoff/` before opening
+  its window, and the running launcher gives it to the next window that asks
+  `/api/startup-project`. The file is now given once: before, every window of a
+  launcher started with a file (and every reload) opened that file again, and
+  a file double-clicked with the application open was ignored. The path still
+  never comes from a request.
+
+Tests: `handoff::tests` (4), `startup_project_serves_the_file_passed_on_the_command_line`
+(given once, then the files left by later launches, oldest first),
+`a_project_file_opens_with_a_double_click_and_shows_its_icon` (the installer's
+script against the launcher's command line). On Windows 11: the registry layout
+resolved by `AssocQueryString` on a throwaway extension (command, type name and
+icon), and two launches of a build of this branch: the second, with a project,
+opened it in its own window and the first kept its own.
+
+What did not fit the plan: NSIS is not on this computer, so the installer
+itself is built and run for the first time by the release (Windows checklist
+241); `.repack.json` is a `.json` to Windows and is not associated; the
+Windows portable registers nothing (it is a folder, not an installation); the
+Android app does not take a `.repack` from a file manager yet.
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more
@@ -12122,6 +13137,76 @@ main's `rt-app` unformatted. Neither failure is in a file this phase touched.
    leather 53.81 against 55.39 (−2.8 %). At this solver the shear values of 1 move these little
    (denim at 8,000 N/m: 0.760): they matter more if ◆6 buys more substeps.
 
+### S9c · Cloth for any material, and from the material itself — **Fable** — done
+
+**What.** Owner's request (2026-12-02): polish the cloth physics; make it
+applicable to any material; give fabric-like materials the option in the
+material itself, *Simulate physics*; and let the stiffness and the rest be
+handled.
+
+**Done.**
+
+- **Any part, whatever it is made of.** *Simulate as cloth* in the part menu
+  (tree and viewport) makes the selection itself cloth, one undo step, and
+  opens the physics bar. Before, the only entry was *Drape over the part*,
+  which lays a new cotton sheet; making an existing part cloth meant finding
+  the role in its Physics section.
+- **From the material.** A soft material's section has a **Physics** block:
+  **Simulate physics** makes cloth of every part that wears the material (it
+  says how many), each with the fabric the material moves like
+  (`SOFT_MATERIALS` in `src/data/fabrics.ts`: the eleven catalogue fabrics,
+  leather, rubber, silicone, paper and cardboard; any other material of the
+  FABRIC category moves as the default fabric). While it is on: **Moves
+  like**, **Weight**, **Stiffness** and **Folds**, which edit all those parts
+  at once, and a link to the Physics section for the anchors and the rest.
+  Nothing is stored in the material: the block is a view over its parts,
+  through `physics/set` and `physics/cloth` under one gesture.
+- **More handles** (`ClothProps`, all optional; a cloth without them gives the
+  simulator the same bytes as before): **Folds** (a factor on the bending
+  rigidity alone, 0.05 to 20, on top of Stiffness), **Damping** (0 to 10 1/s)
+  and **Friction** (0 to 1.5), with *Use the fabric's* to give them back.
+  The engine is untouched: CLT1 already carried the three per piece.
+- **A bug on the way**: the physics bar's line of what *Start* will simulate
+  did not count cloth, so over a scene whose only mover was cloth it said
+  *Nothing to simulate*. It now says *1 cloth part*
+  (`startPlan().cloth`); the test fails with the count left out.
+
+Tests: `tests/s9c-cloth-material.test.ts` (12): which materials are soft
+(detached ones by what they were made from; carbon fibre and metals are not),
+the table against the catalogue; the handles (a cloth without them simulated
+with the numbers it had, byte for byte; Folds on the bending alone, mutation:
+Folds ignored); the project round trip; the material's switch (all, none,
+some; on and off as one undo step each; a part that chose its fabric keeps it;
+the handles on every part at once, a drag as one step); *Simulate as cloth*
+on a steel part and a linen one; the bar's line; both languages.
+`tools/cloth-material-check.mjs` in the built app (Chromium): a Box made
+cloth from its menu, a Plane given Denim and switched on from its material
+(*Moves like Denim · 400 g/m²*, Folds 0.3 reaching the Physics section, the
+bar saying *Start simulates: 1 cloth part*), the block achromatic in both
+themes and in Spanish. Capture `docs/ui/cloth-material.png`.
+
+**What did not fit the plan.**
+
+- **The switch is a view over the parts, not a property of the material**: a
+  part given the material later is not cloth until the switch is pressed
+  again (the block then says *Some of the N parts…*).
+- **Only parts that wear the material whole**: a face of a part with the
+  material is not made cloth from here (which faces of a part are cloth is
+  the Physics section's *Use the selected faces*).
+- **The fabrics' numbers for the non-fabrics** (rubber as heavy neoprene,
+  paper as a light canvas, cardboard as a stiff thick leather) are stand-ins
+  from the existing table: no new preset was added, so the engine's fabric
+  fixture and Cusick's sheet are what they were.
+- **Solid parts as cloth are shells**: a box made cloth is its surface, held
+  by Pressure when closed (S9); there are no soft bodies with volume.
+- The engine's cloth is S9's: bodies push the cloth and not the reverse,
+  4,096 triangles at most.
+
+**For the verdict** (rule 11, ◆): the `SOFT_MATERIALS` table (which fabric
+each material moves like, and the weights and stiffness given to satin,
+twill, velvet, knit, mesh, microfibre, rubber, silicone, paper and
+cardboard), and the ranges of Folds, Damping and Friction.
+
 ### S7 · Liquids — **Opus** (after S2 and the nested dielectric) — done
 
 **What.** Position-based fluid (PBF) with viscosity (XSPH), cohesion and
@@ -12369,6 +13454,97 @@ and `docs/ui/liquid-sheet.png` (the sheet; `rt --liquid-sheet out`, then
 9. ◆ `REST_PACKING` = 0.90: the rest density as 0.9 of the lattice's, so that
    the settled liquid's surface keeps the poured volume (calibrated against the
    litre).
+
+### S7b · Liquid sources: flow, pressure and a tap that pours — **Fable** — done
+
+**What.** Owner's request (2026-12-02): improve the water physics; turn a
+solid into a source of water and regulate its flow, its pressure and the rest.
+
+**Done.**
+
+- **The simulator** (`rt_phys::liquid`, ARCHITECTURE §5.6 ter): an `Emitter`
+  (the mouth, the flow in mm³/s, the exit speed, the cone, when it opens and
+  closes, the spacing and the liquid). The jet's cross-section is the flow over
+  the speed; its particles are born a layer at a time on a sunflower lattice of
+  that area, each layer turned by the golden angle, at the period that makes
+  their volume the flow's exactly. A source's liquid takes as many substeps as
+  its fastest particle needs, up to 8: before, nothing moved faster than 0.4
+  kernel radii in each of two substeps (about 1.15 m/s for 3 mm particles),
+  which a jet under pressure, or water that has fallen 7 cm, exceeds. A filled
+  liquid keeps its two substeps and every pin of S7 holds. `LIQ1` version 2
+  adds the emitters; a scene without one is version 1, byte for byte.
+- **Convert to liquid source** (context menu ▸ a preset; `liquid/source`, one
+  undo step): the part stays (it is the tap) and a liquid part with an
+  `emitter` is born. The Liquid section gets **Flow** (L/min), **Pressure**
+  (kPa at the mouth: the speed by Torricelli), **Direction**, **Cone** and
+  **Runs for**, and says what they give by the simulator's formulas (*Leaves at
+  1 m/s as a jet 8 mm across*), and when the particle size cannot go that fast.
+  The mouth is the tip of the tap along the direction, read when the run
+  starts: a tap moved afterwards pours from where it is.
+- **The record**: a source's frames grow, so a liquid track may carry the
+  length of each record (`lengths`); a track of equal frames is what it was.
+  Without a recording the liquid part shows the water at the mouth (a plug as
+  wide as the jet); at a recorded frame before the source opens, nothing.
+
+**Acceptance** (`engine/crates/rt-phys/tests/liquid_source.rs`, 8 tests):
+
+- **The volume that comes out is the flow times the time**, within one layer,
+  at spacings that round the jet's cross-section up, down and to one particle,
+  while it runs and after it closes (mutation: the period as spacing over
+  speed gives 6,400 mm³ where the flow says 6,250).
+- **The jet** is as wide as the flow over the speed, leaves at that speed along
+  the direction, its rim tilted by half the cone.
+- **A faster jet lands as much farther as its speed**: a horizontal jet 110 mm
+  up lands within 10 % of a free flight at 1 and at 2 m/s (mutation: two
+  substeps always; the 2 m/s jet then reaches 8 mm).
+- **The tap fills its glass**: half a second of tap, 95 % of it in the glass,
+  nothing through the wall or the bottom at any tenth step.
+- **Determinism**: `PINNED_TAP = [(60, 0xf82f8cdc), (120, 0xf88fdd8a)]` with 1,
+  2, 3, 5 and 8 chunks, on four threads, debug and release, in `wasm32-wasip1`
+  scalar and simd128 (run here; CI runs them too), and in the real `rt.wasm`
+  through the page (`tests/fixtures/liquid-source.json`).
+- **The format**: version 2 reads back; version 1 has no room for sources; a
+  negative flow, no spacing, a broken speed and a source that closes before it
+  opens are refused; a source beside a filled liquid is the last liquid.
+
+`tests/s7b-liquid-source.test.ts` (15): the page's formulas against the
+engine's fixture; the fields' ranges; the automatic particle size; the
+conversion as one undo step with the tap left visible; the plug closed, facing
+out and as wide as the jet; the mouth following the tap and the direction; the
+commands and their undo steps; the LIQ1 read byte by byte; the growing track
+and its damaged variants; the pose before the source opens; the project round
+trip; both languages; and, with the real `rt.wasm`, the native tap's hashes and
+the page's own source poured by the engine (the flow's volume, into the glass).
+`tools/s7-check.mjs --only source` in the built app (Chromium): the example's
+*Cap* ▸ *Convert to liquid source* ▸ *Water*, flow to 6 L/min, up, a cone of
+25°, 1.5 s; *Start*, paused at one second: 1,883 particles in ten seconds of
+wall time, the section and the bar say so, and *Fast* draws the water over the
+bottle. Capture `docs/ui/liquid-source.png`.
+
+**What did not fit the plan.**
+
+- **The speed has a ceiling**: 8 substeps let a particle of spacing `s` mm move
+  at up to 1,536 `s` mm/s (4.6 m/s at 3 mm). The automatic size keeps the jet
+  under it; with a size of the person's own that cannot, the section says so.
+  A pressure washer's jet (tens of m/s) is out of reach.
+- **The direction is a world axis**, not the tap's own: a tap turned 30° still
+  pours along the axis chosen.
+- **The mouth is a point with the jet's width**, not the opening's shape: a
+  wide slot pours a round jet from its middle.
+- **A thin fast jet is beads**: when the jet is thinner than a particle, a
+  layer is one particle and the stream reads as a string of drops.
+- **The filled liquids keep their limit** (two substeps): water poured from a
+  height by *Convert to liquid* still falls no faster than before. Giving them
+  the same substeps would change every recorded run of S7.
+- **Nothing new in the render**: the water is the GLASS family's, without foam
+  or spray; in *Fast* it is the preview's glass, hard to see until selected.
+- Still S7's: two liquids of a run do not meet; the bodies do not push the
+  liquid nor it them; the surface is a smoothed density that rounds drops.
+
+**For the verdict** (rule 11, ◆): the defaults (3 L/min at 0.5 kPa for 3 s),
+the ranges, the particle target of the automatic size (6,000), `MAX_SUBSTEPS`
+(8: speed against the time a run takes), and the plug as what a source shows
+before a run.
 
 ### S3 · Rain and dust on the set and on the lens — **Opus** (after S4a and S2) — first part done (the drop, the shape mix and the front glass); the second, S3b (the glass fed by the scene); the rest, S3c
 
@@ -15612,6 +16788,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **N2b** · The studio travels with the project. **Done**: see N2b, after N2.
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
+- **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's: since **G3** (the rounded edges), every scene it does whole.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
 - **S3c** · Drops and dust on the parts: rain that settles, runs and drips over the meshes, snow, the wet mark on the material and dust per part (S3b, “S3c”); and a warning when the engine lacks bit 7 and the scene's glass would come out clean. **Done in part**: the warning (and the bit 8 one) and everything that happens on still parts, in the engine and in *Fast*; drops through the air, dust motes, moving parts and the studio floor, **S3d** (see S3c and S3d, after S3b). **Done in part**: see S3c; the rest, S3d.
 - **S3d** · What remains of drops and dust on the parts: dripping and splashes that fall through the air, dust motes, dynamic parts getting wet, the studio floor, finer samples on the set, the drops' part id and the meter text (S3c, “S3d”). **Done in part**: the meter text, the drops' part id in the passes and the dripping and splashes that fall through the air (in the simulation, the engine and *Fast*); the dust motes, moving parts, the studio floor and the set's fine samples, **S3e** (see S3d and S3e, after S3c).

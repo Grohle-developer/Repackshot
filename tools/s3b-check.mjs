@@ -344,7 +344,7 @@ async function rainCheck(browser) {
   await settle(page, 300);
   log.fed = await page.locator('[data-glass="fed"]').textContent();
   ok(/Fed by: Rain/.test(log.fed ?? ''), `the panel does not say the rain feeds the glass: ${log.fed}`, f);
-  await page.click('.drawer-btn[data-drawer="physics"]');
+  await page.click('.ws-tab[data-workspace="physics"]');
   await settle(page, 300);
   await page.evaluate(() => {
     // Pause from inside the page once four seconds are simulated with drops on the glass: a click from outside comes
@@ -400,7 +400,7 @@ async function chromeCheck(browser) {
     await settle(page, 300);
     await page.locator(`${GLASS} [data-glass="source"] button[aria-label="From the scene"]`).click();
     await settle(page, 300);
-    await page.click('.drawer-btn[data-drawer="physics"]');
+    await page.click('.ws-tab[data-workspace="physics"]');
     await settle(page, 300);
     const bad = [...(await chromatic(page, GLASS)), ...(await chromatic(page, '.phys'))];
     log[theme] = bad;

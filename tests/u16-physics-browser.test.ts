@@ -278,7 +278,7 @@ describe.skipIf(!executablePath)('U16: the physics of each part in one place, in
     await page.locator('[data-field="phys.role"] button', { hasText: /^Dynamic$/ }).click();
     await page.click('[data-field="phys.getsWet"]');
     await settle(page);
-    await page.click('.drawer-btn[data-drawer="physics"]');
+    await page.click('.ws-tab[data-workspace="physics"]');
     await settle(page, 200);
     const plan = await page.evaluate(() => document.querySelector('[data-field="phys.plan"]')?.textContent ?? null);
     // The bottle's five parts and the set's pieces under the rain, the body among them but dry.
@@ -292,7 +292,7 @@ describe.skipIf(!executablePath)('U16: the physics of each part in one place, in
     // And with the rain off the parts, nothing to simulate.
     await page.keyboard.press('Control+z');
     await settle(page);
-    expect(await page.evaluate(() => document.querySelector('[data-field="phys.plan"]')?.textContent ?? null)).toBe('Nothing to simulate: make a part Dynamic, or switch “On the parts” on in an effect');
+    expect(await page.evaluate(() => document.querySelector('[data-field="phys.plan"]')?.textContent ?? null)).toBe('Nothing to simulate: make a part Dynamic or Cloth, or switch “On the parts” on in an effect');
     await page.context().close();
   });
 });

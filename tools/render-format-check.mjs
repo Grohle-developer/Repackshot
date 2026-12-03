@@ -95,7 +95,7 @@ function decodePng(buf) {
   return { width: w, height: h, data: out };
 }
 
-const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8 };
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 10: 8 };
 
 /** A TIFF as the specification lays it out: the value bytes of every tag in file order, the strips joined. */
 function readTiff(buf) {
@@ -213,8 +213,8 @@ try {
     BASE_URL = `http://localhost:${PORT}`;
   }
   await waitFor(BASE_URL);
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
   const { page, errors } = await open(browser, STUDIO);
   await page.locator('canvas[aria-label="viewport"]').focus();

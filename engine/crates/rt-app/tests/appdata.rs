@@ -539,6 +539,97 @@ fn a_tiff_and_a_dng_result_keep_their_type_and_their_picture() {
     );
 }
 
+/// WS2: a rendered video is kept as the result it is. The job records the first frame while it renders (a PNG) and,
+/// once the video is encoded, sends the video under the same id with that frame as its picture: one file is left,
+/// the video, served with its own type; an AI image is still an image.
+#[test]
+fn a_rendered_video_replaces_its_first_frame_and_keeps_it_as_its_picture() {
+    let t = TestServer::start("appdata-video", 1);
+    let png = b"\x89PNG\r\n\x1a\nfirst-frame".to_vec();
+    let webm = b"\x1a\x45\xdf\xa3webm-bytes".to_vec();
+    let mp4 = b"\x00\x00\x00\x18ftypmp42mp4-bytes".to_vec();
+    let meta = |id: &str, name: &str, kept: bool| {
+        format!(
+            r#"{{"id":"{id}","jobId":"j1","name":"{name}","createdAt":1,"width":160,"height":90,"bytes":20,"thumb":"","format":"PNG","project":"p1abcdef","video":{{"name":"{name}","codec":"VP9","fps":24,"frames":12,"kept":{kept}}}}}"#
+        )
+    };
+    // While it renders: the first frame alone.
+    assert_eq!(
+        t.api("PUT", "/api/store/results/v1?type=image/png", &png)
+            .status,
+        204
+    );
+    assert_eq!(
+        t.api(
+            "PUT",
+            "/api/store/results/v1/meta",
+            meta("v1", "Shot_0001.png", false).as_bytes()
+        )
+        .status,
+        204
+    );
+    // Encoded: the video in its place, the frame as its picture.
+    assert_eq!(
+        t.api("PUT", "/api/store/results/v1?type=video/webm", &webm)
+            .status,
+        204
+    );
+    assert_eq!(
+        t.api("PUT", "/api/store/results/v1/display", &png).status,
+        204
+    );
+    assert_eq!(
+        t.api(
+            "PUT",
+            "/api/store/results/v1/meta",
+            meta("v1", "Shot.webm", true).as_bytes()
+        )
+        .status,
+        204
+    );
+    let dir = t.dir.join("data/results");
+    assert!(
+        !dir.join("v1.png").exists(),
+        "the first frame's file is left behind"
+    );
+    assert_eq!(std::fs::read(dir.join("v1.webm")).unwrap(), webm);
+    assert_eq!(std::fs::read(dir.join("v1.display.png")).unwrap(), png);
+    let file = t.api("GET", "/api/store/results/v1", b"");
+    assert_eq!(file.header("content-type"), Some("video/webm"));
+    assert_eq!(file.body, webm);
+    assert_eq!(t.api("GET", "/api/store/results/v1/display", b"").body, png);
+    let list = t.json("GET", "/api/store/results", b"");
+    let results = list.get("results").and_then(Value::as_array).unwrap();
+    assert_eq!(results.len(), 1);
+    let video = results[0].get("video").unwrap();
+    assert_eq!(video.get("kept").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        results[0].get("project").and_then(Value::as_str),
+        Some("p1abcdef")
+    );
+    // An MP4 too.
+    assert_eq!(
+        t.api("PUT", "/api/store/results/v2?type=video/mp4", &mp4)
+            .status,
+        204
+    );
+    assert_eq!(std::fs::read(dir.join("v2.mp4")).unwrap(), mp4);
+    // An AI image is an image: a video there is refused, and so is a video of a type that is not kept.
+    assert_eq!(
+        t.api("PUT", "/api/store/results/v1/ai/1?type=video/webm", &webm)
+            .status,
+        415
+    );
+    assert_eq!(
+        t.api("PUT", "/api/store/results/v3?type=video/quicktime", b"mov")
+            .status,
+        415
+    );
+    // Deleted, the video and its picture go.
+    assert_eq!(t.api("DELETE", "/api/store/results/v1", b"").status, 204);
+    assert!(!dir.join("v1.webm").exists() && !dir.join("v1.display.png").exists());
+}
+
 #[test]
 fn a_result_keeps_the_image_the_ai_made_next_to_its_own() {
     let t = TestServer::start("appdata-ai-image", 1);

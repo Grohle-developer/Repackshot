@@ -44,6 +44,8 @@ import type { InstallUi } from './ui-state';
 
 /** Where this runs, for choosing the package: the browser, or the desktop application (installed or portable). */
 export function updateTarget(ctx: Ctx): UpdateTarget {
+  const own = ctx.services.updates.target;
+  if (own) return own;
   const d = ctx.ui.get().desktop;
   return d ? { desktop: true, os: d.os, arch: d.arch, portable: d.portable } : { desktop: false };
 }
@@ -163,8 +165,10 @@ const LOST_AFTER = 10;
 
 /** What Install and restart sends for this release; null where the application cannot install it (then Download). */
 export function installRequestFor(ctx: Ctx, release: ReleaseInfo): InstallRequest | null {
-  if (!ctx.services.updates.installer || !ctx.ui.get().desktop) return null;
-  return installRequest(release, updateTarget(ctx));
+  if (!ctx.services.updates.installer) return null;
+  const target = updateTarget(ctx);
+  if (!target.desktop && !target.android) return null;
+  return installRequest(release, target);
 }
 
 /** An update is being downloaded, checked or installed. */
@@ -308,8 +312,11 @@ export async function syncInstall(ctx: Ctx): Promise<void> {
 
 // ------------------------------------------------------------------ the words of the install
 
+/** The update installs through the Android app: Android asks, closes the app and puts the new one in place. */
+export const installsOnAndroid = (ctx: Ctx): boolean => updateTarget(ctx).android === true;
+
 /** The row while an update is under way: "Downloading… 45 % · 3,2 of 7,1 MB", "Verifying…", "Installing…". */
-export function installText(status: InstallStatus): string {
+export function installText(status: InstallStatus, android = false): string {
   switch (status.state) {
     case 'DOWNLOADING': {
       const percent = installPercent(status);
@@ -319,7 +326,7 @@ export function installText(status: InstallStatus): string {
     case 'VERIFYING':
       return t('up.verifying');
     case 'INSTALLING':
-      return t('up.installing');
+      return t(android ? 'up.installingAndroid' : 'up.installing');
     default:
       return '';
   }
@@ -346,6 +353,8 @@ export function installFaultText(code: InstallErrorCode | null): string {
       return t('up.fail.busy');
     case 'lost':
       return t('up.fail.lost');
+    case 'signature':
+      return t('up.fail.signature');
     default:
       return t('up.fail.other');
   }

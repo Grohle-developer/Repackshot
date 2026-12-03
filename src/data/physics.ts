@@ -2,7 +2,7 @@
 // surface parameters a part has until the inspector's Physics section sets its own. Keys are the material
 // categories of src/data/materials.ts (stable); values are typical densities of what each category holds, kg/m³.
 
-import type { MaterialCategory } from './types';
+import type { Label, MaterialCategory } from './types';
 
 /** Typical density of each material category, kg/m³: steel and brass for metals, ABS and acrylic for plastics,
  * a hardwood, a folded textile, soda-lime glass, a bulb's glass for emitters, water for everything else. */
@@ -47,3 +47,29 @@ export const BUILT_ROLES: ReadonlySet<PhysicsRoleKey> = new Set<PhysicsRoleKey>(
 
 /** Longest a simulation runs before it stops by itself, settled or not: simulated seconds. */
 export const MAX_SIMULATED_SECONDS = 30;
+
+/**
+ * WS4: how long a simulation of bodies and cloth runs before it stops by itself, simulated seconds: the project's
+ * *Stop after* (the default is MAX_SIMULATED_SECONDS). Rain, dust, snow and liquids keep their own times.
+ */
+export const SIMULATION_LIMITS = {
+  seconds: { min: 1, max: 120, default: MAX_SIMULATED_SECONDS },
+} as const;
+
+export type BodyPresetKey = 'RUBBER' | 'PLASTIC' | 'WOOD' | 'METAL' | 'GLASS' | 'STONE' | 'FOAM' | 'CARDBOARD';
+
+/**
+ * WS4: what a body behaves like, in one click: its density (kg/m³), its friction and its bounciness. Typical values of
+ * each material (a solid rubber, ABS, a hardwood, steel, soda-lime glass, granite, a packing foam, corrugated board);
+ * proposals for the lead's verdict (rule 11). The keys are stable (rule 7).
+ */
+export const BODY_PRESETS: readonly { key: BodyPresetKey; label: Label; density: number; friction: number; bounciness: number }[] = [
+  { key: 'RUBBER', label: { en: 'Rubber', es: 'Goma' }, density: 1100, friction: 0.9, bounciness: 0.8 },
+  { key: 'PLASTIC', label: { en: 'Plastic', es: 'Plástico' }, density: 1050, friction: 0.4, bounciness: 0.45 },
+  { key: 'WOOD', label: { en: 'Wood', es: 'Madera' }, density: 700, friction: 0.5, bounciness: 0.35 },
+  { key: 'METAL', label: { en: 'Metal', es: 'Metal' }, density: 7800, friction: 0.4, bounciness: 0.25 },
+  { key: 'GLASS', label: { en: 'Glass', es: 'Vidrio' }, density: 2500, friction: 0.3, bounciness: 0.3 },
+  { key: 'STONE', label: { en: 'Stone', es: 'Piedra' }, density: 2700, friction: 0.7, bounciness: 0.1 },
+  { key: 'FOAM', label: { en: 'Foam', es: 'Espuma' }, density: 40, friction: 0.8, bounciness: 0.15 },
+  { key: 'CARDBOARD', label: { en: 'Cardboard', es: 'Cartón' }, density: 250, friction: 0.6, bounciness: 0.1 },
+];

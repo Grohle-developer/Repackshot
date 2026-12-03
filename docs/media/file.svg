@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="Repackshot project">
+  <!-- a Repackshot project file (.repack): a white sheet with a folded corner, the logo's sphere on it -->
+  <path d="M62 12 H150 L210 72 V228 a16 16 0 0 1 -16 16 H62 a16 16 0 0 1 -16 -16 V28 a16 16 0 0 1 16 -16 Z" fill="#fff" stroke="#000" stroke-width="10" stroke-linejoin="round"/>
+  <!-- the folded corner -->
+  <path d="M150 12 V56 a16 16 0 0 0 16 16 H210 Z" fill="#cfcfcf" stroke="#000" stroke-width="10" stroke-linejoin="round"/>
+  <!-- the material sphere on the studio floor -->
+  <g fill="none" stroke="#000" stroke-width="12" stroke-linecap="round">
+    <circle cx="128" cy="150" r="44"/>
+    <line x1="76" y1="216" x2="180" y2="216"/>
+    <!-- the key light's highlight -->
+    <path d="M107 141 a23 23 0 0 1 19 -18"/>
+  </g>
+</svg>

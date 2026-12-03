@@ -886,7 +886,7 @@ function imageSection(ctx: Ctx, scope: Scope): HTMLElement {
     field(t('image.exterior'), exterior.el),
     field(t('image.viewTransform'), vt.el),
     ...post.map((p) => field(t(dyn(`image.${p.k}`)), p.ctrl.el)),
-    h('div', { class: 'note' }, t('image.postSoon')),
+    h('div', { class: 'note', 'data-field': 'image.postNote' }, t('image.postNote')),
   );
   return section(ctx, 'image', t('section.image'), body);
 }

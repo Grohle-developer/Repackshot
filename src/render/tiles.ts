@@ -60,12 +60,17 @@ export function poolSize(hardwareConcurrency: number | undefined): number {
 
 /**
  * Passes of a progressive render: 1, 2, 4, 8, then 16 samples at a time (rt-cli), the last one
- * cut at `max` (0: no limit). `done` samples are already in; returns the next pass or null.
+ * cut at `max` (0: no limit). `done` samples are already in; returns the next pass or null. `cap`: the largest pass (G2, the GPU's).
  */
-export function nextPass(done: number, previous: number, max: number): { first: number; count: number } | null {
-  const size = previous <= 0 ? 1 : Math.min(previous * 2, MAX_PASS_SAMPLES);
+export function nextPass(done: number, previous: number, max: number, cap = MAX_PASS_SAMPLES): { first: number; count: number } | null {
+  const size = previous <= 0 ? 1 : Math.min(previous * 2, cap);
   const count = max > 0 ? Math.min(size, max - done) : size;
   return count > 0 ? { first: done, count } : null;
+}
+
+/** G2: the largest pass of the GPU at `msPerSample`, to last about `targetMs`: the image is read back after each, and a card makes 16 samples in less than that. */
+export function gpuPassCap(msPerSample: number, targetMs: number): number {
+  return msPerSample > 0 ? Math.max(1, Math.min(4096, Math.floor(targetMs / msPerSample))) : MAX_PASS_SAMPLES;
 }
 
 /** U11: while a live viewport's denoise is off, the guides' albedo is still rendered for this many samples (render.rs LIVE_ALBEDO_SAMPLES). */
@@ -285,6 +290,14 @@ export class Accumulator {
     return true;
   }
 
+  /** G2: the sums of `samples` samples of every pixel, as the GPU tracer hands them out (they replace what there is). */
+  take(sum: Float32Array, lum2: Float32Array, samples: number): void {
+    this.sum.set(sum);
+    if (this.lum2.length > 0) this.lum2.set(lum2);
+    this.samples.fill(samples);
+    this.filled = this.tiles.length;
+  }
+
   /** E10: the fewest and the most samples of a pixel (with adaptive sampling; else the tiles'). */
   get sampleRange(): { min: number; max: number } {
     const src = this.blockSamples.length > 0 ? this.blockSamples : this.samples;
@@ -361,6 +374,36 @@ export class Accumulator {
         out[o + 3] = alphaByte(px[3]);
       }
     }
+  }
+
+  /**
+   * The whole image as straight linear RGBA: the mean of every pixel of what is shown (a pixel without samples is
+   * nothing). What the image adjustments read (core/image-finish.ts, render/finish-view.ts).
+   */
+  straightImage(out: Float32Array = new Float32Array(this.width * this.height * 4)): Float32Array {
+    const shown = this.shownSums;
+    const perBlock = !shown && this.blockSamples.length > 0;
+    const src = shown ?? this.sum;
+    const px = [0, 0, 0, 0];
+    for (const t of this.tiles) {
+      const tileN = shown ? this.shownCount : this.samples[t.index];
+      for (let y = 0; y < t.h; y++) {
+        let p = (t.y + y) * this.width + t.x;
+        for (let x = 0; x < t.w; x++, p++) {
+          const n = perBlock ? this.blockSamples[Math.floor((t.y + y) / BLOCK) * this.blockCols + Math.floor((t.x + x) / BLOCK)] : tileN;
+          if (n === 0) {
+            out[p * 4] = out[p * 4 + 1] = out[p * 4 + 2] = out[p * 4 + 3] = 0;
+            continue;
+          }
+          this.meanAt(p, n, px, src);
+          out[p * 4] = px[0];
+          out[p * 4 + 1] = px[1];
+          out[p * 4 + 2] = px[2];
+          out[p * 4 + 3] = px[3];
+        }
+      }
+    }
+    return out;
   }
 
   /** The whole image as 8-bit RGBA with a display curve (tiles without samples are transparent). */
@@ -501,6 +544,24 @@ export function straightWords16(rgba: Float32Array, ev: number, tonemap: number,
     out[i + 1] = toWord(tmp[1]);
     out[i + 2] = toWord(tmp[2]);
     out[i + 3] = alphaWord(rgba[i + 3]);
+  }
+  return out;
+}
+
+/**
+ * C3: a straight-alpha linear image as the display picture in linear light, before any transfer curve: exposure and view
+ * transform, between 0 and 1 (Rec.709), alpha as `alphaByte` and `alphaWord` read it. `encodeDisplay` of
+ * core/colour-space.ts turns it into the pixels of a space; with sRGB they are `straightBytes` and `straightWords16`.
+ */
+export function straightDisplay(rgba: Float32Array, ev: number, tonemap: number, out: Float32Array = new Float32Array(rgba.length)): Float32Array {
+  const gain = exposureGain(ev);
+  const curve = toneCurve(tonemap);
+  const tmp = [0, 0, 0];
+  const f = Math.fround;
+  for (let i = 0; i < rgba.length; i += 4) {
+    applyCurve(curve, f(rgba[i] * gain), f(rgba[i + 1] * gain), f(rgba[i + 2] * gain), tmp);
+    for (let c = 0; c < 3; c++) out[i + c] = tmp[c] > 0 ? Math.min(1, tmp[c]) : 0;
+    out[i + 3] = rgba[i + 3] >= OPAQUE ? 1 : rgba[i + 3];
   }
   return out;
 }

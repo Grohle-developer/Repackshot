@@ -332,7 +332,13 @@ texture coordinates, so the cloth renders as its part does. Its fields
 - **Weight** (`weightGsm`, g/m²) and **Stiffness** (`stiffness`, a factor on the preset's
   stretch, shear and bending alike, 0.1–10) on top of the preset; **Thickness**
   (`thicknessMm`): the distance at which it collides, which is how far from what it touches
-  it rests.
+  it rests. Since S9c, also optional: **Folds** (`bending`, 0.05–20, a factor on the bending
+  rigidity alone, on top of `stiffness`), **Damping** (`damping`, 0–10 1/s) and **Friction**
+  (`friction`, 0–1.5); absent, the fabric's own, and the simulator is given what it was before.
+- **Cloth from the material (S9c).** Nothing is stored in a material: *Simulate physics* in a soft
+  material's section gives the Cloth role to every part that wears it whole, each with the fabric
+  the material moves like (`SOFT_MATERIALS`, `src/data/fabrics.ts`) when it has no cloth fields of
+  its own, and its handles write the same `cloth` fields of those parts.
 - **Anchors** (`anchor`): none, the **top edge** (the vertices of its highest open edge stay
   where they are: a curtain) or a **box** (`box`: the vertices inside it, the box given as
   shares of the cloth's extent on X, Y and Z; by default the top tenth).
@@ -515,6 +521,17 @@ in the render (the playhead's frame; a frame not in hand is rebuilt from the
 record by the page's own engine, the same function). *Reset* takes the liquid's
 clip away. The same scene gives the same particles on any machine, with any
 number of threads and in wasm (pinned hashes).
+
+**Liquid sources (S7b).** A liquid part may have an `emitter` instead of a
+shape to fill: `{ flowLpm, pressureKpa, direction, spreadDeg, seconds }` (0.1 to
+30 L/min; 0.02 to 50 kPa; `DOWN`, `UP`, `X_POS`, `X_NEG`, `Y_POS`, `Y_NEG`; 0 to
+120°; 0.1 to 20 s; out of range is brought within it on open, an unknown
+direction is `DOWN`). The part it was made from (`source`) is not hidden: it is
+the tap, and the liquid leaves from its tip along the direction, wherever the
+tap is when the run starts. The pressure is what gives the speed (√(2P/ρ) with
+the preset's density); the flow over that speed is the jet's cross-section. A
+source's recorded frames grow as it pours: its liquid track carries `lengths`,
+the bytes of each frame record. A project without sources is saved as before.
 
 **Nested dielectrics (S7).** A GLASS material has a **priority** (`priority`,
 0–9, engine only; 0: automatic). Where two clear solids overlap, the one of higher
@@ -833,7 +850,8 @@ multiply-add, power, minimum, maximum, smooth minimum and maximum,
 smoothstep, absolute value, less than and greater than, integer and
 fractional part, sine), *Fresnel / layer weight* (the dielectric Fresnel of
 an IOR and a *facing* ramp), *Curvature* (edges and cavities, which the
-engine measures), *Value*, *Colour*, *Separate RGB* and *Combine RGB*, *Invert*,
+engine measures), *Geometry* (E7: the surface's normal, and how much it
+faces up along the part's own Z, from 1 to −1), *Value*, *Colour*, *Separate RGB* and *Combine RGB*, *Invert*,
 *Normal map* (tangent or part space) and *Bump*. And (M3c) the
 patterns of the families as nodes: *Wood* (the procedural wood of the
 *Wood* family, E6: rings with their spring and summer colours,
@@ -951,6 +969,54 @@ with its own amount and controls, a master control, scale in part
 sizes, seed and per-part variation. Each preset brings its physics (copper
 takes verdigris, gold does not). Nine one-click basics. Types
 that make no sense in a family do not exist for it.
+
+**How wear is drawn (E7).** Wear is not a second shading model: it is a
+graph of the node catalogue laid over what the material is
+(`core/wear-graph.ts`): over its own graph in Nodes mode, or over the
+minimal graph of its parameters. It is made from `material.wear` when the
+scene is written and stored nowhere; it compiles to the program the engine
+runs point by point (M3b), and the Fast preview bakes it. A material whose
+wear does nothing (the master at 0, or every type at 0) has no such graph:
+its scene is byte for byte the scene without wear.
+
+Each type's strength is its own amount times the master. The layers, in the
+order they lie on a part:
+
+| Type | Mask | It moves |
+| --- | --- | --- |
+| Roughness variation | fine noise, centred | roughness (± 0.3 at 1) |
+| Patina and rust | a large noise broken by a fine one, over a threshold that falls as the amount rises | colour (opaque on a metal, 55 % on the rest), roughness 0.8, no metal, no coat; on glass, less transmission |
+| Worn edges | *Curvature ▸ Edges* within the wear's width, times a noise | the substrate's colour, roughness and metal; no coat |
+| Scratches | the contour lines of three noises stretched in three directions, where a large noise lets them be | the groove's colour, rougher, and relief (a groove of 0.03 mm at depth 0.5) |
+| Dents | low-frequency noise | relief (1.2 % of the part size at 1) |
+| Dirt in crevices | *Curvature ▸ Cavities* within the dirt's distance, times a noise | colour (multiplied), roughness 0.9, less metal, no coat |
+| Fingerprints and smudges | large soft blotches with a fine texture inside | roughness towards 0.38 (a mirror dulls, a matte part shines), coat roughness towards 0.35 |
+| Dust | *Geometry ▸ Facing up* (0.15 … 0.85), times two noises | the dust's colour (90 %), roughness 0.92, no metal, no coat; on glass, less transmission |
+
+Sizes are in part sizes: `wear.refSize` (metres) is the part the numbers
+are written for, so the same pattern lies on a part twice as big, twice as
+big; `scale` grows everything. `seed` moves every noise. With `perObject`
+the parts that share a material fall in one of 16 variants by their own id
+(the same part, the same wear, always), each with its noises moved: the
+scene carries a copy of the material per variant in use.
+
+**A new material is clean.** An instance of a library material is made with
+the mix of its category and the master at 0. The catalogue's own master
+(0.45) is what the versions before E7 stored in every material and drew in
+none: a wear read from a file of before (no `wear.drawn`) that is still
+exactly its library material's default is made clean, so the project opens
+looking as it did; one somebody changed is theirs and is drawn. A library
+of *Mine* is read the same way.
+
+**Where it is drawn.** *Full* mode and every render, by an engine that runs
+programs (`view.programs`; one that does not draws the material without
+wear). *Fast* mode bakes the same program into maps: the noises show, the
+curvature reads 0 (no worn edges, no dirt) and *Facing up* is the bake's.
+**Limits:** the curvature is the engine's M3b measure (sharp folds of more
+than 20° and open rims of the part's own mesh): a modelled, smooth fillet
+wears no edge, and the joint between two parts holds no dirt; *up* is the
+part's own Z, not the scene's, for a part that was turned; the material
+thumbnails show the material without its wear.
 
 **Thumbnails**: a sphere with the material, rendered by the product
 itself and cached; never static images that lie.
@@ -1694,6 +1760,47 @@ glow (threshold, size, mix), sharpening, saturation, contrast, vignette.
 They are applied in this fixed order on the linear image: glow → sharpening →
 colour → vignette → transform. With everything at zero, the image does not change.
 
+**The adjustments as passes (E5b-2a).** `core/image-finish.ts` makes them
+on the render's image as straight linear RGBA, between the exposure and
+the transform; alpha is never changed, and what they call white or middle
+grey is said of the *exposed* image. Deterministic (sums, products, square
+roots and the engine's own `f32` power through a table).
+
+- **Glow** (`bloom`, 0…1). The part of each pixel over 1.0 (with a soft
+  knee of ±0.25) is blurred at two sizes, standard deviations of 0.8 % and
+  4 % of the picture's height, mixed 60 / 40, and added times 0.9 × the
+  slider. An image with nothing over the knee is not touched.
+- **Sharpening** (`sharpen`, 0…1). An unsharp mask of 3 × 3 pixels, amount
+  1.6 × the slider, on the values compressed as `x / (1 + x)`; an edge
+  never goes under black nor over `1 + 2x`, so a light against black gets
+  an edge and not a halo.
+- **Colour.** Saturation (−1…1) about the Rec. 709 luminance:
+  `Y + (x − Y)(1 + s)`. Contrast (−1…1) about middle grey (0.18): a power
+  of the value over grey, `0.18 · (x / 0.18)^k`, `k` from ½ (−1) to 2 (1).
+- **Vignette** (`vignette`, 0…1). A pixel keeps `1 − 0.85 · v · r³`, `r`
+  its distance to the centre, 1 at the corners of the picture whatever its
+  shape.
+
+**Where they are made.** A render: every format is written from the
+adjusted image (8 and 16 bits with the transform; EXR, the 32-bit TIFF and
+DNG in linear light), also the frames of an animation, the image saved
+without denoise and an AI image written from the render's own light. The
+Full viewport: a view with any adjustment on is drawn whole at a cadence
+instead of tile by tile, and its picture is the camera's output frame
+inside the viewport (sizes and corners are the frame's), so the frame on
+screen is the file. No adjustment restarts an image. E5b-2b: the queue's
+live view makes them on its small picture (the same function). `rt` makes
+them with `--finish glow,sharpen,saturation,contrast,vignette`
+(`engine/crates/rt-cli/src/finish.rs`: the same arithmetic, **the same
+bits**, one hash pinned on both sides), and `repackshot-cli` passes the
+project's; a scene file (`.rsb`) does not carry them. Fast mode draws them
+with shaders that share the numbers (`render/lens-filter-pass.ts`), after
+the lens's filters and before the tone curve, on its own picture: an
+approximation, and none on a panoramic camera. In that chain a background
+three.js shows without the tone curve (a colour, an image, a gradient, the
+dome) keeps its look: it lies under the scene with no coverage, and only
+the covered share of a pixel is tone mapped.
+
 **Exposure as a pass (K3).** `image.exposureMode` is `MANUAL` (the usual,
 the exposure is `exposureEv` stops) or `AUTO`: the exposure pass
 measures the linear image on the page (`core/image-passes.ts`,
@@ -1708,8 +1815,8 @@ The **exterior multiplier** (`environment.exterior`, 0.05 … 1, 1 by
 default and not written) multiplies the environment that the camera ray sees
 (also through thin glass and cutouts) and the shadow catcher's background, and not the light
 that environment gives the room. The passes
-that the page applies are `exposure` and `curve` (the transform); the rest
-stays the same.
+that the page applies are all six (`exposure`, the four adjustments above
+and `curve`, the transform).
 
 ### 3.7 · Animation, KeyShot style
 
@@ -1729,6 +1836,9 @@ and the missing ones are added), grouped as the wizard groups them:
 | Parts | **Turntable** (`SPIN` on the model) | The whole model turns about its vertical axis |
 | | **Rotation** (`SPIN`, `TUMBLE` and free axis) | A part or group turns about an axis around a **pivot** (N1, `MotionClip.pivot`): its own origin (without a pivot, as before), the **centre of another part** or group (a lid on its hinge) or **a point** in mm. The axis is the target's own: Z in the spin (`SPIN`), X in the tumble (`TUMBLE`); the free axis (any direction) belongs to a later phase. With a pivot, the target describes an arc at constant distance from it |
 | | **Translation** (`MOVE`, `TRACK`) | Moves a distance along an axis, local or global |
+| | **Hinge** (`HINGE`, WS2) | A part or group turns about a **line of its own** (`MotionClip.joint`: a point and a direction in the node's space), by the angle: a lid, a door, a screen |
+| | **Slide** (`SLIDE`, WS2) | Moves along its joint's line, in millimetres: a drawer, a tray |
+| | **Unscrew** (`SCREW`, WS2) | Turns about its joint's line by the angle while it travels `joint.travel` millimetres along it: a cap, a nut |
 | | **Scale** (`SCALE`) | Changes size by a factor |
 | | **Fade** (`FADE`, N1) | Opacity drops to the **final opacity** (the amount, 0–100 %; 0 % by default, it disappears); **inverted**, it appears from it. The fades of a node and of its groups are multiplied; in the engine, a part that fades is a stochastic cutout of that coverage (with its shadow), an emitter lowers its emission, and at 0 % the part is not there |
 | | **Explode** (`EXPLODE`) | The parts of the model or of a group separate: linear, radial, spherical or by levels, with exceptions (see below) |
@@ -1947,7 +2057,42 @@ sample or time budget **per frame** and the estimate of the
 total; the job enters the queue like any other and a video is **one
 file**. A video has an even size (4:2:0).
 
+**Joints** (WS2, `core/joints.ts`). `HINGE`, `SLIDE` and `SCREW` act on one
+node (a part, a group or a model as a node; never the whole product or a
+light) through `MotionClip.joint`: `point` and `axis`, in the node's **own
+space**. The world line is the node's world matrix applied to them *as the
+node stands before the clip*, so the joint follows the part when it is moved,
+turned or scaled, and whatever a parent or an earlier clip does to it; the
+move is made in the world and brought back to the node's parent. `anchor`
+(`axis` X, Y or Z of the world; `u`, `v` −1, 0 or 1 across the two axes after
+it) records how the interface placed the line on the part's box, for its
+control; a line without it was typed by hand. A new joint is guessed from the
+part's box and the rest of the product (`defaultJoint`): where the hinge is,
+and the sign that takes the part's centre away from the product
+(`openingSign`). A clip of a joint kind without a valid joint moves nothing.
+
+**There and back** (WS2, `MotionClip.bounce`): the clip's phase goes up over
+the first half of each repeat and down over the second (`clipPhase`), for
+every kind with a curve; it ends where it started. A clip with it is not
+split.
+
+**The project's results** (WS2). A project has an identity, `meta.id`, given
+the first time something is rendered from it (`meta/id`: not an edit, no undo
+step, the project is as saved as it was) and saved with it. Every result is
+filed under it (`ResultMeta.project`). A video job records its first frame
+while it renders and, once the video is encoded, replaces it under the same id
+with **the video as the result's file** and the first frame as its picture
+(`video.kept`, with its `fps` and `frames`): the browser's store and the
+desktop launcher's (`mp4` and `webm` among the result types) keep it like any
+other result, within the same limits.
+
 ### 3.8 · Render
+
+Every image it writes says its colour space: an ICC profile made by Repackshot
+in PNG, JPEG and TIFF, the primaries in an EXR, the colour matrix in a DNG (C3;
+`ARCHITECTURE.md` §5.4 sexies). A file in a wide space shows the same colours
+as on the screen, for programs that read profiles; it has no colour sRGB lacks.
+CMYK is not written, and profiles inside imported images are not read.
 
 It is configured in the **render window** (`UI.md` §2.7), in the style of
 KeyShot's, and not in the bottom bar. A **render job**
@@ -1956,7 +2101,10 @@ template, destination folder (in the browser, *Downloads* or a
 folder chosen with file-system access where it exists),
 format (PNG 8/16 bit, JPEG with quality, linear EXR, TIFF 8/16 bit
 sRGB or 32-bit linear, linear RAW DNG), transparent
-background (not in JPEG or DNG), **passes** (N2: alpha, depth, normals, part
+background (not in JPEG or DNG), **colour space** (C3: sRGB by default,
+Display P3, compatible with Adobe RGB (1998), and linear sRGB for 16-bit PNG
+and TIFF; in EXR and the 32-bit TIFF, the primaries; a DNG has no choice and
+a video is sRGB), **passes** (N2: alpha, depth, normals, part
 id, one per file next to the image, in 16-bit PNG or EXR), camera (one or all),
 **studio** (N2: the scene as it is, one of the saved ones or all), whether the files of what is
 sent to the queue go in a single **ZIP** (N2), size in pixels with its print
@@ -2035,6 +2183,36 @@ whose chips say *Project*, *Camera* and *Studio*, gives four different files in 
 `{studio}` is the job's saved studio and, without one, the name of the product type as before). A job with a
 studio does not go through the AI (its passes are drawn from the open project).
 
+**The product's variants** (V1, `core/variants.ts`). A project holds up to
+64 **variants** of its product: each a name and, for every node that is
+not a set's decoration, whether it shows and, for a part, its material and
+the materials of its faces (`state.variants.list`, saved with the project;
+a project of before has none). `variant/add` takes the look of the scene,
+`variant/apply` puts one back (the nodes and materials that are gone are
+skipped; a node made after the variant is left as it is), `variant/update`
+takes the look again, and there are rename, remove and move; each is one
+undo step and none when nothing changes. A variant names material
+instances of the project: they are shared (editing one changes every
+variant that names it) and kept from pruning while a variant names them.
+The scene *shows* a variant when every node it holds is as it says.
+
+A render's **variant** is the product as it is, one variant, or *all*:
+with the studio and the camera, a **batch** is cameras × studios ×
+variants, one job each (camera first, variant last). A job with a variant
+renders a **copy** of the project with the variant applied (over its saved
+studio, when it has both): the open project is not touched. The name token
+`{variant}` is the job's variant and, for the product as it is, the variant
+the scene shows. V1b: an animation takes a variant too (one job per
+variant; the camera track decides the view). A job with a variant goes
+through the AI only where the launcher keeps that very render with its
+own passes (desktop, `RENDER` source), with the prompt and the materials
+of the variant: the page's passes are of the open project. A variant
+holds a small picture of its look (`thumb`, a data URL of 60 000
+characters at most), replaced or dropped when the look is taken again. The
+command line takes `--variant <name|id|all>`. A job whose
+variant was deleted fails with the reason; it never renders another look
+in its name.
+
 **The studio travels with the project** (N2b). When creating a job with a saved studio,
 the project stores a **copy** of that studio (what *Restore* sets: lights, environment,
 image, camera, per-part materials and visibility), one per studio and content
@@ -2050,6 +2228,22 @@ those of the project, once per image. A studio that arrived in the project and i
 the library can be **added to the library** from the queue. A job from a
 project earlier than N2b has no copy: it looks for its studio in the library, as before,
 and without it fails with the reason and the queue goes on.
+
+**360° viewer** (R2). A third kind of output beside the image and the
+animation: the product from 4 to 180 views round it (36 by default), at one
+to five heights (the camera's own and above it, 5° to 45° apart, never over
+85°), packed as a ZIP with a web page that turns it and, when it is asked for
+and takes 20 MB at most, as one HTML file too. **What turns**: the product
+(a turntable: lights, floor, background and camera stay) or the camera (the
+lights stay with the product). It shows the pose of the playhead; the
+project's clips and cameras are not changed. One package per camera, studio
+and variant. The pictures are JPEG or PNG (with or without background), all
+with the first view's focus and, with the automatic exposure, its exposure;
+no passes, AI or plugins. The page is turned by dragging, touch, wheel, keys
+and buttons, zooms, goes full screen, can turn by itself (not for a visitor
+with `prefers-reduced-motion`), reads in English or Spanish, works with a
+screen reader, and asks nothing of any other address. Every text of the
+project in it is escaped. A stopped viewer writes nothing.
 
 With **ZIP**, the files of the jobs that a *Render* or *+ Add to queue* command
 put in the queue (images, passes, legends) are not saved one by one: they are accumulated and, when
@@ -2129,6 +2323,71 @@ engine); light groups
 adjustable after the render; furniture deliverables (cut-outs with alpha and
 dimensions, variants, 360). The decisions, sources and phases are in
 `INTERIORS.md`.
+
+**The simulation's settings** (WS4, `state.simulation`). `seconds`: the
+simulated time after which a run of bodies and cloth stops by itself, settled
+or not (1 to 120, 30 by default; `physics/world`, undoable, saved with the
+project). A run with rain, dust, snow or liquids lasts what those say, as
+before. **Body presets** (`BODY_PRESETS`, `data/physics.ts`: rubber, plastic,
+wood, metal, glass, stone, foam, cardboard) are a density, a friction and a
+bounciness given to a part with the same `physics/set` as its fields: nothing
+of a preset is stored, and the one a body shows is the one its three numbers
+are.
+
+### 3.11 · Video: the edit of the project's results
+
+Phase WS3 (`core/video-edit.ts`, `data/video.ts`). The project keeps **one
+edit** (`state.video`), undoable and saved with it: a track of **clips** cut
+from the project's results, a lane of **titles**, how it **ends**, and the
+**picture** it exports (`width`, `height`, even; `fps`; `background`, black
+or white).
+
+**A clip** shows a result (`source`, its id in the history): a video the
+history keeps, from `in` to `out` (seconds of the source) at `speed` (0.25 to
+4), forwards or in `reverse`; or an image, for `out` seconds. It lasts
+(out − in) / speed on screen, never less than 0.1 s. `fit` says how a source
+of another shape fills the picture (`FIT` whole with bars of the background,
+`FILL` with its edges cut). The clip keeps its source's name, size, length
+and rate, so the edit can be laid out and read without the history.
+
+**The track is magnetic**: clips follow one another with no gap. Each clip
+carries the **transition** that brings it in (`VIDEO_TRANSITIONS`: `CUT`,
+`DISSOLVE`, `DIP_BLACK`, `DIP_WHITE`, `WIPE`, `PUSH`, `SLIDE`, the last three
+with a direction):
+
+| Transition | What a frame is, at progress p |
+| --- | --- |
+| **Cut** | The clip on screen |
+| **Cross dissolve** | The clip before, and this one over it at opacity p |
+| **Wipe** | This one uncovers p of the picture, from the side it comes from |
+| **Push** | The clip before leaves by p as this one arrives from the opposite side |
+| **Slide** | This one arrives over the clip before, which stays |
+| **Dip to black / white** | The colour over the picture: up to full at the cut, and back |
+
+A transition that shows two clips at once **overlaps**: its clip starts that
+much before the one before it ends, never more than half of either, so the
+edit is that much shorter. A dip does not overlap. The first clip can fade in
+(a dip from its colour, a dissolve from the background). The **ending** is a
+cut or a fade to black or white over its seconds.
+
+**A title** is a line of text over the clips from `start` for `duration`
+seconds, at the top, the centre or the bottom, of a height that is a
+percentage of the picture's, white or black, fading in and out.
+
+**A frame** of the edit at an instant is a recipe (`frameAt`): the layers
+(which source, at which of its instants, with which opacity, uncovered part
+or shift), the colour washed over them, the titles and their opacity. The
+monitor and the export draw the same recipe (`ui/video-player.ts`), so what
+is exported is what was seen. The export asks for the **middle of each
+frame** (frame n at (n + 0.5) / fps), encodes with the same writer as the
+queue's videos (MP4 H.264 or WebM VP9, by what the system encodes), saves the
+file where renders go and records it as **a result of the project**: a video
+the history keeps, which is footage again.
+
+What is read from a file is checked (`sanitizeVideo`): a clip without a
+source or a video without a length is dropped, a part is kept inside its
+source, every number within its limits; a project of before WS3 has an empty
+edit.
 
 ## 4 · The Doctor
 
@@ -2290,6 +2549,10 @@ side and are loaded on demand; the render engine does not know them
 - **Own engine, in Rust and without dependencies**, which runs on any
   machine: in the browser through WebAssembly, on the command line and on
   the desktop natively, with the same result pixel for pixel.
+- **CPU or GPU** (G2): *Render with* ▸ *Automatic*, *CPU* or *GPU*. The
+  graphics card (WebGPU) renders the scenes it does whole, with the same
+  picture but for the noise; the others are the CPU's, and with *GPU*
+  chosen the meter says why.
 - **Accessible by keyboard and by settings.** The Tab order follows the layout
   of each panel and there is no positive tabindex. Every button without text has its
   name, from `strings.ts`, in Spanish and in English. The command palette,

@@ -228,14 +228,14 @@ async function main() {
     await pickRow(page, 'Cap');
     await page.click('[data-field="phys.getsWet"]');
     await settle(page);
-    await page.click('.drawer-btn[data-drawer="physics"]');
+    await page.click('.ws-tab[data-workspace="physics"]');
     await settle(page, 300);
     const plan = await page.evaluate(() => document.querySelector('[data-field="phys.plan"]')?.textContent ?? null);
     log.plan = plan;
     ok(/^Start simulates: 1 dynamic part · rain on \d+ parts \(1 stays dry\)$/.test(plan ?? ''), `the drawer's line: ${plan}`, f);
     await page.mouse.move(10, 500);
     await settle(page, 300);
-    const bar = await page.locator('.bar-wrap').boundingBox();
+    const bar = await page.locator('.dock').boundingBox();
     if (bar) await page.screenshot({ path: join(SHOTS, 'physics-drawer-summary.png'), clip: { x: 0, y: bar.y - 8, width: 1600, height: 1000 - bar.y + 8 } });
     else f.push('no bottom bar to capture');
 

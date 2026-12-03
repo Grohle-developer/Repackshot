@@ -498,7 +498,7 @@ function automationInfo(ctx: Ctx): Promise<{ paths: AutomationPaths | null; node
 }
 
 /** Copies a text, with the button saying so; the selection is the fallback where the clipboard is refused. */
-async function copyText(ctx: Ctx, text: string, button: HTMLButtonElement): Promise<void> {
+export async function copyText(ctx: Ctx, text: string, button: HTMLButtonElement): Promise<void> {
   let ok = false;
   try {
     await navigator.clipboard.writeText(text);
@@ -647,6 +647,13 @@ export const SECTION_HOOKS: SettingsHooks = {
     'engine.backend': (ctx) => ({
       disabledOptions: ctx.ui.get().desktop ? [] : ['NATIVE'],
       optionTip: (o) => (o === 'NATIVE' && !ctx.ui.get().desktop ? t('set.eng.nativeOnly') : undefined),
+    }),
+    'engine.device': (ctx) => ({
+      aux: () => {
+        const card = ctx.ui.get().gpuCard;
+        if (card === undefined) return null;
+        return card === null ? t('set.eng.gpuNone') : `${t('set.eng.gpuCard', { name: card })} · ${t('set.engine.device.aux')}`;
+      },
     }),
     'engine.threads': (ctx) => ({
       aux: () => {

@@ -1,21 +1,21 @@
-// Animation drawer (phase N6, UI.md §2.5): a timeline of three zones, the way an animation workspace or the strips of
-// an editor lay it out. Left, the tree of what is animated (what); centre, the ruler and the bars (when); right, the
-// properties of the selected animation (how). Above them the transport. The tree and the lanes are one grid, so a row
-// of the tree is always level with its lane: the tree column stays put while the lanes scroll under it.
+// The Animation workspace's dock (phase N6, UI.md §2.5; WS2): the timeline, the way an animation workspace or the strips
+// of an editor lay it out. Left, the tree of what is animated (what); centre, the ruler and the bars (when); right, the
+// project's results (WS2: where what is rendered lands). Above them the transport. How the selected animation moves is
+// edited in the product animator, the workspace's right panel (panels/animator.ts). The tree and the lanes are one
+// grid, so a row of the tree is always level with its lane: the tree column stays put while the lanes scroll under it.
 // Selecting an animation outlines its target in the viewport and draws its track there; selecting a part in the scene
 // marks the rows that move it. The keys (Space, Home, End, ← →, Delete, Ctrl D) work while the focus is in the drawer.
 
 import { clipConflicts, totalDuration } from '../../core/animation';
 import { timelineRows, timelineSpan } from '../../core/timeline';
 import * as anim from '../anim-commands';
-import * as cmd from '../commands';
 import { numberField } from '../components/controls';
 import { openMenu } from '../components/widgets';
 import { h, icon } from '../dom';
 import { shallowEq, type Ctx, type Scope } from '../reactive';
 import { L, formatNumber, getLang, lbl, t } from '../strings';
 import { SEQUENCE_PRESETS } from '../../data/animation';
-import { propsColumn } from './anim-props';
+import { projectResultsBox } from './project-results';
 import { laneCell, rulerCell, TimelineDrags, type Geometry } from './anim-timeline';
 import { clipRowId, treeCell, type RowInfo } from './anim-tree';
 
@@ -72,21 +72,6 @@ function head(ctx: Ctx, scope: Scope): HTMLElement {
   );
   const presets = h('button', { type: 'button', class: 'btn', 'aria-haspopup': 'menu', 'data-tip': t('anim.presetsTip') }, t('anim.presets'), icon('chevronDown', 12));
   presets.addEventListener('click', () => openMenu(presets, SEQUENCE_PRESETS.map((p) => ({ label: lbl(p.label), run: () => anim.applyPreset(ctx, p.key) }))));
-  // Animations render from the render window in Animation mode (UI.md §2.5).
-  const video = h(
-    'button',
-    {
-      type: 'button',
-      class: 'btn',
-      'data-tip': t('anim.renderTip'),
-      onclick: () => {
-        if (store.get().render.mode !== 'ANIMATION') store.dispatch({ type: 'render/set', patch: { mode: 'ANIMATION' }, label: L('undo.render') });
-        cmd.openRenderWindow(ctx);
-      },
-    },
-    icon('film', 14),
-    t('anim.renderAnimation'),
-  );
   return h(
     'div',
     { class: 'anim-head', 'data-tip-keys': t('anim.keys') },
@@ -104,8 +89,6 @@ function head(ctx: Ctx, scope: Scope): HTMLElement {
     h('span', { style: 'flex:1' }),
     animate,
     presets,
-    video,
-    h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('render.drawerClose'), 'data-tip': t('render.drawerClose'), onclick: () => ui.set({ drawer: null }) }, icon('close')),
   );
 }
 
@@ -182,7 +165,7 @@ function rows(ctx: Ctx, scope: Scope): HTMLElement {
 }
 
 export function animationDrawer(ctx: Ctx, scope: Scope): HTMLElement {
-  const root = h('div', { class: 'anim', 'data-anim': '' }, head(ctx, scope), rows(ctx, scope), propsColumn(ctx, scope));
+  const root = h('div', { class: 'anim', 'data-anim': '' }, head(ctx, scope), rows(ctx, scope), projectResultsBox(ctx, scope));
   root.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement;
     // A button takes its own Space, a field and a slider their arrows.

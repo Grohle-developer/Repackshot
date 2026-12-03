@@ -434,7 +434,7 @@ describe('the physics bar with a simulator', () => {
     const before = store.get().scene.nodes[box].transform;
     phys.drop(ctx, [box]);
     expect(ui.get().physics.state).toBe('STARTING');
-    expect(ui.get().drawer).toBe('physics');
+    expect(ui.get().workspace).toBe('physics');
     await tick();
     expect(ui.get().physics.state).toBe('RUNNING');
     expect(store.get().animation.clips).toHaveLength(1);

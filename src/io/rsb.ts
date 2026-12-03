@@ -20,6 +20,7 @@ import type { EffectMaterial } from '../data/effects';
 import { flattenGraph } from '../core/material-preview';
 import { compileGraph, encodeProgram, OUTPUT_KEYS, type Program } from '../core/material-program';
 import type { MaterialGraph } from '../core/material-graph';
+import { drawnGraph, wearGraph, wearVariant } from '../core/wear-graph';
 import { activeCamera, cameraPosition, isPanoramic, outputFrameRect, SENSOR_MM, type CameraId, type CameraState } from '../core/camera';
 import { exteriorOf, renderedCamera } from '../core/interior-camera';
 import { panoramaFov, projectionCode } from '../core/panorama';
@@ -2304,27 +2305,57 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   // N1: a material the animation changes (its colour, its opacity), and a part's fade on top: a copy of the material
   // for each opacity a part wears it at. Without fades every key is the material's id, as before.
   const fadedIndex = new Map<string, number>();
+  // E7: the wear of a material is a graph over it (core/wear-graph.ts), drawn by an engine that runs programs; a
+  // material that varies per part has a copy for each variant its parts fall in, with that variant's program.
+  const wornIndex = new Map<string, number>();
+  const posed = new Map<number, MaterialInstance>();
+  const programOf = (graph: MaterialGraph | null): Program | null => {
+    const compiled = view.programs && view.textures && graph ? graphProgram(graph) : null;
+    return compiled && (view.patternNodes !== false || !compiled.uses.patterns) ? compiled : null;
+  };
+  const pushProgram = (program: Program, material: number) => programs.push({ material, bytes: encodeProgram(program, (ref, k) => imageFor(ref.id, program.images[k].srgb ? IMAGE_SRGB : IMAGE_LINEAR)) });
   const baseFor = (key: string | null, mp: Pose['materials'][string] | undefined): number => {
     let i = materialIndex.get(key);
     if (i === undefined) {
       const inst = key ? posedMaterial(state.materials[key], mp) : null;
-      const compiled = view.programs && view.textures && inst?.graph ? graphProgram(inst.graph) : null;
-      const program = compiled && (view.patternNodes !== false || !compiled.uses.patterns) ? compiled : null;
+      const program = programOf(inst ? drawnGraph(inst) : null);
       const m = materialToRsb(inst, { program });
       if (view.textures && key) m.textures = texturesToRsb(state.materials[key].textures, imageFor);
       i = materials.push(m) - 1;
-      if (program) programs.push({ material: i, bytes: encodeProgram(program, (ref, k) => imageFor(ref.id, program.images[k].srgb ? IMAGE_SRGB : IMAGE_LINEAR)) });
-      const pattern = patternToRsb(inst, state.scene.partSizeMm, i);
+      if (program) pushProgram(program, i);
+      // A wood or a fabric of the family drawn through its wear's program draws its pattern there (its Wood or
+      // Fabric node), not twice.
+      const pattern = program && inst && !inst.graph ? null : patternToRsb(inst, state.scene.partSizeMm, i);
       if (pattern) patterns.push(pattern);
       materialOrder.push(key);
       materialIndex.set(key, i);
+      if (inst) posed.set(i, inst);
     }
     return i;
   };
-  const materialFor = (id: string | null, partOpacity = 1): number => {
+  /** The copy of material `i` a part of variant `variant` wears: the same material, its wear's noises moved. */
+  const wornFor = (i: number, key: string | null, variant: number): number => {
+    const inst = posed.get(i);
+    if (!inst || variant === 0) return i;
+    const wk = `${i}|${variant}`;
+    let wi = wornIndex.get(wk);
+    if (wi === undefined) {
+      const graph = wearGraph(inst, variant);
+      const program = graph && programs.some((p) => p.material === i) ? programOf(graph) : null;
+      if (!program) wi = i;
+      else {
+        wi = materials.push({ ...materials[i] }) - 1;
+        pushProgram(program, wi);
+        materialOrder.push(key);
+      }
+      wornIndex.set(wk, wi);
+    }
+    return wi;
+  };
+  const materialFor = (id: string | null, partOpacity = 1, part = ''): number => {
     const key = id && state.materials[id] ? id : null;
     const mp = key ? pose?.materials[key] : undefined;
-    const i = baseFor(key, mp);
+    const i = wornFor(baseFor(key, mp), key, key ? wearVariant(state.materials[key], part) : 0);
     const opacity = (mp?.opacity ?? 1) * partOpacity;
     if (!(opacity < 1)) return i;
     const fk = `${i}|${opacity}`;
@@ -2373,7 +2404,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
     if (!data || data.indices.length === 0) continue;
     const rows = matrixRows(worldOf(id));
     for (const part of partMeshes(node, data)) {
-      const materialId = materialFor(part.material, partOpacity);
+      const materialId = materialFor(part.material, partOpacity, id);
       let mi = meshIndex.get(part.key);
       if (mi === undefined) {
         // The instances carry the materials. A mesh names material 0, valid in any scene that has

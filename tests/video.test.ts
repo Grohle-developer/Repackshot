@@ -294,7 +294,7 @@ describe('a video job of the queue', () => {
     store.dispatch({ type: 'anim/addShot', duration: 1 });
     store.dispatch({ type: 'anim/setShot', id: store.get().animation.shots[1].id, patch: { transition: { kind: 'FADE', color: 'BLACK', duration: 0.5 } } });
     store.dispatch({ type: 'anim/addClip', clip: { target: { kind: 'CAMERA' }, move: 'ORBIT', shot: null, start: 0, duration: 2, amount: 90, easing: 'EASE' } });
-    store.dispatch({ type: 'render/set', patch: { mode: 'ANIMATION', width: 320, height: 180, format: 'EXR', transparent: true, animation: { ...store.get().render.animation, fps: 12, output: 'VIDEO', video: 'WEBM' } } });
+    store.dispatch({ type: 'render/set', patch: { mode: 'ANIMATION', width: 320, height: 180, format: 'EXR', colourSpace: 'DISPLAY_P3', transparent: true, animation: { ...store.get().render.animation, fps: 12, output: 'VIDEO', video: 'WEBM' } } });
     expect(isVideoJob(store.get().render)).toBe(true);
     await cmd.renderFromWindow(f.ctx);
     await queueSettled(f.ctx);
@@ -302,7 +302,7 @@ describe('a video job of the queue', () => {
     expect(job.status).toBe('DONE');
     expect(f.requests).toHaveLength(24);
     // The encoder's pictures: PNG, 8 bits, opaque, whatever the frames' format says; each at its instant.
-    expect(f.requests.every((r) => r.format === 'PNG' && r.bitDepth === 8 && r.transparent === false)).toBe(true);
+    expect(f.requests.every((r) => r.format === 'PNG' && r.bitDepth === 8 && r.transparent === false && r.colourSpace === 'SRGB')).toBe(true);
     expect(f.requests.map((r) => r.time)).toEqual(Array.from({ length: 24 }, (_, i) => i / 12));
     // The fade to black at the cut (1 s): full at the cut, nothing far from it.
     expect(f.requests[12].fade).toEqual({ color: [0, 0, 0], amount: 1 });
@@ -315,10 +315,21 @@ describe('a video job of the queue', () => {
     const segment = readEbml(new Uint8Array(await f.saved[0].blob.arrayBuffer()))[1];
     expect(blocksOf(segment)).toHaveLength(24);
     expect(floatOf(child(child(segment, EBML_ID.Info)!, EBML_ID.Duration)!.data)).toBe(2000);
-    // The history keeps the first frame as the picture it is, with the video it belongs to.
+    // WS2: the history keeps the video itself, with its first frame as its picture, filed under the project: one
+    // result (the first frame recorded while it rendered is replaced, not added to). Mutation checked: the finished
+    // video not recorded leaves the first frame's PNG as the result.
+    expect(f.ctx.ui.get().results).toHaveLength(1);
     const result = f.ctx.ui.get().results[0];
-    expect(result).toMatchObject({ format: 'PNG', bitDepth: 8, frames: 24, video: { name: f.saved[0].name, codec: 'VP9' } });
-    expect(result.name).toMatch(/_0001\.png$/);
+    expect(store.get().meta.id).toMatch(/^p[a-z0-9]+$/);
+    expect(result).toMatchObject({ format: 'PNG', bitDepth: 8, frames: 24, project: store.get().meta.id, video: { name: f.saved[0].name, codec: 'VP9', fps: 12, frames: 24, kept: true } });
+    expect('colourSpace' in result).toBe(false);
+    expect(result.name).toBe(f.saved[0].name);
+    const kept = await f.ctx.services.results.get(result.id);
+    expect(kept?.file.type).toBe('video/webm');
+    expect(kept?.file.size).toBe(f.saved[0].blob.size);
+    expect(kept?.display?.type).toBe('image/png');
+    expect(result.bytes).toBe(kept!.file.size + kept!.display!.size);
+    expect(await f.ctx.services.results.list()).toHaveLength(1);
     expect(f.log.closed).toBeGreaterThan(0);
   });
 

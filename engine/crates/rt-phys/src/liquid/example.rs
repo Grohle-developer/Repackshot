@@ -110,6 +110,7 @@ pub fn litre_spec(params: LiquidParams) -> LiquidSpec {
             },
         ],
         floor: Some(0.0),
+        emitters: Vec::new(),
         liquids: vec![LiquidSource {
             mesh: 2,
             transform: Transform::translation(Vec3::new(0.0, 0.0, LITRE_BOTTOM + 80.0 + 50.0)),
@@ -140,6 +141,7 @@ pub fn tank_spec(params: LiquidParams) -> LiquidSpec {
             transform: Transform::translation(Vec3::new(0.0, 0.0, 0.5 * TANK.z)),
         }],
         floor: Some(0.0),
+        emitters: Vec::new(),
         liquids: vec![LiquidSource {
             mesh: 1,
             transform: Transform::translation(at_left),
@@ -165,6 +167,7 @@ pub fn pour_spec() -> LiquidSpec {
             transform: Transform::IDENTITY,
         }],
         floor: Some(0.0),
+        emitters: Vec::new(),
         liquids: vec![LiquidSource {
             mesh: 1,
             transform: Transform::translation(Vec3::new(0.0, 0.0, 30.0)),
@@ -296,4 +299,63 @@ pub fn s7_scene() -> rt_core::scene::Scene {
         160,
         120,
     )
+}
+
+/// The flow of the source scene, mm³/s (a litre and a half a minute).
+pub const TAP_FLOW: f32 = 25_000.0;
+/// Its exit speed, mm/s.
+pub const TAP_SPEED: f32 = 800.0;
+/// Its particle spacing, mm.
+pub const TAP_SPACING: f32 = 3.0;
+/// How long it runs, seconds.
+pub const TAP_SECONDS: f32 = 0.5;
+/// The height of its mouth over the floor, mm.
+pub const TAP_HEIGHT: f32 = 110.0;
+/// Steps the parity check of the source runs for (half a second).
+pub const TAP_STEPS: u32 = 120;
+
+/// A source like the one of the tap scene at `origin`, pointing along `direction`.
+pub fn tap(origin: Vec3, direction: Vec3) -> super::Emitter {
+    super::Emitter {
+        origin,
+        direction,
+        flow: TAP_FLOW,
+        speed: TAP_SPEED,
+        spread: 0.0,
+        start: 0.0,
+        stop: TAP_SECONDS,
+        spacing: TAP_SPACING,
+        params: LiquidParams::WATER,
+    }
+}
+
+/// The source scene (S7b): water from a mouth [`TAP_HEIGHT`] over the floor, straight down into
+/// the glass of the pour scene, for half a second.
+pub fn tap_spec() -> LiquidSpec {
+    LiquidSpec {
+        meshes: vec![glass_mesh(28.0, 25.0, 60.0, 3.0, 32)],
+        statics: vec![StaticPiece {
+            mesh: 0,
+            transform: Transform::IDENTITY,
+        }],
+        floor: Some(0.0),
+        liquids: Vec::new(),
+        emitters: vec![tap(
+            Vec3::new(0.0, 0.0, TAP_HEIGHT),
+            Vec3::new(0.0, 0.0, -1.0),
+        )],
+    }
+}
+
+/// A source alone over the floor, pointing along +X at `speed` mm/s from [`TAP_HEIGHT`], for a
+/// tenth of a second.
+pub fn jet_spec(speed: f32) -> LiquidSpec {
+    let mut e = tap(Vec3::new(0.0, 0.0, TAP_HEIGHT), Vec3::new(1.0, 0.0, 0.0));
+    e.speed = speed;
+    e.stop = 0.1;
+    LiquidSpec {
+        floor: Some(0.0),
+        emitters: vec![e],
+        ..LiquidSpec::default()
+    }
 }

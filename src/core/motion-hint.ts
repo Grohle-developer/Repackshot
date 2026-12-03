@@ -1,12 +1,13 @@
 // What the viewport draws for the selected animation (phase N6, UI.md §2.5): its target outlined and its track as
 // lines in model space (Z up), the way a storyboard sketches a move: the arc of an orbit, the arrow of a move, a vector
-// per part of an explode, the axis and the turn of a spin. Pure; the preview turns it into lines (render/preview.ts).
+// per part of an explode, the axis and the turn of a spin, the hinge line and the swing of a part that opens. Pure; the preview turns it into lines (render/preview.ts).
 // A kind it does not know (a physics clip) gets its target outlined and no track.
 
 import { activeCamera } from './camera';
 import { clipCurve, clipPhase, clipProgress, clipTargetParts, type MotionClip } from './animation';
 import { explodeMovers, moverPhase } from './explode';
-import { add, boxCenter, boxMaxDim, cross, isEmptyBox, length, normalize, scale, sub, transformDirection, type Vec3 } from './math';
+import { isJointMove, jointLineAtRest, sanitizeJoint } from './joints';
+import { add, boxCenter, boxMaxDim, boxSize, cross, dot, isEmptyBox, length, normalize, rotateAbout, scale, sub, transformDirection, type Vec3 } from './math';
 import { boundsOf, worldMatrix, type NodeId } from './scene';
 import type { ProjectState } from './store';
 
@@ -97,6 +98,34 @@ function trackOf(state: ProjectState, clip: MotionClip, t: number, lines: Vec3[]
   if (isEmptyBox(b)) return;
   const c = boxCenter(b);
   const e = clipProgress(clip, t);
+  if (isJointMove(clip.move)) {
+    // WS2: the joint's line across the part (a hinge shows as the edge it is on), and what the part's centre draws:
+    // the swing of a hinge, the run of a slide, both for a screw. The dot is the centre at the playhead.
+    const joint = tg.kind === 'NODE' ? sanitizeJoint(clip.joint) : null;
+    const line = joint && tg.kind === 'NODE' ? jointLineAtRest(state, tg.id, joint) : null;
+    if (!joint || !line) return;
+    const s = boxSize(b);
+    const along = Math.abs(line.axis[0]) * s[0] + Math.abs(line.axis[1]) * s[1] + Math.abs(line.axis[2]) * s[2];
+    const mid = add(line.point, scale(line.axis, dot(sub(c, line.point), line.axis)));
+    const half = Math.max(along * 0.5, size * 0.05) * 1.15;
+    lines.push(sub(mid, scale(line.axis, half)), add(mid, scale(line.axis, half)));
+    const turn = clip.move === 'SLIDE' ? 0 : clip.amount;
+    const travel = clip.move === 'SLIDE' ? clip.amount : clip.move === 'SCREW' ? (joint.travel ?? 0) : 0;
+    const arm = sub(c, mid);
+    if (turn !== 0 && length(arm) > 1e-6) {
+      // A screw's turns would be a spring of lines: one turn at most is drawn.
+      const deg = clip.move === 'SCREW' ? Math.max(-359, Math.min(359, turn)) : Math.max(-359, Math.min(359, turn));
+      const end = arc(mid, line.axis, arm, deg, lines);
+      arrowhead(lines[lines.length - 2] ?? end, end, head, lines);
+    }
+    if (travel !== 0) {
+      const to = add(c, scale(line.axis, travel));
+      lines.push(c, to);
+      arrowhead(c, to, head, lines);
+    }
+    dots.push(add(add(mid, rotateAbout(arm, line.axis, turn * e)), scale(line.axis, travel * e)));
+    return;
+  }
   if (clip.move === 'MOVE') {
     const v = clip.vector ?? [0, 0, clip.amount];
     const to = add(c, scale(v, size));

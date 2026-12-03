@@ -18,6 +18,7 @@ import { glassFrameIndex, type GlassTrack } from './wet';
 import { partsFrameIndex, type PartsTrack } from './wet-parts';
 import { clothFrameIndex, type ClothTrack } from './cloth';
 import { liquidFrameIndex, type LiquidTrack } from './liquid';
+import { isJointMove, jointLine, sanitizeJoint, type ClipJoint } from './joints';
 
 /**
  * How the camera track changes into a shot (N1, SPEC §3.7 "Fades"): a cut, or a fade to a colour (black or white)
@@ -98,6 +99,13 @@ export interface MotionClip {
   curve?: [number, number, number, number];
   /** N1, SPIN and TUMBLE of a part or a group: what it turns about (absent: its own origin). */
   pivot?: ClipPivot;
+  /** WS2, HINGE, SLIDE and SCREW of a part or a group: the line it turns about or travels along (core/joints.ts). */
+  joint?: ClipJoint;
+  /**
+   * WS2: there and back. The clip plays to its end over the first half of each repeat and returns over the second, so
+   * a lid opens and closes in one bar; it ends where it started.
+   */
+  bounce?: boolean;
   /**
    * PHYSICS (phase S2): the recorded simulation, the node's local position and rotation per frame (core/physics.ts).
    * The clip plays it over its duration (stretching it slows it down); before its start and after its end the node
@@ -142,8 +150,8 @@ export interface ClipAnchor {
 export const TARGET_MOVES: Readonly<Record<ClipTargetKind, readonly MoveKind[]>> = {
   CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN'],
   SUBJECT: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE'],
-  // EXPLODE on a node: a model or a group (the interface offers it only for those).
-  NODE: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE'],
+  // EXPLODE on a node: a model or a group (the interface offers it only for those). WS2 appended the joints.
+  NODE: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE', 'HINGE', 'SLIDE', 'SCREW'],
   LIGHT: ['INTENSITY', 'TINT', 'ORBIT', 'RISE', 'VISIBILITY'],
   SCENE: ['HDRI', 'SECTION', 'SUN_ARC'],
   MATERIAL: ['MATERIAL_COLOR', 'FADE'],
@@ -152,6 +160,8 @@ export const TARGET_MOVES: Readonly<Record<ClipTargetKind, readonly MoveKind[]>>
 /** What a clip's amount is measured in, for the sentence and the field unit. */
 export function amountUnit(move: MoveKind): 'deg' | 'pct' | 'factor' | 'mm' | 'm' | 'W' | 'parts' | 'none' {
   switch (move) {
+    case 'HINGE':
+    case 'SCREW':
     case 'ORBIT':
     case 'RISE':
     case 'SPIN':
@@ -166,6 +176,7 @@ export function amountUnit(move: MoveKind): 'deg' | 'pct' | 'factor' | 'mm' | 'm
     case 'SCALE':
       return 'factor';
     case 'ZOOM':
+    case 'SLIDE':
       return 'mm';
     case 'FOCUS':
       return 'm';
@@ -205,6 +216,10 @@ export function defaultAmount(move: MoveKind): number {
     PAN: 30,
     SUN_ARC: 90,
     PATH: 0,
+    // WS2: a lid opens a right angle, a drawer leaves 100 mm, a cap turns twice (the animator sizes them to the part).
+    HINGE: 90,
+    SLIDE: 100,
+    SCREW: 720,
   };
   return table[move] ?? 1;
 }
@@ -254,7 +269,7 @@ export function shotStarts(state: ProjectState): number[] {
  * The linear phase of a clip at time t, 0..1, before its curve: 0 before it starts, 1 after it ends, the repeats
  * one after another, mirrored when the clip is reversed.
  */
-export function clipPhase(clip: Pick<MotionClip, 'start' | 'duration' | 'repeat' | 'reverse'>, t: number): number {
+export function clipPhase(clip: Pick<MotionClip, 'start' | 'duration' | 'repeat' | 'reverse' | 'bounce'>, t: number): number {
   let x: number;
   if (clip.duration <= 0) x = t >= clip.start ? 1 : 0;
   else {
@@ -262,6 +277,8 @@ export function clipPhase(clip: Pick<MotionClip, 'start' | 'duration' | 'repeat'
     const n = clipRepeat(clip);
     x = u <= 0 ? 0 : u >= n ? 1 : u - Math.floor(u);
   }
+  // WS2: there and back: up over the first half of each repeat, down over the second; it ends where it started.
+  if (clip.bounce) x = x >= 1 ? 0 : x < 0.5 ? x * 2 : (1 - x) * 2;
   return clip.reverse ? 1 - x : x;
 }
 
@@ -647,6 +664,11 @@ export function evaluate(state: ProjectState, t: number): Pose {
     for (const id of ids) {
       const np = ensure(id);
       if (!np) continue;
+      // WS2: a joint: the node turns about, or travels along, the line it carries in its own space.
+      if (isJointMove(c.move)) {
+        if (c.target.kind === 'NODE') jointMove(state, id, np, c, e, cache);
+        continue;
+      }
       if (pivot) {
         turnAbout(state, id, np, pivot, c.move === 'SPIN' ? 2 : 0, c.amount * e, cache);
         continue;
@@ -768,6 +790,29 @@ function turnAbout(state: ProjectState, id: NodeId, np: NodePose, pivot: Vec3, a
   if (!(Math.hypot(dir[0], dir[1], dir[2]) > 0)) return;
   const r = rotationAbout(pivot, dir, deg);
   const next = decomposeMatrix(mat4Multiply(mat4Invert(pw), mat4Multiply(r, world)), { position: np.position, rotation: np.rotation, scale: np.scale });
+  np.position = next.position;
+  np.rotation = next.rotation;
+  np.scale = next.scale;
+}
+
+/**
+ * WS2: node `id`, posed as `np`, moved by its clip's joint at eased progress `e`: turned about the joint's line (HINGE),
+ * moved along it (SLIDE), or both at once (SCREW). The line is the node's own, read as the node stands before the clip,
+ * so it follows whatever else moves the part; the move is made in the world and brought back to the node's parent.
+ */
+function jointMove(state: ProjectState, id: NodeId, np: NodePose, clip: MotionClip, e: number, cache: Map<NodeId, Mat4>): void {
+  const node = state.scene.nodes[id];
+  const joint = sanitizeJoint(clip.joint);
+  if (!node || !joint || e === 0) return;
+  const pw = node.parent ? worldMatrix(state, node.parent, cache) : mat4Identity();
+  const world = mat4Multiply(pw, mat4Compose(np.position, np.rotation, np.scale));
+  const line = jointLine(world, joint);
+  if (!(Math.hypot(line.axis[0], line.axis[1], line.axis[2]) > 0)) return;
+  const turn = clip.move === 'SLIDE' ? 0 : clip.amount * e;
+  const travel = clip.move === 'SLIDE' ? clip.amount * e : clip.move === 'SCREW' ? (joint.travel ?? 0) * e : 0;
+  let m = turn !== 0 ? rotationAbout(line.point, line.axis, turn) : mat4Identity();
+  if (travel !== 0) m = mat4Multiply(mat4Compose(scale(line.axis, travel), [0, 0, 0], [1, 1, 1]), m);
+  const next = decomposeMatrix(mat4Multiply(mat4Invert(pw), mat4Multiply(m, world)), { position: np.position, rotation: np.rotation, scale: np.scale });
   np.position = next.position;
   np.rotation = next.rotation;
   np.scale = next.scale;
@@ -910,14 +955,14 @@ export function isPinned(state: ProjectState, clip: MotionClip, parts: readonly 
 }
 
 /** Kinds whose amount adds up over time (a turn, a distance): a split gives each half its share. */
-const ADDITIVE: ReadonlySet<MoveKind> = new Set<MoveKind>(['ORBIT', 'RISE', 'SPIN', 'TUMBLE', 'HDRI', 'TRACK', 'MOVE', 'EXPLODE', 'SECTION', 'PAN', 'SUN_ARC']);
+const ADDITIVE: ReadonlySet<MoveKind> = new Set<MoveKind>(['ORBIT', 'RISE', 'SPIN', 'TUMBLE', 'HDRI', 'TRACK', 'MOVE', 'EXPLODE', 'SECTION', 'PAN', 'SUN_ARC', 'HINGE', 'SLIDE', 'SCREW']);
 
 /**
  * Whether a clip can be cut in two at time t: strictly inside it, played once and forwards, of a kind whose amount
  * accumulates (or multiplies: scale, dolly), and for an explode only when every part moves at once.
  */
 export function canSplit(clip: MotionClip, t: number): boolean {
-  if (!(t > clip.start + 1e-6 && t < clipEnd(clip) - 1e-6) || clip.reverse || clipRepeat(clip) > 1) return false;
+  if (!(t > clip.start + 1e-6 && t < clipEnd(clip) - 1e-6) || clip.reverse || clip.bounce || clipRepeat(clip) > 1) return false;
   if (clip.move === 'EXPLODE') {
     const e = resolveExplode(clip.explode);
     return e.order === 'AT_ONCE' && e.levels !== 'ALL';
@@ -942,6 +987,11 @@ export function splitClip(clip: MotionClip, t: number): [Omit<MotionClip, 'id'>,
     if (clip.vector) {
       first.vector = scale(clip.vector, p);
       second.vector = scale(clip.vector, 1 - p);
+    }
+    // WS2: a screw's travel is shared like its turn.
+    if (clip.joint?.travel !== undefined) {
+      first.joint = { ...structuredClone(clip.joint), travel: clip.joint.travel * p };
+      second.joint = { ...structuredClone(clip.joint), travel: clip.joint.travel * (1 - p) };
     }
   } else if (clip.move === 'SCALE') {
     const k = lerp(1, clip.amount, p);

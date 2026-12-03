@@ -26,6 +26,8 @@ export const ICONS = {
   camera: ['M3 8h4l2-3h6l2 3h4v11H3z', 'c:12,13,3.5'],
   light: ['M9 18h6', 'M10 21h4', 'M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3Z'],
   studio: ['M4 20V8l8-4 8 4v12', 'M8 20v-6h8v6'],
+  /** V1: the variants of a product: two swatches, one over the other. */
+  variants: ['c:9,9,5.5', 'M11.2 14.2a5.5 5.5 0 1 0 3-3'],
   select: ['M6 4l12 7-5.5 1.5L10 18z'],
   orbit: ['c:12,12,2.5', 'M3.5 12a8.5 4 0 1 0 17 0 8.5 4 0 1 0-17 0', 'M18.5 7.5l2 4.5-4.5 1'],
   pan: ['M12 3v18', 'M3 12h18', 'M12 3l-2.5 2.5', 'M12 3l2.5 2.5', 'M12 21l-2.5-2.5', 'M12 21l2.5-2.5', 'M3 12l2.5-2.5', 'M3 12l2.5 2.5', 'M21 12l-2.5-2.5', 'M21 12l-2.5 2.5'],
@@ -104,6 +106,13 @@ export const ICONS = {
   thumbsS: ['M3 3h3.375v3.375h-3.375z', 'M7.875 3h3.375v3.375h-3.375z', 'M12.75 3h3.375v3.375h-3.375z', 'M17.62 3h3.375v3.375h-3.375z', 'M3 7.875h3.375v3.375h-3.375z', 'M7.875 7.875h3.375v3.375h-3.375z', 'M12.75 7.875h3.375v3.375h-3.375z', 'M17.62 7.875h3.375v3.375h-3.375z', 'M3 12.75h3.375v3.375h-3.375z', 'M7.875 12.75h3.375v3.375h-3.375z', 'M12.75 12.75h3.375v3.375h-3.375z', 'M17.62 12.75h3.375v3.375h-3.375z', 'M3 17.62h3.375v3.375h-3.375z', 'M7.875 17.62h3.375v3.375h-3.375z', 'M12.75 17.62h3.375v3.375h-3.375z', 'M17.62 17.62h3.375v3.375h-3.375z'],
   thumbsM: ['M3 3h5v5h-5z', 'M9.5 3h5v5h-5z', 'M16 3h5v5h-5z', 'M3 9.5h5v5h-5z', 'M9.5 9.5h5v5h-5z', 'M16 9.5h5v5h-5z', 'M3 16h5v5h-5z', 'M9.5 16h5v5h-5z', 'M16 16h5v5h-5z'],
   thumbsL: ['M3 3h8.25v8.25h-8.25z', 'M12.75 3h8.25v8.25h-8.25z', 'M3 12.75h8.25v8.25h-8.25z', 'M12.75 12.75h8.25v8.25h-8.25z'],
+  // WS2: the joints of the product animator (a lid on its hinge, a part leaving along a rail, a cap turning as it rises)
+  // and the Video workspace's tools.
+  hinge: ['M4 19h16', 'M4 19 14 6', 'M10 19a6 6 0 0 0-2.3-4.7', 'c:4,19,1.3,f'],
+  slide: ['M3 8h9v8H3z', 'M14 12h7', 'M18 9l3 3-3 3'],
+  screw: ['M12 21V4', 'M9 7l3-3 3 3', 'M6.5 12a5.5 2 0 1 0 11 0', 'M6.5 17a5.5 2 0 1 0 11 0'],
+  scissors: ['c:6,7,2.5', 'c:6,17,2.5', 'M8.2 8.3 20 18', 'M8.2 15.7 20 6'],
+  results: ['M4 5h16v14H4z', 'M4 9h16', 'M10 12.5l4 2.3-4 2.3z'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type IconName = keyof typeof ICONS;

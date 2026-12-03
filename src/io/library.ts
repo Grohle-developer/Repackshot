@@ -221,6 +221,8 @@ function wear(v: unknown, path: string): WearProps {
     else if (typeof d === 'string') out[k] = str(x, `${path}.${k}`, 64);
     else out[k] = rgba(x, `${path}.${k}`);
   }
+  // E7: a wear a version that draws it wrote says so; one of before is settled when it is used (core/wear.ts).
+  if (o.drawn === true) out.drawn = true;
   return out as unknown as WearProps;
 }
 

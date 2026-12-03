@@ -5,8 +5,13 @@
 // renderer's tone curve and output colour space. An approximation of what the engine traces (the meter says so).
 // O2: a traced lens's distortion and falloff (the engine's tables, `LensProfile`) are drawn in that last step.
 // S3b: the front glass (render/glass-overlay.ts) is drawn after the filters, before that step.
+// E5b-2b: a background the renderer shows as it is (a colour, an image, a gradient, the studio dome: three.js does not
+// tone map an sRGB one on the canvas) is as it is here too: it is drawn first on its own, and lies under the scene with
+// an alpha of 0, so the target's alpha is the share of each pixel the scene covers, and only that share is tone mapped
+// at the end. Before, any filter darkened the background.
 
 import * as THREE from 'three';
+import { contrastPower, FINISH, type FinishFrame, type FinishSettings } from '../core/image-finish';
 import type { FilterKernel } from './lens-filter-image';
 import { PROFILE_GLSL, ProfileUniformSet, type LensProfile } from './lens-profile';
 
@@ -132,18 +137,107 @@ export interface GlassDraw {
   dropT: number;
 }
 
+/**
+ * E5b-2b: the image adjustments of the camera's picture (core/image-finish.ts, the same numbers): what glows (the part
+ * of each pixel over the threshold of the exposed image, with its soft knee), then the glow added.
+ */
+const BRIGHT = /* glsl */ `
+uniform sampler2D src;
+uniform float gain;
+varying vec2 vUv;
+void main() {
+  vec3 e = max(texture2D(src, vUv).rgb, 0.0) * gain;
+  float m = max(e.r, max(e.g, e.b));
+  float t = ${FINISH.glowThreshold.toFixed(4)};
+  float k = ${FINISH.glowKnee.toFixed(4)};
+  float soft = m > t - k ? (m < t + k ? (m - t + k) * (m - t + k) / (4.0 * k) : m - t) : 0.0;
+  gl_FragColor = vec4(e * (soft / max(m, 1e-6)) / gain, 1.0);
+}`;
+
+const GLOW = /* glsl */ `
+uniform sampler2D image;
+uniform sampler2D glow;
+varying vec2 vUv;
+void main() {
+  vec4 i = texture2D(image, vUv);
+  gl_FragColor = vec4(i.rgb + texture2D(glow, vUv).rgb, i.a);
+}`;
+
+/** Then the sharpening (3 × 3 on compressed values), the colour and the vignette, whose picture is `frame` (in uv). */
+const ADJUST = /* glsl */ `
+uniform sampler2D src;
+uniform vec2 texel;
+uniform float gain;
+uniform float sharpen;
+uniform float saturation;
+uniform float power;
+uniform float vignette;
+uniform vec4 frame;
+varying vec2 vUv;
+vec3 at(vec2 d) {
+  vec3 e = max(texture2D(src, vUv + d * texel).rgb, 0.0) * gain;
+  return e / (1.0 + e);
+}
+void main() {
+  vec4 i = texture2D(src, vUv);
+  vec3 e = max(i.rgb, 0.0) * gain;
+  if (sharpen > 0.0) {
+    vec3 c = e / (1.0 + e);
+    vec3 blur = (at(vec2(-1.0, -1.0)) + at(vec2(1.0, -1.0)) + at(vec2(-1.0, 1.0)) + at(vec2(1.0, 1.0))
+      + 2.0 * (at(vec2(0.0, -1.0)) + at(vec2(0.0, 1.0)) + at(vec2(-1.0, 0.0)) + at(vec2(1.0, 0.0))) + 4.0 * c) / 16.0;
+    vec3 v = min(c + (1.0 - c) / 2.0, max(vec3(0.0), c + sharpen * (c - blur)));
+    e = v / max(1.0 - v, vec3(1e-4));
+  }
+  float y = dot(e, vec3(0.2126, 0.7152, 0.0722));
+  e = max(vec3(0.0), y + (e - y) * saturation);
+  if (power != 1.0) e = ${FINISH.middleGrey.toFixed(4)} * pow(e / ${FINISH.middleGrey.toFixed(4)} + 1e-8, vec3(power));
+  vec2 p = (vUv - frame.xy) / frame.zw * 2.0 - 1.0;
+  float r2 = dot(p, p) / 2.0;
+  float keep = max(0.0, 1.0 - ${FINISH.vignetteGain.toFixed(4)} * vignette * r2 * sqrt(r2));
+  gl_FragColor = vec4(min(e * keep / gain, vec3(60000.0)), i.a);
+}`;
+
+/** E5b-2b: the adjustments of a drawing: the settings, the exposure as a factor, and the picture in the target's pixels (from the top). */
+export interface FinishDraw {
+  settings: FinishSettings;
+  gain: number;
+  frame: FinishFrame;
+}
+
 /** To the screen, through the renderer's tone curve and output colour space (O2: and a traced lens's profile). */
 const PRESENT = /* glsl */ `
 uniform sampler2D src;
+uniform float backdrop;
+uniform float gain;
 ${PROFILE_GLSL}
 varying vec2 vUv;
 void main() {
   vec3 at = lensProfileSource(vUv);
   gl_FragColor = texture2D(src, at.xy);
   gl_FragColor.rgb *= at.z;
+  vec3 asItIs = clamp(gl_FragColor.rgb * gain, 0.0, 1.0);
   #include <tonemapping_fragment>
+  if (backdrop > 0.5) gl_FragColor = vec4(mix(asItIs, gl_FragColor.rgb, clamp(gl_FragColor.a, 0.0, 1.0)), 1.0);
   #include <colorspace_fragment>
 }`;
+
+/** E5b-2b: the background as light (over the exposure the last step multiplies by), with no coverage. */
+const BACKDROP = /* glsl */ `
+uniform sampler2D src;
+uniform float gain;
+varying vec2 vUv;
+void main() {
+  gl_FragColor = vec4(texture2D(src, vUv).rgb / gain, 0.0);
+}`;
+
+/** The layer no object of the preview is on: a camera that sees it alone draws the background alone. */
+const NO_OBJECTS = 31;
+
+/** Whether three.js shows a background as it is on the canvas (WebGLBackground: an sRGB texture, or a clear colour). */
+export function shownAsItIs(bg: THREE.Scene['background']): boolean {
+  if (!bg) return false;
+  return bg instanceof THREE.Color || THREE.ColorManagement.getTransfer(bg.colorSpace) === THREE.SRGBTransfer;
+}
 
 /** The taps of a line two by two (the first one, the flat part, alone): their weights added, at their weights' mean distance. */
 function pairTaps(taps: readonly { r: number; w: number }[]): { r: number; w: number }[] {
@@ -200,9 +294,23 @@ export class LensFilterPass {
     rect: { value: new THREE.Vector4(0, 0, 1, 1) },
     dropT: { value: 1 },
   });
+  private readonly brightMat = material(BRIGHT, { src: { value: null }, gain: { value: 1 } });
+  private readonly glowMat = material(GLOW, { image: { value: null }, glow: { value: null } });
+  private readonly adjustMat = material(ADJUST, {
+    src: { value: null },
+    texel: { value: new THREE.Vector2() },
+    gain: { value: 1 },
+    sharpen: { value: 0 },
+    saturation: { value: 1 },
+    power: { value: 1 },
+    vignette: { value: 0 },
+    frame: { value: new THREE.Vector4(0, 0, 1, 1) },
+  });
   /** O2: the map of a traced lens's profile (render/lens-profile.ts), the one the hit tests invert. */
   private readonly profileSet = new ProfileUniformSet();
-  private readonly present = material(PRESENT, { src: { value: null }, ...this.profileSet.uniforms }, false, true);
+  private readonly backdropMat = material(BACKDROP, { src: { value: null }, gain: { value: 1 } });
+  private backdrop: [THREE.WebGLRenderTarget, THREE.WebGLRenderTarget] | null = null;
+  private readonly present = material(PRESENT, { src: { value: null }, backdrop: { value: 0 }, gain: { value: 1 }, ...this.profileSet.uniforms }, false, true);
   private sceneTarget: THREE.WebGLRenderTarget | null = null;
   private ping: THREE.WebGLRenderTarget | null = null;
   private pong: THREE.WebGLRenderTarget | null = null;
@@ -284,14 +392,24 @@ export class LensFilterPass {
   /**
    * Draws `scene` from `camera` through the filter `kernels` to the screen (the renderer's current size), and with a
    * traced lens's `profile` (O2). The kernels' pixels are full-size pixels of the drawing buffer. S3b: then the front
-   * `glass` over it, in front of the filters as the pane is in front of them.
+   * `glass` over it, in front of the filters as the pane is in front of them. E5b-2b: last, the image adjustments.
    */
-  render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, kernels: readonly FilterKernel[], profile: LensProfile | null = null, glass: GlassDraw | null = null): void {
+  render(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, kernels: readonly FilterKernel[], profile: LensProfile | null = null, glass: GlassDraw | null = null, finish: FinishDraw | null = null): void {
     const size = r.getDrawingBufferSize(new THREE.Vector2());
     this.ensure(size.x, size.y);
     const autoClear = r.autoClear;
+    const gain = Math.max(1e-6, r.toneMappingExposure);
+    const bg = scene.background;
+    const intensity = scene.backgroundIntensity;
+    const flat = shownAsItIs(bg);
+    if (flat) {
+      scene.background = this.drawBackdrop(r, scene, camera, gain, size);
+      scene.backgroundIntensity = 1;
+    }
     r.setRenderTarget(this.sceneTarget);
     r.render(scene, camera);
+    scene.background = bg;
+    scene.backgroundIntensity = intensity;
     r.autoClear = false;
     let cur = this.sceneTarget!;
     for (const k of kernels) {
@@ -355,11 +473,66 @@ export class LensFilterPass {
       this.draw(r, this.glassMat, into);
       cur = into;
     }
+    if (finish) cur = this.adjust(r, cur, finish, size);
     const u = this.present.uniforms;
     u.src.value = cur.texture;
+    u.backdrop.value = flat ? 1 : 0;
+    u.gain.value = gain;
     this.profileSet.set(profile, size.x, size.y);
     this.draw(r, this.present, null);
     r.autoClear = autoClear;
+  }
+
+  /** E5b-2b: the scene's background alone, from the same camera, as the texture that lies under the scene. */
+  private drawBackdrop(r: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, gain: number, size: THREE.Vector2): THREE.Texture {
+    this.backdrop ??= [this.target(size.x, size.y), this.target(size.x, size.y)];
+    const [shown, light] = this.backdrop;
+    const layers = camera.layers.mask;
+    const shadows = r.shadowMap.autoUpdate;
+    camera.layers.set(NO_OBJECTS);
+    r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(shown);
+    r.render(scene, camera);
+    camera.layers.mask = layers;
+    r.shadowMap.autoUpdate = shadows;
+    this.backdropMat.uniforms.src.value = shown.texture;
+    this.backdropMat.uniforms.gain.value = gain;
+    this.draw(r, this.backdropMat, light);
+    return light.texture;
+  }
+
+  /** E5b-2b: `cur` with the image adjustments: the glow (two blurs of what is over white, by the picture's height), then the rest. */
+  private adjust(r: THREE.WebGLRenderer, cur: THREE.WebGLRenderTarget, { settings: s, gain, frame }: FinishDraw, size: THREE.Vector2): THREE.WebGLRenderTarget {
+    if (s.bloom > 0) {
+      const bright = this.result(size);
+      this.brightMat.uniforms.src.value = cur.texture;
+      this.brightMat.uniforms.gain.value = gain;
+      this.draw(r, this.brightMat, bright);
+      r.setRenderTarget(this.accum);
+      r.setClearColor(0x000000, 0);
+      r.clear(true, false, false);
+      const all = FINISH.glowGain * s.bloom;
+      this.gaussian(r, bright, FINISH.glowNarrow * frame.height, all * FINISH.glowNarrowMix, [1, 1, 1]);
+      this.gaussian(r, bright, FINISH.glowWide * frame.height, all * (1 - FINISH.glowNarrowMix), [1, 1, 1]);
+      this.glowMat.uniforms.image.value = cur.texture;
+      this.glowMat.uniforms.glow.value = this.accum!.texture;
+      // What glowed has been read: its target takes the sum.
+      this.draw(r, this.glowMat, bright);
+      cur = bright;
+    }
+    const u = this.adjustMat.uniforms;
+    u.src.value = cur.texture;
+    (u.texel.value as THREE.Vector2).set(1 / size.x, 1 / size.y);
+    u.gain.value = gain;
+    u.sharpen.value = FINISH.sharpenGain * s.sharpen;
+    u.saturation.value = 1 + s.saturation;
+    u.power.value = contrastPower(s.contrast);
+    u.vignette.value = s.vignette;
+    // The texture's v runs up, the frame's y down.
+    (u.frame.value as THREE.Vector4).set(frame.x / size.x, 1 - (frame.y + frame.height) / size.y, frame.width / size.x, frame.height / size.y);
+    const into = this.result(size);
+    this.draw(r, this.adjustMat, into);
+    return into;
   }
 
   /** The two full-size targets the filters' results alternate between (neither is a blur's scratch). */
@@ -382,6 +555,8 @@ export class LensFilterPass {
     }
     this.levels = [];
     this.resultTargets = [];
+    for (const t of this.backdrop ?? []) t.dispose();
+    this.backdrop = null;
     this.sceneTarget = this.ping = this.pong = this.accum = null;
   }
 }

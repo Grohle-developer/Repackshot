@@ -91,17 +91,18 @@ value changes. `prefers-reduced-motion` turns them all off.
 
 ## 2 · Layout
 
-Desktop, 1280 px wide at minimum. Five fixed regions:
+Desktop, 1280 px wide at minimum. Four fixed regions and, in every workspace
+but *Render*, a **dock** (phase WS1, §2.5):
 
 ```
 ┌──────────────────────────────────────────────────────────────────────┐
-│ HEADER  44 px                                                        │
+│ HEADER  44 px   menu · name · [Render|Animation|Physics|Video|Queue] │
 ├──────────┬──────────────────────────────────────────┬────────────────┤
 │ SCENE    │ VIEWPORT                                  │ INSPECTOR      │
 │ 260 px   │ (takes everything that is left)           │ 340 px         │
 │          │                                           │                │
 ├──────────┴──────────────────────────────────────────┴────────────────┤
-│ RENDER BAR  56 px (expandable: Animation · Queue)                    │
+│ DOCK  the workspace's tools (none in Render; Queue takes the window) │
 ├──────────────────────────────────────────────────────────────────────┤
 │ STATUS  24 px                                                        │
 └──────────────────────────────────────────────────────────────────────┘
@@ -135,7 +136,16 @@ From left to right:
    *Keyboard shortcuts* and *About*.
 2. **Project name**, editable on click (plain text, no box
    until it is edited). A dot in front when there are unsaved changes.
-3. Centre: **Undo / Redo** with the name of the action in the
+3. Centre, first: the **workspaces** (phase WS1; §2.5), a row of tabs with
+   icon and word: **Render**, **Animation**, **Physics**, **Video** (WS3)
+   and **Queue**. One
+   is on screen at a time (inverted); `←` `→` `Home` `End` move between them
+   with the focus on the row. *Physics* shows, while a simulation runs, how
+   many bodies are still awake. *Queue* shows a counter of pending jobs and,
+   while one is running, a thin progress bar on its lower edge with the name
+   of the job and the time remaining in the tooltip. Under 1240 px the tabs
+   keep their icons and lose their words (the tooltip says them).
+   Then **Undo / Redo** with the name of the action in the
    tooltip ("Undo: Assign Gold to Body").
 4. To the right of the centre: the **viewport mode**, a two-position
    segment **Fast · Full** (shortcut `Ctrl/⌘ ⇧ R`). *Fast* is the
@@ -170,9 +180,16 @@ From left to right:
    as a denoise costs (§2.3, meter) and camera gestures
    continue at reduced resolution, without denoise.
 5. Right: **Search or run…** (`Ctrl/⌘ K`), a 240 px field that opens
-   the command palette; **Guide** icon; **Theme** icon.
+   the command palette (under 1500 px, its magnifier alone); **Guide**
+   icon; the **last result** as its thumbnail (*Jewellery_Camera 1 ·
+   1920 × 1080 · 2 min ago* in the tooltip; a click opens it in the results
+   viewer, §2.8; hidden until there is one); and, last, **Render…** (primary
+   button, the heaviest control of the bar; `Ctrl/⌘ ⏎`), which opens the
+   render window (§2.7) from any workspace. `Ctrl/⌘ ⇧ ⏎` renders directly
+   with the last settings, without opening the window.
 
-Nothing else. No icon ribbon or workspace tabs.
+Nothing else. No icon ribbon. The theme has no button here (it had one until
+phase WS1): it is in the application menu and in *Settings ▸ General*.
 
 ### 2.2 · Scene (left)
 
@@ -220,7 +237,7 @@ changing the structure of the menu.
 *Physics* section and of the *Part* section of the inspector, and the palette,
 *Drop the selection*) simulates the selection at once: what is
 selected becomes *Dynamic* and falls onto the floor and whatever is under it
-(the rest of the scene, still), the **Physics** drawer opens (§2.5) and the
+(the rest of the scene, still), the **Physics** workspace opens (§2.5) and the
 simulation stops by itself when everything is at rest. A group or a model falls
 as one body unless it has *As parts*. It is disabled with the
 selection locked. The whole fall is **one** undo entry
@@ -231,20 +248,65 @@ in this version: its place is this context menu.
 section and of the cloth's *Physics* section, and the palette, *Drape cloth over the
 selection*) lays a sheet of cloth over the selection —a plane named *Cloth*, of fine cotton
 and the catalogue's *Cotton*, square, its side 1.2 times the longer side of the selection's
-footprint plus 1.2 times its height, a little above its top— with the role *Cloth*, opens the **Physics** drawer and
+footprint plus 1.2 times its height, a little above its top— with the role *Cloth*, opens the **Physics** workspace and
 runs it alone: it falls and drapes over the selection and whatever is under it, and stops
 by itself when it settles. Adding it, its role and the run are **one** undo entry
 (*Undo: Drape cloth over Box*). Disabled with nothing visible selected.
+
+**Simulate as cloth** (phase S9c; under *Drape over the part*, with *The part
+itself becomes cloth, whatever it is made of: it folds and drapes when the
+simulation starts*) gives the selection's parts the Cloth role, one undo entry
+(*Undo: Simulate Box as cloth*), and opens the **Physics** workspace. A part
+whose material is a soft one starts with the fabric that material moves like
+(below); any other with the default fabric. Disabled without a part; on parts
+that are cloth or liquid already it says *Nothing to make cloth of…*.
+
+**Material ▸ Physics** (phase S9c). The Material section of a soft material
+(the catalogue's fabrics, leather, rubber, silicone, paper and cardboard, and
+any material of the *Fabric* category) ends with a **Physics** block:
+**Simulate physics**, a switch, and under it what it speaks for: *Makes cloth
+of the N part(s) that wear this material*, *The N part(s) that wear this
+material are cloth: they fold and drape with Start in the Physics workspace*, or
+*Some of the N parts…*. On, it makes every part that wears the material
+cloth (one undo entry, *Undo: Simulate physics of Denim*; the workspace stays
+where it is since WS4: the switch is in the Material section, which the
+Physics workspace does not show) and shows **Moves like** (the fabric: *Denim · 400 g/m²*), **Weight**,
+**Stiffness** and **Folds** (×, the resistance to bending alone), which edit
+all those parts at once, and the link *Anchors, thickness and the rest:
+Physics*. Off, the parts are static again and keep what was set. The block is
+not shown at the Faces level, nor for hard materials (their parts can still be
+cloth from the part menu or the Physics section).
 
 **Convert to liquid ▸** (phase S7; the same menu in the viewport) lists the
 liquids of `src/data/liquids.ts` (*Water · Oil · Honey · Milk · Gel · Syrup ·
 Orange juice · Red wine*, with the auxiliary text *The part becomes a liquid that
 fills its shape and flows when the simulation starts*). Choosing one hides the
 selected parts and makes, for each, a liquid part at the top of the tree named
-after it (*Cap (Honey)*), selected, and opens the **Physics** drawer: **one**
+after it (*Cap (Honey)*), selected, and opens the **Physics** workspace: **one**
 undo entry (*Undo: Convert Cap to Honey*). It is disabled when nothing selected
 is a visible part with a shape that is not a liquid already; the *Liquid* role
 of the Physics section does the same with water.
+
+**Convert to liquid source ▸** (phase S7b; under *Convert to liquid*, the same
+presets, with *The part stays, and a liquid pours from its tip when the
+simulation starts: set its flow and pressure in the liquid's section*). The
+part is **not** hidden (it is the tap): a liquid part named after it (*Cap
+(Water)*) is born, selected, with the Physics workspace open; one undo entry
+(*Undo: Make Cap a source of Water*). Its **Liquid** section has, under the
+preset, the source's fields: **Flow** (0.1 to 30 L/min), **Pressure** (0.02 to
+50 kPa at the mouth), **Direction** (*Down · Up · +X · −X · +Y · −Y*), **Cone**
+(0 to 120°) and **Runs for** (0.1 to 20 s); under them a line computed with the
+simulator's formulas, *Leaves at 1 m/s as a jet 8 mm across* (the speed is
+Torricelli's √(2P/ρ), the jet's cross-section the flow over that speed), and,
+only when the particle size cannot go that fast, *The simulator moves particles
+of this size at up to X m/s…*. *Particle size* is automatic from the jet (a
+third of its width, at most about 6,000 particles for everything it pours) or
+its own. The estimate reads *About N particles at X mm (150 ml in 3 s)*, and
+*Pours from the tip of Cap: move the part and the liquid follows*. Until a run
+records it, the liquid part shows the water at the mouth: a short plug as wide
+as the jet, where the tap is now. *Start* opens the source: the liquid comes
+out for its time, falls into the parts that hold it and onto the floor, and the
+bar counts the particles poured so far.
 
 **Cameras**: list of saved cameras with the active one marked. Buttons:
 *New from current view*, *Duplicate*, *Delete*. Click activates the
@@ -313,6 +375,25 @@ cone of the beam angle), and *Look through* frames that cone, like a spot.
 **Studios**: saved combinations of camera + light setup + environment
 + material set, as in KeyShot but without a separate screen: *Save
 as studio* takes the current scene; clicking a studio restores it.
+
+**Variants** (V1): the looks of the product, a fifth tab of the panel (the
+five fit its narrowest width in both languages). A variant keeps **the
+material of every part** (and of its faces) **and what is hidden**: the
+colourways of a bottle, a kit with and without its lid. **Save this look
+as a variant** asks for a name in place (*Variant 1* offered; a name taken
+is numbered) and lists it. Each row: the name, and under it *On the scene*
+when the product is dressed that way, or *Changes N part(s)*: what a click
+would change. V1b: a picture of the look at its left, made when the look
+was taken (a generic icon when none could be made). A click on a row **shows the variant**: one undo step
+(*Show variant Blue*) that puts every material and every visibility back.
+Three buttons per row: *Take the look of the scene into this variant*
+(disabled for a variant already on the scene), *Rename* and *Delete*, each
+one undo step. Empty, the tab says what a variant is (*No variants yet.
+Dress the product… and save the look*); its foot says where they are
+rendered. A variant names materials of the project: two variants may share
+one (editing it changes both), and a material a variant names is kept
+while the variant is. The decoration of a set is not in a variant.
+![the Variants tab](ui/variants.png)
 
 ### 2.3 · Viewport (centre)
 
@@ -1169,6 +1250,21 @@ except the two that build things: *Create studio* and *Render*.
 7. **Image** — Exposure (EV), view transform (Standard /
    Filmic / AgX), glow, sharpen, saturation, contrast, vignette. All with
    slider and value.
+   E5b-2a: the five adjustments are **drawn in Full mode and written into
+   every render** (they were stored and applied by nothing). *Glow* (0…1):
+   what is brighter than white bleeds around it; *Sharpen* (0…1): an
+   unsharp mask of one pixel; *Saturation* (−1…1): grey at −1, twice the
+   colour at 1; *Contrast* (−1…1): about middle grey, half the slope at −1
+   and twice at 1; *Vignette* (0…1): the corners of the frame darken. A
+   slider answers within a moment and never starts the image over; each is
+   one undo step (*Image: Vignette*). In the viewport the picture is the
+   camera's frame: the vignette's corners are the frame's, not the
+   viewport's. E5b-2b: *Fast* mode draws them too, on its own approximate
+   picture (not on a panorama). The note under them: *Glow, sharpen,
+   saturation, contrast and vignette are drawn as you move them and written
+   into every render. Fast mode draws them on its own approximate picture,
+   and not on a panorama.*
+   ![the image adjustments in Full](ui/image-adjustments.png)
    K3: **Exposure mode**, segmented *By hand · Automatic*; in
    automatic the field is renamed **Brightness (EV)** (the compensation
    over what is metered, 0 when switched on) and a note says what was metered (*Metered
@@ -1289,6 +1385,18 @@ except the two that build things: *Create studio* and *Render*.
    a slider per type (only those of `WEAR_FAMILY_TYPES` for the current
    family) that unfolds its controls when activated. Scale, seed, *vary
    per part*, and *Apply to the whole model*.
+   E7: **wear is drawn.** A material comes out clean (*New* pressed,
+   *Amount* 0) with the mix of its category under it: *Used* and *Old*,
+   a basic or the slider bring it in. *Full* mode and the render draw the
+   eight types; a change starts the Full image over, as any change of a
+   material does. *Fast* mode shows what it can bake of it (patina,
+   scratches, smudges, dust, roughness, dents) a moment after the change,
+   without the worn edges and the dirt in crevices, which need the part's
+   curvature. The note at the top of the section says so: *Wear is drawn
+   in Full mode and in the render. Fast mode shows an approximation,
+   without the worn edges and the dirt in crevices.* With *Vary per part*
+   on, the parts that share the material do not repeat its pattern.
+   ![wear in Full](ui/wear.png)
 4. **Part** — Name, visible, **visible to camera** (K3: off, the
    camera does not see it and it still gives light, reflections and shadow; *Hide Ceiling from the
    camera*; it is what removes the ceiling from a plan), locked, position / rotation / scale
@@ -1335,7 +1443,9 @@ except the two that build things: *Create studio* and *Render*.
    weight: *Silk · 60 g/m²* … *Neoprene · 1,500 g/m²*; changing it puts back the preset's
    weight and thickness), **Weight** in g/m², draggable, with where it comes from (*From the
    fabric (Silk): 60 g/m²* or *Its own weight*, and *Use the fabric’s*), **Stiffness** (×,
-   0.1–10, slider and value: on the fabric's stretch, shear and bending alike), **Thickness** (mm: the
+   0.1–10, slider and value: on the fabric's stretch, shear and bending alike), since S9c **Folds** (×,
+   0.05–20: on the bending alone, on top of Stiffness), **Damping** (0–10 1/s) and **Friction** (0–1.5),
+   the fabric's until changed, with *Use the fabric’s* to give all four back, **Thickness** (mm: the
    distance at which it collides), **Anchors** segmented (*None · Top edge · Box*; with *Box*,
    two rows *From* and *To* of three % fields, X Y Z of the cloth's extent), **Pressure** (×,
    0–3, enabled only for a closed shell; open, the note says so), **Self-collision** and
@@ -1444,29 +1554,170 @@ scene, with its **Aspect ratio** (that of *that* camera: editing it does not tou
 size of the render window while it is not the active one), plus name,
 *Activate* and, if it is not the active one, *Look through* (phase L4).
 
-### 2.5 · Bottom bar: Animation · Physics · Queue · Render
+### 2.5 · Workspaces: Render · Animation · Physics · Queue
 
-Always visible, 48 px. The render configuration **does not live here**:
-it lives in the **render window** (§2.7), which opens with the
-*Render…* button. The bar keeps three things:
+Phase WS1 (owner's request, 2026-12-02). Until then a bar under the viewport
+held three drawers (*Animation*, *Physics*, *Queue*), the last result and
+*Render…*; a 240 px drawer was little room for a timeline or a queue. The
+bar is gone: the tabs of the header (§2.1) change the **workspace**, and
+each one has the window to itself.
 
-- On the left, the **Animation**, **Physics** (phase S2) and
-  **Queue** drawers (they open a 240 px drawer above the bar; the *Physics* one, only
-  as tall as it needs). *Physics* shows, while a simulation runs, how many
-  bodies are still awake. *Queue* shows a counter of pending jobs
-  and, while one is running, a thin progress bar on its lower
-  edge with the name of the job and the time remaining in the tooltip.
-- In the centre, in auxiliary text, the last result (*Jewellery_Camera 1
-  · 1920 × 1080 · 2 min ago*); a click opens it in the results viewer
-  (§2.8).
-- On the right, **Render…** (primary button, the largest on the
-  screen; `Ctrl/⌘ ⏎`), which opens the render window. `Ctrl/⌘ ⇧ ⏎`
-  renders directly with the last settings, without opening the window.
+- **Render** (the one a session starts in): the scene, its light and its
+  camera. Nothing under the viewport.
+- **Animation**: the scene and the viewport stay, and the **timeline**
+  below fills a dock under them, 340 px tall and as tall as its top edge is
+  dragged (200 to 720 px, never more than 62 % of the window; `↑` `↓` with
+  the focus on the edge). The right panel is the **product animator**
+  (WS2, below) instead of the inspector: here the selection is what gets
+  animated, not what is edited.
+- **Physics** (WS4, below): the scene and the viewport stay; the right
+  panel is the **physics of the selection** instead of the inspector, and
+  the dock holds the **physics bar**, what can be done with the selection
+  and the **table** of what takes part in the simulation.
+- **Video** (WS3, below): where the project's results are **assembled and
+  edited**. Like the Queue, it takes the whole window under the header.
+- **Queue**: the jobs and the results history take the whole window under
+  the header. The scene waits behind, untouched: the viewport keeps its
+  size, so it neither resizes nor starts again when coming back.
 
-**Animation drawer** (N6): a timeline of **three zones**, like the
+What opened a drawer opens its workspace: *Drop*, *Drape over the part*,
+*Simulate as cloth* and the liquids open **Physics**; *Animate…* in the
+scene tree and the palette open **Animation**; *Open the queue* and
+starting it open **Queue**. *Back to the Render workspace* is in the
+palette. The URL parameter is `workspace=animation|physics|video|queue` (and
+`drawer=`, as it was called). The render configuration **does not live
+here**: it lives in the **render window** (§2.7), which *Render…* opens
+from any workspace. The guided tour shows its steps in *Render* (*Queue*
+for the results) and puts back the workspace the person was in.
+
+![the Animation workspace: the tabs in the header, Render… last, the timeline in the dock](ui/workspaces.png)
+
+In the paragraphs below, written when these were drawers, *drawer* reads
+as the workspace's dock.
+
+**Animation workspace, the product animator** (WS2; the right panel). Made
+so that a product animation takes a click and reads like one made by hand.
+
+- **Quick moves**, on top, in three groups of small cards (icon and word).
+  One click makes a finished animation **at the playhead**, selected, in one
+  undo step (*Undo: Add move*), and the viewport draws it:
+  - *the selected part* (the group is named after it: *Cap*; with several
+    parts, *3 parts*, one bar each): **Open** (about a hinge), **Slide**,
+    **Unscrew**, **Spin**, **Fade out**, **Fade in**. With nothing selected
+    they are disabled and say *Select a part or a group in the scene first*,
+    and one line above the groups says what they need;
+  - *The product*: **Turntable** (one turn at a constant speed, it loops),
+    **Explode**, **Assemble** (an exploded view played backwards);
+  - *The camera*: **Orbit**, **Push in**, **Rise**, **Pan**.
+  **More kinds…** is the three-step wizard with every kind (below).
+- **The joints** (`HINGE`, `SLIDE`, `SCREW`; `SPEC.md` §3.7). *Open* puts the
+  hinge where the part most likely has it (a flat lid: the long edge at its
+  back, under it; a door standing thin: a vertical edge at its side) and
+  opens **away from the rest of the product**; *Slide* leaves by the part's
+  own length, away from the product (up when it is centred); *Unscrew* turns
+  twice while it lifts a little more than its height. Then, in the
+  properties under the moves (section *Movement*):
+  - **Angle** (a hinge, a screw's turn, in degrees) or **Distance** (a slide,
+    in the interface's length units);
+  - **Axis**: *X* · *Y* · *Z*, the world's (X right, Y depth, Z up);
+  - **Hinge on** (a hinge) or **Line through** (a screw): a grid of **nine
+    places**, the part's box seen along the axis: its four edges, the middles
+    of its faces and its centre, with *→ Y · ↑ Z* beside it saying which way
+    the grid runs. A click moves the line, the viewport draws it across the
+    part with the swing the part will make, and a hinge keeps opening away
+    from the product (the sign of its angle follows). One undo step, *Undo:
+    Place the joint*. A slide has no place: only a direction;
+  - **Direction**: *Open the other way* (a hinge) / *The other way*;
+  - **Travel** (a screw): how far it moves along the axis while it turns.
+  The line is the part's own: move, turn or scale the part, or animate what
+  carries it, and the hinge is still on its edge.
+- Under *Time*, next to *Reverse*: **There and back**, which plays to the end
+  over the first half and returns over the second (a lid opens and closes in
+  one bar; the row says *· there and back*). A joint's actions add **Add the
+  way back**: a second bar right after it that takes the part back.
+- The rest of the panel is the selected animation's properties, as below.
+
+![the product animator: the Cap opened about its hinge, the quick moves and the hinge's place on the part](ui/animator.png)
+
+**Animation workspace, the project's results** (WS2; the right zone of the
+dock). What is rendered from this project lands here: **Render animation…**
+on top (the render window in *Animation* mode), then the list, newest first:
+each result with its picture, its name and what it is (*0.5 s · 12 frames ·
+160 × 90* for a video, its size for an image), *Save again* and *Delete*. A
+click on a **video plays it** in the box's monitor, in a loop (another click
+closes it); on an image, it opens in the results viewer (§2.8). A finished
+video is kept as the result it is, so it plays here (and is what the Video
+workspace will cut); until it finishes, and for a video of before WS2, the
+result is its first frame. The results of other projects are in the Queue's
+history, with these. With nothing rendered: *Nothing rendered from this
+project yet…*.
+
+![the project's results: the rendered video playing in the box](ui/project-results.png)
+
+**Video workspace** (WS3). Animations are *made* in the Animation
+workspace; here what the project rendered is *cut together*: an edit of its
+videos and images, with transitions, titles and an export. Four zones, the
+way an editing suite lays them out (copying none):
+
+- **Left, the footage**: the project's results that can be cut, newest
+  first: its rendered videos (*0.5 s · 12 frames · 160 × 90*) and its images,
+  each with its picture and, when it is on the track, *on the track ×2*. A
+  click on its **+**, or a double click, adds it at the end of the track. A
+  video still rendering, or one of before WS2 (its first frame alone), is not
+  footage. With nothing rendered: *The project has nothing to cut yet…* and
+  **Go to Animation**.
+- **Centre, the monitor**: the frame of the edit under the playhead, drawn
+  from the same recipe an export draws, as large as the zone allows. Under
+  it, the transport: *Back to start*, *Play / Pause* (`Space`), *Go to the
+  end*, the playhead and the total (*0:01.00 / 0:01.80*), the frame, and the
+  picture (*160 × 90 · 24 fps*). A clip whose result is no longer in the
+  history shows the background, and a line under the monitor names it.
+- **Right, the inspector**:
+  - of the **clip** selected: its name and *0.5 s on screen of 0.5 s · 160 ×
+    90*; **From** and **To** (the part of its source, seconds), **Speed**
+    (0.25 to 4 ×), **Reverse**, **Fit** (*Whole*, with bars of the background,
+    or *Fill*); for an image, **On screen**. Then **Transition in**: *Cut*,
+    *Cross dissolve*, *Dip to black*, *Dip to white*, *Wipe*, *Push*, *Slide*,
+    its **Duration** and, for the last three, its **Direction**; one line
+    says what it does. A transition that mixes two clips starts its clip that
+    much earlier (the edit is that much shorter); a dip does not. The first
+    clip offers *Cut*, *Cross dissolve* (from the background) and the dips
+    (a fade in). *Split* (`S`), *Duplicate*, *Delete*;
+  - of the **title** selected: **Text**, **Start**, **Duration**, **Place**
+    (*Top*, *Centre*, *Bottom*), **Size** (percent of the picture's height),
+    **Colour** (*White* / *Black*), **Fade**;
+  - with nothing selected, the **video** as a whole: **Picture** (a size of
+    the list or *Custom*, width and height, fps, **Background** black or
+    white: the first clip put on an empty track gives the edit its size and
+    its rate), **Ending** (*On the last frame*, *Fade to black*, *Fade to
+    white*, and its seconds), and **Export**: the **Format** (*MP4 H.264*,
+    *WebM VP9*: the ones this system encodes), the file it will write
+    (*Bottle_video.mp4 · 1.8 s · 43 frames*) and **Export video**. While it
+    exports: *Exporting … frame 12 of 43*, a bar and *Cancel*. The file is
+    saved where renders go and **added to the project's results**, so it
+    plays there and can be cut again.
+- **Bottom, the track**: a bar with *Split*, *Duplicate*, *Delete*, *+
+  Title*, the zoom, what the edit is (*3 clips · 1.8 s · 43 frames*) and
+  **Export video**; a ruler (a click or a drag moves the playhead); the
+  **clips**, one after another with no gap, each with its picture, its name
+  and its seconds, hatched over the seconds it shares with the clip before it
+  (or at the cut, for a dip); and the **titles'** lane. A clip's **edges
+  trim** it; its body, dragged past the middle of another, takes that place
+  when it is let go; a title's body moves it and its end edge sets how long
+  it stays. The selected clip is over its neighbours. Every edit is one undo
+  step (*Undo: Split clip*, *Edit clip*, *Move clip*, *Change transition*…).
+- **Keyboard**, with the focus in the workspace: `Space`, `Home`, `End`,
+  `←` `→` (a frame; with `⇧`, ten), `S` (split at the playhead), `Delete`,
+  `Ctrl/⌘ D`.
+
+![the Video workspace: the footage, the monitor in the middle of a cross dissolve with a title, the clip's inspector and the track](ui/video-workspace.png)
+
+**Animation workspace, the timeline** (N6): a timeline of **three zones**, like the
 animation space of KeyShot and the strips of Blender or After Effects
 (copying nothing), so that it is clear **what** is animated (left),
-**when** (centre) and **how** (right). It is at least 300 px tall;
+**when** (centre) and **how** (right; since WS2 the *how* is in the product
+animator, the workspace's right panel, and the dock's right zone is the
+project's results). It fills the dock (§2.5 above);
 the U1 version with shots and cards is superseded.
 
 - **Header** (transport): *Play / Pause* (`Space`), *Back to
@@ -1478,9 +1729,8 @@ the U1 version with shots and cards is superseded.
   horizontally under the tree, which does not move); on the right **+ Animate…**
   (primary button, contextual: *Animate Cap…* with a part selected in
   the scene, *Animate…* with nothing), **Presets ▾** (`SEQUENCE_PRESETS`, which
-  replace the animation in one go; undo brings it back),
-  *Render animation…* (the render window in *Animation* mode) and
-  close.
+  replace the animation in one go; undo brings it back). *Render
+  animation…* is in the project's results (WS2).
 - **Left, the tree of what is animated** (*what*). One row per target,
   in this order: the **camera track** (always, even without shots),
   the model, its groups and parts in the order of the scene tree, the
@@ -1631,7 +1881,58 @@ a material— and the wizard at step 1), `docs/ui/animation-n1-cards.png`
 (step 2, the grid of types for a material) and
 `docs/ui/animation-n1-curve.png` (the custom curve with a handle moved).
 
-**Physics drawer, the physics bar** (phase S2; `SPEC.md` §3.1 and §3.7):
+**Physics workspace** (WS4). Everything a simulation needs in one place,
+so nothing has to be looked for in the inspector:
+
+- **The right panel** is the physics of what is selected (the scene tree and
+  the viewport select as always):
+  - with parts selected: **Behaves like**, eight presets (*Rubber*,
+    *Plastic*, *Wood*, *Metal*, *Glass*, *Stone*, *Foam*, *Cardboard*): one
+    click sets the density, the friction and the bounciness (the tooltip
+    says them: *1,100 kg/m³ · friction 0.9 · bounciness 0.8*), one undo
+    step (*Undo: How Cap behaves*); the one whose numbers the part has is
+    pressed. **From the material** gives back the material's density and
+    the default friction and bounciness. Under it, the **Physics** section
+    as in the inspector (§2.4): the role, the numbers one by one, *Drop*,
+    the cloth's fields, the weather. A liquid part shows its **Liquid**
+    section in place of the presets;
+  - with nothing selected, the **simulation as a whole**: **Run ▸ Stop
+    after** (1 to 120 s, 30 by default: the simulated time after which
+    bodies and cloth stop by themselves; rain, dust, snow and liquids keep
+    their own times); **The whole scene ▸ Everything falls** (every still
+    part of the product becomes a body of its own; the set and the backdrop
+    stay) and **Nothing moves** (every body and cloth is still again; what
+    was set of each stays), each one undo step, with a line saying how many
+    parts each would change; and the scene's **Ambient** section (rain,
+    dust, snow).
+- **The dock**, under the physics bar (below):
+  - **Recording** (WS5): what the runs left recorded in the animation, to
+    make an effect's animation without leaving the workspace. *Play the
+    recording* (from its start when the playhead is outside it; pressed
+    again, it pauses), a slider that moves through it with its time, what it
+    holds (*1 s · 25 frames · 5 bodies*; also *1 cloth*, *2 liquids*, *rain,
+    dust or snow on the parts*, *the front glass*), and **Render
+    animation…**: the render window (§2.7) in *Animation* mode with its
+    range set to the recording's frames, its last frame the one where
+    everything came to rest. The video lands in the project's results
+    (*Animation*) and is footage for *Video*. Before any run: *Nothing
+    recorded yet…*; while one is on: *Recording the simulation…*. *Reset*
+    takes the recording away with the run;
+  - **With the selection**: its name, then *Drop*, *Drape over the part*,
+    *Simulate as cloth*, *Convert to liquid ▾* and *Convert to liquid
+    source ▾* (the same as the part's context menu, §2.2), disabled with
+    nothing selected (*Select a part to add it to the simulation:*);
+  - **the table** of what takes part, in three groups with their counts:
+    **Bodies** (name, the preset it behaves like when it is one, density,
+    friction, bounciness: the numbers the simulator is given), **Cloth**
+    (fabric and weight) and **Liquids** (which liquid, and a source's flow
+    or *fills its shape*); an empty group says how to fill it. A click on a
+    row selects its part, so the panel edits it. Last, *6 parts stay still,
+    and the floor: what the rest lands on*.
+
+![the Physics workspace: the Cap behaving like rubber, its row in the table of bodies](ui/physics-workspace.png)
+
+**Physics workspace, the physics bar** (phase S2; `SPEC.md` §3.1 and §3.7):
 **▶ Start** (simulates the parts whose role is *Dynamic*, S3c the rain, dust
 and snow of the effects *On the parts* on the parts that take them and, S3b, the
 front glass of the active camera if the scene feeds it) · **⏸ Pause**,
@@ -1649,8 +1950,9 @@ the scene as it is and with the same selection the run makes
 (1 stays dry) · the front glass* —the parts the bodies move, the rain on the
 parts that get wet and how many under it keep dry, *dust*, *snow* or *dust and
 snow* on the parts that stay and how many keep clean, and the active camera's
-front glass when the scene feeds it—, or *Nothing to simulate: make a part
-Dynamic, or switch “On the parts” on in an effect*; *Start*'s enabled rules are
+front glass when the scene feeds it; since S9c also *N cloth parts*—, or
+*Nothing to simulate: make a part Dynamic or Cloth, or switch “On the parts”
+on in an effect*; *Start*'s enabled rules are
 those of S2 (a click with nothing to simulate says so). Then a
 note: how to start, and while it runs, that the viewport shows it in *Fast*
 (the *Full* mode waits for it to stop).
@@ -1661,7 +1963,7 @@ note: how to start, and while it runs, that the viewport shows it in *Fast*
   the pose that is seen; all bodies going to sleep, or 30 s simulated, stop
   it and confirm the last frame.
 - **Every simulation is recorded**: on starting, each body has a
-  **Simulation** clip on the timeline (*Animation* drawer) that grows
+  **Simulation** clip on the timeline (*Animation* workspace) that grows
   frame by frame at the project's fps while it runs, with the
   playhead behind it; it stays where it stops. On the timeline (N6) its
   row in the tree says *falls as simulated · 0.83 s*; the bar
@@ -1751,7 +2053,7 @@ with both groups, on the example bottle's Body) and
 `docs/ui/cloth-inspector.png` and `docs/ui/cloth-sheet.png` (four fabrics of the contact sheet
 `out/cloth-sheet.html`, `tools/cloth-sheet.mjs`, rendered by the engine).
 
-**Queue drawer**: list of jobs in order (thumbnail, name, camera,
+**Queue workspace**: list of jobs in order (thumbnail, name, camera,
 size, *Finish by*, AI yes or no, state and progress), draggable to
 reorder; with a batch studio, its name follows the camera's (*Camera 1 · Studio A*),
 and the name carries at the end what the job adds (*+3 passes · ZIP*, with the passes in
@@ -1881,17 +2183,19 @@ closed with `Esc` or the ×, keeping the settings. The settings belong
 to the project (`state.render`) and are remembered. The whole window is
 achromatic, like the rest of the chrome.
 
-**Title bar**: *Render* and an **Image · Animation** segment that
+**Title bar**: *Render* and an **Image · Animation · 360° viewer** (R2) segment that
 decides what is going to be rendered. Below, three collapsible sections.
 
 **1 · Output**
 
 - **Name**: template with insertable chips (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`) and the preview of the resulting
+  `{camera}`, `{studio}`, `{date}`, `{n}`, and `{variant}` since V1) and the preview of the resulting
   name in auxiliary text (*Bottle_Camera 1_0001.png*). `{studio}` is the saved
   studio of the job in a batch (N2) and, in any other, the product type;
+  `{variant}` is the job's variant and, for the product as it is, the variant
+  the scene shows (*Current* when it shows none);
   the keys of the chips are the same in every language (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`), only what each chip says changes.
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`), only what each chip says changes.
 - **Folder when done**: where it is saved. In the browser, *Downloads*
   by default or **Choose folder…** (with the browser's file system
   access where it exists; the permission is remembered and the
@@ -1905,14 +2209,13 @@ decides what is going to be rendered. Below, three collapsible sections.
   that needs an explanation carries **a help line** under the
   selector, the same as the tooltip of the button: *EXR: linear
   32-bit float, for compositing*; *TIFF: uncompressed, 8/16-bit
-  sRGB or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
+  for editing and print, or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
   like a camera raw*. The bit depth appears to the right of the
   selector only where it is chosen: PNG offers *8-bit* and *16-bit*; TIFF,
   *8-bit*, *16-bit* and *32-bit float* (linear, with the exposure of the
   render and no curve, like the EXR); RAW (DNG) offers nothing to choose and
   says *32-bit float*. TIFF carries the DPI of the window as its
-  resolution; the 8 and 16-bit TIFF and the DNG are read as sRGB and as
-  linear sRGB primaries, with no ICC profile. The file name ends in
+  resolution, and the profile of its colour space. The file name ends in
   `.tif` or `.dng`. When it finishes, the results viewer and the thumbnails
   use an **8-bit PNG copy** of the same render (Chromium and Firefox do not
   show TIFF or DNG, as they do not show EXR), and *Save again* writes
@@ -1920,6 +2223,16 @@ decides what is going to be rendered. Below, three collapsible sections.
   float → Downloads*. Capture: `docs/ui/render-format-tiff.png`
   (`tools/render-format-check.mjs`). An old or foreign configuration with a format
   that this version does not write opens as PNG.
+- **Colour space** (C3): a dropdown under the format with what the format
+  carries: *sRGB* (the default), *Display P3*, *Adobe RGB (1998) compatible*
+  and, for 16-bit PNG and TIFF, *Linear sRGB*. A note says what each is for: the
+  wide ones, *The colours on the screen, written in this space with its
+  profile… It adds no colour outside sRGB*; EXR and 32-bit TIFF, *Linear light in
+  the primaries of this space, with nothing clipped*. RAW (DNG) and a video show
+  *sRGB*, disabled, and why. Changing to a format without the space chosen goes
+  back to sRGB. The summary names it when it is not sRGB: *PNG 8-bit · Display
+  P3 → Downloads*. Capture: `docs/ui/render-colour-space.png`
+  (`tools/colour-check.mjs`).
 - **Passes** (N2): four chips that switch on and off, *Alpha*, *Depth*,
   *Normals* and *Part ID* (each with its sentence in the tooltip), and, with any
   on, the segment for the files' format: *EXR 32-bit float* (the
@@ -1941,6 +2254,18 @@ decides what is going to be rendered. Below, three collapsible sections.
   the job keeps in the project a copy of the studio, which is what it renders; when
   editing a job whose studio is no longer in the library but is in the project, the
   list names it *Studio A (in the project)* (without a copy either: *(no longer saved)*).
+- **Variant** (V1): dropdown with *The product as it is*, each variant of the
+  project and **All variants (N)** (disabled without variants, which says
+  so: *Save a variant in the Variants tab to render it*, and when editing a
+  queue job, which is one variant). The batch is then **cameras × studios ×
+  variants** (*Batch of 2 images: cameras 1 × studios 1 × variants 2*; one
+  job each, the variant last), and the warning about repeated names asks
+  for `{variant}`. The variant is put on a copy of the project when
+  rendering: the scene keeps the look it had. V1b: in *Animation*, *All
+  variants* is one animation per variant (*Batch of 2 animations, one per
+  variant*). A job whose variant was deleted fails saying so (*The variant
+  “Blue” is not in the project any more*); the list names a variant that is
+  gone *Blue (no longer in the project)*.
 - **ZIP** (N2): switch *Pack the files in one ZIP* with a note (*When the last
   job of this Render ends: one download, stored without compression*); without it,
   each file is saved as before. The summary at the foot adds what there is (*4 images ·
@@ -2048,6 +2373,30 @@ frames at 24 fps* (or, if the chosen container is not encoded here,
 1920 × 1080* when the size is odd. The *Output* format is still
 that of the frames; the summary at the foot says that of the video (*WebM VP9 →
 Downloads*). Capture: `docs/ui/render-window-video.png`.
+
+**2 ter · 360° viewer** (R2; above *Size*, when the segment is on *360°
+viewer*; *Output* then has no *Format*, *Transparent background*, *Passes* or
+*ZIP* rows, and the *AI* and *Plugins* sections are not there):
+
+- **Views per turn**: a number and *24 · 36 · 72*, with *One every 10°*.
+- **Heights**: *1 · 2 · 3 · 4 · 5* and, from 2, the degrees between them; the
+  note lists them (*The camera's own height and above it: 22°, 47°*).
+- **What turns**: *The product · The camera*, with a line on what each does
+  to the lights and the background.
+- **Pictures**: *JPEG* with its quality, or *PNG* with *Transparent
+  background*.
+- **Turns by itself**, **Language of the viewer** (*English · Español*) and
+  **Also one HTML file**, each with its note; **Package** names the ZIP
+  (*Bottle_Camera 1_0001_360.zip*).
+
+*Finish by* applies to each view; the estimate and the summary count them
+(*36 views · 1920 × 1080 · 256 samples per view · JPEG 92 · ZIP →
+Downloads*). The queue says *View 3 of 36*. When it ends, and *Show when
+done* is on, a window (*360° viewer saved*, `ui/panels/viewer-done.ts`) names
+the files and where they are, and shows the **iframe** to paste in the shop's
+page, with *Copy* (focused) and *Close*; `Esc` or a click outside close it.
+Captures: `docs/ui/viewer360-window.png`, `docs/ui/viewer360-done.png`,
+`docs/ui/viewer360-page.png`.
 
 **3 · AI post-processing** (X4; `AI-POST.md` §4): collapsed and off by
 default, in the body of the window (`ui/panels/ai-post.ts`).
@@ -2289,7 +2638,7 @@ shows a vertical **sliding divider**: on the left the engine's
 render, on the right the AI's, with a handle that is dragged (and the
 ← → keys), labels *Render* · *AI* in the corners and the buttons
 *Render only*, *AI only*, *Split*; both can be saved. The
-results stay in the project's history (*Queue* drawer,
+results stay in the project's history (*Queue* workspace,
 finished) and in the browser's storage until they are deleted.
 
 **With AI (X4).** An image job with post-processing on saves
@@ -2406,12 +2755,12 @@ group title in auxiliary small caps:
 | | **Preferences** | *Viewport and navigation* (the viewport always starts in *Fast*): mouse scheme (*Left button orbits* · *Alt + left button orbits* · *Middle button orbits*; the auxiliary line also says how the selection box is drawn in each), invert zoom, orbit and zoom speed, resolution during gestures in Full (Automatic · ½ · ¼), floor grid, gizmo size. *Selection*: default level, outline on hover. *Import defaults*: units if the file does not say, up axis, CAD tessellation quality, open the import sheet (*Always* · *Only when unsure*). *Lights* (L7): *A setup over lights* (*Ask* · *Replace* · *Hide* · *Add*), what a set or a setup does with the lights there are; the question's *Remember my choice* writes it here. *Render defaults for new projects*: name template, folder, format, DPI, *Finish by* |
 | | **Accessibility** | Interface size (90–150 %), text size, **high contrast** (stronger borders and auxiliary text, still achromatic), **reduce motion** (System · On · Off), focus always visible, tooltip delay, announce render progress to screen readers, underline access letters in menus |
 | | **Keyboard shortcuts** | The full list of §3, grouped and searchable; changing a shortcut: *coming soon* |
-| **Render** | **Render engine** | Engine (*Native, all threads* on desktop · *Browser, WebAssembly*); threads (*Automatic* or a number; in the browser, workers); SIMD (Automatic · Off); Full mode viewport limit (stop at N samples or after N seconds, to save battery); **while a render runs** (*Keep the viewport live (shared)*, the default: the render uses three quarters of the engine and the viewport continues with the rest · *Pause the viewport (fastest render)*); **particles per effect** (S4a: the cap of each *Ambient* effect; *Automatic* = 100 000 in the browser, 1 000 000 native); **Edge smoothing** (E11, below); **Measure performance** (renders the example scene for 10 s and shows the samples per second measured, with threads and SIMD; never an invented number); engine information (version, build, CPU, SIMD extensions, threads) |
+| **Render** | **Render engine** | Engine (*Native, all threads* on desktop · *Browser, WebAssembly*); **render with** (G2: *Automatic* = the graphics card for the scenes it does whole · *CPU* · *GPU* = the same, saying why when the CPU renders; its line names the card, or says there is none. The viewport meter and the status bar name the card that renders; with *GPU* chosen the meter says why the CPU renders a scene); threads (*Automatic* or a number; in the browser, workers); SIMD (Automatic · Off); Full mode viewport limit (stop at N samples or after N seconds, to save battery); **while a render runs** (*Keep the viewport live (shared)*, the default: the render uses three quarters of the engine and the viewport continues with the rest · *Pause the viewport (fastest render)*); **particles per effect** (S4a: the cap of each *Ambient* effect; *Automatic* = 100 000 in the browser, 1 000 000 native); **Edge smoothing** (E11, below); **Measure performance** (renders the example scene for 10 s and shows the samples per second measured, with threads and SIMD; never an invented number); engine information (version, build, CPU, SIMD extensions, threads) |
 | | **AI post-processing** | Three parts, in this order: **Active model**, **Models** and **Hardware** (detail below); on desktop, four: **Inference runtime** between *Models* and *Hardware*. Where the pipeline does not exist (the web, until X3d; the service says so, `NOT_BUILT`), a line at the top in auxiliary text: *Post-processing arrives in a coming version; you can already download, import and prepare models* |
 | **System** | **Plugins** | The plugins of the registry (`src/data/plugins.json`) and those installed from a file, each with its logo, name, publisher, version, size, summary, the **Closed licence** chip and **Project page**; *Install*, *Update to X*, *Remove*; the activation key asked for in its row; **Install from file…** (detail below) |
 | | **Storage** | Space used by category (models, results history, library, cache) with a bar and *Free up* per row; history limit (number and size); ask the browser for persistent storage; on desktop, the data folder with *Open folder* |
 | | **Desktop** | Only in the desktop application: portable mode (yes or no and where the data is), browser that draws the window, logs folder |
-| | **Updates** | Above *About*, on web and desktop: installed version; **Check for updates** with the result in its row (*You have the latest version* · *Repackshot X is available* with the main button and **Release notes** · *Couldn’t check* with the real reason); **Check at startup** (on by default): at startup it checks once in the background and, if there is a new version, asks in a window (the same options as this row — the main button, *Release notes*, and the install followed in the window — plus a small *What changed* from the release's own notes, *Skip this version*, remembered so that version is not announced again, and *Later*; the owner asked for the window, 2026-10-20) and also says so in a line of the status bar with the same buttons, which stays after the window is answered until *Later*; *Last checked*. The source is GitHub's releases (`src/data/update-feed.ts`). **The main button** is **Install and restart** on desktop (P5): it asks about unsaved changes (§4.3), the launcher downloads this copy's package and its `SHA256SUMS.txt`, checks the sum, installs it and the application restarts itself with the new version (detail in `ARCHITECTURE.md` §5.5). On the web it is still **Download** (opens the release page) and the row says so: *Download opens the release page. To update from inside the application, use the desktop version.* It is also *Download* where the launcher does not know how to update itself (an earlier one) or the release carries no package or sums. **While installing**, the row (and the status bar line, with *Settings* closed) says where it is: *Downloading… 45 % · 3.2 of 7.1 MB* with a thin bar (grey, no colour), *Verifying…*, *Installing… the application will restart*, with **Cancel the update** until it starts changing files; closing *Settings* does not stop it (the state belongs to the launcher and is followed on page reload). **Failures** appear in the row with their reason and **Try again**: the download, a sum that does not match (*it was not installed*), no space on the disk, the package that could not be unpacked or put in place (*nothing was changed*) and *this copy is neither installed nor portable* (then the button is *Download*). On starting again, a notice says *Repackshot was updated to version X* |
+| | **Updates** | Above *About*, on web and desktop: installed version; **Check for updates** with the result in its row (*You have the latest version* · *Repackshot X is available* with the main button and **Release notes** · *Couldn’t check* with the real reason); **Check at startup** (on by default): at startup it checks once in the background and, if there is a new version, asks in a window (the same options as this row — the main button, *Release notes*, and the install followed in the window — plus a small *What changed* from the release's own notes, *Skip this version*, remembered so that version is not announced again, and *Later*; the owner asked for the window, 2026-10-20) and also says so in a line of the status bar with the same buttons, which stays after the window is answered until *Later*; *Last checked*. The source is GitHub's releases (`src/data/update-feed.ts`). **The main button** is **Install and restart** on desktop (P5): it asks about unsaved changes (§4.3), the launcher downloads this copy's package and its `SHA256SUMS.txt`, checks the sum, installs it and the application restarts itself with the new version (detail in `ARCHITECTURE.md` §5.5). On the web it is still **Download** (opens the release page) and the row says so: *Download opens the release page. To update from inside the application, use the desktop version.* It is also *Download* where the launcher does not know how to update itself (an earlier one) or the release carries no package or sums. **While installing**, the row (and the status bar line, with *Settings* closed) says where it is: *Downloading… 45 % · 3.2 of 7.1 MB* with a thin bar (grey, no colour), *Verifying…*, *Installing… the application will restart*, with **Cancel the update** until it starts changing files; closing *Settings* does not stop it (the state belongs to the launcher and is followed on page reload). **Failures** appear in the row with their reason and **Try again**: the download, a sum that does not match (*it was not installed*), no space on the disk, the package that could not be unpacked or put in place (*nothing was changed*) and *this copy is neither installed nor portable* (then the button is *Download*). On starting again, a notice says *Repackshot was updated to version X*. **In the Android app** (P9b) the main button is also *Install and restart*: the app downloads the release's APK and sums, checks them, and Android's own installer asks to confirm; the row then says *Android asks to confirm the update. Repackshot closes while it installs: open it again afterwards* and keeps *Cancel the update*. Saying no in Android's dialog brings the offer back. A copy signed with another key (versions up to 0.1.31) fails with *the copy installed was signed with a different key…*, which says to uninstall and install once |
 | | **About** | Version, licence (PolyForm Noncommercial 1.0.0, summary and full text), **third-party licences** with their text (three.js, rhino3dm, occt-import-js with the link to its source code, stable-diffusion.cpp and ggml —MIT, the desktop AI inference runtime, X3c—, and the downloaded AI models with theirs), credits (the public literature the engine follows) |
 
 **Right column**: section title, a sentence on what is adjusted
@@ -3053,7 +3402,7 @@ tour) and **Fast and Full**; the inspector: **product and studio**,
 part, the inspector itself); the **Lights**, **Cameras** and
 **Studios** tabs; **Add ▸ Primitive**; **Render…**, the **render window**,
 the **queue** and **AI post-processing**; the **results** (the history of the
-*Queue* drawer, where the viewer opens) and **Settings** one section per step
+*Queue* workspace, where the viewer opens) and **Settings** one section per step
 (with the name and description of the section itself; *Desktop* only in
 the desktop application); and the close. 30 steps on the web, 31 on
 desktop. The zones are located by the `data-guide` attributes in the code (those of
@@ -3064,7 +3413,7 @@ of the inspector and of the render window, `render-window`, `rw-actions`,
 
 A step whose zone is not in view **puts it there**: it opens the tab, the side
 panel (in a narrow window, only the one needed), the render window or
-Settings at its section, the *Queue* drawer, the material
+Settings at its section, the *Queue* workspace, the material
 catalogue, and selects what the step needs (the selection is not
 undoable and does not touch the project); and **on finishing it leaves everything as it was**
 (tab, panels, drawer, windows, remembered Settings section,
@@ -3114,7 +3463,7 @@ What **must** really work in U1:
   family that are reflected in the viewport (colour, metal, roughness, clear coat,
   transmission, emission; wood and fabric as a flat-colour approximation
   in U1), wear as state (the sliders exist and are saved;
-  the viewport does not paint it yet and the panel says so in an auxiliary line).
+  the viewport did not paint it until E7, and the panel said so in an auxiliary line).
 - Camera: optics, focal length, aperture, perspective / orthographic, views,
   frame, saved cameras.
 - Environment: procedural dome (floor → horizon → zenith gradient with the

@@ -7,6 +7,8 @@
 // U16: while stopped, one line says what Start would simulate, from the scene as it is (core/start-plan.ts): the
 // dynamic parts, the rain, dust and snow on the parts (and the parts that keep dry or clean), the front glass; or that
 // there is nothing to simulate, and how to give it something.
+// WS4: under it, what can be done with the selection (drop it, drape cloth over it, make it cloth, a liquid or a
+// source) and the table of what takes part in the simulation (panels/physics-panel.ts).
 
 import { startPlan } from '../../core/start-plan';
 import { h, icon } from '../dom';
@@ -16,6 +18,7 @@ import { planLine } from '../physics-lines';
 import type { Ctx, Scope } from '../reactive';
 import { formatNumber, getLang, t } from '../strings';
 import type { PhysicsUi } from '../ui-state';
+import { physicsActions, recordingRow, simulationTable } from './physics-panel';
 
 function stateText(p: PhysicsUi): string {
   if (p.state !== 'STOPPED') return t(dyn(`phys.state.${p.state}`));
@@ -98,10 +101,10 @@ export function physicsDrawer(ctx: Ctx, scope: Scope): HTMLElement {
   );
   return h(
     'div',
-    { class: 'phys', role: 'toolbar', 'aria-label': t('phys.bar') },
+    { class: 'phys', 'aria-label': t('phys.bar') },
     h(
       'div',
-      { class: 'anim-head phys-head' },
+      { class: 'anim-head phys-head', role: 'toolbar', 'aria-label': t('phys.bar') },
       start,
       pause,
       stop,
@@ -114,9 +117,11 @@ export function physicsDrawer(ctx: Ctx, scope: Scope): HTMLElement {
       cloth,
       liquid,
       state,
-      h('span', { style: 'flex:1' }),
-      h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('render.drawerClose'), 'data-tip': t('render.drawerClose'), onclick: () => ui.set({ drawer: null }) }, icon('close')),
     ),
-    h('div', { style: 'padding:8px var(--pad)' }, plan, note),
+    h('div', { class: 'phys-lines' }, plan, note),
+    // WS5: what the runs left recorded, to play and to render as an animation from here.
+    recordingRow(ctx, scope),
+    physicsActions(ctx, scope),
+    simulationTable(ctx, scope),
   );
 }

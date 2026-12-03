@@ -31,10 +31,15 @@ written by two own *muxers* in `src/io/` (§5.4 ter). There is no
 *muxing* library to list in this table.
 
 What is **not** used: React/Vue/Svelte, Tailwind, icon fonts,
-network fonts, Electron, WebGPU, any existing renderer (neither
+network fonts, Electron, any existing renderer (neither
 Embree, nor OptiX, nor pbrt ports, nor `three-gpu-pathtracer`), any
 external crate in the engine, any KeyShot binary or resource (see
 `README.md`, clean-room rules).
+
+**WebGPU** was in that list until 2026-12-03, when the owner decided that
+the user chooses CPU or GPU (*Judgement calls*, G1). It is a platform API:
+no library comes with it (§5.3 bis). The engine (`engine/`) stays on the
+CPU and is the reference.
 
 Adding a dependency **to the interface** requires a line in this table
 with its licence (only MIT, Apache-2.0, BSD, ISC, CC0 or compatible). The
@@ -126,7 +131,8 @@ src/
     focus.ts                a camera's focus (F1): by distance, by point (anchored to its part) and by object; the distance that brings a point into focus with the engine's rule (`focusDistanceFor`: the depth, the hinge of a tilt), the one each camera resolves at each pose (`resolvedFocusDistance`, `focusDistanceAt`), the engine's exact solver for a traced lens (`setFocusSolver`), the *store* step (`syncFocus`) and the slider's range
     interior-camera.ts      the interiors camera (K3): straight verticals (`verticalsOf`, `renderedCamera`: the levelled camera with the *shift* that keeps the framing), eye height and interior lenses (`camera/eyeHeight`, `camera/interiorLens`), the exterior multiplier (`exteriorOf`)
     panorama.ts             the panorama map (K3): equirectangular and equidistant fisheye, direction ↔ image point in TS and in GLSL (`PANORAMA_GLSL`), the output frame fields (`panoramaFov`); the same map as the engine's `Camera::panorama_dir`
-    image-passes.ts         the passes of the `image` state (K3): their order, which ones apply (exposure and curve), deterministic auto-exposure (`meterExposure`, `ExposureMeter`), compensation and the brightness presets
+    image-passes.ts         the passes of the `image` state (K3): their order, which ones apply (all of them since E5b-2a), deterministic auto-exposure (`meterExposure`, `ExposureMeter`), compensation and the brightness presets
+    image-finish.ts         the image adjustments applied (E5b-2a): glow, sharpen, saturation, contrast and vignette on a straight linear image, in SPEC §3.6's order, deterministic (`finishLinear`, `finishOf`); the picture inside a larger image (`FinishFrame`, a viewport's output frame); `FINISH`, its numbers
     optics.ts               a camera's optics beyond the simple lens (O1; it was called thin lens until O4): bokeh, tilt and shift; neutral, limits, bokeh types; the effect-filter stack (O3a); the traced lens (O2); the two lens models (`lensModelOf`, `opticsWithLensModel`: switching erases nothing), bokeh only for the simple lens (`bokehApplies`) and each model's tilt (`tiltOf`, `withTilt`, O4); the front glass (S3, `frontGlass`: `normalizeFrontGlass`, `frontGlassOf`)
     focus-plane.ts          the focus plane of a tilted lens (O4): the engine's hinge rule, the tilt that sets it through two or three points (`solveTilt`), its reading as an amount and a direction it recedes towards (`recedeOf`), and what the viewer draws (`focusPlaneHint`)
     traced-lens.ts          a camera's traced lens (O2): the catalogue key and what the person changed (coating, variable aperture, lens behind an adapter, non-physical settings), its composition for the engine (`composeLens`) and the reading of what the engine computes (`parseLensInfo`)
@@ -135,12 +141,20 @@ src/
     aspect.ts               a camera's image aspect ratio (U13): preset or custom, its reading, the size that falls to it; the viewer frame and an image's size follow it (`syncOutputSize`, in `render.ts`)
     animation.ts            shots, moves, evaluation over time (reverse, repeat, smoothness: N6); N1: the types FADE, PAN, MATERIAL_COLOR, SUN_ARC (and PATH reserved), a spin's pivot, the material target, the shot change with a fade (`shotFadeAt`)
     curve.ts                the custom two-handle time curve (N1): cubic Bézier from (0, 0) to (1, 1), Newton with bisection
+    colour-space.ts         the output colour spaces (C3): published primaries and curves, the matrices, linear light to a file's pixels (§5.4 sexies)
     fade.ts                 the fade-to-colour of the camera track on a frame's pixels (N1): in image values or in linear light
     pass-files.ts           the files of a render's passes (N2): the four outputs (alpha, depth, normals, part id), `PassesOutput` (what and in which format: 16-bit PNG or EXR), each pass's 16-bit words, the file names and the id legend; `normalisePasses`
+    viewer-output.ts        the 360° viewer's settings (R2): `ViewerOutput`, its limits and defaults, the heights (`ringElevations`)
+    viewer-views.ts         the views of a 360° viewer (R2): the project turned for each, on copies (`viewerStates`, `turningNodes`) (§5.4 quinquies)
     job-studios.ts          the studios of the jobs inside the project (N2b): the copy of each studio a job uses, one per id and *hash* of its content (`studioHash`, `embedStudio`, `pruneEmbedded`), their images, where a job's studio comes from (`resolveStudio`: the copy, the library, the project's saved ones) and those that can be added to the library (`studiosToAdopt`); §8
+    variants.ts             the product's variants (V1): a look is the material and the visibility of every node (`captureLook`), applied to a state (`applyVariant`), what the scene shows (`showsVariant`, `activeVariant`), the materials they keep from pruning (`variantMaterials`), the `variant/*` actions; core/render.ts expands a batch by them and ui/render-queue.ts applies a job's to its copy of the project
     explode.ts              the configurable exploded view (N6): geometries, levels, order, exceptions; what moves and when
     timeline.ts             the timeline arithmetic (N6): tree rows, ruler, camera spans, magnet
-    motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track
+    motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track (WS2: a joint's line and the part's swing)
+    physics-recording.ts    what the runs left recorded in the animation (WS5): its span, its kinds and its frames; ui/physics-recording.ts plays it and renders it from the Physics workspace
+    physics-overview.ts     what takes part in a simulation, one row each (WS4): bodies with the numbers the simulator gets, cloth, liquids and sources, what stays still; the body presets' patch and which one a body's numbers are
+    video-edit.ts           the Video workspace's edit (WS3): clips, transitions, titles, where they fall (`layout`), what a frame is made of (`frameAt`), the edits as actions (`video/…`), what is read from a file (`sanitizeVideo`); its catalogues are data/video.ts
+    joints.ts               the joints of the product animator (WS2): a line in the node's own space, placed on the part's box (`jointFromAnchor`), guessed (`defaultJoint`, `openingSign`); HINGE, SLIDE and SCREW are evaluated with it in animation.ts
     camera-moves.ts         expands a camera move from data/camera-moves.json into the timeline bars for a camera (A6)
     doctor.ts               checks and fixes on the model
     doctor-engine.ts        the Doctor checks that read the engine (D1): `rt.wasm` and workers, SIMD, denoise, view transform, fireflies, video output and time budget; `EngineFacts` (what the page tells it, `setEngineFacts`, like the particle cap in `effects.ts`), `FrameScan` (what the accumulation says) and `sameImage`; the fixes touch only the project
@@ -152,7 +166,7 @@ src/
     wet-parts.ts            S3c: rain, dust and snow on the parts: what is simulated (`wetPartsSpec`, `wptBytes`, the `wetPartsKey` key), the parts track of the scene's PHYSICS clip (`PartsTrackWriter`, `partsFrame`, `recordedParts`, `partWeather`) and the warning for an engine without bit 8 (`partsRenderDry`) (§5.2 vicies; S3e: moving parts, the studio floor, fine samples and the motes' twin, §5.2 tervicies)
     part-weather.ts         U16: how the weather treats each part (Physics ▸ Weather): `partWeatherOf` (gets wet, gets dust and snow, the surface given), `surfaceFamily`, the selection's mixed `weatherView`, and the engine's `critical_radius` ported bit for bit (`criticalRadiusMm`, `runSizeMm`, with `f32math`) (§5.2 quattuorvicies)
     start-plan.ts           U16: what ▶ Start would simulate (`startPlan`): the parts the bodies move, the rain, dust and snow on the parts and the parts that keep dry or bare, the front glass
-    liquid.ts               S7: liquids: Convert to liquid and the Liquid section (`liquid/convert`, `liquid/set`), the LIQ1 a run is given (`liquidRunSpec`, `liquidKey`), the liquid track of a liquid part's PHYSICS clip (`LiquidTrackWriter`, `liquidRecord`), the surface a frame shows (`posedLiquidMesh`, `putLiquidMesh`, `setLiquidSurfacer`) and the materials' nested-dielectric priorities (`renderedPriority`) (§5.6 ter)
+    liquid.ts               S7: liquids: Convert to liquid and the Liquid section (`liquid/convert`, `liquid/set`; S7b: a source, `liquid/source`, `sourceMouth`, `sourcePlug`), the LIQ1 a run is given (`liquidRunSpec`, `liquidKey`), the liquid track of a liquid part's PHYSICS clip (`LiquidTrackWriter`, `liquidRecord`), the surface a frame shows (`posedLiquidMesh`, `putLiquidMesh`, `setLiquidSurfacer`) and the materials' nested-dielectric priorities (`renderedPriority`) (§5.6 ter)
     effects.ts              the Ambient effects (S4a): the effect as data, its `effect/*` actions, the region, the count and the cap, the fields and the bytes of `FXAM`, the effects of a file; S3: the drop, the shape mix (`mixWeights`, `heaviestShape`) and the shape variation, the S3 fields only when there are any (`hasS3Fields`) and only for an engine that draws them
     section.ts              the section view (Q1): the plane as data (`state.section`), its `section/*` actions, from a click and an axis or from two points, resolved at an instant of the animation for the engines, which parts it cuts, which it caps and which are studio (`partIsExempt`)
     solid.ts                which meshes are closed solids (Q1): the same rule as the engine's `geometry/solid.rs`, so that Fast caps the same parts; and which way a closed surface faces (`solidOrientation`, K1)
@@ -178,7 +192,8 @@ src/
     light-math.ts           kelvin → rgb, irradiance, polar, ease
     rig.ts                  normalised studioRig / setupRig; the distribution of a set's puddle (L6)
     sets.ts                 the sets (L6): apply, replace and remove their decoration (cards, sweep, floor, puddle), their look, Use the set’s camera
-    wear.ts                 default wear values
+    wear.ts                 default wear values; E7: a new material is clean (`newWear`) and the wear of files from before it was drawn is settled on opening (`settleWear`, the mark `wear.drawn`)
+    wear-graph.ts           visible wear (E7): the eight types as a graph of the node catalogue over the material (`buildWearGraph`, cached per instance and variant in `wearGraph`), what each amounts to (`wearAmounts`), a part's variant (`wearVariant`), the numbers of the look (`WEAR_LOOK`); io/rsb.ts writes its program and render/preview.ts bakes it
     version.ts
   data/                     CATALOGUES. Only data and types (§3); primitives.json + primitives.ts: the twelve shapes of Add ▸ Primitive (U9); physics.ts: densities per material family and the physics defaults (S2); fabrics.ts: the fabric presets by type and weight, the cloth's limits and defaults, the cap of the simulated sheet (S9); effects.ts: the Ambient presets (S4a; S3 adds the drop, the mix and *Water drops*); front-glass.ts: the front glass values that the interface does not show, the ranges and the start of its controls (S3), and what each effect leaves on the scene-fed glass (`GLASS_FEED`, S3b); wettability.ts: the advancing and receding angles of water per material family and the angle of repose of dust (S3b), and since S3c wood and fabric, how much each family soaks up and how much wetting darkens it, the angle of repose of snow and the material family of a part (`wettabilityFamilyOf`); wet-parts.ts: what each effect leaves on the parts (`PARTS_FEED`), the cell and the sample budget and the cap of a simulation (S3c); liquids.ts: the liquids' presets, how each moves and looks, the particle target and the priorities of the automatic rule (S7)
   render/                   WEB-SIDE ENGINES. They depend on core, never on ui
@@ -201,7 +216,9 @@ src/
     preview-passes.ts       the passes of AI-POST.md §7.4 drawn with three.js (albedo, normal, depth, exact ids, coc) for the AI preview (X4); the floor, with the engine's central rays (X3c)
     pathtracer.ts           RenderEngine over a pool of workers that run rt.wasm (E4)
     frame-scan.ts           what the Doctor reads from the Full viewer's accumulation (D1): fireflies (bright, isolated, single-sample pixels) and the framing histogram by stops; `status().scan` in both engines, with `ScanCache`
+    finish-view.ts          the image adjustments on the Full viewport (E5b-2a): a view with any on is drawn whole at a cadence instead of tile by tile (`FinishView`), with the camera's output frame as the picture (`frameInImage`); the same pixels a render's file gets (`finishedBytes`)
     worker.ts               the worker: instantiates rt.wasm, receives the RSB scene, renders tiles
+    gpu/                    the GPU tracer (G1, §5.3 bis): scene.ts (what is the GPU's, and the buffers), bvh.ts, wgsl.ts (the shader), tracer.ts (the device and the dispatches), edges.ts (the sharp edges, G3), choice.ts (who renders, G2), dual.ts (the desktop's two engines), bvh-worker.ts, tables.ts (generated by tools/gpu-tables.mjs from the engine's Rust)
     pass-planes.ts          the engine's exact passes on the page (X2): gathers those of rt.wasm per tile and reads the launcher's RPP1
     physics-worker.ts       the simulator worker (S2): its rt.wasm, one simulation at a time, at the clock's pace and with acknowledgement (§5.6)
     physics.ts  phys-wasm.ts  the client of that worker (`PhysicsClient`) and the typed wrapper of the `phys_*` exports (`PhysWorld`) and, S3b, `wet_*` (`WetSim`); S3c, `wpt_*` (`PartsSim`); S9, `cloth_*` (`ClothSim`); S7, `liq_*` (`LiquidSim`, `liquidSurface`)
@@ -225,7 +242,9 @@ src/
     import.ts               entry point: detects the format, applies the options sheet, produces nodes
     gltf.ts  obj.ts  stl.ts  fbx.ts  rhino.ts  threemf.ts  ply.ts  collada.ts  usd.ts  three-scene.ts  step.ts step-worker.ts occt-protocol.ts occt-convert.ts (I2, OCCT)
     project.ts (.repack)  library.ts (own library, JSON)  image.ts (PNG/JPEG/EXR/TIFF/DNG)
+    icc.ts                  the ICC profiles (C3), made from core/colour-space.ts; display-file.ts, a render in a space other than sRGB; rt-output.ts, what repackshot-cli does to rt's image (§5.4 sexies)
     zip.ts                  the own ZIP writer (N2): *store* method, CRC-32, UTF-8 names, no dependencies; `zipStore` and `uniqueNames` (§5.4 quater)
+    viewer360.ts            the package of a 360° viewer (R2): the page, the ZIP, the single HTML file and the iframe; viewer360/player.js and player.css, the viewer itself (§5.4 quinquies)
     passes.ts               the pass files (N2): from the engine's planes to 16-bit PNG (`encodePngWords`) or EXR (`encodeExrPlanes`), one per pass, and the id legend (§5.4 quater)
     video.ts                encoded video (N1): WebCodecs queried at run time, the frame-by-frame video writer (§5.4 ter); webm.ts and mp4.ts, the own *muxers*; video-track.ts, their types
     rsb.ts                  writer of the engine's binary scene format (§5.2); `materialOrder`, the material order that the passes number (X3c); the node-material programs (`PROG`, M3b)
@@ -251,7 +270,7 @@ src/
       lens-section.ts       the SVG cross-section of a traced lens and the curves of its profile, from what the engine prepared (O2; imports only types: tools/lens-sheet.mjs uses it too)
       lens-peek.ts          the window of a lens's elements when the pointer or focus rests on it in Camera ▸ Lens (O2b): the window's DOM (taking neither focus nor pointer) and its placement; the logic without DOM, in `ui/lens-peek.ts`
       pick-menu.ts          a list drawn by the interface (button like a `select` and widgets.ts's menu), whose entries the page can see under the pointer and with focus: the lens one from O2b
-    panels/                 header, scene, viewport, inspector, renderbar, status
+    panels/                 header (with the workspaces' tabs and Render…, WS1), scene, viewport, inspector, workspaces (the dock of each workspace, WS1), status
       viewport-box.ts       the selection-box gesture over the viewer (U7)
       add-menu.ts           Add ▸ Primitive: the same entries in the header, Scene's + and the viewer's empty-space menu (U9)
       scale-panel.ts        right-click ▸ Scale…: the inline panel (uniform, per axis, custom, reset) (U9)
@@ -266,12 +285,15 @@ src/
       lens-editor.ts        the Lens editor window (O2c, UI.md §2.11): the engine's cross-section, the chosen element's tools, the element list and what the engine computes for the copy, or why it cannot be applied
       graph-canvas.ts       the editor canvas: cards, sockets by shape, connections, zoom and pan (M3a)
       viewport-labels.ts    the viewer's label tool: place with press and drag, Move label (M2a)
-      animation.ts          the animation drawer (N6): transport and the three zones; anim-tree.ts (what is animated), anim-timeline.ts (ruler, bars, magnet, camera track with its fades), anim-props.ts (properties, the three-step wizard, a shot's, presets); components/curve-editor.ts, the two-handle curve (N1)
+      animation.ts          the Animation workspace's timeline (N6; a drawer until WS1): transport and the three zones; anim-tree.ts (what is animated), anim-timeline.ts (ruler, bars, magnet, camera track with its fades), anim-props.ts (properties, the three-step wizard, a shot's, presets); components/curve-editor.ts, the two-handle curve (N1)
     texture-commands.ts     what the inspector's slots and labels do (M2a)
     physics.ts              the running simulation (S2): Drop, Start, Pause, Stop, Reset, the clips that grow; S3b: and the camera's scene-fed front glass; S3c: and the parts (`partsRun`, without those the simulation moves); S9: and the cloth (`clothRun`), and *Drape over the part* (`drape`); S7: and the liquids (`liquidRun`: their clips and tracks, each frame's surface in hand)
     physics-lines.ts        U16: the sentences of Physics ▸ Motion and Weather, the Material section's pointer and the drawer's line of what Start simulates, without the DOM (tested in Node)
-    panels/physics.ts  panels/insp-physics.ts  the physics bar (drawer of the bottom bar) and the inspector's Physics section (S2; S9: the cloth's fields; U16: the section in two groups, Motion and Weather, the Material section's pointer to it and the drawer's line of what Start simulates)
+    panels/physics.ts  panels/insp-physics.ts  the physics bar (the Physics workspace's dock; a drawer of the bottom bar until WS1) and the inspector's Physics section (S2; S9: the cloth's fields; U16: the section in two groups, Motion and Weather, the Material section's pointer to it and the drawer's line of what Start simulates)
     liquid.ts  panels/insp-liquid.ts  S7: Convert to liquid and the Liquid section's edits, and the inspector's Liquid section
+    physics-setup.ts        the Physics workspace's setup commands (WS4): a body preset, Everything falls, Nothing moves, Stop after, picking a row; panels/physics-panel.ts is the workspace's right panel, the dock's actions and its table
+    video.ts                the Video workspace's commands (WS3): the footage, the track's edits, the playhead and the keys; video-player.ts draws a frame's recipe on a canvas (the monitor and the export: `VideoStage`, `drawEdit`), video-export.ts encodes, saves and records the result; panels/video.ts is the workspace (footage, monitor, inspector, track)
+    animator.ts             the product animator's commands (WS2): the quick moves (`QUICK_MOVES`, `addQuick`) and the edits of a joint; panels/animator.ts (the Animation workspace's right panel), panels/anim-joint.ts (axis and the nine places) and panels/project-results.ts (the project's results, with their monitor)
     anim-commands.ts        what the timeline does (N6): animation selection in step with the scene and the viewer, Animate…, duplicate, delete, reverse, split, pin in the exploded view, transport and keys
     graph-commands.ts       what the material editor and the inspector do with a graph: open, Simple ↔ Nodes, examples, edits (M3a)
 public/
@@ -1574,6 +1596,18 @@ the two steps), `dT = (h_T − h₀)·k` and `dB = (h_B − h₀)·k` with `k =
 intensity·distance/0.01` (negative if inverted; the output's *bump*
 uses `k = 1/0.01`: its height is already in mm), and `BUMP(n, dT, dB)`.
 
+The **Geometry** node (E7) adds no instruction: its *Normal* is the
+context's normal register, and its *Facing up* is `VZ` of it (the normal's
+Z in the part's own space).
+
+**Wear** (E7, `core/wear-graph.ts`) is not in the contract at all: it is a
+graph of these nodes, made over the material when the scene is written,
+and reaches the engine as the material's `PROG` like any other. A material
+that varies per part is written once per variant in use (a copy of its
+`MATL` with that variant's `PROG`); a family's wood or fabric that wears
+draws its pattern through the program's `WOOD`/`CLOTH` instructions and
+writes no `PATN`.
+
 **Pattern nodes** (M3c: *Wood* and *Fabric*). The 25 constants of a
 `WOOD*` or `CLOTH*` instruction are the recipe exactly as `PATN` stores it
 (§5.2 octies): the two colours (linear), the scale in mm, the 16
@@ -2404,7 +2438,7 @@ fall in *Fast* and with the real `rt.wasm`.
   bevel bit for bit, 0 none); computed, the program runs at the unbevelled point
   for the weight and, if it is greater than 0, again at the point bevelled by
   it for everything else.
-- **Curvature** (`BevelSetup::curvature`; E7 is not there): of the bevel's sharp edges
+- **Curvature** (`BevelSetup::curvature`; the curvature of the mesh itself is not there: E7 drew the wear with this one): of the bevel's sharp edges
   within `r` mm of the point, `smoothstep(1 − d/r) · min(tan(θ/2), 1)`
   (θ, the angle between the faces), the largest of the convex ones (`EDGE`) and of
   the concave ones (`CAVITY`); 0 on a mesh without sharp edges. It is measured once per
@@ -3581,6 +3615,52 @@ slow, and a hidden window does not count. A timer paints if the
 page's animation loop stopped calling, and that loop (`main.ts`)
 no longer stops because of an exception in a frame.
 
+### 5.3 bis · On the graphics card (G1, `src/render/gpu`)
+
+The engine's path tracer for opaque scenes as a WebGPU compute shader
+(WGSL), ported from our own Rust function by function. It takes the same
+scene as the engines (`projectScene`) and returns the same sums
+(premultiplied RGBA), so what comes after is shared: exposure, curve,
+adjustments and files.
+
+- **What is the GPU's** is said by `gpuGaps(scene)`: an empty list. With any
+  gap the scene is the CPU's; the GPU never draws something else instead.
+  It does: the principled surface without transmission (metal, roughness,
+  anisotropy, coat, multiple scattering, energy-conserving layers),
+  rectangles, discs, suns, points and spots, the studio and flat worlds,
+  the visible floor and the shadow catcher, pinhole, thin lens and
+  orthographic cameras, the four pixel filters. It does not: glass,
+  opacity, textures, node materials, patterns, emissive parts, IES, HDRI,
+  sky, backplate, particles, section, weather, nested dielectrics,
+  caustics, the lens's optics, panoramas.
+- **The bevel** (G3, §5.2 septies): `edges.ts` finds the sharp edges and
+  builds their BVH, at the end of the triangles' nodes; `bend` in the
+  shader rounds the normal, in the mesh's own space.
+- **Who renders** (G2): `choice.ts` (`GpuLane`, `gpuReasons`) over *Render
+  with*. `PathTracerEngine` takes its samples from a `GpuSession` instead of
+  the pool and leaves the rest of the pipeline as it is; a card that fails
+  is dropped until the engine restarts. On the desktop `DualEngine`
+  (`dual.ts`) gives each view and each Render to the native engine or to
+  a `PathTracerEngine` of a few workers with the card.
+- **The parts** (`packGeometry`) stay on the card by mesh key and
+  transforms; the BVH is made in `bvh-worker.ts`.
+- **Not deterministic across cards**: rule 8b is the engine's. The random
+  numbers are PCG by pixel and sample; on average the picture is the
+  engine's, bit by bit it is not.
+- **Dispatches** are aimed at 60 ms each, by bands and few samples, so
+  that the driver does not stop them and the desktop stays usable.
+- **Buffers** (eight for storage, the least WebGPU promises): nodes (32 bytes, SAH, at most 60 levels for a stack of 64),
+  triangles in the world with their normals, a surface record per instance
+  (what does not change over it worked out in TypeScript), lights, the
+  engine's tables, the sharp edges, the sums and their squares.
+
+Checks: `tests/g1-gpu.test.ts` (tables, BVH, gate, buffers),
+`tests/g1-gpu-browser.test.ts` (three pictures against `rt.wasm` with
+Chromium's software adapter), `tools/gpu-check.mjs` (ten scenes against
+`rt` on the card, at high samples); G2: `tests/pathtracer.test.ts` ▸ G2,
+`tests/g2-gpu-dual.test.ts`, `tools/gpu-choice-check.mjs`; G3:
+`tests/g3-gpu-edges.test.ts`.
+
 ### 5.4 · Natively
 
 `rt` renders an `.rsb` with all the machine's threads and writes PNG
@@ -3606,8 +3686,10 @@ desktop: the launcher only saves it, `image/tiff` as `.tif` and
   (`Compression` 1), in *strips* of about 8 KiB (§7), RGB (photometric 2)
   or RGBA with **unassociated** alpha (`ExtraSamples` 2), at 8 or 16 bits, or at
   32-bit `f32` (`SampleFormat` 3). `XResolution` and `YResolution` are the
-  window's DPI (72 in the CLI), `ResolutionUnit` 2 (inches), with no ICC
-  profile: 8 and 16 bits are sRGB by convention and the float is linear
+  window's DPI (72 in the CLI), `ResolutionUnit` 2 (inches). `rt`
+  writes no ICC profile; the interface adds its own in tag 34675 (C3,
+  §5.4 sexies), and without one its bytes are still `rt`'s. 8 and 16
+  bits are sRGB unless the profile says another space, and the float is linear
   light with the render's exposure and no curve, like the EXR (which does
   store the alpha premultiplied; the TIFF, straight: the colour divided by the
   coverage, `straightLinearRgba` in `render/tiles.ts`). The tags are
@@ -3799,6 +3881,101 @@ passes as files, the studio as the batch axis and the ZIP.
   names, the PNGs re-read with node's `zlib` and the EXRs with three.js's
   `EXRLoader`), `tests/passes-engine.test.ts` (the real `rt.wasm`'s alpha against
   the pinned *hashes*) and `tools/batch-check.mjs` in Chromium.
+
+### 5.4 sexies · Colour spaces and profiles (C3)
+
+The engine's light is linear with the primaries of Rec.709 (sRGB's) and the
+white D65. `core/colour-space.ts` is what turns it into a file's numbers, for
+every colour space but sRGB, whose pixels are the engine's own conversion
+(`render/tiles.ts`) and did not change. The order, always:
+
+1. light × exposure, the image adjustments, and the **view transform**
+   (`straightDisplay`): it ends between 0 and 1, still linear, still Rec.709;
+2. the fade of a frame, mixed in the sRGB values as in an sRGB file;
+3. the **matrix** from Rec.709 to the space's primaries, on linear values
+   (`convertLinear`; same white, no adaptation; a grey stays exactly grey);
+4. the space's **transfer curve** and the rounding to 8 or 16 bits
+   (`encodeDisplay`, in the engine's f32 arithmetic; with sRGB it gives
+   `straightBytes` and `straightWords16`, byte for byte: a test).
+
+**Why there.** Before the view transform (1) the matrix would change the look:
+its curves work channel by channel, AgX's matrix is written for Rec.709, and the
+file would not be the picture on the screen. After the transfer curve (4) it
+would multiply numbers that are not light. The conversion starts from the float
+sums, not from the 8-bit sRGB picture, so it rounds once. The linear files (EXR,
+32-bit TIFF) have no curve: exposure, then the matrix. A DNG is not converted:
+`ColorMatrix1` says its primaries.
+
+**Out of gamut.** sRGB's triangle is inside Display P3's and Adobe RGB (1998)'s
+(every number of both matrices is ≥ 0 and each row adds up to 1), so a
+display picture never leaves them and nothing is clipped there; for the same
+reason a wide file has **no colour sRGB lacks**. What the view transform
+clips, it clipped for the screen too. The linear files keep values over 1 and
+under 0.
+
+**Profiles** (`io/icc.ts`): matrix/TRC display profiles of ICC.1:2001-04 (version
+2.4) built from the same published primaries and curves; no vendor's profile is
+embedded or copied. Colorants adapted to D50 with Bradford (`chad` says it)
+and rounded so that their sum is D50 exactly; sRGB's curve as 1024 points,
+Adobe RGB (1998)'s as 563/256, linear as the empty curve. The date is fixed
+and no point is near a rounding tie: the same bytes everywhere.
+
+| Format | Where it says it |
+| --- | --- |
+| PNG 8 and 16 | `iCCP`, right after `IHDR` |
+| JPEG | APP2 `ICC_PROFILE` after the JFIF header (a canvas's own, if any, goes) |
+| TIFF 8 and 16 | tag 34675 |
+| TIFF 32 | tag 34675, the linear profile of its primaries |
+| EXR | the standard `chromaticities` attribute (an EXR carries no ICC) |
+| DNG | `ColorMatrix1`, as before |
+| passes | nothing: they are data, not colour |
+
+**What reads pixels back.** A result that is not sRGB has an 8-bit sRGB picture
+beside its file (`hasDisplayCopy`; `ResultMeta.colourSpace`), and the AI step
+and the plugins decode that one; an EXR handed to a plugin goes back to
+Rec.709 first (`decodeRenderExr`). The AI image is converted like the render
+(`encodeLinear` in `main.ts`); a plugin's is sRGB. Profiles **inside** imported
+images are not read.
+
+**The command line.** `rt` writes sRGB without a profile and is not touched.
+`repackshot-cli` finishes the file (`io/rt-output.ts`): it adds the profile to
+`rt`'s sRGB PNG or TIFF, or asks `rt` for a 16-bit sRGB TIFF and converts it
+(8 bits, or 16 for linear): from 16 bits and not from floats, because the view
+transforms live in `render/`, which `cli` does not import.
+
+### 5.4 quinquies · The 360° viewer (R2)
+
+- **The job.** `RenderSettings.mode` VIEWER is an image job (`jobSettings`
+  gives it its pictures' format, 8 bits, and takes away passes, ZIP group and
+  AI). `jobFrames` gives its views (`viewerViews`: ring by ring from the
+  camera's own height up, each in the order of the turn).
+- **The views** (`core/viewer-views.ts`). `viewerStates(project, camera,
+  settings).at(view)` is a copy of the project `jobProject` gave (with its
+  studio and its variant). PRODUCT: a HINGE clip per node of the product
+  (`turningNodes`: the highest nodes with nothing but `productParts`, and
+  liquids, under them), its line the vertical through the middle of the
+  visible product, written in the node's own space; the clip is reversed and
+  starts after the playhead, so `playheadPose` shows it at its end over the
+  pose of the playhead. The lights' pivot comes from the scene at rest, so
+  the rig does not move. A section plane turns with the product. CAMERA: the
+  camera and its target turned the other way about the same vertical. Both
+  with the focus distance of the first view.
+- **The queue** keeps the pictures in memory, fixes the exposure the first
+  view was metered at (K3, automatic), and calls `AppServices.viewer360.build`
+  (given by `main.ts`, as `archive` is).
+- **The package** (`io/viewer360.ts`). `index.html`, `embed.txt` and
+  `frames/000.jpg…` in one folder with a name of `a-z0-9-`. The page has the
+  data as JSON in a `<script type="application/json">` with no `<` left
+  (`jsonBlock`), every text through `escapeHtml`, and this policy:
+  `default-src 'none'; img-src 'self' data:; style-src <hash>; script-src
+  <hash>; base-uri 'none'; form-action 'none'`. The script and the style are
+  written with LF ends, which is what a browser hashes. The single HTML is
+  the same page with `data:` pictures, up to `SINGLE_HTML_MAX`.
+- **The player** (`io/viewer360/player.js`, imported `?raw`, plain script,
+  ES5 in style): one canvas with the view, the images decoded as they come
+  (one, then six at a time, coarse to fine), the nearest loaded one meanwhile.
+- **Tests.** `tests/r2-viewer360.test.ts` and `tools/viewer360-check.mjs`
+  (the export in Chrome, then the package alone).
 
 ### 5.5 · Desktop: the `repackshot` launcher
 
@@ -4250,6 +4427,32 @@ draws (`render/preview.ts`, positions updated in place while the layout stays) a
 the one recorded is drawn as it is.
 
 ### 5.6 ter · Liquids (S7, `rt_phys::liquid`, LIQ1, LQF1) and nested dielectrics (`NEST`)
+
+**Sources (S7b).** A liquid may come out of a mouth over time instead of
+filling a part. In `rt_phys::liquid`, an `Emitter` is the mouth (a point and a
+direction), the flow (mm³/s), the exit speed (mm/s), the cone, when it opens
+and closes, the particle spacing and the liquid's parameters. The jet's
+cross-section is the flow over the speed. Its particles are born a layer at a
+time, each layer a sunflower lattice (Vogel) of that area turned by the golden
+angle from the one before, at the period `per_layer × spacing³ / flow`, so the
+particles' volume is the flow's whatever the rounding of the layer; a layer is
+born at the end of the substep it is due in, where it would be by then (beyond
+the mouth, never behind it). A source's liquid takes as many substeps as its
+fastest particle needs to move at most `MAX_SPEED` kernel radii in each, up to
+`MAX_SUBSTEPS` (8): a filled liquid keeps its two, so every run recorded before
+S7b gives the same particles. The box that keeps the liquid is grown along the
+jet's flight to the floor and by the radius of what it pours lying three
+particles deep. `LIQ1` version 2 is version 1 followed by the emitters (17
+floats each); a scene without one is written as version 1, byte for byte. A
+source's frame records grow, so a liquid track may carry `lengths` (the bytes
+of each record) and is the same track as before without them. On the page
+(`core/liquid.ts`): `liquid/source` makes the liquid part with its `emitter`
+(flow in L/min, pressure in kPa, direction, cone, seconds), `sourceMouth` reads
+the tip of the tap along the direction when the run starts, `exitSpeedMm`,
+`jetRadiusMm` and `speedLimitMm` repeat the simulator's formulas
+(`tests/fixtures/liquid-source.json` holds the engine's values for the test
+that compares them), and `sourcePlug` is the water at the mouth the part shows
+without a recording.
 
 **The simulator** (`engine/crates/rt-phys/src/liquid/`, only `std` and `rt-core`,
 written from the papers). `LiquidWorld::new(&LiquidSpec)` fills each liquid,

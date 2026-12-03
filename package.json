@@ -1,6 +1,6 @@
 {
   "name": "repackshot",
-  "version": "0.1.31",
+  "version": "0.1.34",
   "private": true,
   "type": "module",
   "description": "A clean-room, browser-based 3D product renderer, free for noncommercial use.",
@@ -23,6 +23,7 @@
     "engine:build": "node tools/engine-build.mjs",
     "engine:test": "cargo test --manifest-path engine/Cargo.toml --workspace",
     "release": "node packaging/release.mjs",
+    "ci": "node tools/ci-local.mjs",
     "cli:build": "vite build --config vite.cli.config.ts"
   },
   "dependencies": {

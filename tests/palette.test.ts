@@ -55,7 +55,7 @@ describe('URL parameters', () => {
       setup: 'REMBRANDT',
       theme: 'light',
       lang: 'es',
-      drawer: 'animation',
+      workspace: 'animation',
       panels: 'collapsed',
       select: 'cap',
       catalog: true,

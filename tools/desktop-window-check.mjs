@@ -199,7 +199,7 @@ let launcher = null;
 let xvfb = null;
 let server = null;
 let browser = null;
-const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
+const { chromium } = await import('playwright-core');
 try {
   if (!existsSync(join(ROOT, 'dist', 'index.html'))) fail('dist/ is missing: npm run build first');
   mkdirSync(SHOTS, { recursive: true });

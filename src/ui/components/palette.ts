@@ -63,7 +63,7 @@ export function paletteItems(ctx: Ctx): Item[] {
       label: q.label,
       run: () => {
         ctx.store.dispatch({ type: 'anim/preset', key: q.key, label: L('undo.sequence', { name: q.label }) });
-        ctx.ui.set({ drawer: 'animation' });
+        ctx.ui.set({ workspace: 'animation' });
       },
     });
   return out;

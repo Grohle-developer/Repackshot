@@ -130,7 +130,8 @@ const look = (page) =>
       renderWindow: !!document.querySelector('[data-render-window]'),
       settings: !!document.querySelector('[data-settings-window]'),
       settingsSection: document.querySelector('[data-settings-window] .sw-section')?.dataset.section ?? null,
-      drawer: document.querySelector('.bar-wrap .drawer-btn[aria-pressed="true"]')?.dataset.drawer ?? null,
+      // The workspace on screen when it is not Render's (before WS1: the drawer of the bottom bar).
+      drawer: ((w) => (w && w !== 'render' ? w : null))(document.querySelector('.ws-tab[aria-selected="true"]')?.dataset.workspace),
       tab: document.querySelector('.side-left [role="tab"][aria-selected="true"]')?.id ?? document.querySelector('.side-left [aria-selected="true"]')?.textContent ?? null,
       parts: document.querySelectorAll('.tree-row').length,
       selected: document.querySelectorAll('.tree-row.is-selected').length,
@@ -191,7 +192,7 @@ async function walk(page, { lang = 'en' } = {}) {
 
 const SUGGESTED = ['welcome', 'menu', 'parts', 'levels', 'tools', 'mode', 'product', 'light', 'environment', 'camera', 'material', 'nodes', 'lights', 'cameras', 'studios', 'add', 'render', 'render-window', 'render-queue', 'render-ai', 'results'];
 
-const chromium = (await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+const chromium = (await import('playwright-core')).chromium;
 let browser = null;
 let server = null;
 try {
@@ -252,7 +253,8 @@ try {
       tour: !!document.querySelector('[data-tour]'),
       rw: !!document.querySelector('[data-render-window]'),
       sw: !!document.querySelector('[data-settings-window]'),
-      drawer: document.querySelector('.bar-wrap .drawer-btn[aria-pressed="true"]')?.dataset.drawer ?? null,
+      // The workspace on screen when it is not Render's (before WS1: the drawer of the bottom bar).
+      drawer: ((w) => (w && w !== 'render' ? w : null))(document.querySelector('.ws-tab[aria-selected="true"]')?.dataset.workspace),
       tab: [...document.querySelectorAll('.side-left [role="tab"]')].map((t) => t.getAttribute('aria-selected')).join(','),
       doc: JSON.parse(localStorage.getItem('repackshot.settings') ?? 'null'),
       keys: Object.keys(localStorage),

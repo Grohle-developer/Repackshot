@@ -8,54 +8,13 @@
   font-size: var(--fs-label);
 }
 
-/* Bottom bar --------------------------------------------------------------------- */
-.drawer-btn {
-  position: relative;
-  overflow: hidden;
-}
-.drawer-btn[aria-pressed='true'] {
-  background: var(--inv-bg);
-  color: var(--inv-ink);
-  border-color: var(--inv-bg);
-}
-.drawer-btn .badge {
-  min-width: 18px;
-  height: 16px;
-  padding: 0 5px;
-  border-radius: 8px;
-  background: var(--ink-0);
-  color: var(--bg-0);
-  font-size: calc(10px * var(--text-scale));
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-}
-.drawer-btn[aria-pressed='true'] .badge {
-  background: var(--inv-ink);
-  color: var(--inv-bg);
-}
-/* The queue's progress: a thin bar along the bottom edge of its button. */
-.drawer-btn .progress-edge {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  height: 2px;
-  background: var(--ink-0);
-  transition: width 200ms linear;
-}
-.drawer-btn[aria-pressed='true'] .progress-edge {
-  background: var(--inv-ink);
-}
-.bar-mid {
-  justify-content: center;
-}
+/* The top bar's last result and Render… ------------------------------------------- */
 .last-result {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  max-width: 100%;
+  flex: none;
   height: 32px;
-  padding: 0 8px;
+  padding: 0 4px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -78,8 +37,13 @@
   border-radius: 2px;
   flex: none;
 }
+/* Render…: the last control of the top bar and the heaviest thing in it. */
 .render-btn {
-  min-width: 132px;
+  flex: none;
+  height: 32px;
+  min-width: 104px;
+  padding: 0 18px;
+  font-size: calc(14px * var(--text-scale));
 }
 
 /* Render window ------------------------------------------------------------------- */

@@ -92,6 +92,32 @@ const statuses = (f: Fake) => f.ctx.store.get().render.queue.map((j) => j.status
 
 afterEach(() => setLang('en'));
 
+describe('the colour space of a job (C3)', () => {
+  it('goes to every file the job writes and to its result; an sRGB result is the record of before', async () => {
+    const f = makeCtx();
+    const { ctx } = f;
+    ctx.store.dispatch({ type: 'render/set', patch: { colourSpace: 'DISPLAY_P3', mode: 'ANIMATION', animation: { ...ctx.store.get().render.animation, range: 'RANGE', from: 1, to: 3, fps: 25 } } });
+    await cmd.renderFromWindow(ctx);
+    await queueSettled(ctx);
+    expect(f.requests.map((r) => r.colourSpace)).toEqual(['DISPLAY_P3', 'DISPLAY_P3', 'DISPLAY_P3']);
+    expect(ctx.ui.get().results[0].colourSpace).toBe('DISPLAY_P3');
+    ctx.store.dispatch({ type: 'render/set', patch: { colourSpace: 'SRGB', mode: 'IMAGE' } });
+    await cmd.renderFromWindow(ctx);
+    await queueSettled(ctx);
+    expect(f.requests[3].colourSpace).toBe('SRGB');
+    expect('colourSpace' in ctx.ui.get().results[0]).toBe(false);
+  });
+
+  it('is kept by the partial image of a stopped job', async () => {
+    const f = makeCtx();
+    f.partial = true;
+    f.ctx.store.dispatch({ type: 'render/set', patch: { colourSpace: 'ADOBE_RGB' } });
+    await cmd.renderFromWindow(f.ctx);
+    await queueSettled(f.ctx);
+    expect(f.ctx.ui.get().results[0]).toMatchObject({ partial: true, colourSpace: 'ADOBE_RGB' });
+  });
+});
+
 describe('Render and + Add to queue', () => {
   it('Render puts the job first, starts it now and renders only it; the window closes', async () => {
     const f = makeCtx();

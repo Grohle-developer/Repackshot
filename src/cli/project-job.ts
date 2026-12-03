@@ -7,8 +7,11 @@
 // decoder outside the browser yet, so a JPEG texture renders without its image and the result says so.
 
 import { activeCamera, type CameraId, type CameraState } from '../core/camera';
+import type { ColourSpace } from '../core/colour-space';
+import { finishOf } from '../core/image-finish';
 import { allParts } from '../core/scene';
 import type { ProjectState } from '../core/store';
+import { applyVariant, showsVariant, type ProductVariant } from '../core/variants';
 import { ImageFileError, type PixelDecoder } from '../io/hdri';
 import { decodePngRgba } from '../io/png-rgb';
 import { readProjectFile, type ProjectWarning } from '../io/project';
@@ -70,12 +73,50 @@ export function resolveCameras(state: ProjectState, selection?: string): CameraS
   return [hit];
 }
 
+/**
+ * V1b: the looks a selection names: none for the product as the project was saved (one look, null), `all` for every
+ * variant, else a variant's name or id (case aside). Each with the project in that look. Throws with the variants there
+ * are when none matches.
+ */
+export function resolveVariants(state: ProjectState, selection?: string): { name: string | null; state: ProjectState }[] {
+  if (!selection) return [{ name: null, state }];
+  const list = state.variants.list;
+  const dressed = (v: ProductVariant) => ({ name: v.name, state: applyVariant(state, v) });
+  if (selection.toLowerCase() === 'all') {
+    if (list.length === 0) throw new Error('the project has no variants');
+    return list.map(dressed);
+  }
+  const want = selection.toLowerCase();
+  const hit = list.find((v) => v.id.toLowerCase() === want) ?? list.find((v) => v.name.toLowerCase() === want);
+  if (!hit) throw new Error(list.length === 0 ? `no variant "${selection}": the project has none` : `no variant "${selection}"; the project has: ${list.map((v) => v.name).join(', ')}`);
+  return [dressed(hit)];
+}
+
+/** V1b: the one look a scene file is written for (`all` is several files, which only `render` writes). */
+export function resolveLook(state: ProjectState, selection?: string): ProjectState {
+  if (selection?.toLowerCase() === 'all') throw new Error('a scene is of one variant: name it (only render takes "all")');
+  return resolveVariants(state, selection)[0].state;
+}
+
+/** `path`, or `name-2.ext`, `name-3.ext`… when one of `taken` is that file (two names may read the same once made safe). */
+export function freeOutput(path: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((p) => p.toLowerCase()));
+  if (!used.has(path.toLowerCase())) return path;
+  const [, base, ext] = /^(.*?)(\.[A-Za-z0-9]+)?$/.exec(path)!;
+  for (let i = 2; ; i++) {
+    const next = `${base}-${i}${ext ?? ''}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
+
 export interface ProjectInfo {
   name: string;
+  /** V1b: the product's variants, and whether the project was saved showing each. */
+  variants: { id: string; name: string; shown: boolean }[];
   cameras: { id: CameraId; name: string; active: boolean; focalMm: number }[];
   parts: number;
   materials: string[];
-  render: { width: number; height: number; maxSamples: number; maxSeconds: number; format: string; transparent: boolean };
+  render: { width: number; height: number; maxSamples: number; maxSeconds: number; format: string; colourSpace: ColourSpace; transparent: boolean };
 }
 
 /** What a project holds, for `info` and the MCP tool. */
@@ -84,11 +125,12 @@ export function projectInfo(state: ProjectState): ProjectInfo {
   const r = state.render;
   return {
     name: state.meta.name,
+    variants: state.variants.list.map((v) => ({ id: v.id, name: v.name, shown: showsVariant(state, v) })),
     cameras: Object.values(state.camera.cameras).map((c) => ({ id: c.id, name: cameraLabel(state, c), active: c.id === active.id, focalMm: c.focalMm })),
     parts: allParts(state).length,
     // A material without a name of its own shows its catalogue key (the interface shows that preset's label).
     materials: [...new Set(Object.values(state.materials).map((m) => m.name ?? m.origin ?? m.preset ?? m.id))].sort(),
-    render: { width: r.width, height: r.height, maxSamples: r.maxSamples, maxSeconds: r.maxSeconds, format: r.format, transparent: r.transparent },
+    render: { width: r.width, height: r.height, maxSamples: r.maxSamples, maxSeconds: r.maxSeconds, format: r.format, colourSpace: r.colourSpace, transparent: r.transparent },
   };
 }
 
@@ -133,6 +175,16 @@ export interface RenderRequest {
   height?: number;
   threads?: number;
   denoise?: boolean;
+  /** E5b-2b: the project's image adjustments, which `rt` makes as the interface does (`finishArgument`). */
+  finish?: string;
+  /** C3: the bits of the TIFF `rt` writes, for the conversion to another colour space (io/rt-output.ts). */
+  bits?: 16;
+}
+
+/** E5b-2b: the project's image adjustments as `rt --finish` takes them; undefined without any on. */
+export function finishArgument(state: ProjectState): string | undefined {
+  const f = finishOf(state.image);
+  return f ? [f.bloom, f.sharpen, f.saturation, f.contrast, f.vignette].join(',') : undefined;
 }
 
 /** The arguments of `rt` for a scene file and a request (only what the request sets: the scene carries the rest). */
@@ -143,7 +195,19 @@ export function rtArguments(scenePath: string, req: RenderRequest): string[] {
   if (req.width !== undefined && req.height !== undefined) args.push('--size', `${req.width}x${req.height}`);
   if (req.threads !== undefined) args.push('--threads', String(req.threads));
   if (req.denoise) args.push('--denoise');
+  if (req.finish) args.push('--finish', req.finish);
+  if (req.bits) args.push('--bits', String(req.bits));
   return args;
+}
+
+/** C3: how the command line names the colour spaces. */
+export const SPACE_NAMES: Readonly<Record<string, ColourSpace>> = { srgb: 'SRGB', 'display-p3': 'DISPLAY_P3', 'adobe-rgb': 'ADOBE_RGB', linear: 'LINEAR' };
+
+/** A colour space by its name on the command line (case aside), or throws with the names there are. */
+export function parseSpace(text: string): ColourSpace {
+  const space = Object.hasOwn(SPACE_NAMES, text.toLowerCase()) ? SPACE_NAMES[text.toLowerCase()] : undefined;
+  if (!space) throw new Error(`a colour space is ${Object.keys(SPACE_NAMES).join(', ')} (got "${text}")`);
+  return space;
 }
 
 /** `WxH` to a size, or throws. */

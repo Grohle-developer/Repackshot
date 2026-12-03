@@ -48,6 +48,15 @@ To touch the engine (`engine/`), also run, from `engine/`:
    what was done and what did not fit the plan; the phase's new
    screenshots, each with its entry in `docs/GALERIA.md` under
    *Unreleased* (the release PR moves that block under the new version).
+2b. **PR checks and CI run on this computer, never on GitHub** (owner's
+   rule, 2026-12-03). Before opening a PR, and again before merging it if
+   its commit changed: `npm run ci` (the steps of `qa.yml` and
+   `engine.yml`, on a clean copy of the commit; on Windows, in WSL). Its
+   result goes in the PR's body, failures included. The two workflows
+   start only by hand: do not start them, nor give them back their `push`
+   and `pull_request` triggers, unless the owner asks. `release.yml`
+   (packages, the Android key, the publication) still runs on GitHub, and
+   only for a release the owner asked for.
 3. **Every bug fixed comes with its test**, and you check that the test
    fails if the bug is reintroduced. If a bug slipped through because a
    test or a *mock* was more permissive than reality, the test is fixed
@@ -106,8 +115,9 @@ To touch the engine (`engine/`), also run, from `engine/`:
   engine has no dependencies. `rustup target add wasm32-unknown-unknown`
   does work.
 - With several agents working at once the machine is heavily loaded and a
-  slow test (`io-rhino`) may exceed the time limit: repeat with
-  `npx vitest run --maxWorkers=2` before assuming anything is broken. And
+  slow test (`io-rhino`) may exceed the time limit (30 s): repeat with
+  `npx vitest run --maxWorkers=2` before assuming anything is broken.
+  `npm run ci` runs one at a time: a second one waits. And
   `pgrep -f` also finds your own shell if the pattern appears in the
   command: use `pgrep -x`.
 - `rt.wasm` is not committed to the repository: `npm run engine:build`

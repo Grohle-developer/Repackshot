@@ -6,7 +6,7 @@
 // This file is the tour without the pictures: the steps as data, what each one needs on screen (`TourStage`), the
 // rules for starting, and the commands that run it (start, next, back, end). The overlay that draws it is
 // panels/tour.ts. A step highlights the first of its `targets` ([data-guide] anchors) that is shown; a step whose
-// area is not on screen first puts it there (a tab, a side panel, the render window, Settings, the queue drawer, a
+// area is not on screen first puts it there (a tab, a side panel, the render window, Settings, the Queue workspace, a
 // selection) and the tour puts everything back when it ends. Skipping, finishing and Escape all count as seen: the
 // tour starts by itself only until then (it is remembered with the interface's other state, `tourSeen`), and
 // Help ▸ Guided tour brings it back.
@@ -18,7 +18,7 @@ import { dyn } from './names';
 import type { Ctx } from './reactive';
 import { kbdFor } from './shortcuts';
 import { t, type StringKey } from './strings';
-import type { Drawer, SceneTab, UiState, UiStore } from './ui-state';
+import type { SceneTab, UiState, UiStore, Workspace } from './ui-state';
 
 export type TourChapter = 'welcome' | 'app' | 'scene' | 'view' | 'inspector' | 'render' | 'settings' | 'done';
 
@@ -34,8 +34,8 @@ export interface TourStage {
   renderWindow?: true;
   /** The Settings window, open at a section. */
   settings?: SectionId;
-  /** A drawer of the bottom bar, open. */
-  drawer?: Exclude<Drawer, null>;
+  /** A workspace of the top bar, on screen. */
+  workspace?: Workspace;
   /** The material catalogue of the inspector, open (it is folded until *Change* is pressed). */
   catalog?: true;
 }
@@ -82,7 +82,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { id: 'render-window', chapter: 'render', targets: ['render-window'], stage: { renderWindow: true }, title: 'tour.renderWindow.title', text: 'tour.renderWindow.text' },
   { id: 'render-queue', chapter: 'render', targets: ['rw-actions'], stage: { renderWindow: true }, title: 'tour.renderQueue.title', text: 'tour.renderQueue.text' },
   { id: 'render-ai', chapter: 'render', targets: ['section-rw.ai'], stage: { renderWindow: true }, title: 'tour.renderAi.title', text: 'tour.renderAi.text' },
-  { id: 'results', chapter: 'render', targets: ['history'], stage: { drawer: 'queue' }, title: 'tour.results.title', text: 'tour.results.text' },
+  { id: 'results', chapter: 'render', targets: ['history'], stage: { workspace: 'queue' }, title: 'tour.results.title', text: 'tour.results.text' },
   ...SETTINGS_SECTIONS.map(
     (id): TourStep => ({
       id: `settings-${id}`,
@@ -149,7 +149,7 @@ interface Baseline {
   sceneTab: SceneTab;
   leftCollapsed: boolean;
   rightCollapsed: boolean;
-  drawer: Drawer;
+  workspace: Workspace;
   catalogOpen: boolean;
   settingsSection: SectionId;
   selection: { level: SelectionLevel; ids: NodeId[]; faces?: { part: NodeId; indices: number[] } };
@@ -164,7 +164,7 @@ function snapshot(ctx: Ctx): Baseline {
     sceneTab: u.sceneTab,
     leftCollapsed: u.leftCollapsed,
     rightCollapsed: u.rightCollapsed,
-    drawer: u.drawer,
+    workspace: u.workspace,
     catalogOpen: u.catalogOpen,
     settingsSection: u.settingsSection,
     selection: { level: sel.level, ids: [...sel.ids], ...(sel.faces ? { faces: { part: sel.faces.part, indices: [...sel.faces.indices] } } : {}) },
@@ -235,7 +235,7 @@ export function endTour(ctx: Ctx): void {
   baselines.delete(ctx.ui);
   ctx.ui.set({ tour: null, tourSeen: true, renderWindow: null, settingsWindow: null });
   if (!base) return;
-  ctx.ui.set({ sceneTab: base.sceneTab, leftCollapsed: base.leftCollapsed, rightCollapsed: base.rightCollapsed, drawer: base.drawer, catalogOpen: base.catalogOpen, settingsSection: base.settingsSection });
+  ctx.ui.set({ sceneTab: base.sceneTab, leftCollapsed: base.leftCollapsed, rightCollapsed: base.rightCollapsed, workspace: base.workspace, catalogOpen: base.catalogOpen, settingsSection: base.settingsSection });
   restoreSelection(ctx, base.selection);
 }
 
@@ -254,7 +254,7 @@ function restoreSelection(ctx: Ctx, want: Baseline['selection']): void {
 
 /**
  * Puts on screen what a step needs, from the interface as it was when the tour began: the tab, the panel, the render
- * window or Settings, the drawer, the selection. What the stage does not ask for goes back to the baseline, so moving
+ * window or Settings, the workspace, the selection. What the stage does not ask for goes back to the baseline, so moving
  * between steps never leaves a window open behind. Selection changes are not undoable and do not touch the project.
  */
 export function applyStage(ctx: Ctx, stage: TourStage | undefined): void {
@@ -271,7 +271,9 @@ export function applyStage(ctx: Ctx, stage: TourStage | undefined): void {
     sceneTab: st.sceneTab ?? base.sceneTab,
     leftCollapsed: st.panel === 'left' ? false : narrow ? true : base.leftCollapsed,
     rightCollapsed: st.panel === 'right' ? false : narrow ? true : base.rightCollapsed,
-    drawer: st.drawer ?? base.drawer,
+    // The areas the steps show are Render's (the side panels, the viewport): every step but the ones that ask for
+    // another workspace is shown there; the end of the tour puts back the one the person was in.
+    workspace: st.workspace ?? 'render',
     catalogOpen: st.catalog ? true : base.catalogOpen,
     renderWindow: st.renderWindow ? (ctx.ui.get().renderWindow ?? { kind: 'NEW' }) : null,
     ...(st.settings ? {} : { settingsWindow: null }),

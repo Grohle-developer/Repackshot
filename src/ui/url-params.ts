@@ -10,7 +10,7 @@ import type { Lang } from '../data/types';
 import type { ThemeSetting } from '../core/store';
 import * as cmd from './commands';
 import type { Ctx } from './reactive';
-import { TOOLS, type Drawer, type Tool, type ViewportMode } from './ui-state';
+import { TOOLS, WORKSPACES, type Tool, type ViewportMode, type Workspace } from './ui-state';
 
 export interface UrlParams {
   example: boolean;
@@ -18,7 +18,8 @@ export interface UrlParams {
   setup?: string;
   theme?: ThemeSetting;
   lang?: Lang;
-  drawer?: Drawer;
+  /** The workspace to open (`workspace=animation`; `drawer=` is the name it had before phase WS1). */
+  workspace?: Workspace;
   panels?: 'collapsed';
   select?: string;
   catalog?: boolean;
@@ -29,8 +30,8 @@ export interface UrlParams {
   tool?: Tool;
   /** The viewport mode (Fast or Full), for screenshots. */
   mode?: ViewportMode;
-  /** Opens the render window in Image or Animation mode. */
-  render?: 'IMAGE' | 'ANIMATION';
+  /** Opens the render window in Image, Animation or (R2) 360 viewer mode. */
+  render?: 'IMAGE' | 'ANIMATION' | 'VIEWER';
   /** Opens the Settings window at a section, a part of one or a row (`ai.models`, `engine.threads`). */
   settings?: string;
   /** `?ai=synthetic`: the AI post-processing runs on the synthetic service (phase X4), for screenshots and demos; main.ts reads it. */
@@ -54,8 +55,8 @@ export function readUrlParams(search: string): UrlParams {
   if (theme === 'dark' || theme === 'light' || theme === 'system') out.theme = theme;
   const lang = q.get('lang');
   if (lang === 'en' || lang === 'es') out.lang = lang;
-  const drawer = q.get('drawer');
-  if (drawer === 'animation' || drawer === 'physics' || drawer === 'queue') out.drawer = drawer;
+  const workspace = q.get('workspace') ?? q.get('drawer');
+  if (workspace && (WORKSPACES as readonly string[]).includes(workspace)) out.workspace = workspace as Workspace;
   if (q.get('panels') === 'collapsed') out.panels = 'collapsed';
   const select = q.get('select');
   if (select) out.select = select.toLowerCase();
@@ -73,7 +74,7 @@ export function readUrlParams(search: string): UrlParams {
   const mode = q.get('mode')?.toLowerCase();
   if (mode === 'fast' || mode === 'full') out.mode = mode === 'fast' ? 'FAST' : 'FULL';
   const render = q.get('render')?.toLowerCase();
-  if (render === 'image' || render === 'animation') out.render = render === 'image' ? 'IMAGE' : 'ANIMATION';
+  if (render === 'image' || render === 'animation' || render === 'viewer') out.render = render === 'image' ? 'IMAGE' : render === 'viewer' ? 'VIEWER' : 'ANIMATION';
   if (q.get('ai') === 'synthetic') out.ai = 'synthetic';
   const tour = q.get('tour');
   if (tour === '0' || tour === '1' || tour === 'auto') out.tour = tour;
@@ -107,7 +108,7 @@ export function applyUrlParams(ctx: Ctx, p: UrlParams): void {
   }
   if (p.sequence) ctx.store.dispatch({ type: 'anim/preset', key: p.sequence });
   if (p.t !== undefined) ctx.store.dispatch({ type: 'anim/playhead', t: p.t });
-  if (p.drawer) ctx.ui.set({ drawer: p.drawer });
+  if (p.workspace) ctx.ui.set({ workspace: p.workspace });
   if (p.panels === 'collapsed') ctx.ui.set({ leftCollapsed: true, rightCollapsed: true });
   if (p.guide !== undefined) ctx.ui.set({ guideStep: p.guide });
   if (p.tool) cmd.setTool(ctx, p.tool);

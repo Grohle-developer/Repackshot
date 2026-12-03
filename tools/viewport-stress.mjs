@@ -148,7 +148,7 @@ const launcherState = (page) =>
   });
 
 async function openPage(engine, chromium, server, log) {
-  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const context = await browser.newContext({ viewport: { width: Number(opt('width', '1280')), height: Number(opt('height', '800')) }, deviceScaleFactor: 1, acceptDownloads: true });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -343,7 +343,7 @@ async function queuePhase(engine, p, log) {
   await setSamples(page, 5000);
   for (let i = 0; i < 2; i++) await clickAt(page, page.locator('[data-render-window] .rw-foot button', { hasText: 'Add to queue' }));
   await page.keyboard.press('Escape');
-  await clickAt(page, page.locator('.drawer-btn[data-drawer="queue"]'));
+  await clickAt(page, page.locator('.ws-tab[data-workspace="queue"]'));
   const found = await page.waitForSelector('[data-queue-state]', { timeout: 10000 }).then(
     () => true,
     () => false,
@@ -407,7 +407,7 @@ async function queuePhase(engine, p, log) {
   check('nothing waiting: Start queue, disabled', b?.state === 'START' && b.disabled, b);
   const left = await finalsRunning();
   check('the launcher has no final job left', left === 0, left);
-  await clickAt(page, page.locator('.drawer-btn[data-drawer="queue"]'));
+  await clickAt(page, page.locator('.ws-tab[data-workspace="render"]'));
   return { ok: checks.every((c) => c.ok), checks };
 }
 
@@ -783,7 +783,7 @@ async function runEngine(engine, chromium) {
   }
 }
 
-const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
+const { chromium } = await import('playwright-core');
 if (!existsSync(join(ROOT, 'dist', 'index.html'))) fail('dist/ is missing: npm run build first');
 if (!existsSync(join(ROOT, 'dist', 'engine', 'rt.wasm'))) fail('dist/engine/rt.wasm is missing: npm run engine:build && npm run build');
 const summary = [];

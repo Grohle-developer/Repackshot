@@ -1,0 +1,48 @@
+// G1: what the GPU tracer draws against the engine, in a real browser and without a graphics card (Chromium's software
+// WebGPU adapter, so the same shader runs anywhere, slowly): small pictures of some of the scenes of gpu-scene.ts against
+// the real rt.wasm. All of them at high samples on the card: tools/gpu-check.mjs. Skipped without a Chromium
+// (REPACKSHOT_CHROMIUM) or without rt.wasm.
+//
+// The flat world over a visible floor is here because the floor once did not stop the shadow rays: the light from under it
+// made the parts 2 % brighter, and a scene with a strong lamp did not show it.
+
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type Page } from 'playwright-core';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { loadRt, renderWithPasses, RT_WASM } from './wasm-engine';
+
+const executablePath = [process.env.REPACKSHOT_CHROMIUM, '/opt/pw-browsers/chromium'].find((p) => !!p && existsSync(p));
+const SIZE: [number, number] = [96, 72];
+const SAMPLES = 256;
+
+describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine', () => {
+  let server: ViteDevServer;
+  let browser: Browser;
+  let page: Page;
+  let adapter: string | null = null;
+  beforeAll(async () => {
+    server = await createServer({ configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } });
+    await server.listen();
+    browser = await chromium.launch({ executablePath, headless: true, args: ['--no-sandbox', '--enable-unsafe-webgpu', '--use-webgpu-adapter=swiftshader', '--enable-unsafe-swiftshader', '--enable-features=Vulkan'] });
+    page = await browser.newPage();
+    await page.goto(`${server.resolvedUrls!.local[0]}tests/browser/gpu.html`);
+    await page.waitForFunction(() => window.gpuReady === true, null, { timeout: 120000 });
+    adapter = await page.evaluate(() => window.gpuOpen!(true));
+  }, 180000);
+  afterAll(async () => {
+    await browser?.close();
+    await server?.close();
+  });
+
+  it.each(['flat', 'catcher', 'coats', 'bevels'])('%s is the same picture', async (name) => {
+    expect(adapter).not.toBeNull();
+    const r = await page.evaluate(([n, s, size]) => window.gpuRun!(n, s, size), [name, SAMPLES, SIZE] as const);
+    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const gpu = new Float32Array(bytes(r.sum).buffer);
+    const cpu = renderWithPasses(await loadRt(), bytes(r.rsb), SIZE[0], SIZE[1], SAMPLES, 0).image.sum;
+    expect(gpu.length).toBe(cpu.length);
+    const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
+    for (let c = 0; c < 4; c++) expect(Math.abs(mean(gpu, c) / mean(cpu, c) - 1)).toBeLessThan(0.008);
+  }, 180000);
+});

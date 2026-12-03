@@ -5,6 +5,110 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### 360° viewer
+
+- **A 360° viewer for a web page.** The render window has a third mode, *360° viewer*: the product from 24, 36, 72 or any number of views, at one or several heights, packed as a ZIP with a small page that turns it by dragging, touch, wheel or keys, zooms and goes full screen. When it is small enough it also comes as a single HTML file. The product turns under fixed lights, or the camera goes round it. The page asks nothing of any other address, tracks nobody, works with the keyboard and a screen reader, and speaks English or Spanish. After the export, the code to paste in the page is ready to copy (R2).
+
+### Rendering
+
+- **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
+
+### Output
+
+- **Colour profiles.** Every image Repackshot writes now says what colour space it is in: an ICC profile in PNG, JPEG and TIFF, the primaries in EXR. The pixels of an sRGB image are the ones of before (C3).
+- **Colour space.** *Render… ▸ Colour space*: sRGB, Display P3, compatible with Adobe RGB (1998) and, for 16-bit PNG and TIFF, linear sRGB; in EXR and 32-bit TIFF, the primaries. For queue jobs, frame sequences and the AI image too. A wide space shows the same colours as the screen: it adds none outside sRGB (C3).
+- **The command line**: `repackshot-cli render --colour-space display-p3` (default: the project's), and `colour_space` in the MCP tool (C3).
+- **Not yet:** the profiles inside the textures and backgrounds you import are not read, there is no CMYK, videos are sRGB, and images made by running `rt` directly carry no profile.
+
+### Image
+
+- **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).
+- **Fixed:** in *Fast* mode a lens filter, a traced lens or a front glass no longer darkens a plain background.
+
+### Product variants
+
+- **Animations of each variant.** In *Animation* mode the *Variant* row works too: *All variants* renders one animation per variant (V1b).
+- **Pictures in the Variants tab**: each variant shows how the product looked when it was saved (V1b).
+- **The command line takes variants**: `repackshot-cli render bottle.repack -o out/ --variant all`; `info` and the MCP tools know them too (V1b).
+- **AI post-processing on a variant**, in the desktop app (V1b).
+
+## v0.1.34 — 2026-12-03
+
+### Product variants
+
+- **Variants.** A new *Variants* tab in the left panel keeps the looks of one product: the material of every part and what is hidden. Dress the product, press *Save this look as a variant*, change it, save another. A click on a variant shows it; each says what it would change (V1).
+- **Render every variant at once.** The render window has a *Variant* row: the product as it is, one variant, or *All variants*. With the cameras and the studios it makes one batch (cameras × studios × variants), and `{variant}` in the name tells the files apart. The scene keeps the look it had (V1).
+- **Not yet:** variants are for images (an animation renders the product as it is), have no thumbnails, and the command line has no option for them.
+
+### Materials
+
+- **Wear is drawn.** The *Wear* section of a material was saved and shown nowhere. Now *Full* mode and every render draw its eight types: worn edges, scratches, fingerprints and smudges, dust on what faces up, dirt in crevices, patina and rust, roughness variation and dents, each with its own amount under one master. *Used*, *Old* and the nine basics (*Showroom*, *Handled*, *Scratched*, *Dusty*, *Workshop*, *Weathered*, *Aged*…) are one click (E7).
+- **Vary per part.** Parts that share a worn material do not repeat its pattern (E7).
+- **Fast mode** shows an approximation a moment after a change: patina, scratches, smudges and dust, without the worn edges and the dirt in crevices (E7).
+- **A new node, *Geometry*:** the surface's normal and how much it faces up, for your own graphs (E7).
+- **Changed:** a material now comes out clean: its *Amount* starts at 0, with the wear its kind of material would have ready under it. Projects made before open as they looked: a wear nobody had changed (it was never visible) is set to *New*; one you had changed is kept, and is drawn now.
+- **Not yet:** smooth, modelled fillets do not wear at the edge and the joint between two parts collects no dirt; dust settles along the part's own vertical; material thumbnails show the material clean.
+
+### Image
+
+- **Glow, sharpen, saturation, contrast and vignette now work.** The five sliders of *Scene ▸ Image* were saved with the project and applied by nothing. They are now drawn in *Full* mode as you move them, without starting the image over, and written into every render: PNG, JPEG, TIFF, EXR, DNG and the frames of an animation. In the viewport the vignette follows the camera's frame, so what you see inside the frame is the file (E5b-2a).
+- **Changed:** a project or a saved studio in which one of those sliders had been moved looks different from now on, because the adjustment is applied. Set the slider back to 0 to have the picture of before.
+- **Not yet:** *Fast* mode does not show them (the section says so), and renders made from the command line come out without them, with a warning.
+
+### Physics
+
+- **An effect's animation, from Physics.** After a simulation, the *Physics* workspace has a **Recording** row: play what was simulated, drag through it, and press **Render animation…** to render exactly that span as a video. It lands in the project's results, ready for the *Video* workspace (WS5).
+
+## v0.1.33 — 2026-12-02
+
+### Physics
+
+- **A Physics workspace.** Its right panel is the physics of what you select, and nothing else; under the viewport, the physics bar, what can be done with the selection (*Drop*, *Drape over the part*, *Simulate as cloth*, *Convert to liquid*, *Convert to liquid source*) and a table of everything that takes part in the simulation: bodies, cloth, liquids and what stays still. A click on a row selects its part (WS4).
+- **Behaves like.** Eight presets (rubber, plastic, wood, metal, glass, stone, foam, cardboard) set a part's density, friction and bounciness in one click; *From the material* gives them back (WS4).
+- **Stop after.** How long a simulation of bodies and cloth runs before it stops by itself is now yours to set, from 1 to 120 s, and is saved with the project (WS4).
+- **Everything falls, Nothing moves.** Two buttons for the whole scene: every part of the product becomes a body, or everything is still again (WS4).
+- **Changed:** *Simulate physics* in a material's section no longer jumps to the Physics workspace, so the cloth's handles next to the switch stay at hand (WS4).
+
+### Video
+
+- **A Video workspace.** A new tab where what the project rendered is cut together: its videos and images go onto a track, in the order you want, and the monitor shows the result as you edit (WS3).
+- **Basic editing.** Trim a clip by its edges, split it at the playhead (`S`), drag it to another place, duplicate it, change its speed or play it backwards; an image stays the seconds you say (WS3).
+- **Transitions.** Cut, cross dissolve, dip to black or white, wipe, push and slide, with their duration and direction; a fade in at the start and a fade out at the end (WS3).
+- **Titles.** Text over the clips, at the top, the centre or the bottom, in white or black, fading in and out (WS3).
+- **Export.** *Export video* writes an MP4 (H.264) or a WebM (VP9), at the size and rate of the edit, and adds it to the project's results (WS3).
+
+### Animation
+
+- **The product animator.** The Animation workspace's right panel makes an animation in one click, at the playhead: select a part and **Open** (it swings about a hinge), **Slide**, **Unscrew**, **Spin**, **Fade out** or **Fade in**; **Turntable**, **Explode** and **Assemble** for the whole product; **Orbit**, **Push in**, **Rise** and **Pan** for the camera (WS2).
+- **Hinges, slides and screws.** A hinge is placed on the part: its axis and one of nine places (an edge, the middle of a face, the centre), drawn in the viewport with the swing the part will make. It opens away from the rest of the product, and *Open the other way* turns it round. A screw also has how far it travels (WS2).
+- **There and back.** Any animation can play to its end and return in one bar; a joint can also get *the way back* as a second bar (WS2).
+- **The project's results.** What you render from a project is listed in the Animation workspace, and a finished video plays right there (WS2).
+
+### Interface
+
+- **Workspaces in the top bar.** *Render*, *Animation*, *Physics* and *Queue* are now tabs at the top, left of undo and redo, and each one has the window to itself: the timeline under the viewport, as tall as you drag it; the physics bar; the queue and the results history over the whole window. The bar under the viewport is gone (WS1).
+- **Render… is at the far right of the top bar**, next to the last result (its thumbnail; a click opens it) (WS1).
+- **The theme button left the top bar.** The theme is still in the application menu and in *Settings ▸ General* (WS1).
+
+## v0.1.32 — 2026-12-02
+
+### Physics
+
+- **Cloth from the material.** A fabric, leather, rubber or paper material now has **Simulate physics** in its own section: switch it on and every part that wears the material becomes cloth, moving like that fabric (denim like denim, satin like silk). Next to it are how it moves: the fabric, its **weight**, its **stiffness** and how easily it **folds** (S9c).
+- **Any part can be cloth.** Right-click a part ▸ **Simulate as cloth**: the part itself folds and drapes when the simulation starts, whatever it is made of (S9c).
+- **More control over a cloth.** In the part's *Physics* section, next to *Stiffness*: **Folds** (the resistance to bending alone), **Damping** and **Friction**, with *Use the fabric's* to go back (S9c).
+- **Fixed: the physics bar said "Nothing to simulate" with cloth in the scene.** It now says how many cloth parts *Start* will drape (S9c).
+- **Liquid sources.** Right-click a part ▸ **Convert to liquid source** ▸ a liquid: the part stays where it is, as the tap, and the liquid pours from its tip when you press *Start*. Its *Liquid* section sets the **flow** (L/min), the **pressure** at the mouth (kPa), the **direction**, the **cone** and how long it runs, and says what those give: the speed the liquid leaves at and the width of the jet. Move the tap and the liquid follows. The run is recorded on the timeline like any other (S7b).
+- **Faster water from a source.** A source's liquid is simulated in as many substeps as its speed needs, so a jet under pressure and water that has fallen a while keep their speed (up to about 4.6 m/s for 3 mm particles; the section says when a particle size cannot go as fast as the pressure asks) (S7b).
+
+### Android tablets
+
+- **The app updates itself.** *Settings ▸ Updates* and the notice at startup now work in the Android app: *Install and restart* downloads the new version, checks it and hands it to Android's installer, which asks to confirm. Before, the app could not reach the network, and each version was signed with a different key, so Android refused every update. From this version the releases are signed with one key. **Coming from 0.1.31 or earlier, uninstall Repackshot once and install this version by hand**; your files in *Downloads/Repackshot* stay (P9b).
+
+### Desktop
+
+- **Project files open with a double-click.** The Windows installer registers `.repack` for your user: a double-click opens the project in Repackshot, and the files show their own icon, a white sheet with the sphere. The Linux package and the portable's menu script do the same. With Repackshot already open, the project opens in a new window (P10).
+
 ## v0.1.31 — 2026-12-02
 
 ### Import

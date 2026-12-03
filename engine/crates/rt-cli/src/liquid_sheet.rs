@@ -168,6 +168,7 @@ pub fn pour(params: LiquidParams) -> LiquidSpec {
             transform: Transform::IDENTITY,
         }],
         floor: Some(0.0),
+        emitters: Vec::new(),
         liquids: vec![LiquidSource {
             mesh: 1,
             transform: Transform::translation(Vec3::new(0.0, 0.0, 50.0 + 27.5)),

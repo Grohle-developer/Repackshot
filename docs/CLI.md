@@ -50,12 +50,14 @@ The output's extension chooses the format: `.png` (default), `.tif`/`.tiff`
 | --- | --- |
 | `-o, --output <path>` | the image (or the folder, for several) |
 | `--camera <name\|id\|all>` | the camera; default the project's active one |
+| `--variant <name\|id\|all>` | the variant of the product; default the look the project was saved with. With `all`, `-o` is a folder: `<project>-<camera>-<variant>.png` |
 | `--size <WxH>` | image size in pixels |
 | `--samples <N>` | samples per pixel |
 | `--max-seconds <S>` | stop after S seconds |
 | `--threads <N>` | render threads (default every core) |
 | `--denoise` | denoise the image |
 | `--transparent` | transparent background (PNG) |
+| `--colour-space <name>` | `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)) or `linear` (linear sRGB, 16 bits); default the project's. The image carries its ICC profile; a DNG carries its own colour matrix and takes no other space. `rt` run by itself writes sRGB without a profile |
 
 `repackshot-cli info bottle.repack` lists the cameras, parts, materials and
 render settings (`--json` for scripts). `repackshot-cli scene bottle.repack -o

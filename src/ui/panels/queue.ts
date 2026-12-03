@@ -72,6 +72,8 @@ function variantBadge(r: ResultMeta): HTMLElement | null {
 export function statusTextOf(j: RenderJob, running: RenderProgress | null): string {
   if (j.status === 'RUNNING' && running?.jobId === j.id && running.ai) return aiStatusText(running.ai);
   if (j.status === 'RUNNING' && j.settings.mode === 'ANIMATION' && j.frames > 0) return t('queue.frameOf', { i: j.frame || 1, n: j.frames });
+  // R2: a 360° viewer's view.
+  if (j.status === 'RUNNING' && j.settings.mode === 'VIEWER' && j.frames > 0) return t('queue.viewOf', { i: j.frame || 1, n: j.frames });
   return t(dyn(`queue.status.${j.status}`));
 }
 
@@ -84,7 +86,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
   const { store } = ctx;
   const startBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: () => cmd.toggleQueue(ctx) });
   const clearBtn = h('button', { type: 'button', class: 'btn', onclick: () => cmd.clearFinished(ctx) }, t('queue.clearFinished'));
-  const list = h('div', { class: 'queue-list', role: 'list', 'aria-label': t('render.queue') });
+  const list = h('div', { class: 'queue-list', role: 'list', 'aria-label': t('workspace.queue') });
   const memory = h('span', { class: 'note queue-memory' }, t('queue.storageMemory'));
   scope.watch((_s, u) => u.resultsStorage, (st) => (memory.style.display = st === 'MEMORY' ? '' : 'none'));
 
@@ -147,7 +149,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
         tags.length > 0 ? h('span', { class: 'aux queue-tags', 'data-tags': '' }, ` ${tags.join(' · ')}`) : null,
       ),
       h('span', { class: 'aux', title: look ? look.name : undefined }, anim ? t('queue.timeline') : `${cam ? cameraName(s, cam) : '—'}${look ? ` · ${look.name}` : ''}`),
-      h('span', { class: 'tabular' }, anim ? `${j.settings.width} × ${j.settings.height} · ${framesText(frameCount)}` : `${j.settings.width} × ${j.settings.height}`),
+      h('span', { class: 'tabular' }, anim ? `${j.settings.width} × ${j.settings.height} · ${framesText(frameCount)}` : j.settings.mode === 'VIEWER' ? `${j.settings.width} × ${j.settings.height} · ${t('rw.viewerCount', { n: frameCount })}` : `${j.settings.width} × ${j.settings.height}`),
       h('span', { class: 'tabular' }, finishByText(j.settings)),
       h('span', { class: 'aux' }, !j.settings.ai.enabled ? t('queue.aiNo') : j.settings.ai.variants > 1 && !anim ? t('queue.aiVariants', { n: j.settings.ai.variants }) : t('queue.aiYes')),
       h(
@@ -323,7 +325,7 @@ export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
     h(
       'div',
       { class: 'queue-main' },
-      h('div', { class: 'queue-head' }, h('span', { class: 'field-label', style: 'font-weight:600' }, t('render.queue')), memory, h('span', { style: 'flex:1' }), clearBtn, startBtn),
+      h('div', { class: 'queue-head' }, h('span', { class: 'field-label', style: 'font-weight:600' }, t('workspace.queue')), memory, h('span', { style: 'flex:1' }), clearBtn, startBtn),
       adopt,
       list,
     ),

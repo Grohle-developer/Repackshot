@@ -122,7 +122,10 @@ describe('links from the canvas', () => {
 describe('what the editor says', () => {
   it('finds nodes by their name, their words and in both languages, never the output', () => {
     expect(addNodeMatches('').flatMap((g) => g.types)).not.toContain('OUTPUT');
-    expect(addNodeMatches('').flatMap((g) => g.types)).toHaveLength(20);
+    expect(addNodeMatches('').flatMap((g) => g.types)).toHaveLength(21);
+    // E7: the Geometry node (the surface's normal and how much it faces up), by what it is for.
+    expect(addNodeMatches('polvo').flatMap((g) => g.types)).toEqual(['GEOMETRY']);
+    expect(addNodeMatches('geometry').flatMap((g) => g.types)).toEqual(['GEOMETRY']);
     // M3c: the Wood and Fabric nodes, by their names and words in both languages.
     expect(addNodeMatches('madera').flatMap((g) => g.types)).toEqual(['WOOD']);
     expect(addNodeMatches('oak').flatMap((g) => g.types)).toEqual(['WOOD']);

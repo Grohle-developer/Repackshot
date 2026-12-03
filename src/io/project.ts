@@ -110,6 +110,9 @@ import type { LightInstance, SavedStudio } from '../core/lighting';
 import { embeddedImageRefs, type EmbeddedStudio } from '../core/job-studios';
 import { normalizeEffects } from '../core/effects';
 import { normalizeSection } from '../core/section';
+import { sanitizeVideo } from '../core/video-edit';
+import { sanitizeVariants } from '../core/variants';
+import { sanitizeSimulation } from '../core/physics';
 import { normalizeSceneType, normalizeTypeBase } from '../core/scene-type';
 import { buildExample } from '../core/example';
 import {
@@ -128,6 +131,7 @@ import { checkTextureFile, registerTextureImage, textureImageId } from '../core/
 import { normalizeTextures, TEXTURE_SLOTS, textureImages, type MaterialTextures } from '../core/textures';
 import { mapGraphImages, normalizeGraph } from '../core/material-graph';
 import type { MaterialInstance } from '../core/materials';
+import { settleWear } from '../core/wear';
 import { CAMERA_PROJECTIONS, withCameraAspects, type CameraState } from '../core/camera';
 import { exteriorOf } from '../core/interior-camera';
 import { fisheyeFov } from '../core/panorama';
@@ -135,7 +139,7 @@ import { withNormalFocus } from '../core/focus';
 import { migrateRender, syncOutputSize } from '../core/render';
 import { isAnchor, isTrack, type PhysicsProps } from '../core/physics';
 import { isGlassTrack } from '../core/wet';
-import { isLiquidTrack, type LiquidProps } from '../core/liquid';
+import { isLiquidTrack, sanitizeEmitter, type LiquidEmitter, type LiquidProps } from '../core/liquid';
 import { LIQUID_SPACING_LIMITS } from '../data/liquids';
 import { isPartsTrack } from '../core/wet-parts';
 import { isClothTrack, sanitizeClothProps } from '../core/cloth';
@@ -144,7 +148,7 @@ import { isPrimitiveKind } from '../data/primitives';
 import { isWettabilityFamily } from '../data/wettability';
 import { cleanSelection, meshIdsInUse, type SceneNode } from '../core/scene';
 import { emptyBox } from '../core/math';
-import { createInitialState, type EnvironmentState, type ImageState, type ProjectState } from '../core/store';
+import { createInitialState, isProjectId, type EnvironmentState, type ImageState, type ProjectState } from '../core/store';
 import { baseMeshId } from '../core/transform';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { glbToMesh, meshToGlb, packUint32, unpackUint32 } from './glb';
@@ -396,6 +400,8 @@ function checkState(raw: RawState): ProjectState {
         const props: LiquidProps = { preset: lq.preset };
         if (typeof lq.spacingMm === 'number' && Number.isFinite(lq.spacingMm) && lq.spacingMm > 0) props.spacingMm = Math.min(LIQUID_SPACING_LIMITS.max, Math.max(LIQUID_SPACING_LIMITS.min, lq.spacingMm));
         props.source = typeof lq.source === 'string' && isObject(nodes[lq.source]) && lq.source !== id ? lq.source : null;
+        // S7b: a source's fields, each within its range (a file from before has none: a filled liquid).
+        if (isObject(lq.emitter)) props.emitter = sanitizeEmitter(lq.emitter as Partial<LiquidEmitter>);
         fixed.liquid = props;
       }
       emptied[id] = fixed;
@@ -499,6 +505,12 @@ function checkState(raw: RawState): ProjectState {
   s.effects = normalizeEffects(s.effects, s);
   // Q1: the section view's plane (a project saved before it has none; a plane that cannot be one is none).
   s.section = normalizeSection(s.section);
+  // WS3: the Video workspace's edit, every number where it can be (a project of before has an empty one).
+  s.video = sanitizeVideo(s.video);
+  // V1: the product's variants (a project of before has none).
+  s.variants = sanitizeVariants(s.variants);
+  // WS4: how a simulation runs (a project of before runs the default).
+  s.simulation = sanitizeSimulation(s.simulation);
   // K1: the scene type (a project saved before it has none and opens as Product; a name this version does not know is
   // Product too) and what it replaced, the writes of the slots this version knows (core/scene-type.ts).
   const sceneType = normalizeSceneType((raw.scene as { type?: unknown } | undefined)?.type);
@@ -512,6 +524,12 @@ function checkState(raw: RawState): ProjectState {
   });
   s.render = { ...s.render, studios };
   return withInteriorCamera(s);
+}
+
+/** The meta of a loaded project: saved (not dirty), and its identity only when it is one (WS2). */
+function cleanMeta(meta: ProjectState['meta']): ProjectState['meta'] {
+  const { id, ...rest } = meta;
+  return { ...rest, dirty: false, ...(isProjectId(id) ? { id } : {}) };
 }
 
 /**
@@ -531,6 +549,9 @@ function filledBlock(have: unknown, want: RawState, at: string): RawState {
 /** A material of a project or of a studio's copy as this version reads it (M2a maps and labels, M3a graph). */
 function readMaterial(m: MaterialInstance): MaterialInstance {
   const next: MaterialInstance = { ...m, textures: normalizeTextures(m.textures) };
+  // E7: wear is drawn now. A wear stored by a version that drew none and that nobody changed is made clean, so the
+  // project looks as it did (core/wear.ts).
+  if (isObject(m.wear)) next.wear = settleWear(m.wear, typeof m.preset === 'string' ? m.preset : typeof m.origin === 'string' ? m.origin : null);
   const graph = (m as { graph?: unknown }).graph;
   if (graph !== undefined) {
     const g = normalizeGraph(graph);
@@ -665,7 +686,7 @@ function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; im
   // A file is the saved state, and nothing plays or renders after a load.
   const loaded: ProjectState = {
     ...checked,
-    meta: { ...checked.meta, dirty: false },
+    meta: cleanMeta(checked.meta),
     animation: { ...checked.animation, playing: false },
   };
   return { state: loaded, meshes: body.meshes, images: body.images };

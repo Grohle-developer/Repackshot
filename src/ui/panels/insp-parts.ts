@@ -31,6 +31,7 @@ import { normalize } from '../components/palette';
 import { cameraFields } from './insp-scene';
 import { aimMenu } from './scene';
 import { texturesSection } from './insp-textures';
+import { clothMaterialBlock } from './insp-cloth-material';
 import { physicsPointer, physicsSection } from './insp-physics';
 import { liquidSection } from './insp-liquid';
 import * as phys from '../physics';
@@ -290,6 +291,10 @@ function materialSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean):
           parts.push(fit);
         }
         if (!mat.graph && (mat.family === 'WOOD' || mat.family === 'FABRIC')) parts.push(h('div', { class: 'note' }, t('material.flatNote')));
+        // S9c: a soft material (a fabric, a leather…) has its physics here: Simulate physics and how the cloth moves.
+        // Not at the Faces level: which faces of a part are cloth is the Physics section's.
+        const clothBlock = faces ? null : clothMaterialBlock(ctx, sc, mat.id);
+        if (clothBlock) parts.push(clothBlock);
         const own = h('button', { type: 'button', class: 'btn', 'data-tip': t('material.makeOwnAux'), onclick: () => store.dispatch({ type: 'material/detach', id: mat.id, parts: mine, label: L('undo.makeOwn', { material: materialLabel(store.get().materials[mat.id]) }) }) }, t('material.makeOwn'));
         // Shown while the material is linked to the catalogue or shared beyond the selection.
         sc.watch(
@@ -407,7 +412,7 @@ function wearSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTM
       return h(
         'div',
         { class: 'stack' },
-        h('div', { class: 'note' }, t('wear.previewNote')),
+        h('div', { class: 'note', 'data-field': 'wear.drawnNote' }, t('wear.drawnNote')),
         levels.el,
         h('div', { class: 'subhead' }, t('wear.basics')),
         chips,

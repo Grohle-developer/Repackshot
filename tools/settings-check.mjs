@@ -232,8 +232,8 @@ try {
   stopPort(MODEL_PORT);
   await new Promise((r) => modelServer.listen(MODEL_PORT, r));
   await preview(null);
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
   {
     const { page, errors } = await newPage(browser);
@@ -292,7 +292,7 @@ try {
     // (e) Nothing overflows at 150 %.
     const overflow = await page.evaluate(() => {
       const out = {};
-      for (const sel of ['.hdr', '.side-left .side-body', '.side-right .side-body', '.bar', '.status', '.sw-nav', '.sw-content']) {
+      for (const sel of ['.hdr', '.side-left .side-body', '.side-right .side-body', '.status', '.sw-nav', '.sw-content']) {
         const el = document.querySelector(sel);
         if (!el) continue;
         out[sel] = { scroll: el.scrollWidth, client: el.clientWidth };

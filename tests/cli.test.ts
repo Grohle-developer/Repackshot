@@ -5,10 +5,12 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createMcpServer, MCP_PROTOCOL, objectSchema, type Tool } from '../src/cli/mcp';
-import { cameraOutput, nodeDecoder, openProject, parseSize, projectInfo, resolveCameras, rtArguments, sceneBytes } from '../src/cli/project-job';
+import { cameraOutput, finishArgument, freeOutput, nodeDecoder, openProject, parseSize, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes } from '../src/cli/project-job';
 import { encodePng } from '../src/io/image';
 import { decodePngRgb, decodePngRgba } from '../src/io/png-rgb';
 import { projectScene, writeRsb } from '../src/io/rsb';
+import { allParts } from '../src/core/scene';
+import { reduce } from '../src/core/store';
 
 const box = () => openProject(readFileSync('tests/fixtures/project-v2.json'), 'project-v2.json');
 
@@ -62,6 +64,57 @@ describe('a project on the command line', () => {
     expect(cameraOutput('out/bottle.png', 'Camera 1')).toBe('out/bottle-Camera-1.png');
     expect(cameraOutput('out/bottle.tif', 'Detalle / 2')).toBe('out/bottle-Detalle-2.tif');
     expect(cameraOutput('out/bottle', 'Top')).toBe('out/bottle-Top.png');
+  });
+});
+
+describe('the image adjustments on the command line (E5b-2b)', () => {
+  it('go to rt, which makes them, only when the project has any on', async () => {
+    const { state } = await box();
+    const none = { ...state, image: { ...state.image, bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 } };
+    expect(finishArgument(none)).toBeUndefined();
+    expect(rtArguments('s.rsb', { output: 'o.png', finish: finishArgument(none) })).toEqual(['s.rsb', '-o', 'o.png']);
+    const some = { ...none, image: { ...none.image, vignette: 0.4, saturation: -0.25 } };
+    expect(rtArguments('s.rsb', { output: 'o.png', finish: finishArgument(some) })).toEqual(['s.rsb', '-o', 'o.png', '--finish', '0,0,-0.25,0,0.4']);
+  });
+});
+
+describe('the variants of the product on the command line (V1b)', () => {
+  const two = async () => {
+    const { state } = await box();
+    const part = allParts(state)[0];
+    let s = reduce(state, { type: 'variant/add', name: 'As it is' });
+    s = reduce(s, { type: 'scene/setVisible', ids: [part], visible: false });
+    return { part, s: reduce(s, { type: 'variant/add', name: 'Without' }) };
+  };
+
+  it('are named by name or id, case aside, "all" for every one, the saved look by default', async () => {
+    const { s, part } = await two();
+    expect(resolveVariants(s)).toEqual([{ name: null, state: s }]);
+    const all = resolveVariants(s, 'ALL');
+    expect(all.map((v) => [v.name, v.state.scene.nodes[part].visible])).toEqual([['As it is', true], ['Without', false]]);
+    expect(resolveVariants(s, 'as IT is')[0].state.scene.nodes[part].visible).toBe(true);
+    expect(resolveVariants(s, 'V2')[0].name).toBe('Without');
+    expect(() => resolveVariants(s, 'Red')).toThrow('no variant "Red"; the project has: As it is, Without');
+    const { state } = await box();
+    expect(() => resolveVariants(state, 'all')).toThrow('the project has no variants');
+    expect(projectInfo(s).variants).toEqual([
+      { id: 'v1', name: 'As it is', shown: false },
+      { id: 'v2', name: 'Without', shown: true },
+    ]);
+  });
+
+  it('give each its own scene; a scene file is of one look', async () => {
+    const { s } = await two();
+    const [a, b] = resolveVariants(s, 'all').map((v) => sceneBytes(v.state, { samples: 1 }));
+    expect(a).not.toEqual(b);
+    expect(sceneBytes(s, { samples: 1 })).toEqual(b);
+    expect(sceneBytes(resolveLook(s, 'as it is'), { samples: 1 })).toEqual(a);
+    expect(() => resolveLook(s, 'all')).toThrow('a scene is of one variant');
+  });
+
+  it('never write one image over another', () => {
+    expect(freeOutput('o/a-Red.png', ['o/a-Blue.png'])).toBe('o/a-Red.png');
+    expect(freeOutput('o/a-Red.png', ['o/A-red.png', 'o/a-Red-2.png'])).toBe('o/a-Red-3.png');
   });
 });
 

@@ -101,7 +101,7 @@ function findChromium() {
   return '/opt/pw-browsers/chromium';
 }
 
-const chromium = (await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+const chromium = (await import('playwright-core')).chromium;
 const browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const launchers = [];
 

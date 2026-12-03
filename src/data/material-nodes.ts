@@ -507,6 +507,17 @@ export const MATERIAL_NODES: readonly NodeSpec[] = [
     ],
     params: FABRIC_PARAMS,
   },
+  {
+    // E7: added for the wear's dust (core/wear-graph.ts); a node like any other in the editor.
+    key: 'GEOMETRY',
+    category: 'SURFACE',
+    label: L('Geometry', 'Geometría'),
+    description: L('The surface at the point: its normal, and how much it faces up along the part’s own Z axis (1 up, 0 a wall, −1 down): where the dust of the wear settles.', 'La superficie en el punto: su normal, y cuánto mira hacia arriba según el eje Z de la pieza (1 arriba, 0 una pared, −1 abajo): donde se posa el polvo del desgaste.'),
+    keywords: 'normal up facing dust arriba polvo',
+    inputs: [],
+    outputs: [out('normal', 'normal', 'Normal', 'Normal'), out('up', 'float', 'Facing up', 'Hacia arriba')],
+    params: [],
+  },
 ];
 
 const BY_KEY = new Map(MATERIAL_NODES.map((n) => [n.key, n]));

@@ -18,8 +18,10 @@ import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
+import type { ColourSpace } from '../core/colour-space';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
+import type { ViewerLang } from '../core/viewer-output';
 import type { NodeId } from '../core/scene';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
@@ -28,11 +30,12 @@ import type { ProjectState } from '../core/store';
 import type { GizmoDelta, GizmoHandle, Space } from '../core/transform';
 import type { HardwareInfo, ModelsService } from '../core/models';
 import type { ImageRef } from '../core/images';
+import type { FinishSettings } from '../core/image-finish';
 import type { AiRuntimePort } from '../core/ai-runtimes';
 import type { HostEvent, HostInfo } from '../core/host-protocol';
 import type { HistoryLimits } from '../core/results';
 import type { DisplayPrefs, NavigationPrefs, ViewportLimit } from '../core/settings';
-import type { InstallerPort, UpdateOutcome } from '../core/updates';
+import type { InstallerPort, UpdateOutcome, UpdateTarget } from '../core/updates';
 import type { InstallOutcome, PluginImageRequest, PluginPresets, PluginRunRequest, PluginRunResult, PluginsSnapshot, ThumbsOutcome } from '../core/plugins';
 import type { PluginRegistryEntry } from '../data/plugins';
 import type { PerfResult, Tool, VideoSupportUi } from './ui-state';
@@ -114,6 +117,10 @@ export interface EngineStatus {
    * at the last decision (-1 before it) and the seconds to the target from its last pass (-1: unknown).
    */
   adaptive?: { min: number; max: number; noise: number; eta: number };
+  /** G2: the image is the GPU's, on this card. */
+  gpu?: { name: string };
+  /** G2: why the CPU renders, when the GPU may be asked for (render/gpu/choice.ts `GpuReason`). */
+  gpuWhy?: string[];
 }
 
 export type { DisplayPrefs, NavigationPrefs } from '../core/settings';
@@ -192,6 +199,8 @@ export interface ViewportPort {
 /** The engine settings of Settings ▸ Render engine, as main.ts applies them. */
 export interface EngineConfig {
   backend: 'AUTO' | 'NATIVE' | 'WASM';
+  /** G2: the processor, the graphics card, or whichever gives the same picture fastest. */
+  device: 'AUTO' | 'CPU' | 'GPU';
   /** 0: automatic. */
   threads: number;
   simd: 'AUTO' | 'OFF';
@@ -287,8 +296,10 @@ export interface DesktopPort {
 /** The release feed (src/io/updates.ts): the latest published release, or why it could not be had. Never throws. */
 export interface UpdatesPort {
   latest(): Promise<UpdateOutcome>;
-  /** Installing it from inside the application: the desktop launcher's; null or absent in the web version. */
+  /** Installing it from inside the application: the desktop launcher's, or the Android app's; null or absent in the web version. */
   installer?: InstallerPort | null;
+  /** Where this runs when it is not the desktop launcher's to say (the Android app); absent: the browser or the desktop. */
+  target?: UpdateTarget;
 }
 
 export interface RenderRequest {
@@ -318,6 +329,8 @@ export interface FrameRequest {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels; its profile goes in the file. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   /** Written into the file (PNG pHYs, JPEG JFIF, TIFF XResolution and YResolution). */
   dpi: number;
   /** An image job's camera. */
@@ -371,6 +384,8 @@ export interface FrameRequest {
 export interface FrameTone {
   exposureEv: number;
   tonemap: number;
+  /** E5b-2a: the image adjustments the file was written with (core/image-finish.ts); absent: none. */
+  finish?: FinishSettings;
 }
 
 /** What a frame request gives back. */
@@ -399,7 +414,7 @@ export interface VideoWriterPort {
 export interface FrameResult {
   /** The file as it is saved. */
   file: Blob;
-  /** An 8-bit picture of it when the browser cannot show the file (EXR, TIFF, DNG; `needsDisplayCopy`); null otherwise. */
+  /** An 8-bit sRGB picture of it when the browser cannot show the file (EXR, TIFF, DNG) or it is not sRGB (`hasDisplayCopy`); null otherwise. */
   display: Blob | null;
   width: number;
   height: number;
@@ -446,6 +461,8 @@ export interface AiEncodeOptions {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   dpi: number;
   transparent: boolean;
   /**
@@ -480,6 +497,31 @@ export interface AiPort {
   materials(state: ProjectState, camera: CameraId | null): AiGuardMaterial[];
   /** The service takes the `RENDER` source: the desktop launcher kept the final render with its passes (X3c). */
   renderSource(): Promise<boolean>;
+}
+
+/** R2: the package of a 360° viewer (src/io/viewer360.ts); `ui` does not import `io`. */
+export interface Viewer360Port {
+  build(p: {
+    /** The product's name: any text (it is escaped in the page). */
+    title: string;
+    lang: ViewerLang;
+    /** The pictures, ring by ring, `views` each. */
+    pictures: readonly Blob[];
+    views: number;
+    width: number;
+    height: number;
+    autoRotate: boolean;
+    folder: string;
+    single: boolean;
+  }): Promise<{
+    zip: Blob;
+    /** The single HTML file; null when it was not asked for or is too big (`singleBytes`). */
+    html: Blob | null;
+    singleBytes: number;
+    /** The iframe for the shop's page. */
+    embed: string;
+    folder: string;
+  }>;
 }
 
 /** N2: our own ZIP (src/io/zip.ts), for the files of a batch; `ui` does not import `io`. */
@@ -756,6 +798,8 @@ export interface AppServices {
   files: FilesPort;
   /** N2: packs the files of a batch into a ZIP (the render window's ZIP switch); absent, the switch is not offered. */
   archive?: ArchivePort;
+  /** R2: packs a 360° viewer; absent, a viewer job fails saying so. */
+  viewer360?: Viewer360Port;
   /** The viewport as it is now, PNG. */
   captureViewport(): Promise<Blob | null>;
   /** The engine's scene file (RSB, what `rt` renders on the command line) for the output image. */

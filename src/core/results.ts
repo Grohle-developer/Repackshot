@@ -5,6 +5,7 @@
 
 import type { GuardReport } from './ai';
 import type { ResultProvenance } from './plugins';
+import type { ColourSpace } from './colour-space';
 import type { BitDepth, OutputFormat } from './render';
 
 /**
@@ -41,13 +42,21 @@ export interface ResultMeta {
   camera: string;
   format: OutputFormat;
   bitDepth: BitDepth;
+  /** C3: the colour space of the file, when it is not sRGB (every result of before is). */
+  colourSpace?: ColourSpace;
   /** Where it was saved: the downloads, or a folder by its name. */
   savedTo: { kind: 'DOWNLOADS' } | { kind: 'FOLDER'; id: string; name: string };
   /** Animation: the frame this image is, and the frames of the job. */
   frame?: number;
   frames?: number;
-  /** N1: the image is the first frame of a video the job wrote: its file name and the codec it was encoded with. */
-  video?: { name: string; codec: string };
+  /**
+   * N1: the result is a video the job wrote: its file name and the codec it was encoded with. WS2: with `kept`, the
+   * result's file is the video itself (its `fps` and `frames` say how long it is) and its picture the first frame;
+   * without it (every result of before WS2, and a video still rendering) the file is the first frame alone.
+   */
+  video?: { name: string; codec: string; fps?: number; frames?: number; kept?: boolean };
+  /** WS2: the project it was rendered from (`meta.id`): the project's results box and the Video workspace list by it. */
+  project?: string;
   /** A small JPEG (data URL) for the queue and the history. */
   thumb: string;
   /** Bytes the stored blobs take. */
@@ -109,6 +118,22 @@ export function evictionPlan(list: readonly Pick<ResultMeta, 'id' | 'createdAt' 
     bytes -= Math.max(0, r.bytes);
   }
   return out;
+}
+
+/** WS2: the results of a project, in the order given: what its results box and the Video workspace's footage show. */
+export function projectResults<T extends Pick<ResultMeta, 'project'>>(list: readonly T[], project: string | undefined): T[] {
+  return project ? list.filter((r) => r.project === project) : [];
+}
+
+/** WS2: whether the result is a video whose file the history keeps (it can be played and edited). */
+export function isKeptVideo(r: Pick<ResultMeta, 'video'>): boolean {
+  return r.video?.kept === true;
+}
+
+/** WS2: seconds a kept video lasts; 0 for anything else. */
+export function videoSeconds(r: Pick<ResultMeta, 'video'>): number {
+  const v = r.video;
+  return v?.kept && v.fps && v.frames && v.fps > 0 ? v.frames / v.fps : 0;
 }
 
 /** Newest first. */

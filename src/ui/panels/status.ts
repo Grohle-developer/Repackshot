@@ -23,7 +23,7 @@ import { formatDuration } from './render-window';
 import { partsMeterText } from '../sentence';
 import { dismissRuntimeNote, fixRuntime } from '../ai-runtime-state';
 import { installActive } from '../../core/updates';
-import { cancelInstall, dismissUpdateNotice, downloadUpdate, installFaultText, installRequestFor, installText, installUpdate, openReleaseNotes, restartNow, retryInstall } from '../updates';
+import { cancelInstall, dismissUpdateNotice, downloadUpdate, installFaultText, installRequestFor, installText, installsOnAndroid, installUpdate, openReleaseNotes, restartNow, retryInstall } from '../updates';
 
 /** The sentence of a warning of the Doctor, in the current language (the state names the cameras it speaks of). */
 export function doctorSentence(r: DoctorResult, state: ProjectState): string {
@@ -195,9 +195,9 @@ function updateNotice(ctx: Ctx, scope: Scope): HTMLElement {
       const notes = h('button', { type: 'button', class: 'btn-link update-notes', onclick: () => openReleaseNotes(ctx, release) }, t('up.notes'));
       if (installActive(status)) {
         const ready = status.state === 'INSTALLING' && status.ready;
-        const parts: HTMLElement[] = [h('span', { class: 'update-text update-progress' }, ready && install.deferred ? t('up.restartWaiting') : installText(status))];
+        const parts: HTMLElement[] = [h('span', { class: 'update-text update-progress' }, ready && install.deferred ? t('up.restartWaiting') : installText(status, installsOnAndroid(ctx)))];
         if (ready && install.deferred) parts.push(h('button', { type: 'button', class: 'btn-link update-restart', onclick: () => restartNow(ctx) }, t('up.restartNow')));
-        else if (status.state !== 'INSTALLING') parts.push(h('button', { type: 'button', class: 'btn-link update-cancel', onclick: () => void cancelInstall(ctx) }, t('common.cancel')));
+        else if (status.state !== 'INSTALLING' || installsOnAndroid(ctx)) parts.push(h('button', { type: 'button', class: 'btn-link update-cancel', onclick: () => void cancelInstall(ctx) }, t('common.cancel')));
         el.replaceChildren(...parts, h('span', { class: 'sep' }));
         return;
       }
@@ -350,7 +350,9 @@ export function statusBar(ctx: Ctx, scope: Scope): HTMLElement {
       engine.textContent =
         port.kind !== 'pathtracer'
           ? t('status.engineFast', { device: st.device }) + approx
-          : st.native
+          : st.gpu
+            ? t('status.engineGpu', { name: st.gpu.name })
+            : st.native
             ? t('status.engineNative', { threads: st.threads ?? 0, isa: isaLabel(st.isa) })
             : t('status.engineFull', { workers: st.workers ?? 0, isa: st.simd ? t('status.isaSimd') : t('status.isaScalar') });
       const n = st.samples === 1 ? t('viewport.sample') : t('viewport.samples', { n: formatNumber(st.samples, getLang(), 0) });

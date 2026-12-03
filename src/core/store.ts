@@ -8,6 +8,9 @@ import type { ImageRef } from './images';
 import type { SkyModel } from './sky';
 import { VERSION } from './version';
 import { reduceAnimation, type AnimationAction, type MotionClip, type Shot } from './animation';
+import { SIMULATION_LIMITS } from '../data/physics';
+import { defaultVideo, reduceVideo, type VideoAction, type VideoState } from './video-edit';
+import { defaultVariants, reduceVariants, type VariantAction, type VariantsState } from './variants';
 import { makeCamera, reduceCamera, type CameraAction, type CameraId, type CameraState } from './camera';
 import { reduceInteriorCamera, type InteriorCameraAction } from './interior-camera';
 import { reduceFocal, type FocalAction } from './focal';
@@ -99,7 +102,12 @@ export interface ImageState {
 }
 
 export interface ProjectState {
-  meta: { name: string; version: string; dirty: boolean; lang: Lang; theme: ThemeSetting };
+  /**
+   * `id` (WS2): what the project's results are filed under (the Animation workspace's results box, the Video
+   * workspace's footage). Given the first time something is rendered from the project (`meta/id`) and saved with it;
+   * absent until then, and in every project of before.
+   */
+  meta: { name: string; version: string; dirty: boolean; lang: Lang; theme: ThemeSetting; id?: string };
   scene: {
     nodes: Record<NodeId, SceneNode>;
     roots: NodeId[];
@@ -134,6 +142,12 @@ export interface ProjectState {
   camera: { active: CameraId; cameras: Record<CameraId, CameraState> };
   image: ImageState;
   animation: { shots: Shot[]; clips: MotionClip[]; fps: number; playhead: number; playing: boolean };
+  /** WS3: the Video workspace's edit of the project's results (core/video-edit.ts). */
+  video: VideoState;
+  /** V1: the product's variants: its looks, each a material and a visibility for every node (core/variants.ts). */
+  variants: VariantsState;
+  /** WS4: how a simulation runs: `seconds`, the simulated time after which bodies and cloth stop by themselves. */
+  simulation: { seconds: number };
   /** The render window's settings, the queue and the job in flight (core/render.ts). */
   render: RenderState;
   doctor: { results: DoctorResult[]; stamp: number };
@@ -143,6 +157,8 @@ export type MetaAction =
   | ({ type: 'meta/rename'; name: string } & ActionBase)
   | ({ type: 'meta/lang'; lang: Lang } & ActionBase)
   | ({ type: 'meta/theme'; theme: ThemeSetting } & ActionBase)
+  /** WS2: the project's identity for its results; it is not an edit (no undo step, the project stays as saved as it was). */
+  | ({ type: 'meta/id'; id: string } & ActionBase)
   /**
    * The project was written to a file. `revision` is the store's revision when the file's content was taken
    * (default: now): changes made while the file was being written leave the project dirty.
@@ -171,6 +187,8 @@ export type Action =
   | InteriorCameraAction
   | FocalAction
   | AnimationAction
+  | VideoAction
+  | VariantAction
   | RenderAction
   | DoctorAction
   | MetaAction
@@ -194,6 +212,7 @@ export const VOLATILE_ACTIONS: ReadonlySet<ActionType> = new Set<ActionType>([
   'scene/selectFaces',
   'meta/lang',
   'meta/theme',
+  'meta/id',
   'meta/saved',
   'anim/playhead',
   'anim/play',
@@ -255,11 +274,19 @@ export function createInitialState(opts: { lang?: Lang; theme?: ThemeSetting } =
     camera: { active: 'cam1', cameras: { cam1: makeCamera('cam1', '', partSizeMm) } },
     image: { exposureEv: 0, viewTransform: 'FILMIC', bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 },
     animation: { shots: [], clips: [], fps: 24, playhead: 0, playing: false },
+    video: defaultVideo(),
+    variants: defaultVariants(),
+    simulation: { seconds: SIMULATION_LIMITS.seconds.default },
     render: defaultRenderState(),
     doctor: { results: [], stamp: 0 },
   };
   const built = buildStudio(base);
   return { ...built, doctor: { results: runDoctor(built), stamp: 0 } };
+}
+
+/** What a project's identity may be: a short word of letters, digits, dashes and underscores. */
+export function isProjectId(id: unknown): id is string {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{4,64}$/.test(id);
 }
 
 function reduceMeta(state: ProjectState, action: MetaAction): ProjectState {
@@ -271,6 +298,8 @@ function reduceMeta(state: ProjectState, action: MetaAction): ProjectState {
       return m.lang === action.lang ? state : { ...state, meta: { ...m, lang: action.lang } };
     case 'meta/theme':
       return m.theme === action.theme ? state : { ...state, meta: { ...m, theme: action.theme } };
+    case 'meta/id':
+      return m.id === action.id || !isProjectId(action.id) ? state : { ...state, meta: { ...m, id: action.id } };
     case 'meta/saved':
       return m.dirty ? { ...state, meta: { ...m, dirty: false } } : state;
     default:
@@ -323,6 +352,12 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
       return action.type === 'camera/eyeHeight' ? reduceInteriorCamera(state, action) : reduceCamera(state, action as CameraAction);
     case 'anim':
       return reduceAnimation(state, action as AnimationAction);
+    case 'video':
+      // WS3: the edit of the Video workspace.
+      return reduceVideo(state, action as VideoAction);
+    case 'variant':
+      // V1: the product's variants.
+      return reduceVariants(state, action as VariantAction);
     case 'render':
       return reduceRender(state, action as RenderAction);
     case 'doctor':
@@ -420,10 +455,11 @@ export const HISTORY_LIMIT = 200;
 
 /** Keeps the interface-only parts of `current` when jumping to a snapshot; `dirty` is the jump's own. */
 function carryVolatile(snapshot: ProjectState, current: ProjectState, dirty: boolean): ProjectState {
+  // The project's identity (WS2) is not an edit either: a snapshot of before it was given takes it along.
   const meta =
-    snapshot.meta.lang === current.meta.lang && snapshot.meta.theme === current.meta.theme && snapshot.meta.dirty === dirty
+    snapshot.meta.lang === current.meta.lang && snapshot.meta.theme === current.meta.theme && snapshot.meta.dirty === dirty && snapshot.meta.id === current.meta.id
       ? snapshot.meta
-      : { ...snapshot.meta, lang: current.meta.lang, theme: current.meta.theme, dirty };
+      : { ...snapshot.meta, lang: current.meta.lang, theme: current.meta.theme, dirty, ...(current.meta.id ? { id: current.meta.id } : {}) };
   const anim =
     snapshot.animation.playhead === current.animation.playhead && snapshot.animation.playing === current.animation.playing
       ? snapshot.animation

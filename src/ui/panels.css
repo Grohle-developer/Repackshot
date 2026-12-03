@@ -410,29 +410,7 @@
   color: var(--ink-0);
 }
 
-/* Render bar --------------------------------------------------------------------- */
-.bar .field-label {
-  font-size: var(--fs-aux);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-2);
-}
-.bar .num {
-  width: 84px;
-}
-.bar .select {
-  width: auto;
-}
-.render-btn-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* Physics bar (S2): a short drawer, one row of controls and a note. */
-.drawer[data-drawer='physics'] {
-  height: auto;
-}
+/* Physics bar (S2): a short dock, one row of controls and a note. */
 .phys-head {
   height: 40px;
   flex-wrap: nowrap;
@@ -456,17 +434,14 @@
 /* Animation drawer (N6): three zones. Left the tree of what is animated, centre the ruler and the bars, right the
    properties of the selected animation; the transport above. The tree and the lanes are one grid: the tree column is
    sticky on the left and the ruler on the top while the lanes scroll. */
-.drawer.is-anim {
-  height: max(var(--drawer-h), 300px);
-}
 .anim {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-columns: minmax(0, 1fr) 320px;
   grid-template-rows: 36px minmax(0, 1fr);
   height: 100%;
 }
 .anim-head {
-  grid-column: 1 / -1;
+  grid-column: 1;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -805,10 +780,224 @@
   z-index: 3;
   pointer-events: none;
 }
+/* WS2: the properties live in the product animator, the Animation workspace's right panel. */
 .anim-props {
   min-height: 0;
-  overflow-y: auto;
+}
+.animator {
+  display: flex;
+  flex-direction: column;
+}
+.animator-quick {
+  padding: 8px var(--pad) 10px;
+  border-bottom: 1px solid var(--line);
+}
+.quick {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.quick-need {
+  margin: 0;
+}
+.quick-head {
+  margin-bottom: 5px;
+  font-size: var(--fs-aux);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.quick-move {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 46px;
+  padding: 5px 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--ink-0);
+  cursor: pointer;
+  transition: background var(--ease), border-color var(--ease);
+}
+.quick-move:hover:not(:disabled) {
+  background: var(--hover);
+  border-color: var(--ink-3);
+}
+.quick-move:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: 1px;
+}
+.quick-move:disabled {
+  color: var(--ink-3);
+  cursor: not-allowed;
+}
+.quick-move-name {
+  max-width: 100%;
+  font-size: var(--fs-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The nine places of a joint's line: the part's box seen along the axis. */
+.joint-place {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.joint-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 22px);
+  grid-template-rows: repeat(3, 22px);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--bg-0);
+  flex: none;
+}
+.joint-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.joint-cell:hover {
+  background: var(--hover);
+}
+.joint-cell:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: -2px;
+}
+.joint-dot {
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--ink-2);
+  border-radius: 50%;
+}
+.joint-cell[aria-pressed='true'] .joint-dot {
+  width: 10px;
+  height: 10px;
+  background: var(--ink-0);
+  border-color: var(--ink-0);
+}
+/* The project's results (WS2): the right zone of the Animation dock. */
+.results-box {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
   border-left: 1px solid var(--line);
+  /* Beside the transport and the lanes: both rows of the dock. */
+  grid-column: 2;
+  grid-row: 1 / -1;
+}
+.results-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.results-monitor {
+  flex: none;
+  padding: 8px var(--pad) 0;
+}
+.results-video {
+  display: block;
+  width: 100%;
+  max-height: 180px;
+  background: #000;
+  border-radius: 3px;
+}
+.results-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 6px 6px 8px;
+}
+.results-list .note {
+  margin: 4px 6px;
+}
+.results-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius);
+}
+.results-item:hover,
+.results-item.is-playing {
+  background: var(--hover);
+}
+.results-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.results-open:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: -2px;
+}
+.results-pic {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 36px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--bg-0);
+  overflow: hidden;
+}
+.results-pic img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.results-badge {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: flex;
+  padding: 2px;
+  border-radius: 2px;
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+}
+.results-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.results-name,
+.results-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .anim-props-body {
   display: flex;
@@ -1121,61 +1310,21 @@
 .doctor-row.is-warn .doctor-title {
   font-weight: 600;
 }
-.drawer-host:empty {
-  display: none;
-}
-.bar .select {
-  max-width: 190px;
-}
-/* Scene tabs: icon over a short word, so four fit in the narrowest panel. */
+/* Scene tabs: icon over a short word, so the five fit in the narrowest panel, in both languages (V1: Variants). */
 .side-left .side-head {
   padding-left: 6px;
   min-height: 46px;
 }
 .side-left .tabs {
-  gap: 0;
+  gap: 1px;
 }
 .side-left .tab {
   flex-direction: column;
   gap: 2px;
   height: 40px;
-  padding: 3px 6px 2px;
-  font-size: calc(11px * var(--text-scale));
-  min-width: 46px;
-}
-.bar .num {
-  width: 70px;
-}
-.bar .select {
-  max-width: 150px;
-}
-.bar .render-btn-wrap {
-  flex: none;
-}
-/* The middle of the bar gives way (scrolls) before the Render button does. */
-.bar-mid {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex: 1 1 auto;
+  padding: 3px 2px 2px;
+  font-size: calc(10.5px * var(--text-scale));
   min-width: 0;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-.bar-mid::-webkit-scrollbar {
-  display: none;
-}
-/* Tighter windows: the section words go, the controls stay. */
-@media (max-width: 1720px) {
-  .bar .field-label {
-    display: none;
-  }
-}
-@media (max-width: 1400px) {
-  .bar .bar-group .aux {
-    display: none;
-  }
 }
 
 /* Import sheet (UI.md §2.3): in line in the inspector, never a dialog. */
@@ -1463,4 +1612,516 @@
 /* O4: Camera ▸ Lens ▸ Lens model, its label above: the two models share the inspector's width. */
 .field.wide > .field-control > .seg.full {
   flex: 1;
+}
+
+/* The Video workspace (WS3): footage, monitor, inspector and the track ------------------------------------- */
+.video {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 340px;
+  grid-template-rows: minmax(0, 1fr) minmax(190px, 34%);
+  height: 100%;
+  min-height: 0;
+  outline: none;
+}
+.vhead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+.vbin,
+.vinsp {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.vbin {
+  border-right: 1px solid var(--line);
+}
+.vinsp {
+  border-left: 1px solid var(--line);
+}
+.vbin-list,
+.vinsp-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.vbin-list {
+  padding: 6px;
+}
+.vbin-list .note {
+  margin: 4px 6px 8px;
+}
+.vbin-list > .btn {
+  margin: 0 6px;
+}
+.vbin-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 4px 4px 6px;
+  border-radius: var(--radius);
+  cursor: default;
+}
+.vbin-item:hover {
+  background: var(--hover);
+}
+.vbin-item .results-text {
+  flex: 1;
+}
+.vmon {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  background: var(--bg-0);
+}
+.vmon-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: hidden;
+}
+/* The picture fills the stage whatever its size (a small edit is shown large), keeping its shape. */
+.vmon-canvas {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+.vmon-empty {
+  position: absolute;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-1);
+}
+.vmon-missing {
+  flex: none;
+  margin: 0;
+  padding: 4px var(--pad);
+  border-top: 1px solid var(--line);
+}
+.vmon-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--line);
+  background: var(--bg-1);
+  white-space: nowrap;
+}
+.vmon-time {
+  margin-left: 4px;
+}
+.vexp-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.vexp-bar > div {
+  height: 100%;
+  background: var(--ink-0);
+  transition: width 150ms linear;
+}
+.vt {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-top: 1px solid var(--line);
+}
+.vt-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 36px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.vt-bar .btn {
+  height: 26px;
+  flex: none;
+}
+.vt-body {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.vt-labels {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+}
+.vt-label {
+  display: flex;
+  align-items: center;
+  height: 58px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--fs-aux);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.vt-label-ruler {
+  height: 24px;
+}
+.vt-label:last-child {
+  height: 34px;
+}
+.vt-scroll {
+  position: relative;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  outline: none;
+}
+.vt-scroll:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.vt-lanes {
+  position: relative;
+  min-width: 100%;
+  height: 100%;
+}
+.vt-ruler {
+  position: relative;
+  height: 24px;
+  border-bottom: 1px solid var(--line);
+  cursor: ew-resize;
+  overflow: hidden;
+}
+.vt-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 4px 0 0 4px;
+  border-left: 1px solid var(--line);
+  font-size: var(--fs-aux);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.vt-track {
+  position: relative;
+  height: 58px;
+  border-bottom: 1px solid var(--line);
+}
+.vt-titles {
+  height: 34px;
+}
+.vt-empty {
+  position: absolute;
+  left: var(--pad);
+  top: 50%;
+  transform: translateY(-50%);
+  margin: 0;
+}
+.vt-clip,
+.vt-title {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--bg-0);
+  color: var(--ink-0);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.vt-clip.is-selected,
+.vt-title.is-selected {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+  z-index: 2;
+}
+.vt-clip.is-missing {
+  border-style: dashed;
+}
+.vt-lanes[data-dragging] .vt-clip.is-selected {
+  opacity: 0.7;
+  cursor: grabbing;
+}
+.vt-thumb {
+  height: 36px;
+  width: 64px;
+  object-fit: cover;
+  border-radius: 2px;
+  flex: none;
+  margin-left: -4px;
+  pointer-events: none;
+}
+.vt-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-label);
+  pointer-events: none;
+}
+.vt-len {
+  flex: none;
+  pointer-events: none;
+}
+.vt-clip.is-selected .vt-len {
+  color: inherit;
+  opacity: 0.8;
+}
+/* The edges that trim. */
+.vt-trim {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 7px;
+  cursor: ew-resize;
+}
+.vt-trim[data-edge='start'] {
+  left: 0;
+}
+.vt-trim[data-edge='end'] {
+  right: 0;
+}
+.vt-trim:hover {
+  background: var(--soft);
+}
+/* The transition that brings a clip in: hatched over the seconds it shares with the clip before it, or a mark at
+   the cut for a dip. */
+.vt-tr {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 9px;
+  background: repeating-linear-gradient(135deg, var(--ink-2) 0 2px, transparent 2px 5px);
+  opacity: 0.75;
+  pointer-events: none;
+}
+.vt-clip.is-selected .vt-tr {
+  background: repeating-linear-gradient(135deg, var(--inv-ink) 0 2px, transparent 2px 5px);
+}
+.vt-playhead {
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+@media (max-width: 1240px) {
+  .video {
+    grid-template-columns: 240px minmax(0, 1fr) 300px;
+  }
+}
+
+/* The Physics workspace (WS4): its panel, the row of actions and the table of what takes part ---------------- */
+.physw-intro {
+  margin: 0;
+  padding: 8px var(--pad) 0;
+}
+.body-presets {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.body-preset {
+  min-height: 30px;
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--ink-0);
+  font-size: var(--fs-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--ease), border-color var(--ease);
+}
+.body-preset:hover {
+  background: var(--hover);
+  border-color: var(--ink-3);
+}
+.body-preset:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: 1px;
+}
+.body-preset[aria-pressed='true'] {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+  font-weight: 600;
+}
+.phys {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: min(46vh, 420px);
+}
+.phys-lines {
+  flex: none;
+  padding: 8px var(--pad) 6px;
+}
+.physw-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 38px;
+  padding: 4px var(--pad);
+  border-top: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+}
+.physw-actions .btn {
+  height: 26px;
+  flex: none;
+}
+.physw-what {
+  flex: none;
+  max-width: 320px;
+  margin-right: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink-1);
+}
+.physw-table {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  border-top: 1px solid var(--line);
+}
+.physw-group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 6px 6px 8px;
+  border-right: 1px solid var(--line);
+}
+.physw-group:nth-child(3) {
+  border-right: 0;
+}
+.physw-group-head,
+.physw-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 62px 76px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+}
+.physw-group-head {
+  grid-template-columns: auto minmax(0, 1fr) 96px 62px 76px;
+  min-height: 24px;
+}
+.physw-row {
+  min-height: 26px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.physw-row:hover {
+  background: var(--hover);
+}
+.physw-row:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: -2px;
+}
+.physw-row.is-selected {
+  background: var(--soft);
+  font-weight: 600;
+}
+.physw-name,
+.physw-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.physw-cell {
+  text-align: right;
+}
+.physw-none {
+  margin: 2px 6px;
+}
+.physw-statics {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 6px var(--pad);
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 1240px) {
+  .physw-table {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .physw-group {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+}
+
+/* WS5: the recorded simulation, a row of the Physics dock. */
+.physw-rec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 38px;
+  padding: 4px var(--pad);
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.physw-rec-head {
+  flex: none;
+  font-weight: 600;
+}
+.physw-rec-row .note {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.physw-rec-slider {
+  flex: 0 1 380px;
+  min-width: 200px;
+}
+.physw-rec-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.physw-rec-row .btn {
+  height: 26px;
+  flex: none;
 }

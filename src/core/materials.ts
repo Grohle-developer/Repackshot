@@ -8,7 +8,8 @@ import { WEAR_PROP_DEFAULTS } from '../data/wear';
 import type { ActionBase, ProjectState } from './store';
 import { nextId } from './ids';
 import { ancestors, partsUnder, type FaceRange, type NodeId, type SceneNode } from './scene';
-import { wearDefaults } from './wear';
+import { newWear } from './wear';
+import { variantMaterials } from './variants';
 import { cloneTextures, defaultTextures, type MaterialTextures } from './textures';
 import { cloneGraph, type MaterialGraph } from './material-graph';
 
@@ -213,7 +214,8 @@ export function instanceFromPreset(id: MaterialId, presetKey: string, partSizeMm
     family: preset.family,
     category: preset.category,
     params: structuredCloneParams(preset.params),
-    wear: wearDefaults(preset.key, partSizeMm / 1000) ?? { ...WEAR_PROP_DEFAULTS },
+    // E7: clean (the mix of its category at a master of 0): wear is asked for, and is drawn.
+    wear: newWear(preset.key, partSizeMm / 1000) ?? { ...WEAR_PROP_DEFAULTS, drawn: true },
     textures: defaultTextures(),
     bevelRadiusMm: preset.family === 'EMISSIVE' ? 0 : defaultBevelMm(partSizeMm),
   };
@@ -230,7 +232,7 @@ export function plainInstance(id: MaterialId, name: string, params: MaterialPara
     family: 'SIMPLE',
     category: 'OTHER',
     params: structuredCloneParams(params),
-    wear: { ...WEAR_PROP_DEFAULTS },
+    wear: { ...WEAR_PROP_DEFAULTS, drawn: true },
     textures: defaultTextures(),
     bevelRadiusMm: 0,
   };
@@ -346,9 +348,9 @@ export function withFaceMaterial(node: SceneNode, indices: readonly number[], ma
   return { ...node, faceMaterials: ranges };
 }
 
-/** Removes instances no part uses. */
+/** Removes instances no part uses. V1: an instance a variant of the product names is kept while the variant is. */
 export function pruneMaterials(state: ProjectState): ProjectState {
-  const used = new Set<MaterialId>();
+  const used = new Set<MaterialId>(variantMaterials(state));
   for (const node of Object.values(state.scene.nodes)) for (const m of partMaterials(node)) used.add(m);
   const ids = Object.keys(state.materials);
   if (ids.every((id) => used.has(id))) return state;

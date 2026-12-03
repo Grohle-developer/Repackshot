@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No network permission: the interface and the engine are inside the APK. -->
+    <!-- The interface and the engine are inside the APK. The network is for what the person asks of it: looking
+         for a new version and downloading it (Settings ▸ Updates), and a model by API if they set one up. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Updating from inside the app: Android's installer asks the person before it replaces the app; from
+         Android 12, not again once the app has updated itself. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <supports-screens android:smallScreens="false" android:normalScreens="true" android:largeScreens="true" android:xlargeScreens="true" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
@@ -26,5 +32,8 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The answer of Android's installer to an update this app handed it (Updater.java). -->
+        <receiver android:name=".Updater$Receiver" android:exported="false" />
     </application>
 </manifest>

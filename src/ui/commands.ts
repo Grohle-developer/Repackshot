@@ -117,6 +117,7 @@ import type { Ctx } from './reactive';
 import { isRendering, pauseQueue, queueMode, runOnly, startQueue, stopJob, studiosForJobs } from './render-queue';
 import { effectiveMode, type CadReadState, type PendingImport, type Tool, type ViewportMode } from './ui-state';
 import { L, formatClock, formatNumber, getLang, t, tIn, type StringKey } from './strings';
+import { freeName, VARIANT_LIMITS, variantById } from '../core/variants';
 
 export type { ConfirmSpec };
 
@@ -1025,10 +1026,6 @@ export function resolveTheme(setting: ThemeSetting): 'dark' | 'light' {
   } catch {
     return 'dark';
   }
-}
-
-export function toggleTheme(ctx: Ctx): void {
-  setTheme(ctx, resolveTheme(ctx.store.get().meta.theme) === 'dark' ? 'light' : 'dark');
 }
 
 export function setLanguage(ctx: Ctx, lang: Lang): void {
@@ -2421,6 +2418,56 @@ export function suggestTypeName(ctx: Ctx): string {
   return studioLabel(s.studio.preset, s.studio.customPreset)[getLang()];
 }
 
+// --- V1: the product's variants (core/variants.ts) ---------------------------------------------------------
+
+/** The name a new variant is offered: "Variant n", the first that is free. */
+export function suggestVariantName(ctx: Ctx): string {
+  const list = ctx.store.get().variants.list;
+  return freeName(list, t('variants.default', { n: list.length + 1 }));
+}
+
+/** Takes the look of the scene as a new variant. One undo entry. */
+export async function saveVariant(ctx: Ctx, name: string): Promise<void> {
+  if (ctx.store.get().variants.list.length >= VARIANT_LIMITS.max) {
+    ctx.ui.toast(t('variants.full', { n: VARIANT_LIMITS.max }));
+    return;
+  }
+  const thumb = await variantThumb(ctx);
+  ctx.store.dispatch({ type: 'variant/add', name, ...thumb, label: L('undo.variant.add', { name: name.trim() }) });
+}
+
+/** V1b: the picture of the look on the scene; none when it changed while the picture was made, or none can be made. */
+async function variantThumb(ctx: Ctx): Promise<{ thumb?: string }> {
+  const before = ctx.store.get();
+  const thumb = await captureThumb(ctx);
+  const now = ctx.store.get();
+  return thumb && now.scene.nodes === before.scene.nodes && now.materials === before.materials ? { thumb } : {};
+}
+
+/** Puts a variant on the scene: the material and the visibility of every node it holds. One undo entry. */
+export function applyVariant(ctx: Ctx, id: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/apply', id, label: L('undo.variant.apply', { name: v.name }) });
+}
+
+/** Takes the look of the scene again into a variant. One undo entry. */
+export async function updateVariant(ctx: Ctx, id: string): Promise<void> {
+  if (!variantById(ctx.store.get(), id)) return;
+  const thumb = await variantThumb(ctx);
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/update', id, ...thumb, label: L('undo.variant.update', { name: v.name }) });
+}
+
+export function renameVariant(ctx: Ctx, id: string, name: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/rename', id, name, label: L('undo.variant.rename', { name: v.name }) });
+}
+
+export function deleteVariant(ctx: Ctx, id: string): void {
+  const v = variantById(ctx.store.get(), id);
+  if (v) ctx.store.dispatch({ type: 'variant/remove', id, label: L('undo.variant.remove', { name: v.name }) });
+}
+
 export function suggestStudioName(ctx: Ctx): string {
   return t('studios.default', { n: ctx.ui.get().library.studios.length + 1 });
 }
@@ -2690,7 +2737,7 @@ export function toggleQueue(ctx: Ctx): void {
 export { isRendering, queueMode, stopJob };
 
 export function openQueue(ctx: Ctx): void {
-  ctx.ui.set({ drawer: 'queue' });
+  ctx.ui.set({ workspace: 'queue' });
 }
 
 // --- Results -------------------------------------------------------------------------------

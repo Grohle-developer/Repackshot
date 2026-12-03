@@ -32,10 +32,9 @@
 # no change caused. Moving to a newer Rust is a deliberate change that fixes its new lints.
 name: Engine
 
+# By hand only (owner's rule, 2026-12-03; CLAUDE.md 2b): the checks run on the computer, `npm run ci`
+# (tools/ci-local.mjs), which reads the steps below.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -381,7 +380,7 @@ jobs:
         env:
           REPACK_REQUIRE_RT_WASM: '1'
           REPACK_RT_WASM: engine/target/wasm32-unknown-unknown/release/rt_wasm.wasm
-        run: npx vitest run tests/passes-engine.test.ts tests/denoise.test.ts tests/effects-rsb.test.ts tests/antialias.test.ts tests/textures-engine.test.ts tests/programs-engine.test.ts tests/adaptive.test.ts tests/section-rsb.test.ts tests/ies-engine.test.ts tests/interior-camera.test.ts tests/lens-o4.test.ts tests/s3-drops.test.ts tests/s3b-wet.test.ts tests/s3c-parts.test.ts tests/s3d-flight.test.ts tests/s3f-organic.test.ts tests/s3e-floor.test.ts tests/s3g-water.test.ts tests/s7-liquids.test.ts
+        run: npx vitest run tests/passes-engine.test.ts tests/denoise.test.ts tests/effects-rsb.test.ts tests/antialias.test.ts tests/textures-engine.test.ts tests/programs-engine.test.ts tests/adaptive.test.ts tests/section-rsb.test.ts tests/ies-engine.test.ts tests/interior-camera.test.ts tests/lens-o4.test.ts tests/s3-drops.test.ts tests/s3b-wet.test.ts tests/s3c-parts.test.ts tests/s3d-flight.test.ts tests/s3f-organic.test.ts tests/s3e-floor.test.ts tests/s3g-water.test.ts tests/s7-liquids.test.ts tests/s7b-liquid-source.test.ts
 
       - name: Tests on WebAssembly, scalar and simd128 (Node WASI)
         env:
@@ -414,6 +413,10 @@ jobs:
           # and the image of the water in its glass, nested by priority).
           cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid
           RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid
+          # S7b: a source of liquid (the flow's volume, the jet, a faster jet's reach, the tap into its glass and the
+          # pinned tap).
+          cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
 
       - name: Ray throughput (smoke run of rt-bench)
         run: cargo run --release -p rt-cli --bin rt-bench -- --rays 200000 --triangles 200000

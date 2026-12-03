@@ -262,7 +262,7 @@ async function startOnParts(page, preset, wind, when, beforeStart = null) {
   if (wind) await typeIn(page, page.locator('[data-knob="ambient.wind"] [role="spinbutton"]'), wind);
   await page.locator('[data-knob="ambient.wetParts"] [role="switch"]').click();
   await settle(page, 300);
-  await page.click('.drawer-btn[data-drawer="physics"]');
+  await page.click('.ws-tab[data-workspace="physics"]');
   await settle(page, 300);
   await page.evaluate((when) => {
     const test = new Function('time', 'parts', `return ${when};`);

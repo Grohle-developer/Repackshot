@@ -53,7 +53,7 @@
 // the launcher averages the sums by a whole factor) and converts it for
 // display; while it wants none, only the headers travel, as before.
 
-import type { CameraState } from '../core/camera';
+import { activeCamera, type CameraState } from '../core/camera';
 import type { FrameBox } from '../core/live-frame';
 import type { PassKey, RenderPasses } from '../core/passes';
 import type { FinishBy, RenderProgress } from '../core/render';
@@ -69,6 +69,8 @@ import { parsePasses } from './pass-planes';
 import { abortError, adaptiveProgress, budgetProgress, type PassBudget } from './schedule';
 import { Accumulator, chooseScale, exactBytes, scaledSize } from './tiles';
 import { DisplayCurve } from './tonemap';
+import { finishOf } from '../core/image-finish';
+import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, retryDelay, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
 import { ScanCache, scanFrame } from './frame-scan';
 import { autoExposure, ExposureMeter, meterExposure } from '../core/image-passes';
@@ -306,6 +308,8 @@ export class NativeEngine {
   private curve: DisplayCurve | null = null;
   private readonly dirty = new Set<number>();
   private presentAll = false;
+  /** E5b-2a: the image adjustments of the view (render/finish-view.ts). */
+  private readonly finish = new FinishView();
   private restartWanted = true;
   private loadedMeshKey: string | null = null;
   private lastUpdate: Uint8Array | null = null;
@@ -924,6 +928,14 @@ export class NativeEngine {
     if (!job || !ctx || !this.canvas || job.pass === 0) return;
     const acc = job.acc;
     const curve = this.displayCurve();
+    // E5b-2a: the image adjustments; a change of them draws the view again.
+    if (this.finish.update(this.state!.image)) {
+      if (job.scale === 1) for (const t of acc.tiles) this.dirty.add(t.index);
+      this.presentAll = true;
+    }
+    const fin = this.finish.settings;
+    // The output frame inside the view: the glow's sizes and the vignette's shape are the picture's, not the canvas's.
+    const frame = fin ? frameInImage(this.viewCamera?.(this.state!) ?? activeCamera(this.state!), this.viewW, this.viewH, acc.width, acc.height) : null;
     if (job.scale > 1) {
       if (!this.presentAll) {
         if (job.pass > this.shownPass || job.version !== this.shownVersion) this.shown(job);
@@ -935,7 +947,7 @@ export class NativeEngine {
         low.width = acc.width;
         low.height = acc.height;
       }
-      low.getContext('2d')!.putImageData(new ImageData(acc.imageBytes(curve) as Uint8ClampedArray<ArrayBuffer>, acc.width, acc.height), 0, 0);
+      low.getContext('2d')!.putImageData(new ImageData(fin ? this.finish.picture(acc, curve, frame) : (acc.imageBytes(curve) as Uint8ClampedArray<ArrayBuffer>), acc.width, acc.height), 0, 0);
       ctx.save();
       ctx.globalCompositeOperation = 'copy';
       ctx.imageSmoothingEnabled = true;
@@ -948,6 +960,16 @@ export class NativeEngine {
     this.presentAll = false;
     // An image of another size than the canvas cannot be drawn tile by tile: the watchdog notices.
     if (acc.width !== this.canvas.width || acc.height !== this.canvas.height) return;
+    if (fin) {
+      // With adjustments the view is drawn whole, at its cadence (a glow crosses tiles).
+      if (this.dirty.size > 0) {
+        if (!this.finish.due(performance.now())) return;
+        this.finish.draw(ctx, acc, curve, frame);
+        this.dirty.clear();
+      }
+      if (job.pass > this.shownPass || job.version !== this.shownVersion) this.shown(job);
+      return;
+    }
     const t0 = performance.now();
     let drawn = 0;
     for (const i of this.dirty) {
@@ -1246,7 +1268,7 @@ export class NativeEngine {
       if (!this.liveCurve || this.liveCurve.state !== state || this.liveCurve.curve.ev !== ev) {
         this.liveCurve = { state, curve: new DisplayCurve(ev, tone.tonemap) };
       }
-      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }));
+      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }, finishOf(state.image)));
     } catch (err) {
       if (isAbort(err) || init.signal?.aborted) throw err;
       console.warn(`render ${id}: no live picture (${err instanceof Error ? err.message : String(err)})`);

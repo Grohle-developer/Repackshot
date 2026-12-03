@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 193 files: 191 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 212 files: 210 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 32 versions, 25 of the versions with new screenshots; the screenshots are spread over 70 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 82 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -30,6 +30,103 @@ From newest to oldest: Unreleased and 32 versions, 25 of the versions with new s
 
 <a id="c-env-hdri-library"></a><img src="ui/env-hdri-library.png" width="480" alt="Environment with HDRI file chosen: the Library strip with eight 2:1 panoramas (hard light, soft light, window studio, loft, hall, room, day sky, sunset), the licence note Poly Haven, CC0, the Load HDRI… button, and under it the loaded hard-studio.hdr at 2 048 × 1 024."><br>
 `env-hdri-library.png` · `2466354` · *Environment ▸ HDRI file* with the library that ships: eight Poly Haven panoramas, all CC0, one click away; the note says the licence and each preview's tooltip names the author. `tools/hdri-library-check.mjs`.
+
+#### G1 · The GPU tracer
+
+<a id="c-gpu-cpu"></a><img src="ui/gpu-cpu.png" width="480" alt="Twelve rows of three pictures: GPU, CPU (rt) and their difference times ten. Plastics, metals, brushed metals, clear coats, several lights, a flat world, a cut-out with its shadow, a lens blur, an orthographic tall picture, rounded edges twice and the example bottle. The first two columns look the same; the third is noise.">
+`gpu-cpu.png` · `9a57233` · The twelve scenes the GPU tracer is compared on (re-recorded in G3, with two of rounded edges), against the engine (`tools/gpu-check.mjs --sheet`): what is left in the third column, ten times brighter, is the noise of both.
+
+#### G2 · CPU or GPU
+
+<a id="c-gpu-setting"></a><img src="ui/gpu-setting.png" width="480" alt="The Settings window on Render engine, with the row Render with set to GPU; its line reads Graphics card: nvidia blackwell.">
+`gpu-setting.png` · `95b8b09` · *Settings ▸ Render engine ▸ Render with* (`tools/gpu-choice-check.mjs`): the card found in this computer.
+
+<a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
+`gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
+
+#### C3 · Colour management: ICC profiles and the output colour space
+
+<a id="c-render-colour-space"></a><img src="ui/render-colour-space.png" width="480" alt="The render window with TIFF at 16 bits and, under the format, the row Colour space set to Adobe RGB (1998) compatible; its note says that the file has the colours on the screen, that it is opened with a program that reads profiles and that it adds no colour outside sRGB.">
+`render-colour-space.png` · `d66bb36` · *Render… ▸ Colour space* (`tools/colour-check.mjs`): a 16-bit TIFF compatible with Adobe RGB (1998), with its profile in the file.
+
+#### R2 · 360° viewer to export
+
+<a id="c-viewer360-window"></a><img src="ui/viewer360-window.png" width="480" alt="The render window in its third mode, 360° viewer: 12 views per turn, 2 heights 25 degrees apart, the product turns, JPEG pictures, turns by itself, English, also one HTML file; below, the size, and the summary 24 views, 480 by 270.">
+`viewer360-window.png` · `b4f26da` · The render window's *360° viewer* mode (`tools/viewer360-check.mjs`).
+
+<a id="c-viewer360-done"></a><img src="ui/viewer360-done.png" width="480" alt="A small window over the example bottle: 360° viewer saved, the two files in Downloads, how to put it on a web page and the code of the iframe, with Copy and Close.">
+`viewer360-done.png` · `b4f26da` · After the export: the files and the iframe to paste in the shop's page.
+
+<a id="c-viewer360-page"></a><img src="ui/viewer360-page.png" width="480" alt="A plain web page titled Bottle with the viewer in it: the bottle seen from its back, rendered by the engine, and eight white buttons along the bottom: left, play, right, up, down, zoom out, zoom in and full screen.">
+`viewer360-page.png` · `b4f26da` · The exported viewer inside a web page, half a turn round (480 × 270, 24 samples a view).
+
+### v0.1.34 · 2026-12-03
+
+An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
+
+#### V1 · Product variants
+
+<a id="c-variants"></a><img src="ui/variants.png" width="480" alt="The example bottle in Fast mode with its body in copper. The left panel is on its fifth tab, Variants: the button Save this look as a variant, and two rows, Blue (Changes 1 part(s)) and Copper (On the scene, highlighted), each with buttons to take the look of the scene, rename and delete. At the foot: A variant keeps the material of every part and what is hidden. Render one, or all of them, from the render window."><br>
+`variants.png` · `cd24a54` · Two variants of the example bottle (`tools/variants-check.mjs`): the one it comes as and one with the body in copper, which is on the scene. A click on *Blue* would change one part. Re-recorded in V1b (unreleased): each row has its picture.
+
+#### E7 · Visible wear
+
+<a id="c-wear"></a><img src="ui/wear.png" width="480" alt="The example bottle in Full mode after some 160 samples with its Body selected and the Wear section open: the basic Workshop pressed, Amount 0.8, Worn edges 0.6, Scratches 0.6, Fingerprints and smudges 0.4, Dust 0.2, Dirt in crevices 0.8, Patina and rust 0.2. The blue body shows pale blotches of patina, dust on its shoulder and duller patches; the label, the collar and the gold cap are clean. The note at the top of the section says wear is drawn in Full mode and in the render."><br>
+`wear.png` · `64b1966` · The body of the example bottle under the basic *Workshop*, drawn by the Full viewport (`tools/wear-check.mjs`): the wear is a graph over the material that the engine runs point by point.
+
+<a id="c-wear-sheet"></a><img src="ui/wear-sheet.png" width="480" alt="A sheet of nine rows by nine columns of small renders, each a box with a cylinder standing on it and a sphere in front. Rows: chrome, brushed aluminium, copper, red car paint, black gloss ABS, oak, clear glass, leather and denim. Columns, the nine basics of the wear: Fresh from the factory, Showroom, Handled, Scratched, Dusty, Workshop, Weathered, Aged, Everything at once. The first column is clean; dust lies on the tops in Dusty; the copper turns to verdigris from Weathered on; the paint shows bare metal on the box's edges."><br>
+`wear-sheet.png` · `64b1966` · The wear sheet (`tests/e7-wear-sheet.test.ts`, the real `rt.wasm`, 96 samples a cell): nine library materials under the nine basics. It is what the numbers of the look are judged on.
+
+#### E5b-2a · The image adjustments applied
+
+<a id="c-image-adjustments"></a><img src="ui/image-adjustments.png" width="480" alt="The example bottle in Full mode after some 200 samples, with the scene inspector scrolled to the Image section: Glow 0.6, Sharpen 0.3, Saturation 0, Contrast 0.2, Vignette 0.55. The gold cap's highlight has a soft halo, the picture's corners are darker inside the camera's frame, and the note under the sliders says they are drawn in Full mode and written into every render, and that Fast mode does not show them."><br>
+`image-adjustments.png` · `54fd572` · The five adjustments of *Scene ▸ Image* drawn by the Full viewport (`tools/image-finish-check.mjs`): glow around what is brighter than white, a little sharpening and contrast, and a vignette whose corners are the camera frame's. Re-recorded in E5b-2b (unreleased): the note under the sliders.
+
+#### WS5 · An effect's animation, from the Physics workspace
+
+<a id="c-physics-recording"></a><img src="ui/physics-recording.png" width="480" alt="The Physics workspace after a run of the example bottle's five parts, stopped after 1 s of simulated time. Under the physics bar, the Recording row: a play button, a slider at 0.08 s, 1 s · 25 frames · 5 bodies, and Render animation… at its right. Below it the actions for the selection and the table with the five bodies; in the scene tree every part has falls as simulated · 1 s under it."><br>
+`physics-recording.png` · `080fb59` · The simulation of the bottle's parts as the run left it recorded (`tools/physics-workspace-check.mjs`): the *Recording* row plays it, moves through it and renders it as an animation. The parts are thrown apart because they overlap in the example, and the simulator pushes overlapping bodies away.
+
+### v0.1.33 · 2026-12-02
+
+The workspaces of the top bar (WS1), the product animator (WS2), the Video workspace (WS3) and the Physics workspace (WS4).
+
+#### WS1 · The workspaces of the top bar
+
+<a id="c-workspaces"></a><img src="ui/workspaces.png" width="480" alt="The Animation workspace with the example bottle: the top bar with the tabs Render, Animation (selected), Physics and Queue left of undo and redo, then Fast · Full and Denoise, search, the guide and, last, Render…; the scene panel, the viewport and the inspector; and under them the timeline of the hero sequence, with the tree of what is animated, the camera track, the bars and the presets. No bar under it but the status bar."><br>
+`workspaces.png` · `8a51b5a` · The *Animation* workspace (`tools/workspaces-check.mjs`), with the timeline's top edge dragged up: the tabs of the top bar change the workspace, each with the window to itself (the timeline here; the physics bar in *Physics*; the queue and the history over the whole window in *Queue*), and *Render…* is the last control of the bar. The bar that sat under the viewport is gone.
+
+#### WS2 · The product animator and the project's results
+
+<a id="c-animator"></a><img src="ui/animator.png" width="480" alt="The Animation workspace with the example bottle's cap swung open about a hinge on its back edge, the hinge line and the arc of its swing drawn over it. On the right, the product animator: the quick moves (Fade out, Fade in; Turntable, Explode, Assemble; Orbit, Push in, Rise, Pan; More kinds…) and under them the properties of the animation, Cap · Hinge, with Angle −90°, Axis X pressed, Hinge on with one of nine places filled, and Open the other way. Below, the timeline with the bar opens 90° · 2 s · smooth, the playhead at its end, and the empty box of the project's results."><br>
+`animator.png` · `fe3fd69` · The cap of the example bottle opened with one click on *Open* (`tools/animator-check.mjs`), the playhead at the end of its bar: the hinge sits on the edge the animator guessed, the viewport draws its line and the swing, and the properties place it on another edge with the grid of nine places.
+
+<a id="c-project-results"></a><img src="ui/project-results.png" width="480" alt="The same workspace after rendering: the box of the project's results, at the right of the timeline, lists one video, Untitled_Camera 1_0001.webm, 0.5 s · 12 frames · 160 × 90, and plays it in its monitor above the list; its thumbnail is also the last result in the top bar."><br>
+`project-results.png` · `fe3fd69` · A 12-frame video rendered by the engine from the Animation workspace (`tools/animator-check.mjs`): it lands in the project's results, where a click plays it.
+
+#### WS3 · The Video workspace
+
+<a id="c-video-workspace"></a><img src="ui/video-workspace.png" width="480" alt="The Video workspace, the fourth of five tabs. Left, the footage: an image and a video of the project, each with a plus to add it. Centre, the monitor with the example bottle in the middle of a cross dissolve and the title Example bottle over it, and under it the transport, 0:01.00 of 0:01.40, frame 25, 160 × 90 at 24 fps. Right, the inspector of the selected clip: From, To, Speed, Reverse, Fit, and Transition in, Cross dissolve, 0.2 s. Below, the track: Split, Duplicate, Delete, Title, the zoom, 3 clips · 1.4 s · 34 frames and Export video; the ruler, three clips with the last one hatched where it shares its start with the one before, and the title in its lane."><br>
+`video-workspace.png` · `a647b7e` · An edit made by `tools/video-edit-check.mjs` from footage it rendered: a video, an image and the video again, the last brought in with a cross dissolve, a title over them, the playhead in the middle of the dissolve. *Export video* writes the file and adds it to the footage.
+
+#### WS4 · The Physics workspace
+
+<a id="c-physics-workspace"></a><img src="ui/physics-workspace.png" width="480" alt="The Physics workspace with the example bottle and its Cap selected. Right, in place of the inspector: Behaves like, eight presets with Rubber pressed, From the material, and the Physics section with the role Dynamic, Density 1,100 kg/m³, Friction 0.9, Bounciness 0.8 and Drop. Below the viewport: Start, Pause, Stop, Reset and Stopped; Start simulates: 1 dynamic part; the selection Cap with Drop, Drape over the part, Simulate as cloth, Convert to liquid and Convert to liquid source; and the table: Bodies 1, Cap · Rubber, 1,100 kg/m³, 0.9, 0.8; Cloth 0; Liquids 0; 6 parts stay still, and the floor."><br>
+`physics-workspace.png` · `abdc83c` · The Cap made a dynamic body that behaves like rubber (`tools/physics-workspace-check.mjs`): the preset pressed in the panel, its three numbers in the Physics section under it, and its row in the table of what takes part in the simulation. Re-recorded in v0.1.34 (WS5): the dock now has the *Recording* row, here saying that nothing is recorded yet.
+
+### v0.1.32 · 2026-12-02
+
+Liquid sources (S7b) and cloth from the material (S9c).
+
+#### S7b · Liquid sources: flow, pressure and a tap that pours
+
+<a id="c-liquid-source"></a><img src="ui/liquid-source.png" width="480" alt="The example bottle in Fast with its cap turned into a source of water pointing up, paused at one simulated second: drops outlined in white rise over the gold cap and fall around the bottle onto the floor; the tree shows Cap still there and Cap (Water) with its clip flows as simulated; the Liquid section says Water, Flow 6 L/min, Pressure 0.5 kPa, Direction Up, Cone 25°, Runs for 1.5 s, Leaves at 1 m/s as a jet 11.3 mm across, particle size 3.76 mm automatic, Recorded 25 frames of 1,883 particles, Pours from the tip of Cap; the physics bar says Liquid: 1,883 particles, Paused."><br>
+`liquid-source.png` · `d76d671` · The example's *Cap* ▸ *Convert to liquid source* ▸ *Water*, then flow to 6 L/min, direction *Up*, a cone of 25° and 1.5 s, and *Start*, paused at one simulated second (`tools/s7-check.mjs --only source`): the cap stays in the tree and *Cap (Water)* pours from its tip; the Liquid section has the source's fields and says what they give (*Leaves at 1 m/s as a jet 11.3 mm across*). The water is selected, so *Fast* outlines it; unselected it is the preview's clear glass.
+
+#### S9c · Cloth for any material, and from the material itself
+
+<a id="c-cloth-material"></a><img src="ui/cloth-material.png" width="480" alt="A plane wearing Denim under a white box, the plane selected. Its Material section, scrolled to the end, shows the Physics block: Simulate physics switched on, The 1 part(s) that wear this material are cloth: they fold and drape with Start in the physics bar, Moves like Denim · 400 g/m², Weight 400 g/m², Stiffness 1 ×, Folds 0.3 ×, and the link Anchors, thickness and the rest: Physics."><br>
+`cloth-material.png` · `89fb1e1` · A plane given *Denim* from the catalogue, then *Simulate physics* in its Material section (`tools/cloth-material-check.mjs`): the part is cloth, the block says how many parts it speaks for and how the cloth moves (the fabric, its weight, its stiffness and how easily it folds). A hard material has no such block; its parts become cloth with *Simulate as cloth* in the part menu. Re-recorded in v0.1.33 (WS4): the switch no longer opens the Physics workspace, so the scene is in the Render workspace, with nothing under the viewport.
 
 ### v0.1.31 · 2026-12-02
 
@@ -982,6 +1079,10 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3
+- [`viewer360-window.png`](#c-viewer360-window) · unreleased · R2
+- [`viewer360-done.png`](#c-viewer360-done) · unreleased · R2
+- [`viewer360-page.png`](#c-viewer360-page) · unreleased · R2
 - [`batch-window.png`](#c-batch-window) · v0.1.17 · N2
 - [`batch-queue.png`](#c-batch-queue) · v0.1.17 · N2
 - [`batch-queue-adopt.png`](#c-batch-queue-adopt) · v0.1.19 · N2b
@@ -1000,6 +1101,9 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`gpu-setting.png`](#c-gpu-setting) · unreleased · G2
+- [`gpu-meter.png`](#c-gpu-meter) · unreleased · G2
+- [`gpu-cpu.png`](#c-gpu-cpu) · unreleased · G1
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10
@@ -1054,9 +1158,21 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-drape.png`](#c-cloth-drape) · v0.1.23 · S9
 - [`cloth-sheet.png`](#c-cloth-sheet) · v0.1.23 · S9
 - [`cloth-inspector.png`](#c-cloth-inspector) · v0.1.23 · S9
+- [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
+- [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
+- [`animator.png`](#c-animator) · v0.1.33 · WS2
+- [`project-results.png`](#c-project-results) · v0.1.33 · WS2
+- [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
+- [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
+- [`physics-recording.png`](#c-physics-recording) · v0.1.34 · WS5
+- [`image-adjustments.png`](#c-image-adjustments) · v0.1.34 · E5b-2a
+- [`wear.png`](#c-wear) · v0.1.34 · E7
+- [`wear-sheet.png`](#c-wear-sheet) · v0.1.34 · E7
+- [`variants.png`](#c-variants) · v0.1.34 · V1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
+- [`liquid-source.png`](#c-liquid-source) · v0.1.32 · S7b
 - [`rain-bottle.png`](#c-rain-bottle) · v0.1.28 · S3g
 - [`cloth-cap.png`](#c-cloth-cap) · v0.1.28 · S9
 - [`cloth-cusick.png`](#c-cloth-cusick) · v0.1.28 · S9

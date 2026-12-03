@@ -586,6 +586,9 @@ class Compiler {
         this.emit(socket === 'cavities' ? OP.CAVITY : OP.EDGE, d, null, null, null, this.constIndex([Number(p.radiusMm)]));
         return d;
       }
+      case 'GEOMETRY':
+        // E7: the surface itself: its normal, or the normal's Z (how much the point faces up in the part's space).
+        return socket === 'up' ? this.op1(OP.VZ, 'F', env.N) : env.N;
       case 'VALUE':
         return this.fconst(Number(p.value));
       case 'COLOR':

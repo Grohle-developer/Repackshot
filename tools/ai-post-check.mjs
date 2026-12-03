@@ -287,8 +287,8 @@ try {
     BASE_URL = `http://localhost:${PORT}`;
   }
   await waitFor(BASE_URL);
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
   // ---------------------------------------------------------------- (a) a build without the pipeline
   {
@@ -490,7 +490,7 @@ try {
     await page.keyboard.press('Escape');
 
     // The queue and the history: both pictures.
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    await page.locator('.ws-tab[data-workspace="queue"]').click();
     await page.waitForSelector('.queue-row[data-status="DONE"]');
     const queuePics = await page.locator('.queue-row .queue-pics img').count();
     const historyPair = await page.locator('.history-item.history-pair img').count();
@@ -499,7 +499,7 @@ try {
     await page.screenshot({ path: join(SHOTS, 'ai-queue.png'), clip: { x: 0, y: 560, width: 1600, height: 440 } });
 
     // (k) X4b: the job's own prompt and four variants.
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    await page.locator('.ws-tab[data-workspace="render"]').click();
     await openWindow(page);
     await expandAi(page);
     await scrollToAi(page);
@@ -574,7 +574,7 @@ try {
     const stripColours = await chromatic(page, '.rv');
     check('k_viewer_achromatic', stripColours.length === 0, { found: stripColours.slice(0, 6) });
     await page.keyboard.press('Escape');
-    await page.locator('.drawer-btn[data-drawer="queue"]').click();
+    await page.locator('.ws-tab[data-workspace="queue"]').click();
     await page.waitForSelector('.queue-row[data-status="DONE"] .variant-count');
     const queueCount = (await page.locator('.queue-row .variant-count').first().textContent())?.trim();
     const historyCount = (await page.locator('.history-item .variant-count').first().textContent())?.trim();

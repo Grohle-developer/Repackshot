@@ -114,7 +114,7 @@ let browser = null;
 try {
   if (!existsSync(join(ROOT, 'dist', 'index.html'))) fail('dist/ is missing: run npm run build first');
   if (!existsSync(join(ROOT, 'public', 'engine', 'rt.wasm'))) fail('public/engine/rt.wasm is missing: npm run engine:build first');
-  const chromium = (await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+  const chromium = (await import('playwright-core')).chromium;
   stopServer(PREVIEW_PORT);
   stopServer(DEV_PORT);
   preview = spawn('npx', ['vite', 'preview', '--port', String(PREVIEW_PORT), '--strictPort'], { cwd: ROOT, stdio: 'ignore', detached: true });
@@ -277,7 +277,7 @@ try {
 
   // (d) Render the animation as a WebM VP9: 48 frames (2 s at 24 fps) of the engine (--no-render skips it).
   if (args.includes('--no-render')) throw new Error('SKIP');
-  await page.locator('.anim-head button', { hasText: 'Render animation…' }).click();
+  await page.locator('.results-box button', { hasText: 'Render animation…' }).click();
   await page.waitForSelector('.rw');
   await page.waitForFunction(() => {
     const b = [...document.querySelectorAll('.rw .seg button')].find((x) => x.textContent === 'Video');
