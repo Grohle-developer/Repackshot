@@ -5,7 +5,7 @@
 //
 // `render` depends on `core` only: the scene is taken by its shape (`GpuScene`), which `RsbScene` has.
 
-import { buildBvh } from './bvh';
+import { buildBvh, inOrder } from './bvh';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 
 type Vec = readonly [number, number, number] | readonly number[];
@@ -340,13 +340,19 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3): { records: number[]; count: numb
 
 // ------------------------------------------------------------------ everything
 
-export interface PackedScene {
-  width: number;
-  height: number;
+/** The parts in the world and their BVH: what stays while the camera, the light and the materials change. */
+export interface PackedGeometry {
   triangles: number;
   nodes: ArrayBuffer;
   /** 6 vec4 a triangle: its corners (w: the surface record) and their normals (w: 1 with normals). */
   tris: Float32Array<ArrayBuffer>;
+  lo: V3;
+  hi: V3;
+}
+
+export interface PackedScene {
+  width: number;
+  height: number;
   surfaces: Float32Array<ArrayBuffer>;
   lights: Float32Array<ArrayBuffer>;
   tables: Float32Array<ArrayBuffer>;
@@ -354,52 +360,85 @@ export interface PackedScene {
   uniforms: Float32Array<ArrayBuffer>;
 }
 
-/** The buffers of a scene without gaps (`gpuGaps`). */
-export function packScene(s: GpuScene): PackedScene {
-  const instances = s.instances ?? s.meshes.map((m, mesh) => ({ mesh, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], materialId: m.materialId, flags: 0 }));
-  const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
+/** The surface records before the instances': the visible floor's and the shadow catcher's. */
+const FIRST_RECORD = 2;
+
+function instancesOf(s: GpuScene): NonNullable<GpuScene['instances']> {
+  return s.instances ?? s.meshes.map((m, mesh) => ({ mesh, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], materialId: m.materialId, flags: 0 }));
+}
+
+const rowsOf = (t: readonly number[]): V3[] => [[t[0], t[1], t[2]], [t[4], t[5], t[6]], [t[8], t[9], t[10]]];
+
+/** Floats of a triangle. */
+export const TRI_FLOATS = 24;
+
+/** The triangles of a scene without gaps (`gpuGaps`) in the world, before their BVH puts them in order. */
+export function layGeometry(s: GpuScene): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
+  const instances = instancesOf(s);
   const count = instances.reduce((n, i) => n + Math.floor(s.meshes[i.mesh].indices.length / 3), 0);
   const raw = new Float32Array(count * 24);
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
   let o = 0;
-  for (const inst of instances) {
-    const mesh = s.meshes[inst.mesh];
+  instances.forEach((inst, k) => {
+    const { positions, normals, indices } = s.meshes[inst.mesh];
     const t = inst.transform;
-    const rows: V3[] = [[t[0], t[1], t[2]], [t[4], t[5], t[6]], [t[8], t[9], t[10]]];
-    const point = (p: Vec): V3 => [dot(rows[0], p) + t[3], dot(rows[1], p) + t[7], dot(rows[2], p) + t[11]];
+    const rows = rowsOf(t);
     // The cofactors: normals by the inverse transpose, whose sign is the determinant's.
     const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
-    const det = dot(rows[0], co[0]);
-    const normal = (n: Vec): V3 => unit([dot(co[0], n), dot(co[1], n), dot(co[2], n)].map((v) => (det < 0 ? -v : v)) as V3);
-    const m = s.materials[inst.materialId];
-    const record = surfaces.length / (SURFACE_VEC4 * 4);
-    const at = (a: ArrayLike<number>, i: number): V3 => [a[i * 3], a[i * 3 + 1], a[i * 3 + 2]];
-    const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
-    for (let i = 0; i < mesh.positions.length; i++) {
-      box[0][i % 3] = Math.min(box[0][i % 3], mesh.positions[i]);
-      box[1][i % 3] = Math.max(box[1][i % 3], mesh.positions[i]);
-    }
-    const vector = (v: Vec): V3 => unit([dot(rows[0], v), dot(rows[1], v), dot(rows[2], v)]);
-    surfaces.push(...surfaceRecord(m, m.anisotropy > 0 ? { centre: point(add(box[0], box[1]).map((v) => v / 2)), axis: vector([0, 0, 1]), x: vector([1, 0, 0]) } : null));
-    for (let i = 0; i + 2 < mesh.indices.length; i += 3, o += 24) {
-      const ids = [mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]];
-      const ns = mesh.normals.length > 0 ? ids.map((k) => at(mesh.normals, k)) : [];
-      const smooth = ns.length === 3 && ns.every((n) => dot(n, n) > 0);
-      ids.forEach((k, c) => {
-        const p = point(at(mesh.positions, k));
-        raw.set([...p, record], o + c * 4);
-        raw.set(smooth ? [...normal(ns[c]), 1] : [0, 0, 0, 0], o + 12 + c * 4);
+    const turn = dot(rows[0], co[0]) < 0 ? -1 : 1;
+    for (let i = 0; i + 2 < indices.length; i += 3, o += 24) {
+      let smooth = normals.length > 0;
+      for (let c = 0; c < 3; c++) {
+        const v = indices[i + c] * 3;
+        const [x, y, z] = [positions[v], positions[v + 1], positions[v + 2]];
         for (let a = 0; a < 3; a++) {
-          lo[a] = Math.min(lo[a], p[a]);
-          hi[a] = Math.max(hi[a], p[a]);
+          const p = Math.fround(rows[a][0] * x + rows[a][1] * y + rows[a][2] * z + t[a * 4 + 3]);
+          raw[o + c * 4 + a] = p;
+          if (p < lo[a]) lo[a] = p;
+          if (p > hi[a]) hi[a] = p;
         }
-      });
+        raw[o + c * 4 + 3] = FIRST_RECORD + k;
+        if (!smooth) continue;
+        const n = unit([0, 1, 2].map((a) => turn * (co[a][0] * normals[v] + co[a][1] * normals[v + 1] + co[a][2] * normals[v + 2])));
+        smooth = dot(n, n) > 0;
+        raw.set([...n, 1], o + 12 + c * 4);
+      }
+      if (!smooth) raw.fill(0, o + 12, o + 24);
     }
+  });
+  return { raw, count, lo, hi };
+}
+
+/** The parts of a scene without gaps, here and now (the app makes the BVH in a worker: bvh-worker.ts). */
+export function packGeometry(s: GpuScene): PackedGeometry {
+  const { raw, count, lo, hi } = layGeometry(s);
+  const bvh = buildBvh(raw, TRI_FLOATS, count);
+  return { triangles: count, nodes: bvh.nodes, tris: inOrder(raw, TRI_FLOATS, bvh), lo, hi };
+}
+
+/** The rest of a scene without gaps, over its parts. */
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi'>): PackedScene {
+  const { lo, hi } = geometry;
+  const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
+  for (const inst of instancesOf(s)) {
+    const m = s.materials[inst.materialId];
+    let axes: Axes | null = null;
+    if (m.anisotropy > 0) {
+      // The brushing turns about the part's own axis, through the middle of its mesh.
+      const { positions } = s.meshes[inst.mesh];
+      const rows = rowsOf(inst.transform);
+      const a: V3 = [Infinity, Infinity, Infinity];
+      const b: V3 = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < positions.length; i++) {
+        a[i % 3] = Math.min(a[i % 3], positions[i]);
+        b[i % 3] = Math.max(b[i % 3], positions[i]);
+      }
+      const mid = add(a, b).map((v) => v / 2);
+      axes = { centre: rows.map((r, k) => dot(r, mid) + inst.transform[k * 4 + 3]), axis: unit(rows.map((r) => r[2])), x: unit(rows.map((r) => r[0])) };
+    }
+    surfaces.push(...surfaceRecord(m, axes));
   }
-  const bvh = buildBvh(raw, 24, count);
-  const tris = new Float32Array(count * 24);
-  bvh.order.forEach((t, k) => tris.set(raw.subarray(t * 24, t * 24 + 24), k * 24));
   const l = lightsOf(s, lo, hi);
 
   // Camera (scene/mod.rs `generate_ray`).
@@ -427,5 +466,5 @@ export function packScene(s: GpuScene): PackedScene {
     l.count, l.envWeight, width, height,
   ]);
   const tables = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF]);
-  return { width, height, triangles: count, nodes: bvh.nodes, tris, surfaces: new Float32Array(surfaces), lights: l.records.length > 0 ? new Float32Array(l.records) : new Float32Array(LIGHT_VEC4 * 4), tables, uniforms };
+  return { width, height, surfaces: new Float32Array(surfaces), lights: l.records.length > 0 ? new Float32Array(l.records) : new Float32Array(LIGHT_VEC4 * 4), tables, uniforms };
 }

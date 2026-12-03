@@ -7,12 +7,14 @@
 //   by `rt`, the reference (32-bit TIFF, linear light), with as many samples. Reported: the mean of each over the whole
 //   picture (their ratio is the bias: light lost or won), and the differences of blocks of 8 × 8 pixels, over the
 //   reference's mean (the noise of both averages out in them): their root mean square and their 99th percentile. It
-//   fails when a mean is off by more than 0.5 % (a channel), or the blocks by more than 2 % (RMS).
+//   fails when a mean is off by more than 0.5 % (a channel), or the blocks by more than 2 % (RMS) at 4096
+//   samples, more with fewer, as noise goes.
 //   A scene of a software adapter (--software) proves the shader, not the speed.
 //
 //   --speed  also the example at 1920 × 1080: million samples a second of the GPU and of `rt` with every core.
 //
-// The cut-out's reference (`catcher`) is the engine's WebAssembly module (npm run engine:build), with 512 samples at most.
+// The cut-out's reference (`catcher`) is the engine's WebAssembly module (npm run engine:build), with 512 samples at most
+// (--wasm-samples).
 // Results: out/gpu-check.json; --sheet writes the two pictures of every scene and their difference × 10.
 
 import { execFileSync } from 'node:child_process';
@@ -127,9 +129,11 @@ try {
   for (const name of names) {
     const r = await page.evaluate(([n, s]) => window.gpuRun(n, s, null), [name, SAMPLES]);
     const gpu = floats(r.sum).map((v) => v / r.samples);
-    const ref = r.transparent ? await referenceWasm(r.rsb, Math.min(SAMPLES, 512), r.width, r.height) : reference(name, r.rsb, SAMPLES, r.width, r.height);
+    const ref = r.transparent ? await referenceWasm(r.rsb, Math.min(SAMPLES, Number(opt('wasm-samples', '512'))), r.width, r.height) : reference(name, r.rsb, SAMPLES, r.width, r.height);
     const c = compare(gpu, ref.image, r.width, r.height);
-    const good = r.gaps.length === 0 && c.bias.every((b) => Math.abs(b) < 0.005) && c.rms < 0.02;
+    // The blocks' noise falls with the square root of the samples (the fewest of the two): 2 % at 4096.
+    const limit = 0.02 * Math.sqrt(4096 / (r.transparent ? Math.min(SAMPLES, Number(opt('wasm-samples', '512'))) : SAMPLES));
+    const good = r.gaps.length === 0 && c.bias.every((b) => Math.abs(b) < 0.005) && c.rms < limit;
     ok &&= good;
     results.cases[name] = { ...c, gaps: r.gaps, gpuSeconds: r.seconds, cpuSeconds: ref.seconds };
     console.log(`${good ? 'ok  ' : 'FAIL'} ${name.padEnd(9)} means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}% p99 ${(c.p99 * 100).toFixed(2)}%  gpu ${r.seconds.toFixed(1)} s cpu ${ref.seconds.toFixed(1)} s${r.gaps.length ? `  gaps ${r.gaps}` : ''}`);

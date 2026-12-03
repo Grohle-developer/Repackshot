@@ -27,6 +27,8 @@ export interface PassHooks {
   now(): number;
   /** Renders samples first .. first + count - 1 of every pixel; false when it was interrupted. */
   pass(first: number, count: number): Promise<boolean>;
+  /** G2: the largest pass, from what a sample takes (ms; 0 before the first); absent: 16 samples. */
+  cap?(msPerSample: number): number;
   /** Asked between passes: true stops with an AbortError. */
   aborted?(): boolean;
   /** After every pass: samples so far, milliseconds so far. */
@@ -128,7 +130,7 @@ export async function runPasses(budget: PassBudget, hooks: PassHooks): Promise<P
   let previous = 0;
   let msPerSample: number | null = null;
   for (;;) {
-    const p = nextPass(done, previous, limit.samples);
+    const p = nextPass(done, previous, limit.samples, hooks.cap?.(msPerSample ?? 0));
     if (!p) return { samples: done, elapsedMs: hooks.now() - t0, reason: 'SAMPLES' };
     if (done > 0 && Number.isFinite(limit.ms)) {
       const elapsed = hooks.now() - t0;

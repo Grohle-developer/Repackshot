@@ -16,7 +16,7 @@ declare global {
   interface Window {
     gpuReady?: boolean;
     gpuOpen?: (software: boolean) => Promise<string | null>;
-    gpuRun?: (name: string, samples: number, size: [number, number] | null) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; samples: number; seconds: number; rsb: string }>;
+    gpuRun?: (name: string, samples: number, size: [number, number] | null) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; rsb: string }>;
     gpuCases?: string[];
   }
 }
@@ -32,7 +32,11 @@ window.gpuRun = async (name, samples, size) => {
   if (size) [scene.render.width, scene.render.height] = size;
   // The reference writes linear light with the exposure on: none.
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
-  const r = await tracer!.render(scene, { samples });
-  return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.buffer)), samples: r.samples, seconds: r.seconds, rsb: base64(writeRsb(scene)) };
+  const session = await tracer!.begin(scene);
+  const t0 = performance.now();
+  const r = (await session.pass(samples))!;
+  const seconds = (performance.now() - t0) / 1000;
+  session.end();
+  return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, rsb: base64(writeRsb(scene)) };
 };
 window.gpuReady = true;

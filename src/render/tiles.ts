@@ -60,12 +60,17 @@ export function poolSize(hardwareConcurrency: number | undefined): number {
 
 /**
  * Passes of a progressive render: 1, 2, 4, 8, then 16 samples at a time (rt-cli), the last one
- * cut at `max` (0: no limit). `done` samples are already in; returns the next pass or null.
+ * cut at `max` (0: no limit). `done` samples are already in; returns the next pass or null. `cap`: the largest pass (G2, the GPU's).
  */
-export function nextPass(done: number, previous: number, max: number): { first: number; count: number } | null {
-  const size = previous <= 0 ? 1 : Math.min(previous * 2, MAX_PASS_SAMPLES);
+export function nextPass(done: number, previous: number, max: number, cap = MAX_PASS_SAMPLES): { first: number; count: number } | null {
+  const size = previous <= 0 ? 1 : Math.min(previous * 2, cap);
   const count = max > 0 ? Math.min(size, max - done) : size;
   return count > 0 ? { first: done, count } : null;
+}
+
+/** G2: the largest pass of the GPU at `msPerSample`, to last about `targetMs`: the image is read back after each, and a card makes 16 samples in less than that. */
+export function gpuPassCap(msPerSample: number, targetMs: number): number {
+  return msPerSample > 0 ? Math.max(1, Math.min(4096, Math.floor(targetMs / msPerSample))) : MAX_PASS_SAMPLES;
 }
 
 /** U11: while a live viewport's denoise is off, the guides' albedo is still rendered for this many samples (render.rs LIVE_ALBEDO_SAMPLES). */
@@ -283,6 +288,14 @@ export class Accumulator {
       this.samples[t.index] = least;
     }
     return true;
+  }
+
+  /** G2: the sums of `samples` samples of every pixel, as the GPU tracer hands them out (they replace what there is). */
+  take(sum: Float32Array, lum2: Float32Array, samples: number): void {
+    this.sum.set(sum);
+    if (this.lum2.length > 0) this.lum2.set(lum2);
+    this.samples.fill(samples);
+    this.filled = this.tiles.length;
   }
 
   /** E10: the fewest and the most samples of a pixel (with adaptive sampling; else the tiles'). */

@@ -72,6 +72,9 @@ import { zipStore } from './io/zip';
 import { loadCameraPictures } from './io/aperture';
 import { onAperturePicture } from './core/aperture';
 import { NativeEngine } from './render/native';
+import { GpuLane } from './render/gpu/choice';
+import { DualEngine } from './render/gpu/dual';
+import { GpuTracer } from './render/gpu/tracer';
 import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type SceneSource } from './render/pathtracer';
 import { msaaSamples } from './core/antialias';
 import { PreviewEngine } from './render/preview';
@@ -202,7 +205,7 @@ ui.subscribe((u, prev) => u.settings !== prev.settings && saveSettings());
 window.addEventListener('pagehide', () => {
   // The launcher stops this window's render jobs at once (the requests outlive the page); were the page to come
   // back from the browser's cache, the viewport posts its view again.
-  if (tracer instanceof NativeEngine) tracer.release();
+  nativeOf(tracer)?.release();
   if (saveTimer) {
     window.clearTimeout(saveTimer);
     saveTimer = 0;
@@ -254,13 +257,29 @@ const sceneSource: SceneSource = {
       ...(view.time !== undefined ? { pose: evaluate(state, view.time) } : {}),
       ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed } : {}),
     });
-    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }) };
+    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }), scene };
   },
   // K3: the exposure pass of the image state: by hand, or (auto) the compensation over what the engine's image meters.
   tone: (state) => ({ exposureEv: state.image.exposureEv, tonemap: tonemapFor(state.image.viewTransform), ...(autoExposure(state.image) ? { auto: true } : {}) }),
 };
 
-let tracer: PathTracerEngine | NativeEngine | null = null;
+let tracer: PathTracerEngine | NativeEngine | DualEngine | null = null;
+/** The launcher's engine, alone or with the GPU beside it (G2). */
+const nativeOf = (e: typeof tracer): NativeEngine | null => (e instanceof DualEngine ? e.native : e instanceof NativeEngine ? e : null);
+/** G2: the graphics card, opened the first time something may render on it (again if it was lost). */
+let gpuCard: Promise<GpuTracer | null> | null = null;
+const openGpuCard = async (): Promise<GpuTracer | null> => {
+  const held = await gpuCard;
+  if (!held || held.lost) gpuCard = GpuTracer.open({ spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }) });
+  const card = await gpuCard!;
+  ui.set({ gpuCard: card?.name ?? null });
+  return card;
+};
+/** G2: Settings ▸ Render engine ▸ Render with, on the engine that runs. */
+const applyDevice = async (t: PathTracerEngine | DualEngine, device: EngineConfig['device']): Promise<void> => {
+  const card = device === 'CPU' ? null : await openGpuCard();
+  if (tracer === t && engineCfg?.device === device) t.setGpu(card ? new GpuLane(card, device) : null);
+};
 const physicsClient = new PhysicsClient(
   async () => {
     const loaded = await loadEngineModule(base, { simd: false });
@@ -293,7 +312,7 @@ ui.subscribe(applyMode);
 /** The engine settings in force (Settings ▸ Render engine); configure() changes them. */
 let engineCfg: EngineConfig | null = null;
 /** The configuration the running engine was made with (backend, pool size, SIMD build). */
-let poolCfg: { backend: 'native' | 'wasm'; threads: number; simd: EngineConfig['simd'] } | null = null;
+let poolCfg: { backend: 'native' | 'wasm'; threads: number; simd: EngineConfig['simd']; gpu: boolean } | null = null;
 let engineGen = 0;
 let restartTimer = 0;
 const base = new URL(import.meta.env.BASE_URL, window.location.href).href;
@@ -466,7 +485,7 @@ window.setInterval(doctorFacts.sync, 1000);
 
 const cores = typeof navigator.hardwareConcurrency === 'number' && navigator.hardwareConcurrency > 0 ? navigator.hardwareConcurrency : null;
 
-const useTracer = (t: PathTracerEngine | NativeEngine, cfg: EngineConfig, info: EngineInfo) => {
+const useTracer = (t: PathTracerEngine | NativeEngine | DualEngine, cfg: EngineConfig, info: EngineInfo) => {
   t.setGestureResolution(cfg.gestureResolution);
   t.setViewportLimit(cfg.viewportLimit);
   t.setWhileRender(cfg.whileRender);
@@ -506,8 +525,26 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
   const simdOk = simdSupported();
   if (native && cfg.backend !== 'WASM') {
     const i = native.info;
-    const t = new NativeEngine(native, sceneSource, i);
-    poolCfg = { backend: 'native', threads: cfg.threads, simd: cfg.simd };
+    const n = new NativeEngine(native, sceneSource, i);
+    // G2: the GPU beside it, with a few workers of the page's engine (its denoise, its guides, the exact 8 bits).
+    let t: NativeEngine | DualEngine = n;
+    const card = cfg.device === 'CPU' ? null : await openGpuCard();
+    if (card) {
+      try {
+        const module = await loadEngineModule(base, { simd: cfg.simd !== 'OFF' });
+        if ('error' in module) throw new Error(module.detail);
+        const pool = await Pool.create(module.module, Math.min(4, poolSize(navigator.hardwareConcurrency)), () => new Worker(new URL('./render/worker.ts', import.meta.url), { type: 'module' }));
+        t = new DualEngine(n, new PathTracerEngine(pool, sceneSource, module.simd));
+      } catch (err) {
+        console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    if (gen !== engineGen) {
+      t.dispose();
+      return;
+    }
+    if (t instanceof DualEngine && card && cfg.device !== 'CPU') t.setGpu(new GpuLane(card, cfg.device));
+    poolCfg = { backend: 'native', threads: cfg.threads, simd: cfg.simd, gpu: cfg.device !== 'CPU' };
     useTracer(t, cfg, {
       backend: 'native',
       version: i.engineVersion,
@@ -545,7 +582,8 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
       return;
     }
     const t = new PathTracerEngine(pool, sceneSource, loaded.simd);
-    poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd };
+    poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd, gpu: false };
+    void applyDevice(t, cfg.device);
     useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
@@ -573,10 +611,11 @@ function configureEngine(cfg: EngineConfig): void {
   tracer?.setViewportLimit(cfg.viewportLimit);
   tracer?.setWhileRender(cfg.whileRender);
   tracer?.setPixelFilter(cfg.pixelFilter);
+  if (tracer && !(tracer instanceof NativeEngine)) void applyDevice(tracer, cfg.device);
   void nativeReady.then((native) => {
     const backend = native && cfg.backend !== 'WASM' ? 'native' : 'wasm';
     // The native engine's threads are the launcher's (--threads): only the backend restarts it.
-    const needs = !poolCfg || poolCfg.backend !== backend || (backend === 'wasm' && (poolCfg.threads !== cfg.threads || poolCfg.simd !== cfg.simd));
+    const needs = !poolCfg || poolCfg.backend !== backend || (backend === 'wasm' && (poolCfg.threads !== cfg.threads || poolCfg.simd !== cfg.simd)) || (backend === 'native' && poolCfg.gpu !== (cfg.device !== 'CPU'));
     if (needs && (tracer || ui.get().engine !== 'LOADING')) {
       // A field being dragged restarts the engine once, when it settles.
       window.clearTimeout(restartTimer);
@@ -1019,7 +1058,7 @@ const services: AppServices = {
     // linear image, for every format; with none on, nothing below changes.
     const fin = finishOf(project.image);
     // The AI step of a Render on the desktop: the launcher keeps the image with the guard's passes (X3c).
-    const kept = req.aiPasses === true && tracer instanceof NativeEngine;
+    const kept = req.aiPasses === true && nativeOf(tracer) !== null;
     // N2: the pass files asked for. With the AI step beside them the launcher renders both sets (and keeps them for the
     // AI all the same), but then the page reads the planes back too, so they do not stay in the launcher alone.
     const wanted = req.passes && req.passes.keys.length > 0 ? req.passes : null;
@@ -1187,7 +1226,8 @@ const services: AppServices = {
       const px = await tracer.renderPixels({ state: example.get(), width, height, finishBy: 'TIME', maxSamples: 100000, maxSeconds: seconds, transparent: false, signal, onProgress: (p) => onProgress?.(p.seconds) });
       if (px.samples <= 0 || px.seconds <= 0) throw new Error('no samples');
       const workers = tracer.workers;
-      const engine = tracer instanceof NativeEngine ? t('viewport.native', { threads: tracer.info.threads, isa: isaLabel(tracer.info.isa) }) : t('viewport.pool', { workers, isa: tracer.simd ? t('status.isaSimd') : t('status.isaScalar') });
+      const native = nativeOf(tracer);
+      const engine = px.gpu ? t('viewport.gpu', { name: px.gpu.name }) : native ? t('viewport.native', { threads: native.info.threads, isa: isaLabel(native.info.isa) }) : t('viewport.pool', { workers, isa: tracer.simd ? t('status.isaSimd') : t('status.isaScalar') });
       return {
         width,
         height,

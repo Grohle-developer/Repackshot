@@ -3,7 +3,7 @@
 // frames, and the pool itself driven by fake workers.
 
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PathTracerEngine, Pool, SIMD_PROBE, simdSupported, touchesImage, viewportWorkers, type SceneSource, type TracerView } from '../src/render/pathtracer';
 import { touchesImage as nativeTouchesImage } from '../src/render/native';
 import { engineParticleCap, setEngineParticleCap } from '../src/core/effects';
@@ -14,10 +14,14 @@ import { exampleState } from './helpers';
 import { DENOISE_GUIDE_MASK } from '../src/render/denoise';
 import { DEFAULT_ADVANCED } from '../src/core/render';
 import type { WorkerReply, WorkerRequest } from '../src/render/pool-protocol';
-import { Accumulator, alphaByte, assignTiles, chooseScale, exactBytes, Generations, LIVE_ALBEDO_SAMPLES, LIVE_PASS_MS, livePassCap, MAX_PASS_SAMPLES, nextPass, poolSize, scaledSize, TILE, tileGrid, type TileResult } from '../src/render/tiles';
+import { Accumulator, alphaByte, assignTiles, chooseScale, exactBytes, Generations, gpuPassCap, LIVE_ALBEDO_SAMPLES, LIVE_PASS_MS, livePassCap, MAX_PASS_SAMPLES, nextPass, poolSize, scaledSize, TILE, tileGrid, type TileResult } from '../src/render/tiles';
 import { exactPixel, exposureGain } from '../src/render/tonemap';
 import { ALBEDO_BIT, EXACT_BITS, PassAccumulator, wordsPerPixel } from '../src/render/pass-planes';
 import { passMask } from '../src/core/passes';
+import { GpuLane, type DeviceChoice } from '../src/render/gpu/choice';
+import type { GpuScene } from '../src/render/gpu/scene';
+import type { GpuTracer } from '../src/render/gpu/tracer';
+import { GPU_CASES } from './browser/gpu-scene';
 import { AdaptiveState, rescaledSums, rescaledSumsTiles } from '../src/render/adaptive';
 import type { RenderProgress } from '../src/core/render';
 import type { LiveFrame } from '../src/core/live-frame';
@@ -1272,5 +1276,209 @@ describe('the viewport of the pool', () => {
     // The render's three workers: an update to the render's scene and one back to the view; the viewport's
     // worker kept its scene the whole time.
     expect(workers.map(scenes)).toEqual([[true, false, false], [true, false, false], [true, false, false], [true]]);
+  });
+});
+
+describe('G2: the GPU beside the workers', () => {
+  const scene = (patch: Partial<GpuScene> = {}): GpuScene => ({ ...GPU_CASES.plastics(), ...patch });
+  const source = (s: () => GpuScene): SceneSource => ({
+    build: (_s, view) => ({ meshKey: 'k', bytes: (meshes) => new Uint8Array([meshes ? 2 : 1, view.width & 255, view.maxSamples & 255, 0]), scene: s() }),
+    tone: () => ({ exposureEv: 0.5, tonemap: 2 }),
+  });
+  /** A card whose every sample is `value`, that may fail as it begins or at its nth pass. */
+  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number }) {
+    const log = { begun: 0, ended: 0, counts: [] as number[] };
+    const tracer = {
+      name: 'Card',
+      lost: false,
+      begin: async () => {
+        log.begun++;
+        if (opts.begin === false) throw new Error('no memory');
+        let done = 0;
+        let passes = 0;
+        return {
+          pass: async (count: number, stopped?: () => boolean) => {
+            await new Promise((r) => setTimeout(r, 1));
+            if (stopped?.()) return null;
+            if (++passes === opts.failAt) throw new Error('card lost');
+            log.counts.push(count);
+            done += count;
+            return { sum: new Float32Array(opts.pixels * 4).fill((opts.value ?? 0.25) * done), lum2: new Float32Array(opts.pixels) };
+          },
+          end: () => void log.ended++,
+        };
+      },
+    };
+    return { log, lane: (choice: DeviceChoice) => new GpuLane(tracer as unknown as GpuTracer, choice) };
+  }
+  const size = { width: 64, height: 32, maxSeconds: 0, transparent: false };
+  const jobs = (workers: FakeWorker[]) => workers.flatMap((w) => w.got.filter((m) => m.type === 'job'));
+  let warn: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => void (warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)));
+  afterEach(() => void vi.restoreAllMocks());
+
+  it('renders on the card, with the workers for the exact 8 bits only, and says who made it', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true });
+    expect(c.log).toEqual({ begun: 1, ended: 1, counts: [1, 2, 4] });
+    expect(jobs(workers)).toEqual([]);
+    expect(px.gpu).toEqual({ name: 'Card', sharp: false });
+    expect(px.samples).toBe(7);
+    expect(px.sum![0]).toBeCloseTo(0.25 * 7, 6);
+    expect([...px.data]).toEqual([...exactBytes(new Float32Array(64 * 32 * 4).fill(0.25 * 7), 7, 0.5, 2)]);
+  });
+
+  it.each([
+    ['as it takes the scene', { begin: false }],
+    ['on the way', { failAt: 2 }],
+  ])('a card that fails %s leaves the whole render to the workers', async (_when, how) => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32, ...how });
+    const lane = c.lane('GPU');
+    engine.setGpu(lane);
+    engine.sync(exampleState(), null);
+    const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true });
+    expect(px.gpu).toBeUndefined();
+    // Not a sample of the card's is in it.
+    const ref = new Accumulator(64, 32);
+    for (const t of ref.tiles) ref.add(t.index, 0, 7, sampleData(t, 0, 7, 64));
+    expect(Array.from(px.sum!)).toEqual(Array.from(ref.sum));
+    expect(lane.failed).not.toBeNull();
+    expect(warn).toHaveBeenCalled();
+    expect(jobs(workers).length).toBeGreaterThan(0);
+    expect(c.log.ended).toBe(c.log.begun - ('begin' in how ? 1 : 0));
+    // And nothing more is asked of it.
+    await engine.renderPixels({ ...size, maxSamples: 1 });
+    expect(c.log.begun).toBe(1);
+  });
+
+  it('with another engine to fall back on, a card that fails throws', async () => {
+    for (const how of [{ begin: false }, { failAt: 1 }]) {
+      const { pool, workers } = await fakePool(1, 64);
+      const engine = new PathTracerEngine(pool, source(() => scene()), true);
+      engine.gpuOnly = true;
+      engine.setGpu(card({ pixels: 64 * 32, ...how }).lane('GPU'));
+      engine.sync(exampleState(), null);
+      await expect(engine.renderPixels({ ...size, maxSamples: 3 })).rejects.toThrow();
+      expect(engine.gpuDown).toBe(true);
+      expect(jobs(workers)).toEqual([]);
+    }
+  });
+
+  it('makes passes as long as the card allows, not of 16 samples, and stops at the budget', async () => {
+    expect([gpuPassCap(0, 250), gpuPassCap(0.1, 250), gpuPassCap(1, 250), gpuPassCap(500, 250), gpuPassCap(1e-6, 250)]).toEqual([16, 2500, 250, 1, 4096]);
+    const { pool } = await fakePool(1, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const px = await engine.renderPixels({ ...size, maxSamples: 5000 });
+    expect(px.samples).toBe(5000);
+    expect(c.log.counts.reduce((a, b) => a + b, 0)).toBe(5000);
+    expect(Math.max(...c.log.counts)).toBeGreaterThan(MAX_PASS_SAMPLES);
+  });
+
+  it('a stop is a stop, not a failure of the card', async () => {
+    const { pool, workers } = await fakePool(1, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const abort = new AbortController();
+    const run = engine.renderPixels({ ...size, maxSamples: 10000, signal: abort.signal });
+    setTimeout(() => abort.abort(), 15);
+    await expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    expect(engine.gpuDown).toBe(false);
+    expect(c.log.ended).toBe(1);
+    expect(jobs(workers)).toEqual([]);
+  });
+
+  it('leaves to the workers what is not the card’s: the scene, the passes, Finish by Noise, the CPU chosen', async () => {
+    const glass = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, transmission: 1 })) });
+    const round = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, bevelMm: 0.3 })) });
+    const cases: [DeviceChoice, () => GpuScene, object, string[]][] = [
+      ['CPU', () => scene(), {}, ['NO_GPU']],
+      ['GPU', glass, {}, ['GLASS']],
+      ['AUTO', round, {}, ['BEVEL']],
+      ['GPU', () => scene(), { passes: ['albedo'] }, ['PASSES']],
+      ['GPU', () => scene(), { adaptive: { noiseThreshold: 0.05 } }, ['ADAPTIVE']],
+      ['AUTO', () => scene(), {}, []],
+      ['GPU', round, {}, []],
+    ];
+    for (const [choice, make, ask, why] of cases) {
+      const { pool } = await fakePool(1, 64);
+      const engine = new PathTracerEngine(pool, source(make), true);
+      engine.setGpu(card({ pixels: 64 * 32 }).lane(choice));
+      engine.sync(exampleState(), null);
+      expect([choice, why, engine.renderReasons({ ...size, maxSamples: 1, ...ask })]).toEqual([choice, why, why]);
+    }
+    const { pool } = await fakePool(1, 64);
+    const engine = new PathTracerEngine(pool, source(round), true);
+    engine.setGpu(card({ pixels: 64 * 32 }).lane('GPU'));
+    engine.sync(exampleState(), null);
+    // Sharp edges where the CPU rounds them: the result says so.
+    expect((await engine.renderPixels({ ...size, maxSamples: 1 })).gpu).toEqual({ name: 'Card', sharp: true });
+  });
+
+  describe('in the viewport', () => {
+    async function viewport(c: ReturnType<typeof card>, choice: DeviceChoice, make: () => GpuScene = () => scene()) {
+      const dom = installDom();
+      const { pool, workers } = await fakePool(2, 64);
+      workers.forEach((w) => (w.delay = 1));
+      const engine = new PathTracerEngine(pool, source(make), true);
+      engine.setViewportLimit({ by: 'SAMPLES', samples: 100000, seconds: 120 });
+      engine.setGpu(c.lane(choice));
+      engine.mount(dom.canvas as unknown as HTMLCanvasElement);
+      engine.sync(exampleState(), null);
+      engine.resize(64, 32, 1);
+      engine.setActive(true);
+      for (let i = 0; i < 25; i++) {
+        engine.frame();
+        await new Promise((r) => setTimeout(r, 4));
+      }
+      const st = engine.status();
+      const live = engine;
+      return { st, workers, stop: () => (live.setActive(false), dom.restore()) };
+    }
+
+    it('accumulates on the card and says so; the workers only make the denoise’s guides, once', async () => {
+      const c = card({ pixels: 64 * 32 });
+      const v = await viewport(c, 'GPU');
+      expect(v.st.samples).toBeGreaterThan(1);
+      expect(v.st.gpu).toEqual({ name: 'Card', sharp: false });
+      const guides = jobs(v.workers) as Extract<WorkerRequest, { type: 'job' }>[];
+      expect(guides).toHaveLength(2);
+      expect(guides.every((j) => j.first === 0 && j.count === LIVE_ALBEDO_SAMPLES && j.passes === DENOISE_GUIDE_MASK)).toBe(true);
+      // And their samples are not in the image: it is the card's, and the denoise was made of it.
+      const denoises = v.workers.flatMap((w) => w.denoised);
+      expect(denoises.length).toBeGreaterThan(0);
+      expect(c.log.begun).toBe(1);
+      v.stop();
+    });
+
+    it('goes on with the workers when the card fails, and says why', async () => {
+      for (const how of [{ begin: false }, { failAt: 2 }]) {
+        const v = await viewport(card({ pixels: 64 * 32, ...how }), 'GPU');
+        expect(v.st.gpu).toBeUndefined();
+        expect(v.st.gpuWhy).toEqual(['FAILED']);
+        expect(v.st.samples).toBeGreaterThan(0);
+        expect(jobs(v.workers).length).toBeGreaterThan(0);
+        v.stop();
+      }
+    });
+
+    it('a scene that is not the card’s is the workers’, with its reason', async () => {
+      const c = card({ pixels: 64 * 32 });
+      const v = await viewport(c, 'GPU', () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, opacity: 0.5 })) }));
+      expect(c.log.begun).toBe(0);
+      expect(v.st.gpuWhy).toEqual(['CUTOUT']);
+      expect(v.st.samples).toBeGreaterThan(0);
+      v.stop();
+    });
   });
 });
