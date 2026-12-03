@@ -15,10 +15,15 @@
 //           made Dynamic, its row in the table carries the preset and its numbers, and a click on a row selects its
 //           part; From the material gives the numbers back. Stop after takes 5 s.
 //   run     with everything falling and Stop after 1 s, Start runs the simulator: it reports the bodies, stops by
-//           itself at rest or at 1 s of simulated time, never later, and Reset puts the parts back.
+//           itself at rest or at 1 s of simulated time, never later. WS5: before the run the dock says nothing is
+//           recorded; after it, the Recording row says what was (its seconds, its frames, 5 bodies), Play moves
+//           through it, and Render animation… opens the render window in Animation mode with the recording's
+//           range; a small video of it is rendered by the engine and lands in the project's results with the
+//           recording's frames. Reset puts the parts back and takes the recording away.
 //   chrome  the panel, the actions and the table are achromatic in both themes, and speak Spanish.
 //
-// Screenshot (docs/ui): physics-workspace.png (the bottle's parts as bodies, the Cap selected and behaving like rubber).
+// Screenshots (docs/ui): physics-workspace.png (the bottle's parts as bodies, the Cap selected and behaving like
+// rubber), physics-recording.png (WS5: the parts fallen, the Recording row with its playhead part of the way).
 // Results: out/physics-workspace-check.json.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -242,6 +247,8 @@ async function runCheck(browser) {
   await settle(page, 200);
   await page.click('[data-action="physw.allFall"]');
   await settle(page, 300);
+  log.before = await page.evaluate(() => ({ row: document.querySelector('.physw-rec-row')?.dataset.recording ?? null, note: document.querySelector('[data-field="physw.noRecording"]')?.textContent ?? null }));
+  ok(log.before.row === 'none' && /Nothing recorded yet/.test(log.before.note ?? ''), `the Recording row before a run: ${JSON.stringify(log.before)}`, f);
   await page.click('[data-action="phys.start"]');
   await page.waitForFunction(() => /Running|En marcha/.test(document.querySelector('[data-field="phys.state"]')?.textContent ?? ''), null, { timeout: 60000 }).catch(() => {});
   log.running = { state: await text(page, '[data-field="phys.state"]'), badge: await page.locator('.ws-tab[data-workspace="physics"] .badge').textContent() };
@@ -251,11 +258,65 @@ async function runCheck(browser) {
   ok(/everything is at rest|after 1 s of simulated time/.test(log.ended.state ?? ''), `how the run ended: ${JSON.stringify(log.ended)}`, f);
   ok(Number.isFinite(simulated) && simulated > 0 && simulated <= 1.01, `the simulated time with Stop after 1 s: ${log.ended.time}`, f);
   ok(/of 5/.test(log.ended.awake ?? ''), `the bodies the simulator reported: ${log.ended.awake}`, f);
-  // Reset puts the parts back and takes the run's clips away.
+  // WS5: the recording, from here.
+  await settle(page, 400);
+  const rec = () =>
+    page.evaluate(() => {
+      const row = document.querySelector('.physw-rec-row');
+      return { row: row?.dataset.recording ?? null, from: Number(row?.dataset.from), to: Number(row?.dataset.to), line: document.querySelector('[data-field="physw.recordingLine"]')?.textContent ?? null, at: document.querySelector('[data-field="physw.recordingTime"] .num-value')?.textContent ?? null };
+    });
+  log.recorded = await rec();
+  const frames = log.recorded.to - log.recorded.from + 1;
+  ok(log.recorded.row === 'ready' && log.recorded.from === 1 && frames >= 2 && frames <= 25 && new RegExp(`s · ${frames} frames · 5 bodies$`).test(log.recorded.line ?? ''), `the Recording row after the run: ${JSON.stringify(log.recorded)}`, f);
+  // Play moves through it; pressed again, it stops where it is.
+  await page.click('[data-action="physw.playRecording"]');
+  await settle(page, 350);
+  await page.click('[data-action="physw.playRecording"]');
+  await settle(page, 300);
+  log.played = (await rec()).at;
+  ok(Number(log.played) > 0 && Number(log.played) <= simulated + 0.05, `the playhead after playing a moment: ${log.played} s of ${simulated}`, f);
+  await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+  await page.mouse.move(700, 990);
+  await settle(page, 500);
+  await page.screenshot({ path: join(SHOTS, 'physics-recording.png') });
+  log.shot = 'physics-recording.png';
+  // Render animation…: the render window, in Animation mode, its range the recording's.
+  await page.click('[data-action="physw.renderRecording"]');
+  await page.waitForSelector('.rw');
+  await settle(page, 300);
+  log.window = await page.evaluate(() => ({
+    pressed: [...document.querySelectorAll('.rw .seg button[aria-pressed="true"]')].map((b) => b.textContent.trim()),
+    from: document.querySelector('.rw .num[aria-label="Range start"] .num-value')?.textContent ?? null,
+    to: document.querySelector('.rw .num[aria-label="Range end"] .num-value')?.textContent ?? null,
+  }));
+  ok(log.window.pressed.includes('Animation') && log.window.pressed.includes('From–to') && Number(log.window.from) === log.recorded.from && Number(log.window.to) === log.recorded.to, `the render window from the recording: ${JSON.stringify(log.window)}`, f);
+  // A small video of it, for real.
+  const setNumber = async (selector, value) => {
+    const el = page.locator(selector).first();
+    await el.scrollIntoViewIfNeeded();
+    await el.locator('.num-value').dblclick();
+    await el.locator('input').fill(String(value));
+    await el.locator('input').press('Enter');
+    await settle(page, 150);
+  };
+  await page.locator('.rw .seg button', { hasText: 'Video' }).click();
+  await settle(page, 200);
+  await setNumber('.rw [data-section="rw.anim"] .num[aria-label="Width"]', 160);
+  await setNumber('.rw .num[aria-label="Samples"]', 2);
+  const [download] = await Promise.all([page.waitForEvent('download', { timeout: 600000 }), page.locator('[data-render-window] .rw-foot .btn-primary').click()]);
+  log.file = download.suggestedFilename();
+  await page.keyboard.press('Escape');
+  await page.click('.ws-tab[data-workspace="animation"]');
+  await page.waitForSelector('.results-item[data-kind="video"]', { timeout: 60000 });
+  log.result = await page.evaluate(() => ({ name: document.querySelector('.results-item .results-name')?.textContent ?? null, line: document.querySelector('.results-item .results-line')?.textContent ?? null }));
+  ok(/\.(mp4|webm)$/.test(log.file) && log.result.name === log.file && new RegExp(` s · ${frames} frames · 160 × 90$`).test(log.result.line ?? ''), `the rendered recording: ${log.file} ${JSON.stringify(log.result)}`, f);
+  await page.click('.ws-tab[data-workspace="physics"]');
+  await settle(page, 300);
+  // Reset puts the parts back and takes the run's clips away, and the recording with them.
   await page.click('[data-action="phys.reset"]');
   await settle(page, 400);
-  log.reset = await undoTip(page);
-  ok(log.reset === 'Undo: Reset the simulation', `after Reset: ${log.reset}`, f);
+  log.reset = { undo: await undoTip(page), row: (await rec()).row };
+  ok(log.reset.undo === 'Undo: Reset the simulation' && log.reset.row === 'none', `after Reset: ${JSON.stringify(log.reset)}`, f);
   ok(errors.length === 0, `errors in the page: ${errors.join(' | ')}`, f);
   await context.close();
   results.run = { ok: f.length === 0, failures: f, ...log };

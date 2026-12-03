@@ -10,9 +10,12 @@
 // that fall with their numbers, the cloth with its fabric, the liquids and their sources, and how many parts stay
 // still for them to land on); a click selects the row's part, so the panel edits it. `physicsActions` is the row of
 // what can be done with the selection: drop it, drape cloth over it, make it cloth, a liquid or a source of one.
+// `recordingRow` (WS5) is the simulation the last runs left recorded: play it, move through it, and render it as an
+// animation from here.
 
 import { convertible } from '../../core/liquid';
 import { simulationOverview } from '../../core/physics-overview';
+import { recording, type Recording } from '../../core/physics-recording';
 import { partsToDrop, nodesThatMove } from '../../core/physics-overview';
 import { physicsOf } from '../../core/physics';
 import { partsUnder, selectedNodes, type NodeId } from '../../core/scene';
@@ -20,12 +23,13 @@ import { fabricPreset } from '../../data/fabrics';
 import { LIQUID_PRESETS, liquidPreset } from '../../data/liquids';
 import { BODY_PRESETS, SIMULATION_LIMITS } from '../../data/physics';
 import { simulateAsCloth } from '../cloth-material';
-import { field, numberField } from '../components/controls';
+import { field, numberField, slider } from '../components/controls';
 import { section } from '../components/section';
 import { openMenu } from '../components/widgets';
 import { h, icon } from '../dom';
 import { convertToLiquid, convertToSource } from '../liquid';
 import * as phys from '../physics';
+import * as rec from '../physics-recording';
 import * as setup from '../physics-setup';
 import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
 import { formatNumber, getLang, lbl, t } from '../strings';
@@ -212,4 +216,64 @@ export function simulationTable(ctx: Ctx, scope: Scope): HTMLElement {
     shallowEq,
   );
   return host;
+}
+
+/** "58 frames · 5 bodies · 1 cloth · rain, dust and snow": what the recording holds. */
+export function recordingLine(r: Recording): string {
+  const parts = [t('physw.rec.frames', { n: r.frames })];
+  if (r.bodies > 0) parts.push(t(r.bodies === 1 ? 'physw.rec.body' : 'physw.rec.bodies', { n: r.bodies }));
+  if (r.cloth > 0) parts.push(t(r.cloth === 1 ? 'physw.rec.cloth' : 'physw.rec.cloths', { n: r.cloth }));
+  if (r.liquids > 0) parts.push(t(r.liquids === 1 ? 'physw.rec.liquid' : 'physw.rec.liquids', { n: r.liquids }));
+  if (r.weather) parts.push(t('physw.rec.weather'));
+  if (r.glass) parts.push(t('physw.rec.glass'));
+  return parts.join(' · ');
+}
+
+/**
+ * WS5: the recorded simulation, as a row of the dock: play it, drag through it, and Render animation… (the render
+ * window in Animation mode, its range the recording's). While a run is on, or with nothing recorded, it says so.
+ */
+export function recordingRow(ctx: Ctx, scope: Scope): HTMLElement {
+  const { store } = ctx;
+  return dynamic(
+    scope,
+    (s, u) => {
+      if (u.physics.state !== 'STOPPED') return 'live';
+      const r = recording(s);
+      return r ? `${r.start}:${r.end}:${r.fps}:${r.bodies}:${r.cloth}:${r.liquids}:${r.weather ? 1 : 0}:${r.glass ? 1 : 0}` : 'none';
+    },
+    (sc, key) => {
+      const head = h('span', { class: 'field-label physw-rec-head' }, t('physw.recording'));
+      const r = key === 'live' || key === 'none' ? null : recording(store.get());
+      if (!r) return h('div', { class: 'physw-rec-row', 'data-recording': key }, head, h('span', { class: 'note', 'data-field': 'physw.noRecording' }, t(key === 'live' ? 'physw.recordingLive' : 'physw.noRecording')));
+      const play = h('button', { type: 'button', class: 'icon-btn', 'data-action': 'physw.playRecording', onclick: () => rec.playRecording(ctx) });
+      const at = slider({ value: r.start, min: r.start, max: r.end, step: 1 / r.fps, digits: 2, unit: 's', ariaLabel: t('physw.recordingTime'), onChange: (v) => rec.seekRecording(ctx, v) });
+      at.el.classList.add('physw-rec-slider');
+      at.el.setAttribute('data-field', 'physw.recordingTime');
+      sc.watch(
+        (s) => [s.animation.playing, s.animation.playhead] as const,
+        ([playing, playhead]) => {
+          play.replaceChildren(icon(playing ? 'pause' : 'play'));
+          play.setAttribute('aria-label', t(playing ? 'anim.pause' : 'physw.playRecording'));
+          play.setAttribute('data-tip', t(playing ? 'anim.pause' : 'physw.playRecording'));
+          at.set(Math.min(r.end, Math.max(r.start, playhead)));
+        },
+        (a, b) => a[0] === b[0] && a[1] === b[1],
+      );
+      const render = h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'physw.renderRecording', 'data-tip': t('physw.renderRecordingTip'), onclick: () => rec.renderRecording(ctx) }, icon('film', 14), t('anim.renderAnimation'));
+      return h(
+        'div',
+        { class: 'physw-rec-row', 'data-recording': 'ready', 'data-from': r.from, 'data-to': r.to },
+        head,
+        play,
+        at.el,
+        h('span', { class: 'aux tabular physw-rec-line', 'data-field': 'physw.recordingLine' }, `${n(r.end - r.start)} s · ${recordingLine(r)}`),
+        h('span', { style: 'flex:1' }),
+        render,
+      );
+    },
+    undefined,
+    'div',
+    'physw-rec',
+  );
 }

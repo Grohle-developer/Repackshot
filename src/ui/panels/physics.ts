@@ -18,7 +18,7 @@ import { planLine } from '../physics-lines';
 import type { Ctx, Scope } from '../reactive';
 import { formatNumber, getLang, t } from '../strings';
 import type { PhysicsUi } from '../ui-state';
-import { physicsActions, simulationTable } from './physics-panel';
+import { physicsActions, recordingRow, simulationTable } from './physics-panel';
 
 function stateText(p: PhysicsUi): string {
   if (p.state !== 'STOPPED') return t(dyn(`phys.state.${p.state}`));
@@ -119,6 +119,8 @@ export function physicsDrawer(ctx: Ctx, scope: Scope): HTMLElement {
       state,
     ),
     h('div', { class: 'phys-lines' }, plan, note),
+    // WS5: what the runs left recorded, to play and to render as an animation from here.
+    recordingRow(ctx, scope),
     physicsActions(ctx, scope),
     simulationTable(ctx, scope),
   );
