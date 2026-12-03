@@ -1,0 +1,431 @@
+// The engine's scene for the GPU tracer (phase G1): what `projectScene` (src/io/rsb.ts) gives, packed in the buffers
+// render/gpu/wgsl.ts reads, and the list of what of it the GPU does not do yet. A scene with any of it is the CPU's: the
+// GPU never renders something else in its place. The formulas are the engine's (rt-core: bsdf.rs, bsdf/energy.rs,
+// light.rs), with what does not change over a material worked out here once.
+//
+// `render` depends on `core` only: the scene is taken by its shape (`GpuScene`), which `RsbScene` has.
+
+import { buildBvh } from './bvh';
+import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
+
+type Vec = readonly [number, number, number] | readonly number[];
+
+export interface GpuScene {
+  camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown };
+  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; textures?: { slots: { image: number }[]; labels: unknown[] } }[];
+  meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number }[];
+  instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
+  lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number }[];
+  environment: { kind: number; floor: number; horizon: number; zenith: number; strength: number; backgroundColor: Vec; backgroundMode: number };
+  floor: { mode: number; z: number; color: Vec };
+  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number };
+  patterns?: unknown[];
+  effects?: unknown[];
+  programs?: unknown[];
+  section?: unknown;
+  wetParts?: unknown[];
+  wetFalling?: unknown[];
+  wetFloor?: unknown;
+  priorities?: number[];
+}
+
+// The codes of the scene file (src/io/rsb.ts), stable.
+const MATERIAL_GLASS = 1;
+const MATERIAL_EMISSIVE = 2;
+const LIGHT = { RECT: 0, DISK: 1, SUN: 2, POINT: 3, SPOT: 4 } as const;
+const FLAG_GLOSSY = 1;
+const FLAG_CAMERA = 2;
+const FLAG_NO_SHADOW = 4;
+const ENV_STUDIO = 0;
+const ENV_FLAT = 1;
+const BACKGROUND_BACKPLATE = 3;
+const DEFAULT_DEPTH = 8;
+
+/** Why a scene is not the GPU's (yet). */
+export type GpuGap = 'GLASS' | 'CUTOUT' | 'TEXTURES' | 'PROGRAMS' | 'PATTERNS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'EMISSIVE_MESH' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
+
+/** The most lights a point chooses among by what each sends to it (light.rs `MAX_LOCAL_LIGHTS`, the environment counted). */
+const MAX_LIGHTS = 64;
+
+/** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
+export function gpuGaps(s: GpuScene): GpuGap[] {
+  const out = new Set<GpuGap>();
+  const some = (v: unknown[] | undefined) => !!v && v.length > 0;
+  const used = new Set((s.instances ?? s.meshes).map((i) => i.materialId));
+  s.materials.forEach((m, i) => {
+    if (!used.has(i)) return;
+    if (m.kind === MATERIAL_EMISSIVE || (m.emissionPower > 0 && Math.max(...v3(m.emission)) > 0)) out.add('EMISSIVE_MESH');
+    if (m.kind === MATERIAL_GLASS || (m.transmission > 0 && m.metallic < 1)) out.add('GLASS');
+    if (m.opacity < 1) out.add('CUTOUT');
+    if (m.textures && (m.textures.labels.length > 0 || m.textures.slots.some((t) => t.image >= 0))) out.add('TEXTURES');
+  });
+  if (some(s.programs)) out.add('PROGRAMS');
+  if (some(s.patterns)) out.add('PATTERNS');
+  if (some(s.effects)) out.add('EFFECTS');
+  if (s.section) out.add('SECTION');
+  if (some(s.wetParts) || some(s.wetFalling) || s.wetFloor) out.add('WEATHER');
+  if (s.priorities?.some((p) => p > 0)) out.add('NESTED');
+  if (s.render.causticPhotons > 0) out.add('CAUSTICS');
+  if (s.camera.lens || s.camera.glass) out.add('LENS');
+  if (s.camera.projection) out.add('PANORAMA');
+  if (s.environment.kind !== ENV_STUDIO && s.environment.kind !== ENV_FLAT) out.add('ENVIRONMENT');
+  if (s.environment.backgroundMode === BACKGROUND_BACKPLATE) out.add('BACKPLATE');
+  if (s.lights.some((l) => l.kind > LIGHT.SPOT)) out.add('IES');
+  if (s.lights.length >= MAX_LIGHTS) out.add('LIGHTS');
+  if (s.instances?.some((i) => i.flags !== 0)) out.add('INSTANCE_FLAGS');
+  if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
+  return [...out];
+}
+
+/** Whether the GPU draws sharp edges the CPU would round in the shading (E6's bevel is not there yet). */
+export function ignoresBevel(s: GpuScene): boolean {
+  return s.materials.some((m) => m.bevelMm > 0 && m.kind !== MATERIAL_EMISSIVE);
+}
+
+// ------------------------------------------------------------------ small vectors
+
+type V3 = [number, number, number];
+const v3 = (v: Vec): V3 => [v[0], v[1], v[2]];
+const add = (a: Vec, b: Vec, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec, b: Vec): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const length = (a: Vec): number => Math.sqrt(dot(a, a));
+const unit = (a: Vec): V3 => {
+  const l = length(a);
+  return l > 0 ? [a[0] / l, a[1] / l, a[2] / l] : [0, 0, 0];
+};
+const lum = (c: Vec): number => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
+const DEG = Math.PI / 180;
+
+/** Frame::from_normal (math.rs). */
+function frameOf(n: Vec): [V3, V3, V3] {
+  const sign = n[2] < 0 || Object.is(n[2], -0) ? -1 : 1;
+  const a = -1 / (sign + n[2]);
+  const b = n[0] * n[1] * a;
+  return [[1 + sign * n[0] * n[0] * a, sign * b, -sign * n[0]], [b, sign + n[1] * n[1] * a, -n[1]], v3(n)];
+}
+
+/** light.rs `light_frame`: the light looks along `z`, its `y` the nearest to `up`. */
+function lightFrame(normal: Vec, up: Vec): [V3, V3, V3] {
+  const z = unit(normal);
+  const y = unit(add(up, z, -dot(z, up)));
+  return dot(y, y) < 0.5 ? frameOf(z) : [cross(y, z), y, z];
+}
+
+// ------------------------------------------------------------------ the rough lobes' energy (bsdf/energy.rs)
+
+const MIN_ALPHA = 1e-3;
+const MIN_COMPENSATED = 2e-3;
+const NODES = 32;
+
+function locate(x: number): [number, number] {
+  const t = clamp(x, 0, 1) * (NODES - 1);
+  const i = Math.min(Math.floor(t), NODES - 2);
+  return [i, t - i];
+}
+
+function lookup(table: readonly number[], mu: number, alpha: number): number {
+  const [i, u] = locate(Math.sqrt(Math.max(0, mu)));
+  const [j, v] = locate(Math.sqrt(Math.max(0, alpha)));
+  const row = (k: number) => (table[k * NODES + i] + (table[k * NODES + i + 1] - table[k * NODES + i]) * u) / 65535;
+  return row(j) + (row(j + 1) - row(j)) * v;
+}
+
+function average(table: readonly number[], alpha: number): number {
+  const [j, v] = locate(Math.sqrt(Math.max(0, alpha)));
+  return table[j] + (table[j + 1] - table[j]) * v;
+}
+
+const schlickAverage = (f0: number, f90: number) => f0 + (f90 - f0) / 21;
+const multipleFresnel = (f: number, e: number) => {
+  const d = 1 - f * (1 - e);
+  return d > 0 ? (f * f * e) / d : 0;
+};
+
+/** `Lobe::new`: the norm and the mean albedo of a rough lobe's extra lobe, or null. */
+function lobeOf(alpha: number): { norm: number; eAvg: number } | null {
+  if (!(alpha >= MIN_COMPENSATED)) return null;
+  const eAvg = average(ALBEDO_AVG, alpha);
+  return 1 - eAvg > 1e-6 ? { norm: 1 / Math.PI / (1 - eAvg), eAvg } : null;
+}
+
+interface Layer {
+  f0: number;
+  f90: number;
+  strength: number;
+  /** Below 0: smooth. */
+  alpha: number;
+  ms: number;
+  norm: number;
+}
+const CLEAR: Layer = { f0: 0, f90: 0, strength: 0, alpha: -1, ms: 0, norm: 1 };
+
+function layerOf(f0: number, f90: number, strength: number, alpha: number, ms: number): Layer {
+  if (!(strength > 0) || (f90 <= 0 && f0 <= 0)) return CLEAR;
+  const rough = alpha >= MIN_COMPENSATED;
+  const eAvg = average(ALBEDO_AVG, alpha);
+  const avg = (rough ? f0 * eAvg + (f90 - f0) * average(SCHLICK_AVG, alpha) + ms * (1 - eAvg) : schlickAverage(f0, f90)) * strength;
+  return { f0, f90, strength, alpha: rough ? alpha : -1, ms, norm: 1 / (1 - Math.min(avg, 0.999)) };
+}
+
+function layerPasses(l: Layer, mu: number): number {
+  let e: number;
+  if (l.alpha >= 0) {
+    const a = lookup(ALBEDO, mu, l.alpha);
+    e = l.f0 * a + (l.f90 - l.f0) * lookup(SCHLICK, mu, l.alpha) + l.ms * (1 - a);
+  } else e = l.f0 + (l.f90 - l.f0) * clamp(1 - mu, 0, 1) ** 5;
+  return 1 - clamp(e * l.strength, 0, 1);
+}
+
+const GAUSS_8 = [[0.019855072, 0.05061427], [0.10166676, 0.11119052], [0.2372338, 0.15685332], [0.40828268, 0.18134189], [0.5917173, 0.18134189], [0.7627662, 0.15685332], [0.8983332, 0.11119052], [0.9801449, 0.05061427]] as const;
+
+function jointNorm(below: Layer, above: Layer): number {
+  if (above.strength <= 0) return below.norm;
+  if (below.strength <= 0) return above.norm;
+  return 1 / Math.max(0.001, GAUSS_8.reduce((s, [mu, w]) => s + w * 2 * mu * layerPasses(below, mu) * layerPasses(above, mu), 0));
+}
+
+// ------------------------------------------------------------------ materials
+
+/** vec4s of a surface record (wgsl.ts `Surface`). */
+export const SURFACE_VEC4 = 12;
+
+interface Axes {
+  centre: Vec;
+  axis: Vec;
+  x: Vec;
+}
+
+/** `Bsdf::principled` of an opaque material (bsdf.rs), as the record the shader evaluates. */
+export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | null): number[] {
+  const base = v3(m.baseColor).map((v) => clamp(v, 0, 1)) as V3;
+  const metallic = clamp(m.metallic, 0, 1);
+  const transmission = clamp(m.transmission, 0, 1);
+  const ior = Math.max(1, m.ior);
+  const f0 = ((ior - 1) / (ior + 1)) ** 2;
+  const f90 = Math.min(1, 50 * f0);
+  const dielectric = (1 - metallic) * (1 - transmission);
+  const rough = clamp(m.roughness, 0, 1);
+  const alpha = Math.max(MIN_ALPHA, rough * rough);
+  const anisotropy = clamp(m.anisotropy, 0, 1);
+  const stretch = Math.sqrt(1 - 0.9 * anisotropy);
+  const ax = anisotropy > 0 ? Math.max(MIN_ALPHA, alpha / stretch) : alpha;
+  const ay = anisotropy > 0 ? Math.max(MIN_ALPHA, alpha * stretch) : alpha;
+  const coat = clamp(m.coat, 0, 1);
+  const coatRough = clamp(m.coatRoughness, 0, 1);
+  const coatAlpha = Math.max(MIN_ALPHA, coatRough * coatRough);
+  const metalF90 = base.map((v) => Math.min(1, 50 * v)) as V3;
+  const diffuse = base.map((v) => v * dielectric) as V3;
+  const mean = anisotropy > 0 ? Math.sqrt(ax * ay) : ax;
+  // The extra lobes of multiple scattering.
+  const hasSpecular = (f90 > 0 && dielectric > 0) || metallic > 0;
+  const lobe = hasSpecular ? lobeOf(mean) : null;
+  let ms: V3 = [0, 0, 0];
+  if (lobe) {
+    const of = (a: number, b: number) => multipleFresnel(schlickAverage(a, b), lobe.eAvg);
+    const d = dielectric > 0 ? dielectric * of(f0, f90) : 0;
+    ms = [0, 1, 2].map((c) => d + (metallic > 0 ? metallic * of(base[c], metalF90[c]) : 0)) as V3;
+  }
+  const specMs = lobe && Math.max(...ms) > 0 ? lobe : null;
+  const coatLobe = coat > 0 ? lobeOf(coatAlpha) : null;
+  const coatFms = coatLobe ? multipleFresnel(schlickAverage(0.04, 1), coatLobe.eAvg) : 0;
+  const baseLayer = Math.max(...diffuse) > 0 ? layerOf(f0, f90, 1, mean, specMs ? multipleFresnel(schlickAverage(f0, f90), specMs.eAvg) : 0) : CLEAR;
+  const coatLayer = coat > 0 ? layerOf(0.04, 1, coat, coatAlpha, coatFms) : CLEAR;
+  return [
+    ...diffuse, metallic,
+    ...base, metallic > 0 ? dielectric : 1,
+    ...metalF90, f0,
+    f90, ax, ay, alpha * alpha,
+    anisotropy > 0 ? 0 : 1, coat, coatAlpha, hasSpecular ? 1 : 0,
+    ...(specMs ? ms : [0, 0, 0]), specMs ? specMs.norm : 0,
+    coatLobe ? coat * coatFms : 0, coatLobe ? coatLobe.norm : 0, mean, axes && anisotropy > 0 ? 1 : 0,
+    baseLayer.f0, baseLayer.f90, baseLayer.strength, baseLayer.alpha,
+    baseLayer.ms, coatLayer.alpha, coatLayer.ms, coatLayer.strength,
+    ...v3(axes?.centre ?? [0, 0, 0]), jointNorm(baseLayer, coatLayer),
+    ...v3(axes?.axis ?? [0, 0, 1]), 0,
+    ...v3(axes?.x ?? [1, 0, 0]), 0,
+  ];
+}
+
+/** `Bsdf::lambert`: the visible floor, and the plane the shadow catcher measures on. */
+export function lambertRecord(albedo: Vec): number[] {
+  const r = new Array<number>(SURFACE_VEC4 * 4).fill(0);
+  v3(albedo).forEach((v, i) => (r[i] = clamp(v, 0, 1)));
+  r[7] = 1; // the dielectric's weight
+  r[13] = r[14] = r[15] = 1; // widths
+  r[16] = r[18] = 1; // isotropic; the coat's width
+  r[26] = 1;
+  r[31] = r[33] = -1; // both layers clear
+  r[39] = 1; // the diffuse norm
+  return r;
+}
+
+// ------------------------------------------------------------------ lights
+
+/** vec4s of a light record (wgsl.ts `Light`). */
+export const LIGHT_VEC4 = 9;
+
+/** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. */
+function lightsOf(s: GpuScene, lo: V3, hi: V3): { records: number[]; count: number; envWeight: number; env: number[] } {
+  const centre = add(lo, hi).map((v) => v / 2) as V3;
+  const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
+  const reach = (p: Vec, normal: Vec | null): number => {
+    const to = add(centre, p, -1);
+    const d = Math.max(length(to) * 1e-3, radius * 1e-3);
+    return (normal ? 0.05 + 0.95 * Math.max(0, dot(normal, unit(to))) : 1) / (d * d);
+  };
+  const list: { record: number[]; weight: number }[] = [];
+  for (const l of s.lights) {
+    const glossy = l.flags & FLAG_GLOSSY ? 1 : 0;
+    const camera = l.flags & FLAG_CAMERA ? 1 : 0;
+    const shadow = l.flags & FLAG_NO_SHADOW ? 0 : 1;
+    const power = Math.max(0, l.power);
+    const color = v3(l.color).map((v) => Math.max(0, v)) as V3;
+    const times = (k: number) => color.map((v) => v * k) as V3;
+    if (l.kind === LIGHT.RECT || l.kind === LIGHT.DISK) {
+      const disk = l.kind === LIGHT.DISK;
+      const hx = Math.abs(l.sizeX) / 2;
+      const hy = disk ? 0 : Math.abs(l.sizeY) / 2;
+      const area = disk ? Math.PI * hx * hx : 4 * hx * hy;
+      const [x, y, z] = lightFrame(l.direction, l.up);
+      if (!(area > 0) || dot(z, z) < 0.5) continue;
+      const radiance = times(power / (Math.PI * area * 1e-6));
+      const exponent = l.spreadDeg >= 180 ? 0 : -1 / Math.log2(Math.cos((Math.max(1, l.spreadDeg) / 2) * DEG));
+      const flux = (lum(color) * power * 2) / (exponent + 2);
+      if (!(flux > 0)) continue;
+      list.push({ weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
+    } else if (l.kind === LIGHT.SUN) {
+      const to = unit(v3(l.direction).map((v) => -v) as V3);
+      const irradiance = times(power);
+      if (dot(to, to) < 0.5 || !(lum(irradiance) > 0)) continue;
+      const half = Math.min(Math.PI / 2, (Math.max(0, l.angleDeg) / 2) * DEG);
+      const delta = half < 1e-5;
+      const omc = 2 * Math.sin(half / 2) ** 2;
+      const radiance = delta ? irradiance : times(power / (Math.PI * Math.sin(half) ** 2));
+      const [x, y, z] = frameOf(to);
+      list.push({ weight: Math.PI * lum(irradiance), record: [2, glossy, camera, shadow, 0, 0, 0, 0, ...x, 0, ...y, 0, ...z, 0, ...radiance, lum(irradiance), 0, 0, 0, 0, 1 - omc, omc, 2 * Math.PI * omc, delta ? 1 : 0] });
+    } else {
+      const spot = l.kind === LIGHT.SPOT;
+      const axis = spot ? unit(l.direction) : ([0, 0, -1] as V3);
+      const flux = lum(color) * power;
+      if (dot(axis, axis) < 0.5 || !(flux > 0)) continue;
+      const r = Number.isFinite(l.sizeX) ? Math.abs(l.sizeX) / 2 : 0;
+      const half = (clamp(l.spreadDeg, 1, 180) / 2) * DEG;
+      const outer = spot ? Math.cos(half) : -2;
+      const inner = spot ? Math.cos(Math.max(0, half - Math.max(0, l.angleDeg) * DEG)) : -2;
+      const intensity = times(power / (4 * Math.PI));
+      const rm = r * 1e-3;
+      const radiance = r > 0 ? times(power / (4 * Math.PI) / (Math.PI * rm * rm)) : ([0, 0, 0] as V3);
+      const c = dot(unit(add(centre, l.position, -1)), axis);
+      const t = clamp((c - outer) / (inner - outer || 1), 0, 1);
+      const mask = !spot ? 1 : c <= outer ? 0 : c >= inner ? 1 : t * t * (3 - 2 * t);
+      list.push({ weight: flux * (0.05 + 0.95 * mask) * reach(l.position, null), record: [3, glossy, camera, shadow, ...v3(l.position), r, 0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
+    }
+  }
+  const e = s.environment;
+  const k = Math.max(0, e.strength);
+  const flat = e.kind === ENV_FLAT;
+  const ramp = [flat ? e.horizon : e.floor, e.horizon, flat ? e.horizon : e.zenith].map((v) => Math.max(0, v * k));
+  const mass = 0.5 * (ramp[0] + ramp[1]) + 0.5 * (ramp[1] + ramp[2]);
+  const envWeight = mass > 0 ? 4 * Math.PI * Math.PI * 0.5 * mass : 0;
+  const total = list.reduce((a, l) => a + l.weight, 0) + envWeight;
+  return {
+    records: list.flatMap((l) => [...l.record, total > 0 ? l.weight / total : 0, 0, 0, 0]),
+    count: list.length,
+    envWeight: total > 0 ? envWeight / total : 0,
+    env: [...ramp, mass],
+  };
+}
+
+// ------------------------------------------------------------------ everything
+
+export interface PackedScene {
+  width: number;
+  height: number;
+  triangles: number;
+  nodes: ArrayBuffer;
+  /** 6 vec4 a triangle: its corners (w: the surface record) and their normals (w: 1 with normals). */
+  tris: Float32Array<ArrayBuffer>;
+  surfaces: Float32Array<ArrayBuffer>;
+  lights: Float32Array<ArrayBuffer>;
+  tables: Float32Array<ArrayBuffer>;
+  /** The scene's part of the uniforms (wgsl.ts `Scene`). */
+  uniforms: Float32Array<ArrayBuffer>;
+}
+
+/** The buffers of a scene without gaps (`gpuGaps`). */
+export function packScene(s: GpuScene): PackedScene {
+  const instances = s.instances ?? s.meshes.map((m, mesh) => ({ mesh, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], materialId: m.materialId, flags: 0 }));
+  const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
+  const count = instances.reduce((n, i) => n + Math.floor(s.meshes[i.mesh].indices.length / 3), 0);
+  const raw = new Float32Array(count * 24);
+  const lo: V3 = [Infinity, Infinity, Infinity];
+  const hi: V3 = [-Infinity, -Infinity, -Infinity];
+  let o = 0;
+  for (const inst of instances) {
+    const mesh = s.meshes[inst.mesh];
+    const t = inst.transform;
+    const rows: V3[] = [[t[0], t[1], t[2]], [t[4], t[5], t[6]], [t[8], t[9], t[10]]];
+    const point = (p: Vec): V3 => [dot(rows[0], p) + t[3], dot(rows[1], p) + t[7], dot(rows[2], p) + t[11]];
+    // The cofactors: normals by the inverse transpose, whose sign is the determinant's.
+    const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
+    const det = dot(rows[0], co[0]);
+    const normal = (n: Vec): V3 => unit([dot(co[0], n), dot(co[1], n), dot(co[2], n)].map((v) => (det < 0 ? -v : v)) as V3);
+    const m = s.materials[inst.materialId];
+    const record = surfaces.length / (SURFACE_VEC4 * 4);
+    const at = (a: ArrayLike<number>, i: number): V3 => [a[i * 3], a[i * 3 + 1], a[i * 3 + 2]];
+    const box = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+    for (let i = 0; i < mesh.positions.length; i++) {
+      box[0][i % 3] = Math.min(box[0][i % 3], mesh.positions[i]);
+      box[1][i % 3] = Math.max(box[1][i % 3], mesh.positions[i]);
+    }
+    const vector = (v: Vec): V3 => unit([dot(rows[0], v), dot(rows[1], v), dot(rows[2], v)]);
+    surfaces.push(...surfaceRecord(m, m.anisotropy > 0 ? { centre: point(add(box[0], box[1]).map((v) => v / 2)), axis: vector([0, 0, 1]), x: vector([1, 0, 0]) } : null));
+    for (let i = 0; i + 2 < mesh.indices.length; i += 3, o += 24) {
+      const ids = [mesh.indices[i], mesh.indices[i + 1], mesh.indices[i + 2]];
+      const ns = mesh.normals.length > 0 ? ids.map((k) => at(mesh.normals, k)) : [];
+      const smooth = ns.length === 3 && ns.every((n) => dot(n, n) > 0);
+      ids.forEach((k, c) => {
+        const p = point(at(mesh.positions, k));
+        raw.set([...p, record], o + c * 4);
+        raw.set(smooth ? [...normal(ns[c]), 1] : [0, 0, 0, 0], o + 12 + c * 4);
+        for (let a = 0; a < 3; a++) {
+          lo[a] = Math.min(lo[a], p[a]);
+          hi[a] = Math.max(hi[a], p[a]);
+        }
+      });
+    }
+  }
+  const bvh = buildBvh(raw, 24, count);
+  const tris = new Float32Array(count * 24);
+  bvh.order.forEach((t, k) => tris.set(raw.subarray(t * 24, t * 24 + 24), k * 24));
+  const l = lightsOf(s, lo, hi);
+
+  // Camera (scene/mod.rs `generate_ray`).
+  const c = s.camera;
+  let forward = unit(add(c.target, c.position, -1));
+  if (dot(forward, forward) === 0) forward = [0, 1, 0];
+  let right = unit(cross(forward, c.up));
+  if (dot(right, right) < 0.5) right = unit(cross(forward, Math.abs(forward[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]));
+  const up = cross(right, forward);
+  const { width, height } = s.render;
+  const aspect = width / height;
+  const sensorW = aspect >= 1 ? c.sensorMm : c.sensorMm * aspect;
+  const sensorH = aspect >= 1 ? c.sensorMm / aspect : c.sensorMm;
+  const lens = !c.ortho && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
+  const depth = s.render.maxDepth === 0 ? DEFAULT_DEPTH : s.render.maxDepth;
+  const uniforms = new Float32Array([
+    ...v3(c.position), lens,
+    ...forward, c.ortho ? 1 : 0,
+    ...right, c.ortho ? c.orthoWidth : sensorW,
+    ...up, c.ortho ? c.orthoWidth / aspect : sensorH,
+    c.focalMm, c.focusDist, c.exterior ?? 1, s.render.pixelFilter,
+    ...l.env,
+    ...v3(s.environment.backgroundColor).map((v) => Math.max(0, v)), s.environment.backgroundMode,
+    s.floor.mode, s.floor.z, depth, s.render.clampIndirect,
+    l.count, l.envWeight, width, height,
+  ]);
+  const tables = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF]);
+  return { width, height, triangles: count, nodes: bvh.nodes, tris, surfaces: new Float32Array(surfaces), lights: l.records.length > 0 ? new Float32Array(l.records) : new Float32Array(LIGHT_VEC4 * 4), tables, uniforms };
+}
