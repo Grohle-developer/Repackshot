@@ -1028,7 +1028,6 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
-- [`env-hdri-library.png`](#c-env-hdri-library) · Unreleased · no phase
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
 - [`light-lights.png`](#c-light-lights) · v0.1.17 · L7
 - [`light-question.png`](#c-light-question) · v0.1.17 · L7
@@ -1043,6 +1042,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`lights-spot-full.png`](#c-lights-spot-full) · v0.1.5 · L4
 - [`library-setups.png`](#c-library-setups) · v0.1.0 · U4
 - [`library-studios.png`](#c-library-studios) · v0.1.0 · U4
+- [`env-hdri-library.png`](#c-env-hdri-library) · Unreleased · no phase
 
 ### Camera and lens
 
