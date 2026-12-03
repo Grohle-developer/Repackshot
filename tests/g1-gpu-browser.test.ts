@@ -35,7 +35,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     await server?.close();
   });
 
-  it.each(['flat', 'catcher', 'coats', 'bevels'])('%s is the same picture', async (name) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate'])('%s is the same picture', async (name) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size]) => window.gpuRun!(n, s, size), [name, SAMPLES, SIZE] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -44,5 +44,11 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     expect(gpu.length).toBe(cpu.length);
     const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
     for (let c = 0; c < 4; c++) expect(Math.abs(mean(gpu, c) / mean(cpu, c) - 1)).toBeLessThan(0.008);
+  }, 180000);
+
+  it('a session whose parts another one takes off the card while it reads its HDRI still renders its own', async () => {
+    const r = await page.evaluate(() => window.gpuTogether!(true));
+    expect(r.alone.length).toBeGreaterThan(1000);
+    expect(r.together).toBe(r.alone);
   }, 180000);
 });

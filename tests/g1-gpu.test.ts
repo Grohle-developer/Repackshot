@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RsbScene } from '../src/io/rsb';
 import { buildBvh, inOrder, MAX_DEPTH } from '../src/render/gpu/bvh';
-import { geometryJob, gpuGaps, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
+import { envMap } from '../src/render/gpu/environment';
+import { geometryJob, gpuGaps, hasEnvMap, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
 import * as tables from '../src/render/gpu/tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
 import { rustTable } from '../tools/gpu-tables.mjs';
@@ -13,7 +14,10 @@ import { GPU_CASES } from './browser/gpu-scene';
 
 const packScene = (s: GpuScene) => {
   const g = packGeometry(geometryJob(s));
-  return { ...g, ...packRest(s, g) };
+  const e = s.environment;
+  // G4: the image of the scenes that have one: three colours, one of them strong.
+  const map = hasEnvMap(s) ? envMap({ width: 4, height: 2, rgb: Float32Array.from({ length: 24 }, (_, i) => (i === 3 ? 50 : 0.5 + e.strength * (i % 3))) }) : undefined;
+  return { ...g, ...packRest(s, g, map) };
 };
 
 describe('the tables', () => {
@@ -102,8 +106,7 @@ describe('what is the GPU’s', () => {
     ['GLASS', 'a glass', material({ kind: 1, transmission: 1 })],
     ['GLASS', 'a clear plastic', material({ transmission: 0.3 })],
     ['CUTOUT', 'an opacity', material({ opacity: 0.5 })],
-    ['EMISSIVE_MESH', 'an emitter', material({ kind: 2, emission: [1, 1, 1], emissionPower: 4 })],
-    ['EMISSIVE_MESH', 'a glow on a surface', material({ emission: [1, 0, 0], emissionPower: 4 })],
+
     ['TEXTURES', 'an image', material({ textures: { slots: [{ image: 0 } as never], labels: [], emissionTint: [0, 0, 0] } })],
     ['TEXTURES', 'a label', material({ textures: { slots: [], labels: [{} as never], emissionTint: [0, 0, 0] } })],
     ['PROGRAMS', 'a node material', (s) => void (s.programs = [{ material: 0, bytes: new Uint8Array(4) }])],
@@ -118,11 +121,11 @@ describe('what is the GPU’s', () => {
     ['LENS', 'a lens', (s) => void (s.camera.lens = {} as never)],
     ['LENS', 'a front glass', (s) => void (s.camera.glass = {} as never)],
     ['PANORAMA', 'a panorama', (s) => void (s.camera.projection = 1)],
-    ['ENVIRONMENT', 'a sky', (s) => void (s.environment.kind = 2)],
-    ['ENVIRONMENT', 'an HDRI', (s) => void (s.environment.kind = 3)],
-    ['BACKPLATE', 'a backplate', (s) => void (s.environment.backgroundMode = 3)],
+    ['ENVIRONMENT', 'an HDRI that is not a file', (s) => void ((s.bitmaps = [{ format: 2, width: 1, height: 1, data: new Uint8Array(12) }]), Object.assign(s.environment, { kind: 3, hdriMap: 0 }))],
+    ['BACKPLATE', 'a background image no card has to take', (s) => void ((s.bitmaps = [{ format: 1, width: 8193, height: 1, data: new Uint8Array(8193 * 4) }]), Object.assign(s.environment, { backgroundMode: 3, backplateMap: 0 }))],
     ['IES', 'a photometric light', (s) => void (s.lights[0].kind = 5)],
     ['LIGHTS', 'too many lights', (s) => void (s.lights = Array.from({ length: 64 }, () => s.lights[0]))],
+    ['LIGHTS', 'too many lights and emitting parts', (s) => void ((s.lights = Array.from({ length: 63 }, () => s.lights[0])), Object.assign(s.materials[0], { kind: 2, flags: 1, emission: [1, 1, 1], emissionPower: 4 }))],
     ['INSTANCE_FLAGS', 'a part the camera does not see', (s) => void (s.instances![0].flags = 4)],
     ['EMPTY', 'nothing', (s) => void (s.instances = [])],
   ];
@@ -140,6 +143,69 @@ describe('what is the GPU’s', () => {
     expect(gpuGaps(s)).toEqual([]);
   });
 
+  it('does not mind a glow the engine ignores, an HDRI that is not there (the dome) nor a background image that is not (the colour)', () => {
+    const s = GPU_CASES.plastics();
+    Object.assign(s.materials[0], { emission: [1, 0, 0], emissionPower: 4 });
+    Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
+    expect(gpuGaps(s)).toEqual([]);
+    const p = packScene(s);
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false });
+    expect(p.uniforms[6 * 4 + 3]).toBe(1);
+    expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
+  });
+});
+
+describe('the environment image (G4)', () => {
+  it('is picked by the luminance of its cells times sin θ, and its mean is the sphere’s', () => {
+    const rgb = new Float32Array(3 * 1030 * 515).fill(0.25);
+    const m = envMap({ width: 1030, height: 515, rgb })!;
+    // rt-core's grid: whole factors, at most 512 × 256.
+    expect([m.columns, m.rows]).toEqual([344, 172]);
+    expect(m.mean).toBeCloseTo(0.25, 3);
+    const cells = m.columns * m.rows;
+    expect(m.table.length).toBe(2 * cells + m.rows);
+    expect(m.table.subarray(0, cells).reduce((a, b) => a + b, 0) / cells).toBeCloseTo(1, 4);
+    const [first, middle] = [m.table[0], m.table[86 * m.columns]];
+    expect(first / middle).toBeCloseTo(Math.sin((0.5 * Math.PI) / 172) / Math.sin((86.5 * Math.PI) / 172), 4);
+    expect(m.table[2 * cells - 1]).toBe(1);
+    expect(m.table[2 * cells + m.rows - 1]).toBe(1);
+  });
+  it('is none when it is black', () => {
+    expect(envMap({ width: 4, height: 2, rgb: new Float32Array(24) })).toBeNull();
+    const s = GPU_CASES.hdri();
+    const g = packGeometry(geometryJob(s));
+    const p = packRest(s, g, null);
+    expect(p.features.ENV_MAP).toBe(false);
+    expect([...p.uniforms.slice(20, 24)]).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('the emitting parts (G4)', () => {
+  it('are lights after the others, with their triangles after every record', () => {
+    const s = GPU_CASES.emitters();
+    s.lights = [GPU_CASES.plastics().lights[0]];
+    const p = packScene(s);
+    const n = p.uniforms[8 * 4];
+    expect(n).toBe(3); // the soft box and the two that are sampled; the third emits and is not
+    const of = (i: number, k: number) => p.lights[(i * LIGHT_VEC4 + Math.floor(k / 4)) * 4 + (k % 4)];
+    expect([0, 1, 2].map((i) => of(i, 0))).toEqual([0, 5, 5]);
+    let at = n * LIGHT_VEC4;
+    for (const i of [1, 2]) {
+      expect(of(i, 28)).toBe(at);
+      const count = of(i, 29);
+      // The shares of the area grow to 1.
+      let before = 0;
+      for (let t = 0; t < count; t++) {
+        expect(p.lights[(at + 3 * t) * 4 + 3]).toBeGreaterThan(before);
+        before = p.lights[(at + 3 * t) * 4 + 3];
+      }
+      expect(before).toBe(1);
+      at += 3 * count;
+    }
+    expect(p.lights.length).toBe(at * 4);
+    const emitter = (k: number) => p.surfaces[(2 + k) * SURFACE_VEC4 * 4 + 79];
+    expect([0, 1, 2, 3].map(emitter)).toEqual([1, -1, -2, 2]);
+  });
 });
 
 describe('the buffers', () => {
@@ -150,9 +216,9 @@ describe('the buffers', () => {
       for (const b of [p.tris, p.edges, p.surfaces, p.lights, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first.
       expect(p.surfaces.length).toBe((2 + s.instances!.length) * SURFACE_VEC4 * 4);
-      expect(p.lights.length).toBe(Math.max(1, s.lights.length) * LIGHT_VEC4 * 4);
-      expect(p.tables.length).toBe(2048 + 256);
-      expect(p.uniforms.length).toBe(9 * 4);
+      if (!p.features.EMIT) expect(p.lights.length).toBe(Math.max(1, s.lights.length) * LIGHT_VEC4 * 4);
+      expect(p.tables.length).toBe(2048 + 256 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0));
+      expect(p.uniforms.length).toBe(13 * 4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }
     expect(WGSL).toContain(`i * ${LIGHT_VEC4}u`);

@@ -11,6 +11,7 @@
 //   samples, more with fewer, as noise goes.
 //   A scene of a software adapter (--software) proves the shader, not the speed.
 //
+//   --controls  (G4) also every feature of the shader switched off on the scene that is for it: that comparison must fail.
 //   --speed  also the example at 1920 × 1080: million samples a second of the GPU and of `rt` with every core.
 //
 // The cut-out's reference (`catcher`) is the engine's WebAssembly module (npm run engine:build), with 512 samples at most
@@ -126,16 +127,23 @@ try {
     const b = Buffer.from(s, 'base64');
     return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   };
-  for (const name of names) {
-    const r = await page.evaluate(([n, s]) => window.gpuRun(n, s, null), [name, SAMPLES]);
+  const runs = names.map((name) => ({ name, without: [] }));
+  if (args.includes('--controls')) runs.push(...Object.entries(await page.evaluate(() => window.gpuControls)).map(([feature, name]) => ({ name, without: [feature] })).filter((r) => names.includes(r.name)));
+  for (const { name, without } of runs) {
+    const r = await page.evaluate(([n, s, w]) => window.gpuRun(n, s, null, w), [name, SAMPLES, without]);
     const gpu = floats(r.sum).map((v) => v / r.samples);
     const ref = r.transparent ? await referenceWasm(r.rsb, Math.min(SAMPLES, Number(opt('wasm-samples', '512'))), r.width, r.height) : reference(name, r.rsb, SAMPLES, r.width, r.height);
     const c = compare(gpu, ref.image, r.width, r.height);
     // The blocks' noise falls with the square root of the samples (the fewest of the two): 2 % at 4096.
     const limit = 0.02 * Math.sqrt(4096 / (r.transparent ? Math.min(SAMPLES, Number(opt('wasm-samples', '512'))) : SAMPLES));
-    const good = r.gaps.length === 0 && c.bias.every((b) => Math.abs(b) < 0.005) && c.rms < limit;
+    const same = r.gaps.length === 0 && c.bias.every((b) => Math.abs(b) < 0.005) && c.rms < limit;
+    const good = without.length > 0 ? !same : same;
     ok &&= good;
-    results.cases[name] = { ...c, gaps: r.gaps, gpuSeconds: r.seconds, cpuSeconds: ref.seconds };
+    results.cases[without.length > 0 ? `${name} without ${without}` : name] = { ...c, gaps: r.gaps, gpuBegin: r.begin, gpuSeconds: r.seconds, cpuSeconds: ref.seconds };
+    if (without.length > 0) {
+      console.log(`${good ? 'ok  ' : 'FAIL'} control: ${name} without ${without}: means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}%`);
+      continue;
+    }
     console.log(`${good ? 'ok  ' : 'FAIL'} ${name.padEnd(9)} means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}% p99 ${(c.p99 * 100).toFixed(2)}%  gpu ${r.seconds.toFixed(1)} s cpu ${ref.seconds.toFixed(1)} s${r.gaps.length ? `  gaps ${r.gaps}` : ''}`);
     pictures.push({ name, w: r.width, h: r.height, gpu: [...gpu], cpu: [...ref.image] });
   }

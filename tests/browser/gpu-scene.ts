@@ -4,6 +4,7 @@
 import { buildExample } from '../../src/core/example';
 import { createInitialState, reduce } from '../../src/core/store';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, projectScene, type RsbLight, type RsbMaterial, type RsbScene } from '../../src/io/rsb';
+import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { box, cylinder, moved, sphere } from './programs-scene';
 
 const GLOSSY = 1;
@@ -36,6 +37,40 @@ function base(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}, 
 const RED = { baseColor: [0.6, 0.08, 0.05], roughness: 0.45 } as Partial<RsbMaterial>;
 const WHITE = { baseColor: [0.8, 0.8, 0.8], roughness: 0.6 } as Partial<RsbMaterial>;
 const MIXED = [RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE] as Partial<RsbMaterial>[];
+
+/** A Radiance file of a panorama: `at` of each pixel's centre, u from the left and v from the top. */
+export function hdrFile(w: number, h: number, at: (u: number, v: number) => number[]): Uint8Array {
+  const head = [...`#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${h} +X ${w}\n`].map((c) => c.charCodeAt(0));
+  const out = new Uint8Array(head.length + w * h * 4);
+  out.set(head);
+  for (let i = 0; i < w * h; i++) {
+    const c = at(((i % w) + 0.5) / w, (Math.floor(i / w) + 0.5) / h);
+    const e = Math.ceil(Math.log2(Math.max(...c, 1e-30) * 1.001));
+    out.set([...c.map((v) => Math.floor((v / 2 ** e) * 256)), e + 128], head.length + i * 4);
+  }
+  return out;
+}
+
+/** A room with a warm lamp, a window and a dark floor, each of its own colour. */
+const ROOM = (u: number, v: number): number[] => {
+  if (Math.hypot((u - 0.62) * 2, v - 0.3) < 0.035) return [160, 120, 70];
+  if (u > 0.2 && u < 0.32 && v > 0.25 && v < 0.5) return [3, 5, 8];
+  return v > 0.5 ? [0.1 + 0.1 * u, 0.08, 0.06] : [0.35, 0.3 + 0.3 * v, 0.2 + 0.4 * u];
+};
+
+/** A background image of 8 bits: a check of three colours with a slope in it. */
+function plateImage(width: number, height: number): RsbScene['bitmaps'][number] {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const [x, y] = [i % width, Math.floor(i / width)];
+    const odd = (Math.floor((x * 8) / width) + Math.floor((y * 5) / height)) % 2;
+    data.set(odd ? [230, (200 * x) / width, 40, 255] : [30, 90, (250 * y) / height, 255], i * 4);
+  }
+  return { format: 1, width, height, data };
+}
+
+/** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters' };
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
@@ -93,6 +128,33 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       { mesh: 6, transform: at(60, -50, 0.2), materialId: 1, flags: 0 },
       { mesh: 7, transform: [-0.8, 0.9, 0, -70, 0.6, 1.2, 0, -90, 0, 0, 1.4, 0.2], materialId: 2, flags: 0 },
     ];
+    return s;
+  },
+  /** G4: an HDRI, turned, seen through the exterior factor; the world is all the light. */
+  hdri: () => {
+    const s = base(MIXED, { lights: [], environment: { ...defaultEnvironment(), kind: 3, hdriMap: 0, strength: 1.3, rotationDeg: 40 }, bitmaps: [{ format: 16, width: 0, height: 0, data: hdrFile(256, 128, ROOM) }] });
+    return { ...s, camera: { ...s.camera, exterior: 0.6, focalMm: 24 } };
+  },
+  /** G4: the sky of a low sun, with its sun light. */
+  sky: () => {
+    const s = base(MIXED, { lights: [light({ kind: 2, direction: [0.6, 0.5, -0.45], angleDeg: 0.53, power: 1.5, color: [1, 0.85, 0.7], flags: GLOSSY | CAMERA })], environment: { ...defaultEnvironment(), kind: 2, strength: 1, sunAzimuthDeg: -140, sunElevationDeg: 30, skyTurbidity: 4 } });
+    return { ...s, camera: { ...s.camera, focalMm: 24 } };
+  },
+  /** G4: a background image that fills the picture, its frame a part of it, under a catcher; a wide HDRI lights. */
+  plate: () =>
+    base(MIXED, {
+      lights: [],
+      floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] },
+      environment: { ...defaultEnvironment(), kind: 3, hdriMap: 1, backgroundMode: 3, backplateMap: 0, backplateFit: 0, backplateRect: [0.1, 0.05, 0.9, 0.95] },
+      bitmaps: [plateImage(90, 120), { format: 16, width: 0, height: 0, data: hdrFile(1030, 515, ROOM) }],
+    }),
+  /** G4: the whole background image, the background colour on its sides. */
+  fit: () => base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] }, environment: { ...defaultEnvironment(), backgroundMode: 3, backgroundColor: [0.3, 0.1, 0.2], backplateMap: 0, backplateFit: 1 }, bitmaps: [plateImage(90, 120)] }),
+  /** G4: parts that emit: a ball and a box sampled as lights (turned and scaled), and a cylinder that is not. */
+  emitters: () => {
+    const s = base([{ kind: 2, flags: 1, emission: [1, 0.6, 0.3], emissionPower: 3 }, { kind: 2, flags: 0, emission: [0.2, 0.5, 1], emissionPower: 0.4 }, WHITE, { kind: 2, flags: 1, emission: [0.5, 1, 0.6], emissionPower: 6 }], { lights: [], environment: { ...defaultEnvironment(), strength: 0.3 } });
+    s.instances![0].transform = [0.5, 0.3, 0, -20, -0.2, 0.6, 0, 60, 0, 0, 1.5, 0.2];
+    s.instances![1].transform = at(40, 40, 0.2);
     return s;
   },
   /** The app's example as it opens. */

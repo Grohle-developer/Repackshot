@@ -2,6 +2,8 @@
 // Rust, function by function: rt-core's integrator/mod.rs (`radiance_weighted`, `shadow_catcher`), bsdf.rs, bsdf/energy.rs,
 // light.rs, environment.rs, warp.rs, scene/mod.rs (`generate_ray`) and, G3, bevel.rs with geometry/edges.rs. What differs is the noise (random numbers by PCG
 // instead of Sobol) and the last bits: on average it is the same image.
+// What only some scenes need (G4) is behind an \`override\`: each set of them is a pipeline of its own, compiled when a scene
+// asks for it (tracer.ts), and the others do not pay for it.
 
 import { EDGE_VEC4 } from './edges';
 import { LIGHT_VEC4, SURFACE_VEC4 } from './scene';
@@ -24,7 +26,15 @@ struct Scene {
   back: vec4f,     // background colour, mode (0 environment, 1 colour, 2 transparent)
   floor: vec4f,    // mode (0 none, 1 visible, 2 catcher), z, depth, indirect clamp
   size: vec4f,     // lights, the environment's share of the flux, width, height
+  map: vec4f,      // G4, the environment image: its scale, the sine and cosine of its turn
+  grid: vec4f,     // G4: the columns and rows of its distribution
+  plate: vec4f,    // G4, the background image: from the picture to it, u × x + y, v × z + w
+  plateAt: vec4f,  // G4: its width and height, and whether the background colour is around it
 }
+// G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
+override ENV_MAP: bool = false;
+override PLATE: bool = false;
+override EMIT: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -37,6 +47,8 @@ struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 @group(0) @binding(7) var<uniform> job: Step;
 @group(0) @binding(8) var<storage, read_write> lum2: array<f32>;
 @group(0) @binding(9) var<storage, read> edges: array<vec4f>;
+@group(0) @binding(10) var envImage: texture_2d<f32>;
+@group(0) @binding(11) var plateImage: texture_2d<f32>;
 
 const PI = 3.14159265358979;
 const TAU = 6.28318530717959;
@@ -395,14 +407,62 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent) -> Bent
   return out;
 }
 
-// ---------------------------------------------------------------- the environment (environment.rs, the ramp)
-fn sky(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
-fn skyPdf(z: f32) -> f32 { return select(0.0, sky(z) / (TAU * sc.env.w), sc.env.w > 0.0); }
+// ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
+fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
+/// Where the image has a direction of the world.
+fn envAt(d: vec3f) -> vec2f {
+  let x = sc.map.z * d.x + sc.map.y * d.y; let y = sc.map.z * d.y - sc.map.y * d.x;
+  var u = 0.0;
+  if (x != 0.0 || y != 0.0) { u = 0.5 + atan2(-y, x) / TAU; }
+  return vec2f(u - floor(u), acos(clamp(d.z, -1.0, 1.0)) / PI);
+}
+/// Image::bilinear, the columns going around.
+fn envPixel(at: vec2f) -> vec3f {
+  let size = vec2f(textureDimensions(envImage));
+  let f = vec2f(at.x * size.x - 0.5, clamp(at.y * size.y - 0.5, 0.0, size.y - 1.0));
+  let o = floor(f); let t = f - o;
+  let w = i32(size.x);
+  let x0 = (i32(o.x) + w) % w; let x1 = (x0 + 1) % w; let y0 = i32(o.y); let y1 = min(y0 + 1, i32(size.y) - 1);
+  return mix(
+    mix(textureLoad(envImage, vec2i(x0, y0), 0).rgb, textureLoad(envImage, vec2i(x1, y0), 0).rgb, t.x),
+    mix(textureLoad(envImage, vec2i(x0, y1), 0).rgb, textureLoad(envImage, vec2i(x1, y1), 0).rgb, t.x), t.y);
+}
+fn sky(d: vec3f) -> vec3f {
+  if (ENV_MAP) { return envPixel(envAt(d)) * sc.map.x; }
+  return vec3f(ramp(d.z));
+}
+fn skyPdf(d: vec3f) -> f32 {
+  if (ENV_MAP) {
+    let s = sqrt(max(0.0, (1.0 - d.z) * (1.0 + d.z)));
+    if (s <= 0.0) { return 0.0; }
+    let c = min(vec2u(envAt(d) * sc.grid.xy), vec2u(sc.grid.xy) - 1u);
+    return tables[ENV_TABLE + c.y * u32(sc.grid.x) + c.x] / (2.0 * PI * PI * s);
+  }
+  return select(0.0, ramp(d.z) / (TAU * sc.env.w), sc.env.w > 0.0);
+}
+const ENV_TABLE = 2304u;
+/// bitmap.rs \`search\`: the place of u in the n cumulative values from \`base\`: the bucket and where in it.
+fn bucket(base: u32, n: u32, u: f32) -> vec2f {
+  var lo = 0u; var hi = n;
+  while (lo < hi) { let m = (lo + hi) / 2u; if (tables[base + m] <= u) { lo = m + 1u; } else { hi = m; } }
+  let i = min(lo, n - 1u);
+  var before = 0.0; if (i > 0u) { before = tables[base + i - 1u]; }
+  let w = tables[base + i] - before;
+  return vec2f(f32(i), select(0.5, clamp((u - before) / w, 0.0, 0.99999994), w > 0.0));
+}
 fn invert(a: f32, b: f32, u: f32) -> f32 {
   let c = u * 0.5 * (a + b); let d = a + sqrt(max(0.0, a * a + 2.0 * (b - a) * c));
   return select(0.0, clamp(2.0 * c / d, 0.0, 1.0), d > 0.0);
 }
 fn skySample(u: vec2f) -> vec3f {
+  if (ENV_MAP) {
+    let w = u32(sc.grid.x); let h = u32(sc.grid.y);
+    let y = bucket(ENV_TABLE + 2u * w * h, h, u.y);
+    let x = bucket(ENV_TABLE + w * h + u32(y.x) * w, w, u.x);
+    let theta = PI * (y.x + y.y) / sc.grid.y; let phi = TAU * ((x.x + x.y) / sc.grid.x - 0.5);
+    let l = vec2f(cos(phi), -sin(phi)) * sin(theta);
+    return normalize(vec3f(sc.map.z * l.x - sc.map.y * l.y, sc.map.y * l.x + sc.map.z * l.y, cos(theta)));
+  }
   let lower = 0.5 * (sc.env.x + sc.env.y); let t = u.x * sc.env.w;
   var z = 0.0;
   if (t < lower) { z = invert(sc.env.x, sc.env.y, t / lower) - 1.0; } else { z = invert(sc.env.y, sc.env.z, clamp((t - lower) / (sc.env.w - lower), 0.0, 1.0)); }
@@ -436,6 +496,8 @@ fn reach(i: u32, x: vec3f) -> f32 {
   let kind = L(i, 0u).x; let base = L(i, 5u).w;
   if (kind == 2.0) { return base; }
   let v = x - L(i, 1u).xyz; let d2 = dot(v, v);
+  // G4, an emitting part: both its sides count (MeshEmitter::weight).
+  if (EMIT && kind == 5.0) { return base / (max(d2, L(i, 3u).w) * 1e-6); }
   if (kind < 2.0) { return base * facing(v, d2, L(i, 4u).xyz, L(i, 6u).w) / (max(d2, L(i, 3u).w) * 1e-6); }
   return base * spotMask(i, x) / max(d2 * 1e-6, L(i, 6u).w);
 }
@@ -460,8 +522,24 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
   var i = 0u; var acc = 0.0; var pmf = 0.0;
   for (; i < n; i++) { pmf = chance(i, c); acc += pmf; if (acc > us || i == n - 1u) { break; } }
   if (!(pmf > 0.0)) { return r; }
-  if (i == lightCount()) { r.wi = skySample(u); r.radiance = vec3f(sky(r.wi.z)); r.pdf = pmf * skyPdf(r.wi.z); return r; }
+  if (i == lightCount()) { r.wi = skySample(u); r.radiance = sky(r.wi); r.pdf = pmf * skyPdf(r.wi); return r; }
   let flags = L(i, 0u);
+  if (EMIT && flags.x == 5.0) {
+    // G4: a triangle of the part by its area, and a point of it (warp.rs \`uniform_triangle\`).
+    let range = L(i, 7u); let first = u32(range.x); let n = u32(range.y);
+    let pick = clamp((us - (acc - pmf)) / pmf, 0.0, 0.99999994);
+    var lo = 0u; var hi = n;
+    while (lo < hi) { let m = (lo + hi) / 2u; if (lights[first + 3u * m].w <= pick) { lo = m + 1u; } else { hi = m; } }
+    let k = first + 3u * min(lo, n - 1u);
+    let a = lights[k].xyz; let b = lights[k + 1u].xyz; let e = lights[k + 2u].xyz;
+    let s = sqrt(u.x);
+    let d = a * (1.0 - s) + b * (s * (1.0 - u.y)) + e * (s * u.y) - c.x;
+    let d2 = dot(d, d); r.distance = sqrt(d2); r.wi = d / r.distance;
+    let cs = abs(dot(r.wi, normalize(cross(b - a, e - a))));
+    if (!(cs > 0.0 && d2 > 0.0)) { return r; }
+    r.radiance = L(i, 5u).xyz; r.pdf = pmf * d2 / (L(i, 3u).w * cs);
+    return r;
+  }
   r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5;
   if (flags.x == 2.0) {
     let sun = L(i, 7u);
@@ -533,8 +611,8 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen) -> vec3f {
 }
 /// The environment and the suns in a direction.
 fn escaped(d: vec3f, pdf: f32, c: Chosen) -> vec3f {
-  var sum = vec3f(sky(d.z));
-  if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * skyPdf(d.z)); }
+  var sum = sky(d);
+  if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * skyPdf(d)); }
   for (var i = 0u; i < lightCount(); i++) {
     let flags = L(i, 0u); let sun = L(i, 7u);
     if (flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
@@ -553,8 +631,23 @@ fn capped(c: vec3f, indirect: bool) -> vec3f {
   if (indirect && sc.floor.w > 0.0 && p > sc.floor.w) { return c * (sc.floor.w / p); }
   return c;
 }
+/// The path's place in the picture, where the background image is read.
+var<private> screen: vec2f;
+fn linear(c: vec3f) -> vec3f { return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045)); }
+fn platePixel(x: i32, y: i32) -> vec3f { return linear(textureLoad(plateImage, vec2i(x, y), 0).rgb); }
+/// Backplate::lookup (integrator/mod.rs).
+fn backplate() -> vec3f {
+  let at = screen * sc.plate.xz + sc.plate.yw;
+  if (sc.plateAt.z > 0.5 && (any(at < vec2f(0.0)) || any(at > vec2f(1.0)))) { return sc.back.xyz; }
+  let f = clamp(at, vec2f(0.0), vec2f(1.0)) * sc.plateAt.xy - 0.5;
+  let o = floor(f); let t = f - o;
+  let last = vec2i(sc.plateAt.xy) - 1;
+  let a = clamp(vec2i(o), vec2i(0), last); let b = clamp(vec2i(o) + 1, vec2i(0), last);
+  return mix(mix(platePixel(a.x, a.y), platePixel(b.x, a.y), t.x), mix(platePixel(a.x, b.y), platePixel(b.x, b.y), t.x), t.y);
+}
 fn behind(d: vec3f) -> vec3f {
   if (sc.back.w == 0.0) { return escaped(d, -1.0, Chosen(vec3f(0.0), -1.0)) * sc.optics.z; }
+  if (PLATE && sc.back.w == 3.0) { return backplate(); }
   return sc.back.xyz;
 }
 fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
@@ -613,6 +706,16 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
       ng = normalize(wound);
       if (dot(ng, d) > 0.0) { ng = -ng; }
+      if (EMIT) {
+        // G4: an emitter reflects nothing: its light, against the choice of it as a light, and the path ends.
+        let e = surfaces[id * ${SURFACE_VEC4}u + 19u];
+        if (e.w > -1.5) {
+          var m = 1.0;
+          if (pdf >= 0.0 && e.w >= 0.0) { let l = u32(e.w); m = heuristic(pdf, chance(l, prior) * h.t * h.t / (L(l, 3u).w * max(abs(dot(ng, d)), 1e-7))); }
+          sum += capped(through * e.xyz * m, bounce >= 2u);
+          break;
+        }
+      }
       ns = ng; x = hit;
       if (t.n0.w > 0.5) {
         let n = t.n0.xyz * b.x + t.n1.xyz * b.y + t.n2.xyz * b.z;
@@ -669,9 +772,8 @@ fn pixel(u: f32) -> f32 {
   if (k == 1.0) { return 0.5; }
   if (k == 2.0) { return 0.5 + select(1.0 - sqrt(2.0 - 2.0 * u), sqrt(2.0 * u) - 1.0, u < 0.5); }
   if (k == 3.0) {
-    let last = f32(arrayLength(&tables) - 2049u);
-    let s = clamp(select(1.0 - sqrt(max(0.0, 0.5 - 0.5 * u)), sqrt(0.5 * u), u < 0.5) * last, 0.0, last);
-    let i = min(u32(s), u32(last) - 1u);
+    let s = clamp(select(1.0 - sqrt(max(0.0, 0.5 - 0.5 * u)), sqrt(0.5 * u), u < 0.5) * 255.0, 0.0, 255.0);
+    let i = min(u32(s), 254u);
     return 0.5 + mix(tables[2048u + i], tables[2049u + i], s - f32(i));
   }
   return u;
@@ -688,6 +790,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   for (var k = 0u; k < job.count; k++) {
     rng = mix32(i ^ mix32((job.sample + k) ^ mix32(job.seed)));
     let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
+    screen = uv;
     let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
     var o = sc.eye.xyz; var d = sc.forward.xyz;
     if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
