@@ -1,9 +1,10 @@
 // The GPU tracer's device and its renders (phase G1): WebGPU compute, no library. A render is the same sums the CPU engines
-// hand out (RGBA premultiplied, `samples` a pixel), so everything after it (exposure, curve, adjustments, files) is shared.
+// hand out (RGBA premultiplied), so everything after it (exposure, curve, adjustments, files) is shared.
 // The image is made by bands and few samples at a time, so that no dispatch is long enough for the driver to stop it and
 // the desktop stays usable: the work of each is set by what the one before took.
 
-import { packScene, type GpuScene } from './scene';
+import type { BvhReply, BvhRequest } from './bvh-worker';
+import { layGeometry, packGeometry, packScene, TRI_FLOATS, type GpuScene, type PackedGeometry } from './scene';
 import { GROUP, WGSL } from './wgsl';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
@@ -17,30 +18,54 @@ const UNIFORM = 0x40;
 const STORAGE = 0x80;
 const MAP_MODE_READ = 0x1;
 
-export interface GpuRender {
+/** What every pixel has: the sums of its samples. */
+export interface GpuSums {
+  /** RGBA, premultiplied. */
   sum: Float32Array;
-  samples: number;
-  seconds: number;
+  /** The squared luminance of every sample (the denoiser's variance). */
+  lum2: Float32Array;
 }
 
-export interface GpuRenderOptions {
-  samples: number;
-  /** 0 or absent: no limit. */
-  maxSeconds?: number;
-  signal?: AbortSignal;
-  onProgress?(samples: number, seconds: number): void;
+/** A render in progress: the scene on the card and the samples it has. */
+export interface GpuSession {
+  /** Adds `count` samples to every pixel and hands out all there are so far; null when `stopped` says so on the way (the samples are then uneven: the session is over). */
+  pass(count: number, stopped?: () => boolean): Promise<GpuSums | null>;
+  /** Frees the card's memory. */
+  end(): void;
+}
+
+/** The parts of a scene on the card, shared by the sessions that use them. */
+interface HeldGeometry {
+  key: string;
+  bounds: Pick<PackedGeometry, 'lo' | 'hi'>;
+  nodes: GPUBuffer;
+  tris: GPUBuffer;
+  users: number;
+  /** Another one took its place: freed with its last user. */
+  old: boolean;
 }
 
 export class GpuTracer {
+  /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
+  lost = false;
+  private held: HeldGeometry | null = null;
+  private worker: Worker | null = null;
+  private jobs = new Map<number, { done(r: BvhReply): void; failed(e: Error): void }>();
+  private jobSeq = 0;
+
   private constructor(
     private readonly device: GPUDevice,
     private readonly pipeline: GPUComputePipeline,
     /** The graphics card, as the browser names it. */
     readonly name: string,
-  ) {}
+    /** Starts render/gpu/bvh-worker.ts; null: the BVH is made in this thread. */
+    private readonly spawn: (() => Worker) | null,
+  ) {
+    void device.lost.then(() => (this.lost = true));
+  }
 
   /** A tracer on this computer's graphics card, or null: no WebGPU, no card (a software adapter is the CPU's work, slower), or a shader it refuses. */
-  static async open(opts: { software?: boolean } = {}): Promise<GpuTracer | null> {
+  static async open(opts: { software?: boolean; spawn?: () => Worker } = {}): Promise<GpuTracer | null> {
     const gpu = typeof navigator === 'undefined' ? undefined : navigator.gpu;
     if (!gpu) return null;
     try {
@@ -51,20 +76,83 @@ export class GpuTracer {
       const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize } });
       const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code: WGSL }), entryPoint: 'main' } });
       const i = adapter.info;
-      return new GpuTracer(device, pipeline, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU');
+      return new GpuTracer(device, pipeline, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null);
     } catch (err) {
       console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
   }
 
-  /** Renders a scene without gaps (`gpuGaps`). Throws when it does not fit the card or the card is lost; an AbortError when stopped. */
-  async render(scene: GpuScene, opts: GpuRenderOptions): Promise<GpuRender> {
+  /** Throws when the card has no buffer of `bytes`. */
+  private fits(bytes: number): void {
+    const { maxStorageBufferBindingSize, maxBufferSize } = this.device.limits;
+    if (bytes > Math.min(maxStorageBufferBindingSize, maxBufferSize)) throw new Error(`the scene needs a buffer of ${Math.ceil(bytes / 2 ** 20)} MB`);
+  }
+
+  private release(g: HeldGeometry): void {
+    if (--g.users > 0 || !g.old) return;
+    g.nodes.destroy();
+    g.tris.destroy();
+  }
+
+  /** The parts of a scene with their BVH, made in the worker when there is one. */
+  private async pack(scene: GpuScene): Promise<PackedGeometry> {
+    if (!this.spawn) return packGeometry(scene);
+    const { raw, count, lo, hi } = layGeometry(scene);
+    if (!this.worker) {
+      this.worker = this.spawn();
+      this.worker.onmessage = ({ data }: MessageEvent<BvhReply>) => {
+        this.jobs.get(data.id)?.done(data);
+        this.jobs.delete(data.id);
+      };
+      this.worker.onerror = (e) => {
+        for (const j of this.jobs.values()) j.failed(new Error(e.message || 'the BVH worker failed'));
+        this.jobs.clear();
+        this.worker?.terminate();
+        this.worker = null;
+      };
+    }
+    const id = ++this.jobSeq;
+    const r = await new Promise<BvhReply>((done, failed) => {
+      this.jobs.set(id, { done, failed });
+      this.worker!.postMessage({ id, raw, stride: TRI_FLOATS, count } satisfies BvhRequest, [raw.buffer]);
+    });
+    return { triangles: count, nodes: r.nodes, tris: r.tris, lo, hi };
+  }
+
+  /** The scene's parts on the card: the ones that are there when they are the same, else `p`'s. */
+  private geometry(key: string, p: PackedGeometry | null): HeldGeometry {
+    let g = this.held;
+    if (p || !g) {
+      if (!p) throw new Error('no geometry');
+      this.fits(Math.max(p.tris.byteLength, p.nodes.byteLength));
+      const put = (data: ArrayBuffer | Float32Array<ArrayBuffer>) => {
+        const b = this.device.createBuffer({ size: data.byteLength, usage: STORAGE | COPY_DST });
+        this.device.queue.writeBuffer(b, 0, data);
+        return b;
+      };
+      if (g) {
+        g.old = true;
+        g.users++;
+        this.release(g);
+      }
+      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi }, nodes: put(p.nodes), tris: put(p.tris), users: 0, old: false };
+    }
+    g.users++;
+    return g;
+  }
+
+  /** Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit. */
+  async begin(scene: GpuScene, meshKey = ''): Promise<GpuSession> {
     const d = this.device;
-    const p = packScene(scene);
-    const bytes = p.width * p.height * 16;
-    const largest = Math.max(bytes, p.tris.byteLength, p.nodes.byteLength);
-    if (largest > Math.min(d.limits.maxStorageBufferBindingSize, d.limits.maxBufferSize)) throw new Error(`the scene needs a buffer of ${Math.ceil(largest / 2 ** 20)} MB`);
+    const pixels = scene.render.width * scene.render.height;
+    this.fits(pixels * 16);
+    const key = `${meshKey}|${JSON.stringify(scene.instances?.map((i) => [i.mesh, ...i.transform]) ?? null)}`;
+    const same = () => meshKey !== '' && this.held?.key === key;
+    let packed = same() ? null : await this.pack(scene);
+    // Another session may have put the same parts there meanwhile.
+    if (packed && same()) packed = null;
+    if (this.lost) throw new Error('the graphics card was lost');
     const made: GPUBuffer[] = [];
     const buffer = (size: number, usage: number) => {
       const b = d.createBuffer({ size, usage });
@@ -76,31 +164,60 @@ export class GpuTracer {
       d.queue.writeBuffer(b, 0, data);
       return b;
     };
+    // The scopes open and close in one go: two sessions may begin at once.
     d.pushErrorScope('validation');
     d.pushErrorScope('out-of-memory');
+    let geo: HeldGeometry;
     try {
-      const sums = buffer(bytes, STORAGE | COPY_SRC);
-      const job = buffer(16, UNIFORM | COPY_DST);
-      const group = d.createBindGroup({
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [filled(p.nodes, STORAGE), filled(p.tris, STORAGE), filled(p.surfaces, STORAGE), filled(p.lights, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job].map((b, binding) => ({ binding, resource: { buffer: b } })),
-      });
-      const t0 = performance.now();
-      const seconds = () => (performance.now() - t0) / 1000;
-      // The work of a dispatch, in pixel samples: grows or shrinks towards the target.
-      let work = 1 << 18;
-      let done = 0;
-      while (done < opts.samples) {
-        const count = Math.min(opts.samples - done, Math.max(1, Math.floor(work / (p.width * p.height))));
+      geo = this.geometry(key, packed);
+    } catch (err) {
+      void d.popErrorScope();
+      void d.popErrorScope();
+      throw err;
+    }
+    let over = false;
+    const end = () => {
+      if (over) return;
+      over = true;
+      made.splice(0).forEach((b) => b.destroy());
+      this.release(geo);
+    };
+    const p = packScene(scene, geo.bounds);
+    const sums = buffer(pixels * 16, STORAGE | COPY_SRC);
+    const lum2 = buffer(pixels * 4, STORAGE | COPY_SRC);
+    const out = buffer(pixels * 20, MAP_READ | COPY_DST);
+    const job = buffer(16, UNIFORM | COPY_DST);
+    const group = d.createBindGroup({
+      layout: this.pipeline.getBindGroupLayout(0),
+      entries: [geo.nodes, geo.tris, filled(p.surfaces, STORAGE), filled(p.lights, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job, lum2].map((b, binding) => ({ binding, resource: { buffer: b } })),
+    });
+    const [memory, validation] = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
+    const fault = memory ?? validation;
+    if (fault) {
+      // What is on the card may be what does not fit: nothing of it is used again.
+      if (this.held === geo) this.held = null;
+      geo.old = true;
+      end();
+      throw new Error(fault.message || 'out of memory');
+    }
+    // The work of a dispatch, in pixel samples: grows or shrinks towards the target.
+    let work = 1 << 18;
+    let done = 0;
+    const pass = async (total: number, stopped?: () => boolean): Promise<GpuSums | null> => {
+      const last = done + total;
+      while (done < last) {
+        const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
         const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));
         for (let row = 0; row < p.height; row += rows) {
-          if (opts.signal?.aborted) throw new DOMException('aborted', 'AbortError');
+          if (stopped?.()) return null;
+          if (this.lost) throw new Error('the graphics card was lost');
           const h = Math.min(rows, p.height - row);
           d.queue.writeBuffer(job, 0, new Uint32Array([done, count, scene.render.seed >>> 0, row]));
           const e = d.createCommandEncoder();
           const c = e.beginComputePass();
           c.setPipeline(this.pipeline);
           c.setBindGroup(0, group);
+          // A whole number of groups: the last band's extra rows are out of the image and do nothing.
           c.dispatchWorkgroups(Math.ceil(p.width / GROUP), Math.ceil(h / GROUP));
           c.end();
           const t = performance.now();
@@ -110,24 +227,22 @@ export class GpuTracer {
           work = Math.min(2 ** 30, Math.max(p.width * GROUP, p.width * h * count * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
         }
         done += count;
-        opts.onProgress?.(done, seconds());
-        if (opts.maxSeconds && seconds() >= opts.maxSeconds) break;
       }
-      const out = buffer(bytes, MAP_READ | COPY_DST);
       const e = d.createCommandEncoder();
-      e.copyBufferToBuffer(sums, 0, out, 0, bytes);
+      e.copyBufferToBuffer(sums, 0, out, 0, pixels * 16);
+      e.copyBufferToBuffer(lum2, 0, out, pixels * 16, pixels * 4);
       d.queue.submit([e.finish()]);
       await out.mapAsync(MAP_MODE_READ);
-      return { sum: new Float32Array(out.getMappedRange().slice(0)), samples: done, seconds: seconds() };
-    } finally {
-      for (const b of made) b.destroy();
-      const [memory, validation] = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
-      const fault = memory ?? validation;
-      if (fault) throw new Error(`gpu: ${fault.message || 'out of memory'}`);
-    }
+      const all = out.getMappedRange().slice(0);
+      out.unmap();
+      if (this.lost) throw new Error('the graphics card was lost');
+      return { sum: new Float32Array(all, 0, pixels * 4), lum2: new Float32Array(all, pixels * 16, pixels) };
+    };
+    return { pass, end };
   }
 
   dispose(): void {
+    this.worker?.terminate();
     this.device.destroy();
   }
 }

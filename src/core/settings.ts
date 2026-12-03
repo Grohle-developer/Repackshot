@@ -121,6 +121,8 @@ export interface Settings {
   'a11y.accessKeys': boolean;
 
   'engine.backend': 'AUTO' | 'NATIVE' | 'WASM';
+  /** G2: who renders: the processor, the graphics card (WebGPU), or the card when its picture is the processor's. */
+  'engine.device': 'AUTO' | 'CPU' | 'GPU';
   /** 0 is automatic: one worker per logical core but one in the browser, every thread natively. */
   'engine.threads': number;
   'engine.simd': 'AUTO' | 'OFF';
@@ -289,6 +291,7 @@ export function defaultSettings(): Settings {
     'a11y.accessKeys': false,
 
     'engine.backend': 'AUTO',
+    'engine.device': 'AUTO',
     'engine.threads': 0,
     'engine.simd': 'AUTO',
     'engine.viewportLimit': 'OUTPUT',
@@ -484,6 +487,7 @@ export const SETTING_ROWS: readonly RowMeta[] = [
 
   // Render engine
   setting('engine.backend', 'engine', 'engine', choice(['AUTO', 'NATIVE', 'WASM'], true), kw('engine, backend, native, webassembly, wasm, browser', 'motor, nativo, webassembly, wasm, navegador'), { aux: true }),
+  setting('engine.device', 'engine', 'engine', choice(['AUTO', 'CPU', 'GPU'], true), kw('gpu, cpu, graphics card, webgpu, device, render with, nvidia, amd, fast', 'gpu, cpu, tarjeta gráfica, webgpu, dispositivo, renderizar con, nvidia, amd, rápido'), { aux: true }),
   setting('engine.threads', 'engine', 'engine', num(0, 256, 1, undefined, true), kw('threads, workers, cores, cpu', 'hilos, workers, núcleos, cpu'), { aux: true }),
   setting('engine.simd', 'engine', 'engine', choice(['AUTO', 'OFF']), kw('simd, vector, simd128, avx', 'simd, vectorial, simd128, avx'), { aux: true }),
   setting('engine.particleCap', 'engine', 'engine', num(0, 16_777_216, 1000, undefined, true), kw('particles, cap, limit, ambient, effects, dust, rain, snow', 'partículas, tope, límite, ambiente, efectos, polvo, lluvia, nieve'), { aux: true }),

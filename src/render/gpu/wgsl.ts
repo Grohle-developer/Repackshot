@@ -34,6 +34,7 @@ struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 @group(0) @binding(5) var<storage, read_write> sums: array<vec4f>;
 @group(0) @binding(6) var<uniform> sc: Scene;
 @group(0) @binding(7) var<uniform> job: Step;
+@group(0) @binding(8) var<storage, read_write> lum2: array<f32>;
 
 const PI = 3.14159265358979;
 const TAU = 6.28318530717959;
@@ -529,6 +530,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
   if (at.x >= size.x || at.y >= size.y) { return; }
   let i = at.y * size.x + at.x;
   var total = vec4f(0.0);
+  var squares = 0.0;
   for (var k = 0u; k < job.count; k++) {
     rng = mix32(i ^ mix32((job.sample + k) ^ mix32(job.seed)));
     let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
@@ -543,8 +545,9 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       }
     }
     let c = radiance(o, d);
-    if (finite(c.xyz)) { total += c; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
+    if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
   }
   sums[i] += total;
+  lum2[i] += squares;
 }
 `;

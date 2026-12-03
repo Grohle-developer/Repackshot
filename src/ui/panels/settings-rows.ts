@@ -164,7 +164,7 @@ export function settingRow(ctx: Ctx, scope: Scope, meta: SettingMeta, o: Setting
   parts.ctrlEl.prepend(reset);
   if (meta.comingSoon) disableAll(parts.ctrlEl);
   scope.watch(
-    (_s, u) => [u.settings, u.engineInfo, u.desktop, u.fastAa] as const,
+    (_s, u) => [u.settings, u.engineInfo, u.desktop, u.fastAa, u.gpuCard] as const,
     ([s]) => {
       handle?.set(s[key]);
       const changed = !isFactory(s, key);
@@ -181,7 +181,8 @@ export function settingRow(ctx: Ctx, scope: Scope, meta: SettingMeta, o: Setting
       }
       if (o.visible) parts.el.style.display = o.visible(s) ? '' : 'none';
     },
-    (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2],
+    // Every one of them: the line of a row may be about any.
+    (a, b) => a.every((v, i) => v === b[i]),
   );
   return parts.el;
 }

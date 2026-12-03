@@ -4,12 +4,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RsbScene } from '../src/io/rsb';
-import { buildBvh, MAX_DEPTH } from '../src/render/gpu/bvh';
-import { gpuGaps, ignoresBevel, LIGHT_VEC4, packScene, SURFACE_VEC4, type GpuGap } from '../src/render/gpu/scene';
+import { buildBvh, inOrder, MAX_DEPTH } from '../src/render/gpu/bvh';
+import { gpuGaps, ignoresBevel, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
 import * as tables from '../src/render/gpu/tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
 import { rustTable } from '../tools/gpu-tables.mjs';
 import { GPU_CASES } from './browser/gpu-scene';
+
+const packScene = (s: GpuScene) => {
+  const g = packGeometry(s);
+  return { ...g, ...packRest(s, g) };
+};
 
 describe('the tables', () => {
   it.each([
@@ -67,6 +72,13 @@ describe('the BVH', () => {
     const p = packScene(GPU_CASES.example());
     expect(p.triangles).toBeGreaterThan(1000);
     expect(check(p.tris, p.triangles)).toBeLessThan(STACK);
+  });
+  it('puts the triangles in the order of its leaves', () => {
+    const raw = tris(40, (i) => [(i * 37) % 40, 0, 0], 0.5);
+    const b = buildBvh(raw, 24, 40);
+    const out = inOrder(raw, 24, b);
+    expect(Array.from(b.order, (_, k) => out[k * 24])).toEqual(Array.from(b.order, (t) => raw[t * 24]));
+    expect(Array.from(b.order).sort((x, y) => x - y)).toEqual(Array.from({ length: 40 }, (_, i) => i));
   });
   it('holds triangles that are all in the same place, and one alone', () => {
     check(tris(500, () => [1, 2, 3], 1), 500);

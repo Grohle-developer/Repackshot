@@ -350,7 +350,9 @@ export function statusBar(ctx: Ctx, scope: Scope): HTMLElement {
       engine.textContent =
         port.kind !== 'pathtracer'
           ? t('status.engineFast', { device: st.device }) + approx
-          : st.native
+          : st.gpu
+            ? t('status.engineGpu', { name: st.gpu.name })
+            : st.native
             ? t('status.engineNative', { threads: st.threads ?? 0, isa: isaLabel(st.isa) })
             : t('status.engineFull', { workers: st.workers ?? 0, isa: st.simd ? t('status.isaSimd') : t('status.isaScalar') });
       const n = st.samples === 1 ? t('viewport.sample') : t('viewport.samples', { n: formatNumber(st.samples, getLang(), 0) });

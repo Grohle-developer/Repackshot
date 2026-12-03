@@ -29,6 +29,7 @@ import { focusPlaneHint } from '../../core/focus-plane';
 import { kbdFor } from '../shortcuts';
 import { L, formatNumber, getLang, isaLabel, t } from '../strings';
 import { drawAllGlyphs, type Tool } from '../ui-state';
+import type { EngineStatus } from '../ports';
 import { partMenu } from './part-menu';
 import { aimMenu } from './scene';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
@@ -164,6 +165,18 @@ function clock(seconds: number): string {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 }
 
+/** G2: the meter's line about the GPU ('' when there is nothing to say). */
+export function gpuNote(st: Pick<EngineStatus, 'gpu' | 'gpuWhy'>, choice: 'AUTO' | 'CPU' | 'GPU', card: string | null | undefined): string {
+  if (st.gpu) return st.gpu.sharp ? t('viewport.gpuSharp') : '';
+  if (choice === 'CPU') return '';
+  const why = st.gpuWhy ?? [];
+  if (why.includes('FAILED')) return t('viewport.gpuFailed');
+  if (choice !== 'GPU') return '';
+  if (card === null) return t('viewport.gpuNone');
+  const named = [...new Set(why.filter((w) => w !== 'NO_GPU').map((w) => t(dyn(`viewport.gpuWhy.${w}`))))];
+  return named.length > 0 ? t('viewport.gpuCpu', { list: named.join(', ') }) : '';
+}
+
 function meter(ctx: Ctx, scope: Scope): HTMLElement {
   const port = ctx.services.viewport!;
   const title = h('div', { style: 'font-weight:600;font-size:var(--fs-label)' });
@@ -210,7 +223,9 @@ function meter(ctx: Ctx, scope: Scope): HTMLElement {
           : scale >= 2
             ? t('viewport.meterHalf')
             : t('viewport.meterFull', { samples, time: clock(st.seconds) });
-      line.textContent = st.native
+      line.textContent = st.gpu
+        ? t('viewport.gpu', { name: st.gpu.name })
+        : st.native
         ? t('viewport.native', { threads: st.threads ?? 0, isa: isaLabel(st.isa) })
         : t('viewport.pool', { workers: st.workers ?? 0, isa: st.simd ? t('status.isaSimd') : t('status.isaScalar') });
       // What this machine does, measured here (the render window's estimate): pixel-samples per second.
@@ -236,7 +251,11 @@ function meter(ctx: Ctx, scope: Scope): HTMLElement {
               : t('viewport.issueFailedNow', { detail: issue.detail })
             : t('viewport.issueRestarted');
       note.title = issue?.detail ?? '';
-      note.style.display = issue ? '' : 'none';
+      // G2: with the GPU chosen, what of the picture is not the CPU's, or why the CPU renders it; a card that failed, always.
+      if (!issue) note.textContent = gpuNote(st, set['engine.device'], ctx.ui.get().gpuCard);
+      note.style.display = note.textContent ? '' : 'none';
+      el.dataset.gpu = st.gpu ? st.gpu.name : '';
+      el.dataset.gpuWhy = (st.gpuWhy ?? []).join(' ');
       el.dataset.issue = issue ? issue.kind.toLowerCase() : '';
       // What the engine reports of the image (E5b-1): denoised, and the caustics' photons per sample.
       // E11: and the pixel filter it renders with, when it is not the factory one (Fine): the usual case stays quiet.

@@ -10,6 +10,13 @@ export interface Bvh {
   depth: number;
 }
 
+/** The triangles (`stride` floats each) in the leaves' order. */
+export function inOrder(raw: Float32Array, stride: number, bvh: Pick<Bvh, 'order'>): Float32Array<ArrayBuffer> {
+  const out = new Float32Array(bvh.order.length * stride);
+  for (let k = 0; k < bvh.order.length; k++) out.set(raw.subarray(bvh.order[k] * stride, (bvh.order[k] + 1) * stride), k * stride);
+  return out;
+}
+
 const BINS = 16;
 const LEAF = 4;
 /** The deepest a leaf may be: the traversal's stack (wgsl.ts `STACK`) holds one entry a level and would lose the rest. */

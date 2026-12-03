@@ -648,6 +648,13 @@ export const SECTION_HOOKS: SettingsHooks = {
       disabledOptions: ctx.ui.get().desktop ? [] : ['NATIVE'],
       optionTip: (o) => (o === 'NATIVE' && !ctx.ui.get().desktop ? t('set.eng.nativeOnly') : undefined),
     }),
+    'engine.device': (ctx) => ({
+      aux: () => {
+        const card = ctx.ui.get().gpuCard;
+        if (card === undefined) return null;
+        return card === null ? t('set.eng.gpuNone') : `${t('set.eng.gpuCard', { name: card })} · ${t('set.engine.device.aux')}`;
+      },
+    }),
     'engine.threads': (ctx) => ({
       aux: () => {
         const info = ctx.ui.get().engineInfo;

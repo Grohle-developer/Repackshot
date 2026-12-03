@@ -1,0 +1,168 @@
+// G2, the desktop: the launcher's native engine and the GPU side by side. The GPU belongs to an engine of the page
+// (PathTracerEngine over a few workers, which give it the denoise and the exact 8 bits); every view and every Render goes
+// to it when the scene is the GPU's, and to the native engine when it is not (or when the AI wants the passes kept in the
+// launcher). Both draw on the same canvas, one at a time.
+
+import type { EngineStatus, RenderEngine, RenderOptions } from '../engine';
+import type { NativeEngine } from '../native';
+import type { PathTracerEngine, RenderedPixels } from '../pathtracer';
+import type { CameraState } from '../../core/camera';
+import type { ProjectState } from '../../core/store';
+import type { GpuLane, GpuReason } from './choice';
+
+export class DualEngine implements RenderEngine {
+  readonly kind = 'pathtracer' as const;
+  private front: NativeEngine | PathTracerEngine;
+  private active = false;
+  private state: ProjectState | null = null;
+  /** The view has to be given to one of the two again. */
+  private undecided = true;
+  private why: GpuReason[] = [];
+
+  constructor(
+    readonly native: NativeEngine,
+    readonly gpu: PathTracerEngine,
+  ) {
+    this.front = native;
+    gpu.gpuOnly = true;
+  }
+
+  private each(fn: (e: NativeEngine | PathTracerEngine) => void): void {
+    fn(this.native);
+    fn(this.gpu);
+  }
+
+  /** Who shows the view: asked again after each change. */
+  private decide(): void {
+    if (!this.state) return;
+    this.undecided = false;
+    this.why = this.gpu.viewReasons(this.state);
+    const next = this.why.length === 0 ? this.gpu : this.native;
+    if (next === this.front) return;
+    this.front.setActive(false);
+    this.front = next;
+    next.setActive(this.active);
+  }
+
+  setGpu(lane: GpuLane | null): void {
+    this.gpu.setGpu(lane);
+    this.undecided = true;
+  }
+
+  get workers(): number {
+    return this.native.workers;
+  }
+
+  get simd(): boolean {
+    return this.native.simd;
+  }
+
+  setGestureResolution(mode: 'AUTO' | 'HALF' | 'QUARTER'): void {
+    this.each((e) => e.setGestureResolution(mode));
+  }
+
+  setViewportLimit(limit: Parameters<PathTracerEngine['setViewportLimit']>[0]): void {
+    this.each((e) => e.setViewportLimit(limit));
+    this.undecided = true;
+  }
+
+  setWhileRender(mode: 'SHARE' | 'PAUSE'): void {
+    this.each((e) => e.setWhileRender(mode));
+  }
+
+  setPixelFilter(setting: Parameters<PathTracerEngine['setPixelFilter']>[0]): void {
+    this.each((e) => e.setPixelFilter(setting));
+  }
+
+  mount(canvas: HTMLCanvasElement): void {
+    this.each((e) => e.mount(canvas));
+  }
+
+  setActive(on: boolean): void {
+    this.active = on;
+    if (on) this.decide();
+    this.front.setActive(on);
+  }
+
+  onFrame(fn: () => void): () => void {
+    const off = [this.native.onFrame(fn), this.gpu.onFrame(fn)];
+    return () => off.forEach((f) => f());
+  }
+
+  sceneChanged(): void {
+    this.each((e) => e.sceneChanged());
+    this.undecided = true;
+  }
+
+  sync(state: ProjectState, prev: ProjectState | null): void {
+    this.state = state;
+    this.each((e) => e.sync(state, prev));
+    this.undecided = true;
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    this.each((e) => e.resize(width, height, dpr));
+    this.undecided = true;
+  }
+
+  setViewCamera(fn: ((state: ProjectState) => CameraState | null) | null): void {
+    this.each((e) => e.setViewCamera(fn));
+    this.undecided = true;
+  }
+
+  beginGesture(): void {
+    this.each((e) => e.beginGesture());
+  }
+
+  gestureView(patch: Parameters<PathTracerEngine['gestureView']>[0]): void {
+    this.each((e) => e.gestureView(patch));
+  }
+
+  endGesture(): void {
+    this.each((e) => e.endGesture());
+  }
+
+  frame(): void {
+    // A card that failed leaves the view to the native engine.
+    if (this.active && (this.undecided || (this.front === this.gpu && this.gpu.gpuDown))) this.decide();
+    this.front.frame();
+  }
+
+  status(): EngineStatus {
+    const st = this.front.status();
+    return this.front === this.native && this.why.length > 0 ? { ...st, gpuWhy: this.why } : st;
+  }
+
+  meteredExposure(): number | null {
+    return this.front.meteredExposure();
+  }
+
+  capture(): Promise<Blob | null> {
+    return this.front.capture();
+  }
+
+  async renderPixels(opts: RenderOptions): Promise<RenderedPixels> {
+    if (!opts.passesInLauncher && this.gpu.renderReasons(opts).length === 0) {
+      try {
+        return await this.gpu.renderPixels(opts);
+      } catch (err) {
+        // The card failed: the native engine makes it. A stop, or anything else, is what it is.
+        if (opts.signal?.aborted || !this.gpu.gpuDown) throw err;
+      }
+    }
+    return this.native.renderPixels(opts);
+  }
+
+  async render(opts: RenderOptions): Promise<ImageBitmap> {
+    const px = await this.renderPixels(opts);
+    return createImageBitmap(new ImageData(px.data as Uint8ClampedArray<ArrayBuffer>, px.width, px.height), { premultiplyAlpha: 'none' });
+  }
+
+  pick(): null {
+    return null;
+  }
+
+  dispose(): void {
+    this.each((e) => e.dispose());
+  }
+}

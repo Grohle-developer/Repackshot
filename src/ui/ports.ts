@@ -115,6 +115,10 @@ export interface EngineStatus {
    * at the last decision (-1 before it) and the seconds to the target from its last pass (-1: unknown).
    */
   adaptive?: { min: number; max: number; noise: number; eta: number };
+  /** G2: the image is the GPU's, on this card; `sharp`: without the rounded edges the CPU gives it. */
+  gpu?: { name: string; sharp: boolean };
+  /** G2: why the CPU renders, when the GPU may be asked for (render/gpu/choice.ts `GpuReason`). */
+  gpuWhy?: string[];
 }
 
 export type { DisplayPrefs, NavigationPrefs } from '../core/settings';
@@ -193,6 +197,8 @@ export interface ViewportPort {
 /** The engine settings of Settings ▸ Render engine, as main.ts applies them. */
 export interface EngineConfig {
   backend: 'AUTO' | 'NATIVE' | 'WASM';
+  /** G2: the processor, the graphics card, or whichever gives the same picture fastest. */
+  device: 'AUTO' | 'CPU' | 'GPU';
   /** 0: automatic. */
   threads: number;
   simd: 'AUTO' | 'OFF';
