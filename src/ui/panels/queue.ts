@@ -71,6 +71,8 @@ function variantBadge(r: ResultMeta): HTMLElement | null {
 /** The status line of a job: its frame while an animation renders, where the AI is while it runs, else the status. */
 export function statusTextOf(j: RenderJob, running: RenderProgress | null): string {
   if (j.status === 'RUNNING' && running?.jobId === j.id && running.ai) return aiStatusText(running.ai);
+  // O5: which shot of its focus stack a job is at.
+  if (j.status === 'RUNNING' && running?.jobId === j.id && running.shots) return t('queue.shotOf', { i: running.shot ?? 1, n: running.shots });
   if (j.status === 'RUNNING' && j.settings.mode === 'ANIMATION' && j.frames > 0) return t('queue.frameOf', { i: j.frame || 1, n: j.frames });
   return t(dyn(`queue.status.${j.status}`));
 }

@@ -1383,6 +1383,11 @@ export interface SceneView {
    * the output frame itself (Render).
    */
   viewport?: { viewW: number; viewH: number };
+  /**
+   * O5, a shot of a focus stack through a lens that breathes: the sensor the image covers over the frame's (default 1), so
+   * every shot has the framing of the camera's own focus (render/focus-stack.ts). The lens is still the frame's.
+   */
+  sensorScale?: number;
   /** The animation pose to render (default: the playhead's, when clips move anything). */
   pose?: Pose | null;
   /** `RNDR.max_depth` (default: the quality tier's bounces). */
@@ -1830,6 +1835,14 @@ export function cameraToRsb(cam0: CameraState, outW: number, outH: number, width
   };
 }
 
+/** O5: the camera with its sensor `scale` times as large (a traced lens keeps the frame it was made for, as in F1). */
+export function withSensorScale(camera: RsbCamera, scale: number | undefined): RsbCamera {
+  if (scale === undefined || scale === 1 || !(scale > 0) || !Number.isFinite(scale)) return camera;
+  // The shift moves the same frame on the same image circle: it grows with it.
+  const lens = camera.lens ? { ...camera.lens, shiftXMm: camera.lens.shiftXMm * scale, shiftYMm: camera.lens.shiftYMm * scale, ...(camera.lens.prescription && !camera.lens.frameSensorMm ? { frameSensorMm: SENSOR_MM } : {}) } : undefined;
+  return { ...camera, sensorMm: camera.sensorMm * scale, ...(lens ? { lens } : {}) };
+}
+
 /**
  * S3: the GLAS fields of a front glass: its knobs, the rest the pane's fixed values (data/front-glass.ts). S3b: with
  * the frame of a recorded simulation, its drops and motes one by one (no coverage, the cap angle it was recorded with).
@@ -2166,13 +2179,13 @@ export function viewCamera(state: ProjectState, view: Pick<SceneView, 'camera' |
  * image), at the view's size, and nothing else: the engine gives the chief ray of a point of that image, and the
  * viewport finds what it meets.
  */
-export function focusPickRsb(state: ProjectState, view: Pick<SceneView, 'width' | 'height' | 'camera' | 'cameraPatch' | 'viewport' | 'pose'>): Uint8Array {
+export function focusPickRsb(state: ProjectState, view: Pick<SceneView, 'width' | 'height' | 'camera' | 'cameraPatch' | 'viewport' | 'pose' | 'sensorScale'>): Uint8Array {
   const pose = view.pose === undefined ? currentPose(state) : view.pose;
   const width = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.width)));
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));
   const { cam, frame } = viewCamera(state, view, pose);
   return writeRsb({
-    camera: cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport),
+    camera: withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale),
     materials: [],
     meshes: [],
     instances: null,
@@ -2234,7 +2247,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));
 
   const { cam, frame } = viewCamera(state, view, pose);
-  const camera = cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport);
+  const camera = withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale);
   // S3: the front glass, for an engine that draws it (not through a panoramic camera, which has no front element).
   // S3b: one fed by the scene goes drop by drop (the frame of its recording the pose shows), for an engine that reads
   // that; without a recording it is a dry pane, which changes nothing and is left out.

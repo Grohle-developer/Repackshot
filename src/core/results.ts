@@ -76,6 +76,8 @@ export interface ResultMeta {
    * kept of the work it had done.
    */
   partial?: boolean;
+  /** O5: the picture is a focus stack of this many shots, `samples` samples each. */
+  stack?: number;
 }
 
 /** Every AI variant of a result, the first one first (a result of before X4b has one at most). */

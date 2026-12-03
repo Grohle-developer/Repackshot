@@ -334,6 +334,9 @@ export interface RenderProgress {
   /** Animation: the frame being rendered (1-based) and the frames in the job. */
   frame?: number;
   frames?: number;
+  /** O5, a focus stack: the shot being rendered (1-based) and the shots of the job. */
+  shot?: number;
+  shots?: number;
   /**
    * E10, an adaptive render: its pixels' fewest and most samples, the noise of its noisiest block at the last decision
    * (a fraction; -1 before it), the target (a fraction) and the seconds the engine expects to the target from its last

@@ -14,6 +14,7 @@ import { totalDuration } from '../../core/animation';
 import { variantById } from '../../core/variants';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
+import { isStackPlan } from '../../core/focus-stack';
 import { outputFileName, repeatedNames } from '../../core/name-template';
 import { PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
 import { QUALITY_KEYS, QUALITY_PRESETS, RESOLUTION_PRESETS } from '../../data/quality';
@@ -57,6 +58,7 @@ import type { Ctx, Scope } from '../reactive';
 import type { VideoSupportUi } from '../ui-state';
 import { jobFileNames, nameValues, studioRefs } from '../render-queue';
 import { kbdText } from '../shortcuts';
+import { shownStackPlan } from '../stack-commands';
 import { formatClock, formatNumber, framesText, getLang, lbl, t } from '../strings';
 
 /** Seconds in words for estimates: "45 s", "4 min", "1 h 20 min". */
@@ -302,6 +304,9 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   variantSel.el.setAttribute('data-variant-select', '');
   const variantNote = h('div', { class: 'note', 'data-variant-note': '' });
   const batchNote = h('div', { class: 'note tabular', 'data-batch-note': '' });
+  // O5: the focus stacking of the camera, and its shots (1: none, or several cameras), for the estimate.
+  const stackNote = h('div', { class: 'note tabular', 'data-stack-note': '' });
+  let stackShots = 1;
   const namesNote = h('div', { class: 'note warn-text', 'data-names-note': '', role: 'status' });
   const zipToggle = toggle(s0.zip, (v) => set({ zip: v }), t('rw.zipToggle'));
   const zipNote = h('span', { class: 'note' });
@@ -592,7 +597,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     noiseRow,
     samplesRow,
     timeRow,
-    row(t('rw.estimateLabel'), h('div', { class: 'rw-stack' }, estimate, perFrame)),
+    row(t('rw.estimateLabel'), h('div', { class: 'rw-stack' }, estimate, perFrame, stackNote)),
     row(t('rw.caustics'), h('div', { class: 'rw-stack' }, caustics.el, causticsNote)),
     section(ctx, 'rw.advanced', t('rw.advanced'), advancedBody, null, true),
   );
@@ -718,6 +723,21 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const images = batchSize(st, s, refs);
     batchNote.style.display = images > 1 ? '' : 'none';
     batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
+    // O5: the focus stacking of the cameras this renders with: how many shots, or why it does not apply.
+    const shooters = (s.camera.kind === 'ALL' ? Object.keys(st.camera.cameras) : [s.camera.kind === 'ONE' ? s.camera.id : st.camera.active]).map((id) => st.camera.cameras[id]).filter((c) => c?.focusStack?.on);
+    const plans = anim ? [] : shooters.map((c) => ({ c, plan: shownStackPlan(st, c, s.width, s.height) }));
+    stackNote.textContent = anim
+      ? shooters.length > 0
+        ? t('rw.stackNoteAnimation')
+        : ''
+      : plans
+          .map(({ c, plan }) => {
+            const camera = cameraName(st, c);
+            return isStackPlan(plan) ? t('rw.stackNote', { n: plan.distances.length, camera }) : t('rw.stackNoteNot', { camera, reason: t(dyn(`camera.stackWhy.${plan}`)) });
+          })
+          .join('. ');
+    stackNote.style.display = stackNote.textContent ? '' : 'none';
+    stackShots = plans.length === 1 && isStackPlan(plans[0].plan) ? plans[0].plan.distances.length : 1;
     let again = '';
     if (images > 1 && !editing) {
       const names = expandJobs(st, s, 0, refs).flatMap((j) => jobFileNames(st, j));
@@ -811,7 +831,8 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     // Only a render that is denoised has an image without denoise to save.
     saveNoisyRow.style.display = denoiseIn(s.advanced.denoise, 'RENDER') ? '' : 'none';
     perFrame.style.display = anim ? '' : 'none';
-    estimate.textContent = estimateLine(s, throughputOf(ctx), anim ? fr.count : 1, ctx.ui.get().noiseEstimate);
+    const line = estimateLine(s, throughputOf(ctx), anim ? fr.count : 1, ctx.ui.get().noiseEstimate);
+    estimate.textContent = stackShots > 1 ? t('rw.estimateStack', { line, n: stackShots }) : line;
     summary.textContent = summaryLine(s, fr.count, ui.get().video, images);
     // Edit mode.
     const w = ui.get().renderWindow;
