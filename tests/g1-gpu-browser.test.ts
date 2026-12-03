@@ -35,9 +35,11 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     await server?.close();
   });
 
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass'])('%s is the same picture', async (name) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything'])('%s is the same picture', async (title) => {
+    // G6: the shader with every feature, which a scene gets while its own is compiled.
+    const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
-    const r = await page.evaluate(([n, s, size]) => window.gpuRun!(n, s, size), [name, SAMPLES, SIZE] as const);
+    const r = await page.evaluate(([n, s, size, all]) => window.gpuRun!(n, s, size, [], all), [name, SAMPLES, SIZE, everything] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const gpu = new Float32Array(bytes(r.sum).buffer);
     const cpu = renderWithPasses(await loadRt(), bytes(r.rsb), SIZE[0], SIZE[1], SAMPLES, 0).image.sum;

@@ -1400,10 +1400,13 @@ describe('G2: the GPU beside the workers', () => {
 
   it('leaves to the workers what is not the card’s: the scene, the passes, Finish by Noise, the CPU chosen', async () => {
     const glass = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, transmission: 1 })) });
+    const wax = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, transmission: 1, scatterMm: 2 })) });
     const round = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, bevelMm: 0.3 })) });
     const cases: [DeviceChoice, () => GpuScene, object, string[]][] = [
       ['CPU', () => scene(), {}, ['NO_GPU']],
-      ['GPU', glass, {}, ['GLASS']],
+      ['GPU', wax, {}, ['MEDIA']],
+      // G6: a glass is the card's.
+      ['AUTO', glass, {}, []],
       // G3: a rounded edge is the card's too.
       ['AUTO', round, {}, []],
       ['GPU', () => scene(), { passes: ['albedo'] }, ['PASSES']],
