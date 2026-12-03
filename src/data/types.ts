@@ -460,6 +460,11 @@ export interface WearProps {
   scratchColor: RGBA;
   colorVar: number;
   colorScale: number;
+  /**
+   * E7: this wear has been in front of a version that draws it (core/wear.ts `settleWear`). Absent in a file of
+   * before: its wear was stored and never seen.
+   */
+  drawn?: boolean;
 }
 
 export type WearPatch = Readonly<Partial<WearProps>>;

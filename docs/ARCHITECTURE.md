@@ -169,7 +169,8 @@ src/
     light-math.ts           kelvin → rgb, irradiance, polar, ease
     rig.ts                  normalised studioRig / setupRig; the distribution of a set's puddle (L6)
     sets.ts                 the sets (L6): apply, replace and remove their decoration (cards, sweep, floor, puddle), their look, Use the set’s camera
-    wear.ts                 default wear values
+    wear.ts                 default wear values; E7: a new material is clean (`newWear`) and the wear of files from before it was drawn is settled on opening (`settleWear`, the mark `wear.drawn`)
+    wear-graph.ts           visible wear (E7): the eight types as a graph of the node catalogue over the material (`buildWearGraph`, cached per instance and variant in `wearGraph`), what each amounts to (`wearAmounts`), a part's variant (`wearVariant`), the numbers of the look (`WEAR_LOOK`); io/rsb.ts writes its program and render/preview.ts bakes it
     version.ts
   data/                     CATALOGUES. Only data and types (§3); primitives.json + primitives.ts: the twelve shapes of Add ▸ Primitive (U9); physics.ts: densities per material family and the physics defaults (S2); fabrics.ts: the fabric presets by type and weight, the cloth's limits and defaults, the cap of the simulated sheet (S9); effects.ts: the Ambient presets (S4a; S3 adds the drop, the mix and *Water drops*); front-glass.ts: the front glass values that the interface does not show, the ranges and the start of its controls (S3), and what each effect leaves on the scene-fed glass (`GLASS_FEED`, S3b); wettability.ts: the advancing and receding angles of water per material family and the angle of repose of dust (S3b), and since S3c wood and fabric, how much each family soaks up and how much wetting darkens it, the angle of repose of snow and the material family of a part (`wettabilityFamilyOf`); wet-parts.ts: what each effect leaves on the parts (`PARTS_FEED`), the cell and the sample budget and the cap of a simulation (S3c); liquids.ts: the liquids' presets, how each moves and looks, the particle target and the priorities of the automatic rule (S7)
   render/                   WEB-SIDE ENGINES. They depend on core, never on ui
@@ -1569,6 +1570,18 @@ the two steps), `dT = (h_T − h₀)·k` and `dB = (h_B − h₀)·k` with `k =
 intensity·distance/0.01` (negative if inverted; the output's *bump*
 uses `k = 1/0.01`: its height is already in mm), and `BUMP(n, dT, dB)`.
 
+The **Geometry** node (E7) adds no instruction: its *Normal* is the
+context's normal register, and its *Facing up* is `VZ` of it (the normal's
+Z in the part's own space).
+
+**Wear** (E7, `core/wear-graph.ts`) is not in the contract at all: it is a
+graph of these nodes, made over the material when the scene is written,
+and reaches the engine as the material's `PROG` like any other. A material
+that varies per part is written once per variant in use (a copy of its
+`MATL` with that variant's `PROG`); a family's wood or fabric that wears
+draws its pattern through the program's `WOOD`/`CLOTH` instructions and
+writes no `PATN`.
+
 **Pattern nodes** (M3c: *Wood* and *Fabric*). The 25 constants of a
 `WOOD*` or `CLOTH*` instruction are the recipe exactly as `PATN` stores it
 (§5.2 octies): the two colours (linear), the scale in mm, the 16
@@ -2399,7 +2412,7 @@ fall in *Fast* and with the real `rt.wasm`.
   bevel bit for bit, 0 none); computed, the program runs at the unbevelled point
   for the weight and, if it is greater than 0, again at the point bevelled by
   it for everything else.
-- **Curvature** (`BevelSetup::curvature`; E7 is not there): of the bevel's sharp edges
+- **Curvature** (`BevelSetup::curvature`; the curvature of the mesh itself is not there: E7 drew the wear with this one): of the bevel's sharp edges
   within `r` mm of the point, `smoothstep(1 − d/r) · min(tan(θ/2), 1)`
   (θ, the angle between the faces), the largest of the convex ones (`EDGE`) and of
   the concave ones (`CAVITY`); 0 on a mesh without sharp edges. It is measured once per

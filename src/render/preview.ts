@@ -63,6 +63,7 @@ import { lensProfileTable, PROFILE_GLSL, ProfileUniformSet, shownOfSource, sourc
 import type { EngineLensInfo } from '../core/traced-lens';
 import { GraphBakes } from './graph-preview';
 import type { MaterialGraph } from '../core/material-graph';
+import { wearGraph } from '../core/wear-graph';
 import { fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
 import type { MaterialInstance } from '../core/materials';
 import type { GraphWorkers } from './graph-client';
@@ -877,6 +878,11 @@ export class PreviewEngine implements RenderEngine {
    */
   private bakeGraph(inst: MaterialInstance | undefined, state: ProjectState): MaterialGraph | null {
     if (!inst) return null;
+    // E7: a worn material is baked through its wear's graph (core/wear-graph.ts): what the bake can hold of it (the
+    // noises: patina, scratches, smudges, dust, roughness, dents; not the edges nor the dirt, which need the part's
+    // curvature). Without graph workers it keeps its own drawing.
+    const worn = this.graphs.hasWorkers() ? wearGraph(inst) : null;
+    if (worn) return worn;
     // M3e: a fabric of the family too, when its threads read in the bake (core/material-preview.ts fastFamilyGraph).
     return inst.graph ?? (this.graphs.hasWorkers() ? fastFamilyGraph(state, inst) : null);
   }

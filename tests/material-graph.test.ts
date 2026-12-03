@@ -48,7 +48,7 @@ describe('the node catalogue', () => {
     const keys = MATERIAL_NODES.map((n) => n.key);
     expect(new Set(keys).size).toBe(keys.length);
     // Keys are added, never renamed (CLAUDE.md rule 7): projects keep them.
-    expect(keys).toEqual(['OUTPUT', 'IMAGE', 'MAPPING', 'NOISE', 'GRADIENT', 'CHECKER', 'STRIPES', 'RAMP', 'MIX', 'MATH', 'FRESNEL', 'CURVATURE', 'VALUE', 'COLOR', 'SEPARATE_RGB', 'COMBINE_RGB', 'INVERT', 'NORMAL_MAP', 'BUMP', 'WOOD', 'FABRIC']);
+    expect(keys).toEqual(['OUTPUT', 'IMAGE', 'MAPPING', 'NOISE', 'GRADIENT', 'CHECKER', 'STRIPES', 'RAMP', 'MIX', 'MATH', 'FRESNEL', 'CURVATURE', 'VALUE', 'COLOR', 'SEPARATE_RGB', 'COMBINE_RGB', 'INVERT', 'NORMAL_MAP', 'BUMP', 'WOOD', 'FABRIC', 'GEOMETRY']);
     expect(OUTPUT_INPUTS.map((s) => s.key)).toEqual(['baseColor', 'metallic', 'roughness', 'anisotropic', 'coat', 'coatRoughness', 'transmission', 'ior', 'subsurface', 'emission', 'emissionStrength', 'opacity', 'normal', 'bump', 'bevel']);
   });
 
