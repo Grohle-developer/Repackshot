@@ -2311,7 +2311,8 @@ are.
 
 ### 3.11 · Video: the edit of the project's results
 
-Phase WS3 (`core/video-edit.ts`, `data/video.ts`). The project keeps **one
+Phases WS3 (`core/video-edit.ts`, `data/video.ts`) and N7 (media from outside
+and sound, at the end). The project keeps **one
 edit** (`state.video`), undoable and saved with it: a track of **clips** cut
 from the project's results, a lane of **titles**, how it **ends**, and the
 **picture** it exports (`width`, `height`, even; `fps`; `background`, black
@@ -2363,6 +2364,31 @@ What is read from a file is checked (`sanitizeVideo`): a clip without a
 source or a video without a length is dropped, a part is kept inside its
 source, every number within its limits; a project of before WS3 has an empty
 edit.
+
+**Media from outside** (N7, `core/media.ts`). The edit also keeps a list of
+files brought in (`video.media`): videos, still images and sounds, each with
+its content id, size, length, rate (as measured), whether it has sound and
+when that begins. A clip's `source` is a result's id or one of these
+(`media:…`), and everything above holds for both. A first clip from outside
+gives the edit its shape with a longest side of 3840 pixels. A file leaves
+the footage together with what was cut from it, in one undo step.
+
+**Sound** (N7, `core/video-sound.ts`). A clip whose source has sound carries
+`sound` (`muted`, `volume` 0 to 2, as amplitude). `video.audio` are the
+sounds under the picture: each on one of four tracks (`track`; muted ones in
+`mutedTracks`), from `start` seconds of the edit, the part `in`–`out` of its
+source, with `volume`, `fadeIn`, `fadeOut` (up to 60 s, straight lines) and
+`muted`. The rules:
+
+- **The edit lasts what its clips last.** A sound past the end is cut there,
+  and its fade out ends where it is heard last.
+- **A clip's sound goes with its picture**: over a transition that overlaps
+  one goes down as the other comes up; a dip and the ending take it down and
+  back with the colour; a cut cuts it. It plays at the clip's speed (higher
+  when faster); played backwards it is silent.
+- **The sounds under the picture** do not follow its transitions.
+- Fades that do not leave a middle meet where they cross. Past full scale the
+  sound is cut there, and an export says by how many decibels it went over.
 
 ## 4 · The Doctor
 

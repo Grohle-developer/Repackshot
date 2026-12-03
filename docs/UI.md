@@ -1670,8 +1670,9 @@ way an editing suite lays them out (copying none):
   from the same recipe an export draws, as large as the zone allows. Under
   it, the transport: *Back to start*, *Play / Pause* (`Space`), *Go to the
   end*, the playhead and the total (*0:01.00 / 0:01.80*), the frame, and the
-  picture (*160 × 90 · 24 fps*). A clip whose result is no longer in the
-  history shows the background, and a line under the monitor names it.
+  picture (*160 × 90 · 24 fps*). A clip whose source is not here
+  (a result no longer in the history, a file to locate) shows the background,
+  and a line under the monitor names it.
 - **Right, the inspector**:
   - of the **clip** selected: its name and *0.5 s on screen of 0.5 s · 160 ×
     90*; **From** and **To** (the part of its source, seconds), **Speed**
@@ -1709,6 +1710,43 @@ way an editing suite lays them out (copying none):
 - **Keyboard**, with the focus in the workspace: `Space`, `Home`, `End`,
   `←` `→` (a frame; with `⇧`, ten), `S` (split at the playhead), `Delete`,
   `Ctrl/⌘ D`.
+
+**Footage and sound from outside** (N7), in the same four zones:
+
+- **Footage**: **Import media…** in its header (the system's dialog on the
+  desktop, the file input in the browser; several files at once), or files
+  dropped on the workspace. While one is read: *Reading movie.mp4…*. They are
+  listed under *From outside*, below the project's own (*From the project*),
+  with their picture and *4 s · 320 × 180 · 30 fps · with sound · 17 kB*;
+  **+** or a double click puts them on the track (a sound on a sound track,
+  at the playhead), the loudspeaker adds only the sound of a video, the bin
+  takes the file out with what was cut from it. One line says what they
+  weigh: *2.1 MB of media in the project file (up to 200 MB): it takes a
+  third more there*. A file that does not fit is *linked* (a message says
+  so); one whose file is not here says *file not here* and has **Locate…**,
+  which takes the same file again and refuses another by name.
+- **Dropped on the track**, files go there: pictures between the clips where
+  they fall, a sound where it falls in time and on that track.
+- **Inspector of a clip with sound**: **Sound** (kept or left out) and
+  **Volume**; a note when it plays backwards (no sound) or at another speed
+  (higher or lower).
+- **Inspector of a sound**: its name, *10 s of 10 s* and, when it goes past
+  the end, *Cut at the end of the video, where its fade out ends*; **Start**,
+  **From**, **To**, **Volume** (0 to 200 %), **Fade in**, **Fade out**,
+  **Muted**, **Track** (1 to 4); *Split*, *Duplicate*, *Delete*.
+- **Sound tracks**, under the titles: those in use and an empty one, each
+  with a button that mutes it. A sound shows its name and its **waveform as
+  it is heard** (its volume and fades), in the greys of its block; its body
+  moves it in time and between tracks, its edges trim it; what is past the
+  end of the video is hatched. Muted ones are faint. A clip with sound shows
+  its own waveform along its lower edge. With many tracks the zone scrolls.
+- **Export**: a line says *With sound (AAC).* or *(Opus).* When this system
+  does not encode the sound of the format chosen: *This system does not
+  encode sound for MP4 (it has no AAC encoder). WebM takes it.* and **Use
+  WebM**, with *Export video* off meanwhile. When it encodes neither, it says
+  the video goes without sound.
+
+![the Video workspace with a film, a still, music and a voice from outside: the footage, the sound's inspector, and the sound tracks with their waveforms](ui/video-media.png)
 
 ![the Video workspace: the footage, the monitor in the middle of a cross dissolve with a title, the clip's inspector and the track](ui/video-workspace.png)
 

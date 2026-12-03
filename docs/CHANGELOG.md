@@ -9,6 +9,15 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
 
+### Video
+
+- **Your own footage in the Video workspace.** *Import media…* (or a drop) brings in videos, still images and sound: MP4, WebM, PNG, JPEG, WAV, MP3, M4A, OGG and whatever else the system decodes. They are cut like the project's own results, with the same transitions (N7).
+- **Sound.** Keep or mute the sound of a video; put music and voices on up to four sound tracks, with position, trim, volume, fades and mute, and their waveform on the track. Playing follows the sound (N7).
+- **Exports with sound**: AAC in MP4 and Opus in WebM. If the system cannot encode one of them, the export says so and offers the other (N7).
+- **The files travel inside the project**, up to 200 MB in all (they take a third more in the `.repack`). Larger ones are linked: the project asks for them when it is opened again (N7).
+- **Smoother playing** of long videos in the monitor: they play instead of being sought frame by frame (N7).
+- **Not yet:** a video played backwards has no sound, one at another speed changes pitch, and a file may have an hour of sound at most.
+
 ### Image
 
 - **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).

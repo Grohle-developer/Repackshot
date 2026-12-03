@@ -39,6 +39,11 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### N7 · Footage and sound from outside
+
+<a id="c-video-media"></a><img src="ui/video-media.png" width="480" alt="The Video workspace in the dark theme. Footage, From outside: voice-over.wav, music-bed.wav, packaging.png and workshop.mp4. The monitor shows a bottle. The inspector edits the music: start, from, to, volume 60 %, fades of 1 and 2 s. On the track a film and a still with a cross dissolve, the music with its waveform, hatched past the end, and a voice on the second sound track.">
+`video-media.png` · `63aa188` · A film with its own sound, a still, music and a voice brought in from outside (`tools/video-media-check.mjs`; the files are made by the check from two pictures of this gallery).
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1137,6 +1142,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
+- [`video-media.png`](#c-video-media) · unreleased · N7
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
 - [`physics-recording.png`](#c-physics-recording) · v0.1.34 · WS5
 - [`image-adjustments.png`](#c-image-adjustments) · v0.1.34 · E5b-2a

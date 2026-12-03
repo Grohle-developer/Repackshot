@@ -7961,7 +7961,8 @@ count five tabs. Capture `docs/ui/video-workspace.png`.
 - **One video track and one lane of titles.** No picture over picture, no
   second track, no keyframes: a cut-together of product clips, not a
   compositor.
-- **No sound.** The renders have none and the writer muxes none.
+- **No sound.** The renders have none and the writer muxes none. (N7: sound
+  from outside, and the writer muxes it.)
 - **The monitor seeks; it does not stream**: playing asks each video for the
   instant under the playhead, one seek at a time, so a long or heavy clip
   plays at the rate its seeks allow. The export waits for every frame and is
@@ -7969,7 +7970,7 @@ count five tabs. Capture `docs/ui/video-workspace.png`.
 - **The export draws PNG frames for the encoder** (the writer's contract),
   which costs more than handing it canvases; a 4K edit exports slowly.
 - **Footage is this project's results in the history**: a file from the disk
-  cannot be brought in yet, and a clip whose result was evicted from the
+  cannot be brought in yet (N7: it can), and a clip whose result was evicted from the
   history (its limits are in Settings ▸ Storage) shows the background and
   blocks the export, saying which.
 - **Titles are one typeface** (the system's), centred, in white or black.
@@ -8430,6 +8431,85 @@ re-recorded.
 - **Still the CPU's**: glass, opacity, images and labels, node materials
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
+
+## N7 · Footage and sound from outside in the Video workspace — **Opus** — done
+
+**What.** The Video workspace (WS3) cut only the project's own results and
+was mute. Bring in video files, stills and sound; keep or mute the sound of
+a video; sound tracks with trim, position, volume, fades and mute and their
+waveform; play in step; export with the sound encoded and muxed by our own
+writers; the files kept with the project. No decoding library.
+
+**Done.**
+
+- **Media from outside** (`core/media.ts`, `io/media.ts`): *Import media…*
+  in the footage (the system's dialog through the launcher on the desktop,
+  the file input in the browser) or a drop, on the footage or on the track.
+  What the browser decodes comes in, and what it does not says so. A file is
+  named by its content; its rate is measured while a few frames play
+  (nothing says it), and the instant its sound track begins is read from the
+  container (`io/media-start.ts`).
+- **Clips of them are clips** like the project's own: the same part, speed,
+  fit, transitions, split and reorder. A clip whose source has sound keeps it
+  or not, with its volume; an export of the project with sound keeps it when
+  it is cut again.
+- **Sound tracks** (four at most): position, part, volume up to 200 %,
+  fades, mute per sound and per track, dragged between tracks, split,
+  duplicated; the waveform as it is heard, in greys.
+- **One list of pieces** (`core/video-sound.ts`, pure) for the monitor and
+  the export: the sound of a clip goes with its picture's transitions; a
+  sound under them has its own fades and ends with the video.
+- **Playing follows the sound's clock.** The videos play (they were sought
+  frame by frame) and are kept in step with it.
+- **Export** with Opus in WebM and AAC in MP4 (`io/sound-encode.ts`,
+  WebCodecs `AudioEncoder`), muxed by `io/webm.ts` and `io/mp4.ts`. What the
+  encoder puts before the sound is left out: Opus says it, AAC's is measured
+  on this system. Where a container's sound is not encoded, it says so and
+  offers the other one; where neither is, the video goes without, said
+  beforehand.
+- **With the project**: embedded like the HDRIs and the textures, a new
+  `media` block of the envelope, 200 MB in all (267 MB of text); beyond
+  that a file is linked, and *Locate…* takes the same file again. Videos
+  without sound are written byte for byte as before, and an old project
+  opens as it did.
+
+**Measured** (`tools/video-media-check.mjs`, Chrome on Windows, files made
+and read by ffmpeg, not by us): footage whose every frame carries its number,
+with a tone on frame 60. Exported after a still and trimmed, as MP4 and as
+WebM: 120 frames of 120, each the right one, 4.000 s; the tone 0.0 ms from
+its frame by ffmpeg in both, 0.0 ms (MP4) and −0.5 ms (WebM) by the browser.
+A sound track that starts 0.5 s late in its file: −0.7 ms (MP4), 1.0 ms
+(WebM). Music at half volume with fades of 1 s: its level within 0.012 at
+five instants. Playing: the frame on the monitor against the playhead, median
+within 0.2 frames of 30 fps, 5 % to 95 % within one frame.
+
+Tests: `tests/n7-video-media.test.ts` (28, one with ffmpeg where there is
+one). The check walks the import, the tracks, the undo steps, the playing,
+both exports, the project saved, opened, and opened without its files; it
+needs ffmpeg. `docs/ui/video-media.png`.
+
+**What did not fit the plan.**
+
+- **The sound is decoded whole**, 0.37 MB a second of stereo: a file with
+  more than an hour of it is not taken (a video comes in without it), and a
+  long video is read whole into memory to decode its sound.
+- **A linked file is asked for again** each time the project is opened: the
+  page keeps no path, and the launcher's grants last a launch.
+- **A video played backwards is silent**, and one at another speed changes
+  pitch (it is resampled).
+- **Two clips of the same file on screen at once** are sought, not played,
+  while they overlap; at a cut that jumps inside the same file the monitor
+  may show the old frame for a moment. The export is exact.
+- **The AAC path was run on Windows only** (Chrome's Media Foundation
+  encoder). Where the browser has no AAC encoder, the offer of the other
+  container is tested without a browser.
+- **Fragmented MP4** recordings: when their sound starts late is not read.
+- No solo, no keyframes of volume, no ducking, no recording of a voice.
+
+◆ For the verdict: embedded up to 200 MB in all and linked beyond; the sound
+never makes the video longer; the sound of a clip follows its transitions;
+four sound tracks; a first clip from outside gives a picture of 3840 pixels
+at most; the default volume 100 % with the sound of a video kept.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
