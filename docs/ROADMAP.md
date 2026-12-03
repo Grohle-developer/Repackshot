@@ -8545,6 +8545,13 @@ correction taken out.
 - A path tracer could focus each ray by the depth it meets and make the
   picture in one render. It would not be what a lens does; not done.
 
+**When merged with R1 and R2.** A 360° viewer takes one shot a view, as an
+animation takes one a frame, and the render window says so. With an output
+template the shots are those of the camera as the template frames it, and the
+ones to keep are encoded as its image is. Tests in `tests/r2-viewer360.test.ts`
+and `tests/focus-stack.test.ts`; the encoding of a template's kept shots has
+none (it is in `main.ts`).
+
 ## E7b · Wear everywhere — **Opus** — done
 
 **What.** The five things E7 left out: wear on modelled fillets, dirt
