@@ -65,6 +65,15 @@ describe('the settings', () => {
     expect(viewerPictures(60, viewer({ views: 24, rings: 4, ringStepDeg: 20 }))).toBe(72);
   });
 
+  it('its pictures are sRGB, whatever colour space the files of an image are written in (C3)', () => {
+    const st = exampleState();
+    for (const colourSpace of ['LINEAR', 'ADOBE_RGB'] as const) {
+      const s = patchSettings(st.render, { mode: 'VIEWER', format: 'PNG', bitDepth: 16, colourSpace });
+      expect(s.colourSpace).toBe(colourSpace);
+      expect(expandJobs(st, settingsOf(s), 0)[0].settings).toMatchObject({ bitDepth: 8, colourSpace: 'SRGB' });
+    }
+  });
+
   it('a job keeps its pictures’ format and nothing that goes beside an image; the window’s settings stay', () => {
     const st = exampleState();
     const s = patchSettings(st.render, { mode: 'VIEWER', format: 'EXR', zip: true, passes: { keys: ['depth'], format: 'EXR' }, ai: { ...st.render.ai, enabled: true }, advanced: { ...st.render.advanced, saveNoisy: true }, viewer: viewer({ picture: 'PNG', transparent: true }) });

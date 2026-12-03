@@ -2209,14 +2209,13 @@ decides what is going to be rendered. Below, three collapsible sections.
   that needs an explanation carries **a help line** under the
   selector, the same as the tooltip of the button: *EXR: linear
   32-bit float, for compositing*; *TIFF: uncompressed, 8/16-bit
-  sRGB or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
+  for editing and print, or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
   like a camera raw*. The bit depth appears to the right of the
   selector only where it is chosen: PNG offers *8-bit* and *16-bit*; TIFF,
   *8-bit*, *16-bit* and *32-bit float* (linear, with the exposure of the
   render and no curve, like the EXR); RAW (DNG) offers nothing to choose and
   says *32-bit float*. TIFF carries the DPI of the window as its
-  resolution; the 8 and 16-bit TIFF and the DNG are read as sRGB and as
-  linear sRGB primaries, with no ICC profile. The file name ends in
+  resolution, and the profile of its colour space. The file name ends in
   `.tif` or `.dng`. When it finishes, the results viewer and the thumbnails
   use an **8-bit PNG copy** of the same render (Chromium and Firefox do not
   show TIFF or DNG, as they do not show EXR), and *Save again* writes
@@ -2224,6 +2223,16 @@ decides what is going to be rendered. Below, three collapsible sections.
   float → Downloads*. Capture: `docs/ui/render-format-tiff.png`
   (`tools/render-format-check.mjs`). An old or foreign configuration with a format
   that this version does not write opens as PNG.
+- **Colour space** (C3): a dropdown under the format with what the format
+  carries: *sRGB* (the default), *Display P3*, *Adobe RGB (1998) compatible*
+  and, for 16-bit PNG and TIFF, *Linear sRGB*. A note says what each is for: the
+  wide ones, *The colours on the screen, written in this space with its
+  profile… It adds no colour outside sRGB*; EXR and 32-bit TIFF, *Linear light in
+  the primaries of this space, with nothing clipped*. RAW (DNG) and a video show
+  *sRGB*, disabled, and why. Changing to a format without the space chosen goes
+  back to sRGB. The summary names it when it is not sRGB: *PNG 8-bit · Display
+  P3 → Downloads*. Capture: `docs/ui/render-colour-space.png`
+  (`tools/colour-check.mjs`).
 - **Passes** (N2): four chips that switch on and off, *Alpha*, *Depth*,
   *Normals* and *Part ID* (each with its sentence in the tooltip), and, with any
   on, the segment for the files' format: *EXR 32-bit float* (the
