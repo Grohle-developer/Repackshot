@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 81 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 82 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -30,6 +30,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 
 <a id="c-gpu-cpu"></a><img src="ui/gpu-cpu.png" width="480" alt="Ten rows of three pictures: GPU, CPU (rt) and their difference times ten. Plastics, metals, brushed metals, clear coats, several lights, a flat world, a cut-out with its shadow, a lens blur, an orthographic tall picture and the example bottle. The first two columns look the same; the third is noise.">
 `gpu-cpu.png` · `9a57233` · The ten scenes the GPU tracer is compared on, against the engine (`tools/gpu-check.mjs --sheet`): what is left in the third column, ten times brighter, is the noise of both.
+
+#### G2 · CPU or GPU
+
+<a id="c-gpu-setting"></a><img src="ui/gpu-setting.png" width="480" alt="The Settings window on Render engine, with the row Render with set to GPU; its line reads Graphics card: nvidia blackwell.">
+`gpu-setting.png` · `95b8b09` · *Settings ▸ Render engine ▸ Render with* (`tools/gpu-choice-check.mjs`): the card found in this computer.
+
+<a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, 00:01, GPU, nvidia blackwell, denoised, and the note Edges are sharp: the GPU does not round them yet; the status bar names the card too.">
+`gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in under two seconds, and the meter saying what is not the CPU's picture yet.
 
 ### v0.1.34 · 2026-12-03
 
@@ -1067,6 +1075,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`gpu-setting.png`](#c-gpu-setting) · unreleased · G2
+- [`gpu-meter.png`](#c-gpu-meter) · unreleased · G2
 - [`gpu-cpu.png`](#c-gpu-cpu) · unreleased · G1
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1

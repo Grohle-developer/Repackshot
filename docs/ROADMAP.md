@@ -8338,6 +8338,61 @@ Capture `docs/ui/gpu-cpu.png`.
 - The example, as it opens, is the GPU's except for the bevel; a product
   with a textured label or a glass is not yet.
 
+## G2 · CPU or GPU — **Opus** — done
+
+**What.** The choice the owner asked for (2026-12-03), over G1's tracer.
+
+**Done.** *Settings ▸ Render engine ▸ Render with*:
+
+- **CPU**: as before.
+- **GPU**: the card whenever it does the scene whole, also with sharp edges
+  where the CPU rounds them; the meter says so.
+- **Automatic** (the default): the card only when its picture is the CPU's.
+  While the bevel is not ported, that is a scene without rounded edges:
+  most scenes stay on the CPU.
+
+The Full viewport, *Render*, the queue and *Measure performance* follow it.
+A scene with something the GPU does not do (`gpuGaps`), an adaptive render
+(*Finish by Noise*) and one with pass files or the AI's passes go to the CPU,
+whole. With *GPU* chosen the meter names why. A card that fails (memory, a
+driver reset) leaves the view and the render to the CPU **from the start**:
+its samples are not mixed. The denoise runs as before, with 8 samples of
+the engine for its guides. On the desktop the native engine is the CPU
+side and the GPU sits beside it (`render/gpu/dual.ts`). The parts stay on
+the card while the camera, the light or the materials change; their BVH is
+made in a worker.
+
+**Measured** (NVIDIA RTX 5070 Ti, i.e. one machine; the example): the Full
+viewport, 136 samples a second against 2.7 of the browser's CPU engine and
+154 against 8.1 of the native one; *Measure performance*, 754 million pixel
+samples a second. The mean brightness of the view is 0.001 % (browser) and
+0.02 % (desktop) away from the CPU's, the worst of its 1,728 cells 3 levels
+of 255. The catcher of G1, with 4096 samples on both sides: means within
+0.01 %, blocks within 0.76 % RMS (what was left in G1 was noise).
+
+**Bug fixed on the way.** A row of Settings watched the multisampling of
+the device but did not compare it: its line did not follow it, nor the card
+now. `tools/gpu-choice-check.mjs` ▸ `none` failed with it (checked).
+
+Tests: `tests/pathtracer.test.ts` ▸ G2 (10), `tests/g2-gpu-dual.test.ts`
+(4), `tests/g1-gpu.test.ts`; `tools/gpu-choice-check.mjs`, also
+`--desktop` through the real launcher, in Chrome. Captures
+`docs/ui/gpu-setting.png`, `docs/ui/gpu-meter.png`.
+
+**What did not fit the plan.**
+
+- **The launcher's own window** (Edge, WebView2) and **Android** are not
+  tried: the launcher's page was, in Chrome. Without WebGPU there the
+  setting says so and the CPU renders.
+- **AMD and Intel** cards are not tried.
+- The card's name is what the browser tells (*nvidia blackwell*).
+- The first time a big model is shown its BVH takes time (a million
+  triangles: 3 s in the worker), and again when a part moves.
+- `rt` and `repackshot-cli` render on the CPU.
+
+◆ *Automatic* as the default and its rule (only when the picture is the
+same): the lead decides; recorded in *Judgement calls*, G1.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
@@ -16533,7 +16588,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **N2b** · The studio travels with the project. **Done**: see N2b, after N2.
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
-- **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, see G1, after V1b; the choice, **G2**.
+- **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
 - **S3c** · Drops and dust on the parts: rain that settles, runs and drips over the meshes, snow, the wet mark on the material and dust per part (S3b, “S3c”); and a warning when the engine lacks bit 7 and the scene's glass would come out clean. **Done in part**: the warning (and the bit 8 one) and everything that happens on still parts, in the engine and in *Fast*; drops through the air, dust motes, moving parts and the studio floor, **S3d** (see S3c and S3d, after S3b). **Done in part**: see S3c; the rest, S3d.
 - **S3d** · What remains of drops and dust on the parts: dripping and splashes that fall through the air, dust motes, dynamic parts getting wet, the studio floor, finer samples on the set, the drops' part id and the meter text (S3c, “S3d”). **Done in part**: the meter text, the drops' part id in the passes and the dripping and splashes that fall through the air (in the simulation, the engine and *Fast*); the dust motes, moving parts, the studio floor and the set's fine samples, **S3e** (see S3d and S3e, after S3c).
