@@ -7,7 +7,7 @@ import { applyMix, groupIndexes, isNeutral, lightGroupsOf, lightPassKeys, MAX_LI
 import { passMask, PASS_KEYS } from '../src/core/passes';
 import { createInitialState, createStore, type ProjectState } from '../src/core/store';
 import { projectScene, writeRsb } from '../src/io/rsb';
-import { deserializeProject, serializeProject } from '../src/io/project';
+import { parseProject, serializeProject } from '../src/io/project';
 import { ENGINE_FEATURE_LIGHT_GROUPS, ENGINE_FEATURE_PATH_PASSES, readsLightGroups, readsPathPasses } from '../src/render/engine';
 import { passScene } from './browser/pass-scene';
 import { loadRt, renderWithPasses, RT_WASM } from './wasm-engine';
@@ -22,6 +22,7 @@ function scene(): ProjectState {
   const s = store.get();
   return { ...s, environment: { ...s.environment, kind: 'STUDIO', strength: 0.6, background: 'ENVIRONMENT' } };
 }
+const text = (b: Uint8Array) => Array.from(b, (v) => String.fromCharCode(v)).join('');
 const lit = (s: ProjectState) => s.studio.lights.filter((l) => l.enabled && l.power > 0);
 
 describe('the groups of a scene', () => {
@@ -62,7 +63,7 @@ describe('the groups of a scene', () => {
     const s = scene();
     const store = createStore(s);
     store.dispatch({ type: 'studio/setLight', id: s.studio.lights[0].id, patch: { group: 'C' } });
-    const back = await deserializeProject(await serializeProject(store.get()).arrayBuffer());
+    const back = parseProject(await serializeProject(store.get()).text());
     expect(back.studio.lights[0].group).toBe('C');
     expect(createInitialState().studio.lights.every((l) => l.group === undefined)).toBe(true);
   });
@@ -89,6 +90,7 @@ describe('the mix', () => {
     const groups = lightGroupsOf(s);
     const mix: LightMix = { ENVIRONMENT: { intensity: 0.5, color: [1, 1, 1] }, [`LIGHT:${a.id}`]: { intensity: 3, color: [1, 1, 1] }, [`LIGHT:${b.id}`]: { intensity: 2, color: [1, 0.5, 0.25] } };
     const store = createStore(s);
+    const before = store.get();
     store.dispatch({ type: 'studio/applyMix', groups, mix });
     const after = store.get();
     const light = (id: string) => after.studio.lights.find((l) => l.id === id)!;
@@ -98,7 +100,8 @@ describe('the mix', () => {
     expect(light(b.id).kelvin).toBeNull();
     [1, 0.5, 0.25].forEach((f, c) => expect(light(b.id).color[c] * light(b.id).power).toBeCloseTo(b.color[c] * b.power * f * 2, 6));
     store.undo();
-    expect(store.get().studio).toBe(s.studio);
+    expect(store.get().studio).toBe(before.studio);
+    expect(store.get().environment).toBe(before.environment);
     expect(applyMix(s, groups, {})).toBe(s);
     // Off: no power, and the colour is not lost.
     const off = applyMix(s, groups, { [`LIGHT:${b.id}`]: { intensity: 1, color: [0, 0, 0] } });
@@ -115,7 +118,7 @@ describe('the mix', () => {
     const tinted = applyMix(state, groups, { EMITTERS: { intensity: 1, color: [0.5, 1, 1] } }).materials[id].params;
     expect(tinted.emitKind).toBe('COLOR');
     const rgb = projectScene(state, { width: 8, height: 8, maxSamples: 1, maxSeconds: 0 }).scene.materials.find((x) => x.emissionPower > 0);
-    if (rgb) expect((tinted.emitColor as number[])[0] * (tinted.emitPower as number)).toBeCloseTo(rgb.emission[0] * 40 * 0.5, 4);
+    if (rgb) expect(tinted.emitColor![0] * (tinted.emitPower as number)).toBeCloseTo(rgb.emission[0] * 40 * 0.5, 4);
   });
 });
 
@@ -130,8 +133,8 @@ describe('what the engine is told', () => {
     expect(asked.lightGroups).toEqual({ environment: 0, backdrop: 0, lights: lit(s).map((_, i) => i + 2), materials: asked.materials.map(() => 1) });
     const bytes = writeRsb({ ...asked, render: { ...asked.render, passes: 0 } });
     expect(bytes.length).toBe(writeRsb(plain).length + 8 + 16 + 4 * (asked.lights.length + asked.materials.length));
-    expect(Buffer.from(bytes).includes('LGRP')).toBe(true);
-    expect(Buffer.from(writeRsb(plain)).includes('LGRP')).toBe(false);
+    expect(text(bytes).includes('LGRP')).toBe(true);
+    expect(text(writeRsb(plain)).includes('LGRP')).toBe(false);
   });
 
   it('an engine says with bit 16 that it has the groups and with bit 17 that it has the shadow and the reflection', () => {
@@ -158,7 +161,7 @@ describe.skipIf(!RT_WASM)('with the real rt.wasm', () => {
     const keys = lightPassKeys(lightGroupsOf(s));
     const { image, passes } = await render(s, 4, keys);
     const { image: plain } = await render(s, 4, []);
-    expect(Buffer.from(image.sum.buffer).equals(Buffer.from(plain.sum.buffer))).toBe(true);
+    expect(image.sum.every((v, i) => v === plain.sum[i])).toBe(true);
     const sum = mixPlanes(lightGroupsOf(s), keys.map((k) => passes[k]!), {});
     let worst = 0;
     for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) worst = Math.max(worst, Math.abs(sum[i * 4 + c] - image.sum[i * 4 + c] / 4) / Math.max(1, sum[i * 4 + c]));
