@@ -56,6 +56,12 @@
 // Output templates (R1): a job with one (`job.output`) renders a copy of the project whose camera is framed on the product
 // for that image (core/output-frame.ts), and its result keeps what the finished image does not meet of the template.
 //
+// 360° viewer (R2): a job of mode VIEWER renders the product from every view of its rings (core/viewer-views.ts: a copy of
+// the project turned for each, in its studio and with its variant when it has them), one after another like an
+// animation's frames, and packs them with the page that shows them into one ZIP and, when it fits, one HTML file. Its
+// pictures are kept in memory until the last one; a stopped viewer writes nothing. With the automatic exposure, every
+// view has the exposure the first one was metered at, so the product does not flicker as it turns.
+//
 // Live view (U14): a job that runs while the live view shows it (a click on
 // its row: `ui.liveView`) gets pictures of its render as it accumulates
 // (`liveTap`: at most every LIVE_FRAME_MS, only while the view shows it and
@@ -74,6 +80,9 @@ import { outputFileName, zipFileName, type NameValues } from '../core/name-templ
 import { fillOf, isCropped, projectForOutput, type OutputFraming } from '../core/output-frame';
 import { checkOutput, type OutputIssue } from '../core/outputs';
 import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
+import { autoExposure } from '../core/image-passes';
+import { SINGLE_HTML_MAX } from '../core/viewer-output';
+import { viewerStates, viewerViews, type ViewerView } from '../core/viewer-views';
 import { controlsFor, frameControls, seedProvenance, type PluginLabel, type PluginManifest, type PluginRenderSettings } from '../core/plugins';
 import type { AiResultInfo, ResultMeta } from '../core/results';
 import type { ProjectState } from '../core/store';
@@ -83,7 +92,8 @@ import { pluginImageFile, recordPluginResult } from './plugin-results';
 import type { FrameRequest, FrameResult, VideoWriterPort } from './ports';
 import { outputIssueText } from './output-text';
 import type { Ctx } from './reactive';
-import { lbl, t, tIn } from './strings';
+import type { ViewerDone } from './ui-state';
+import { formatNumber, getLang, lbl, t, tIn } from './strings';
 
 interface Runner {
   /** IDLE: not started; ALL: every waiting job; ONLY: Render's jobs; PAUSED: stopped by Pause, waiting for Resume. */
@@ -137,8 +147,13 @@ export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'se
   };
 }
 
-/** The frames a job writes: one image, or every frame of its range (1-based) with its instant. */
-export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined }[] {
+/** The frames a job writes: one image, every frame of its range (1-based) with its instant, or (R2) every view of a viewer. */
+export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined; view?: ViewerView }[] {
+  if (settings.mode === 'VIEWER') {
+    const c = settings.camera;
+    const cam = (c.kind === 'ONE' && state.camera.cameras[c.id]) || state.camera.cameras[state.camera.active];
+    return viewerViews(cam, settings.viewer).map((view, k) => ({ n: k + 1, time: undefined, view }));
+  }
   if (settings.mode !== 'ANIMATION') return [{ n: null, time: undefined }];
   const a = settings.animation;
   const range = frameRange(a, totalDuration(state));
@@ -157,6 +172,8 @@ export function jobFileNames(state: ProjectState, job: RenderJob, date = new Dat
   const cam = jobCamera(job, state);
   // N1: a video is one file, numbered like an image (its render number).
   if (isVideoJob(job.settings)) return [outputFileName(job.settings.name, nameValues(state, job, cam, job.seq, date), videoExtension(job.settings.animation.video))];
+  // R2: a viewer is one package (its single HTML file, when there is one, has the same name).
+  if (job.settings.mode === 'VIEWER') return [outputFileName(`${job.settings.name}_360`, nameValues(state, job, cam, job.seq, date), 'zip')];
   const ext = formatExtension(job.settings.format);
   return jobFrames(state, job.settings).map((f) =>
     f.n === null ? outputFileName(job.settings.name, nameValues(state, job, cam, job.seq, date), ext) : outputFileName(job.settings.name, nameValues(state, job, cam, f.n, date), ext, true),
@@ -269,7 +286,7 @@ export async function aiStep(
       const [image, passes] = await Promise.all([port.decode(out.display ?? out.file), port.passes({ width: out.width, height: out.height, camera: cam })]);
       source = { kind: 'INLINE', image, passes };
     }
-    const opts = { format: s.format, bitDepth: s.bitDepth, jpegQuality: s.jpegQuality, dpi: s.dpi, transparent: s.transparent, ...(kept && out.tone ? { tone: out.tone } : {}) };
+    const opts = { format: s.format, bitDepth: s.bitDepth, jpegQuality: s.jpegQuality, colourSpace: s.colourSpace, dpi: s.dpi, transparent: s.transparent, ...(kept && out.tone ? { tone: out.tone } : {}) };
     for (let v = done.length + 1; v <= variants; v++) {
       if (signal.aborted) throw abortError();
       // Each variant is one request with its own seed; the source (the kept render, or the decoded picture) is the same.
@@ -290,7 +307,7 @@ export async function aiStep(
       const blob = await port.encode(result.image, opts);
       await save(name, blob);
       // Browsers do not show EXR, TIFF or DNG: the thumbnail comes from an 8-bit picture of the same image (as the engine's does).
-      const shown = needsDisplayCopy(s.format) ? await port.encode(result.image, { ...opts, format: 'PNG', bitDepth: 8 }) : blob;
+      const shown = needsDisplayCopy(s.format) ? await port.encode(result.image, { ...opts, format: 'PNG', bitDepth: 8, colourSpace: 'SRGB' }) : blob;
       done.push({ blob, info: { name, thumb: await thumbnailOf(shown), bytes: blob.size, report: result.report } });
     }
     return done;
@@ -627,7 +644,7 @@ export function flushIdleZips(ctx: Ctx): Promise<void> {
  * Renders one job: every frame with the path tracer, each saved under its name where the job
  * says, the first image kept in the history. Throws an AbortError when stopped.
  */
-export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now: () => number = Date.now): Promise<{ resultIds: string[]; names: string[]; extras: number }> {
+export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now: () => number = Date.now): Promise<{ resultIds: string[]; names: string[]; extras: number; viewer?: ViewerDone }> {
   const state = ctx.store.get();
   const s = job.settings;
   const cam = jobCamera(job, state);
@@ -636,9 +653,12 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   const names = jobFileNames(state, job, date);
   const total = frames.length;
   const anim = s.mode === 'ANIMATION';
+  // R2: a 360° viewer: many views of one image, one package at the end.
+  const viewer = s.mode === 'VIEWER';
+  const many = anim || viewer;
   // N1: a video: every frame goes to the browser's encoder and the job saves one file at the end.
   const video = isVideoJob(s);
-  patchJob(ctx, job.id, { status: 'RUNNING', progress: 0, startedAt: now(), finishedAt: null, error: null, frame: 0, frames: anim ? total : 0 });
+  patchJob(ctx, job.id, { status: 'RUNNING', progress: 0, startedAt: now(), finishedAt: null, error: null, frame: 0, frames: many ? total : 0 });
   // N2: the project the job renders (a saved studio on a copy; the open project is not touched) and where its files go.
   const look = jobStudio(job);
   // R1: with an output template, also its framing: the camera of the copy, never the project's.
@@ -650,6 +670,11 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   const projectId = ensureProjectId(ctx);
   // WS2: a video's first frame as the result recorded it, to keep the finished video in its place.
   let videoFirst: { meta: ResultMeta; picture: Blob } | null = null;
+  // R2: the views as they are rendered, all from the project as it was when the job began.
+  const turning = viewer && cam ? viewerStates(project, cam, s.viewer) : null;
+  const pictures: Blob[] = [];
+  let metered: number | null = null;
+  if (viewer && !ctx.services.viewer360) throw new Error(t('render.viewerCannot'));
   let writer: VideoWriterPort | null = null;
   if (video) {
     const port = ctx.services.video;
@@ -663,7 +688,13 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     writer?.close();
   }
 
-  async function renderFrames(): Promise<{ resultIds: string[]; names: string[]; extras: number }> {
+  /** R2: the project of a view; with the automatic exposure, at the one the first view was metered at. */
+  function viewState(view: ViewerView): ProjectState {
+    const st = turning!.at(view);
+    return metered === null ? st : { ...st, image: { ...st.image, exposureMode: 'MANUAL', exposureEv: metered } };
+  }
+
+  async function renderFrames(): Promise<{ resultIds: string[]; names: string[]; extras: number; viewer?: ViewerDone }> {
     const resultIds: string[] = [];
     const saved: string[] = [];
     let extras = 0;
@@ -687,7 +718,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     // N2: the pass files of an image (not of an animation), named from the image.
     const passes = !anim && s.passes.keys.length > 0 ? s.passes : null;
     // Plugins switched on for render jobs (decision 9): every image, a frame's seed its own (a video's frames: not yet).
-    const plugins = video ? [] : jobPlugins(ctx, s);
+    const plugins = video || viewer ? [] : jobPlugins(ctx, s);
     // U14: the live view's pictures of this job (the results viewer in progress): only while it shows this job and
     // the page is visible, at most every LIVE_FRAME_MS (the first one at once, also when the view opens again). While
     // it asks for none the engine makes none (FrameRequest.frameBox).
@@ -701,8 +732,8 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         if (!force && t - lastTick < 200) return;
         lastTick = t;
         const progress = Math.min(1, (k + p) / total);
-        ctx.store.dispatch({ type: 'render/running', running: { jobId: job.id, progress, samples, seconds, ...(anim ? { frame: k + 1, frames: total } : {}), ...(adaptive ? { adaptive } : {}) } });
-        patchJob(ctx, job.id, { progress, frame: anim ? k + 1 : 0 });
+        ctx.store.dispatch({ type: 'render/running', running: { jobId: job.id, progress, samples, seconds, ...(many ? { frame: k + 1, frames: total } : {}), ...(adaptive ? { adaptive } : {}) } });
+        patchJob(ctx, job.id, { progress, frame: many ? k + 1 : 0 });
       };
       tick(0, 0, 0, true);
       const req: FrameRequest = {
@@ -719,16 +750,19 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         format: video ? 'PNG' : s.format,
         bitDepth: video ? 8 : s.bitDepth,
         jpegQuality: s.jpegQuality,
+        // C3: a video's frames are sRGB for the encoder.
+        colourSpace: video ? 'SRGB' : s.colourSpace,
         dpi: s.dpi,
         advanced: video ? { ...s.advanced, saveNoisy: false } : s.advanced,
         // N1: the camera track's fade to a colour at this frame (a change of shot with a fade).
         ...(anim && f.time !== undefined ? { fade: shotFadeAt(state, f.time) } : {}),
         // N2: a saved studio on a copy of the project, and the passes beside the image.
-        ...(look || own || framing ? { state: project } : {}),
+        ...(turning && f.view ? { state: viewState(f.view) } : look || own || framing ? { state: project } : {}),
         ...(passes ? { passes, imageName: names[k] } : {}),
         signal,
-        // Stopped (Pause, Stop this job): the engine hands back the accumulation so far, saved below as `-partial`.
-        partialOnAbort: true,
+        // Stopped (Pause, Stop this job): the engine hands back the accumulation so far, saved below as `-partial` (half a
+        // view of a viewer is of no use).
+        partialOnAbort: !viewer,
         onProgress: (p, samples, seconds, adaptive) => tick(p, samples, seconds, false, adaptive),
         frameBox: live.frameBox,
         onFrame: live.onFrame,
@@ -765,6 +799,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
             camera: anim ? t('rw.cameraTrack') : cameraName(st, st.camera.cameras[camId]),
             format: writer ? 'PNG' : s.format,
             bitDepth: writer ? 8 : s.bitDepth,
+            ...(writer || s.colourSpace === 'SRGB' ? {} : { colourSpace: s.colourSpace }),
             savedTo: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination : { kind: 'DOWNLOADS' },
             thumb: await thumbnailOf(out.display ?? out.file),
             bytes: out.file.size + (out.display?.size ?? 0),
@@ -782,7 +817,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
       // N1: a video's frame goes to the encoder; a frame of a sequence, or an image, to its file.
       let where: 'DOWNLOAD' | 'FOLDER' = s.destination.kind === 'FOLDER' ? 'FOLDER' : 'DOWNLOAD';
       if (writer) await writer.add(out.file, k);
-      else {
+      else if (viewer) {
+        pictures.push(out.file);
+        if (k === 0 && autoExposure(project.image) && out.tone) metered = out.tone.exposureEv;
+      } else {
         where = await save(names[k], out.file);
         saved.push(names[k]);
       }
@@ -836,8 +874,9 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           id: resultId(now()),
           jobId: job.id,
           project: projectId,
-          // N1: the history keeps a video's first frame as the picture it is (its name as a frame of a sequence).
-          name: writer ? outputFileName(s.name, nameValues(st, job, cam, f.n ?? 1, date), 'png', true) : names[k],
+          // N1: the history keeps a video's first frame as the picture it is (its name as a frame of a sequence); R2: and a
+          // viewer's first view.
+          name: writer ? outputFileName(s.name, nameValues(st, job, cam, f.n ?? 1, date), 'png', true) : viewer ? outputFileName(s.name, nameValues(st, job, cam, job.seq, date), formatExtension(s.format)) : names[k],
           createdAt: now(),
           width: out.width,
           height: out.height,
@@ -848,11 +887,12 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           camera: anim ? t('rw.cameraTrack') : cameraName(st, st.camera.cameras[camId]),
           format: writer ? 'PNG' : s.format,
           bitDepth: writer ? 8 : s.bitDepth,
+          ...(writer || s.colourSpace === 'SRGB' ? {} : { colourSpace: s.colourSpace }),
           savedTo: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination : { kind: 'DOWNLOADS' },
           ...(writer ? { video: { name: names[0], codec: writer.track } } : {}),
           thumb: await thumbnailOf(out.display ?? out.file),
           bytes: out.file.size + (out.display?.size ?? 0) + variants.reduce((n, v) => n + (v.blob?.size ?? 0), 0),
-          ...(anim ? { frame: frames[0].n ?? 1, frames: total } : {}),
+          ...(many ? { frame: frames[0].n ?? 1, frames: total } : {}),
           ...(firstVariant ? { ai: firstVariant.info } : {}),
           ...(more.length > 0 ? { aiMore: more.map((v) => v.info) } : {}),
           ...(framing ? { output: { key: job.output!.key, label: job.output!.label, issues: outputIssues(job, framing, out) } } : {}),
@@ -887,7 +927,22 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         await recordResult(ctx, kept, { file, display: videoFirst.picture } as FrameResult);
       }
     }
-    return { resultIds, names: saved, extras };
+    const done = viewer ? await packViewer() : null;
+    if (done) saved.push(done.zip, ...(done.html ? [done.html] : []));
+    return { resultIds, names: saved, extras, ...(done ? { viewer: done } : {}) };
+  }
+
+  /** R2: every view rendered: the package, saved as its ZIP and, when it was asked for and fits, its single HTML file. */
+  async function packViewer(): Promise<ViewerDone> {
+    const variant = jobVariant(job)?.name;
+    const title = `${state.meta.name || tIn(state.meta.lang, 'app.untitled')}${variant ? ` · ${variant}` : ''}`;
+    const base = names[0].replace(/\.zip$/, '');
+    const p = await ctx.services.viewer360!.build({ title, lang: s.viewer.lang, pictures, views: s.viewer.views, width: s.width, height: s.height, autoRotate: s.viewer.autoRotate, folder: base, single: s.viewer.single });
+    if (signal.aborted) throw abortError();
+    const where = await save(names[0], p.zip);
+    if (p.html) await save(`${base}.html`, p.html);
+    else if (s.viewer.single) ctx.ui.toast(t('render.viewerTooBig', { mb: formatNumber(p.singleBytes / (1024 * 1024), getLang(), 0), max: formatNumber(SINGLE_HTML_MAX / (1024 * 1024), getLang(), 0) }));
+    return { zip: names[0], html: p.html ? `${base}.html` : null, saved: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination.name : null, folder: p.folder, embed: p.embed, views: pictures.length };
   }
 }
 
@@ -932,14 +987,19 @@ async function loop(ctx: Ctx, r: Runner): Promise<void> {
         const n = out.names.length - out.extras;
         const dest = job.settings.destination;
         const first = out.names[0] ?? '';
-        if (job.zip) ctx.ui.toast(out.extras > 0 ? t('render.donePassesPacked', { name: first, n: out.extras }) : t('render.donePacked', { name: first }));
+        if (out.viewer) ctx.ui.toast(t(dest.kind === 'FOLDER' ? 'render.doneFolder' : 'render.done', { name: first, folder: dest.kind === 'FOLDER' ? dest.name : '' }));
+        else if (job.zip) ctx.ui.toast(out.extras > 0 ? t('render.donePassesPacked', { name: first, n: out.extras }) : t('render.donePacked', { name: first }));
         else if (n > 1) ctx.ui.toast(t('render.doneFrames', { n }));
         else if (out.extras > 0) ctx.ui.toast(t('render.donePasses', { name: first, n: out.extras }));
         else ctx.ui.toast(dest.kind === 'FOLDER' ? t('render.doneFolder', { name: first, folder: dest.name }) : t('render.done', { name: first }));
         // Its result opens in the viewer when the job says so, or when the live view was watching it (U14: the view
         // in progress becomes the result's).
         const watched = ctx.ui.get().liveView?.jobId === job.id;
-        if ((job.settings.showWhenDone || watched) && out.resultIds[0]) ctx.ui.set({ resultView: { id: out.resultIds[0], compare: null, split: 'SPLIT', position: 0.5 }, liveView: null, liveFrame: null });
+        // R2: a viewer shows its iframe instead.
+        if (out.viewer) {
+          if (job.settings.showWhenDone) ctx.ui.set({ viewerDone: out.viewer });
+          if (watched) ctx.ui.set({ liveView: null, liveFrame: null });
+        } else if ((job.settings.showWhenDone || watched) && out.resultIds[0]) ctx.ui.set({ resultView: { id: out.resultIds[0], compare: null, split: 'SPLIT', position: 0.5 }, liveView: null, liveFrame: null });
       } catch (err) {
         const why = r.current?.why;
         if (abort.signal.aborted || (err instanceof Error && err.name === 'AbortError')) status = why === 'PAUSE' ? 'QUEUED' : 'CANCELLED';

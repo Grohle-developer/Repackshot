@@ -118,10 +118,10 @@ export function resolveTemplate(own: readonly OwnTemplate[] | undefined, key: st
 
 /**
  * The outputs a choice stands for, in the order chosen: each template, or null alone (the window's own size and format)
- * when none is chosen, none of them exists any more, or the render is an animation.
+ * when none is chosen, none of them exists any more, or the render is not a still image (an animation, a 360° viewer).
  */
-export function outputsOf(own: readonly OwnTemplate[] | undefined, choice: OutputsChoice | undefined, animation = false): (OutputTemplate | null)[] {
-  if (animation || !choice) return [null];
+export function outputsOf(own: readonly OwnTemplate[] | undefined, choice: OutputsChoice | undefined, notStill = false): (OutputTemplate | null)[] {
+  if (notStill || !choice) return [null];
   const list = choice.keys.map((k) => resolveTemplate(own, k)).filter((t): t is OutputTemplate => t !== null);
   return list.length > 0 ? list : [null];
 }
@@ -136,6 +136,8 @@ export function withTemplate(s: RenderSettings, t: OutputTemplate | null): Rende
     aspect: t.width / t.height,
     format: t.format,
     bitDepth: 8,
+    // C3: pictures for a shop's page: sRGB, with its profile.
+    colourSpace: 'SRGB',
     jpegQuality: t.jpegQuality,
     transparent: t.background === 'TRANSPARENT',
     dpi: t.dpi ?? s.dpi,

@@ -177,6 +177,18 @@ describe('the jobs', () => {
     expect(batchSize(s, settingsOf(s.render))).toBe(1);
   });
 
+  it('of a template are sRGB (C3), and a 360° viewer has none (R2)', () => {
+    const s = exampleState();
+    const linear = { format: 'PNG', bitDepth: 16, colourSpace: 'LINEAR' } as const;
+    expect(expandJobs(s, two(s, ['EBAY'], linear), 1)[0].settings).toMatchObject({ bitDepth: 8, colourSpace: 'SRGB' });
+    const viewer = two(s, ['EBAY', 'CUTOUT'], { mode: 'VIEWER' });
+    expect(batchSize(s, viewer)).toBe(1);
+    const jobs = expandJobs(s, viewer, 1);
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0].output).toBeUndefined();
+    expect(jobs[0].settings).toMatchObject({ mode: 'VIEWER', width: s.render.width, height: s.render.height, outputs: { keys: [] } });
+  });
+
   it('one for each template, × cameras × variants, with its size and file', () => {
     let s = exampleState();
     s = apply(s, { type: 'camera/add', name: 'Other' }, { type: 'variant/add', name: 'Blue' }, { type: 'variant/add', name: 'Red' });

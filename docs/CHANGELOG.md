@@ -5,13 +5,23 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### 360° viewer
+
+- **A 360° viewer for a web page.** The render window has a third mode, *360° viewer*: the product from 24, 36, 72 or any number of views, at one or several heights, packed as a ZIP with a small page that turns it by dragging, touch, wheel or keys, zooms and goes full screen. When it is small enough it also comes as a single HTML file. The product turns under fixed lights, or the camera goes round it. The page asks nothing of any other address, tracks nobody, works with the keyboard and a screen reader, and speaks English or Spanish. After the export, the code to paste in the page is ready to copy (R2).
+
 ### Rendering
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
 
+### Output
+
 - **Output for: a whole output in one click.** The render window starts with templates: square on white, transparent cut-out, social, story and banner, and those of Amazon, eBay, Google Merchant Center, Etsy, Shopify, Walmart Canada, bol and Mercado Libre, with the numbers of their own public pages, the link and the day they were read. Each sets the size, the background, the format and the size limit, and frames the product by itself; your camera does not move. Choose several and they are rendered at once, with every camera, studio and variant you ask for (R1).
 - **It tells you what an image does not meet**: product too small, background not pure white, under the size, file too big; before rendering what can be known, and in the result what was measured (R1).
 - **Your own templates**, saved with the project, made from any other or from the window. `{output}` in the name tells the files apart (R1).
+- **Colour profiles.** Every image Repackshot writes now says what colour space it is in: an ICC profile in PNG, JPEG and TIFF, the primaries in EXR. The pixels of an sRGB image are the ones of before (C3).
+- **Colour space.** *Render… ▸ Colour space*: sRGB, Display P3, compatible with Adobe RGB (1998) and, for 16-bit PNG and TIFF, linear sRGB; in EXR and 32-bit TIFF, the primaries. For queue jobs, frame sequences and the AI image too. A wide space shows the same colours as the screen: it adds none outside sRGB (C3).
+- **The command line**: `repackshot-cli render --colour-space display-p3` (default: the project's), and `colour_space` in the MCP tool (C3).
+- **Not yet:** the profiles inside the textures and backgrounds you import are not read, there is no CMYK, videos are sRGB, and images made by running `rt` directly carry no profile.
 
 ### Image
 

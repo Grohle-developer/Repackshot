@@ -7629,6 +7629,7 @@ permissive; the tests were fixed).
 - *Scale…* in the context menu shows no shortcut (`S` switches the
   tool on, it does not open the panel). The modifiers of the selection box and of the clicks
   are those of *Move*.
+
 ## U10 · Guided tour and AI notices — **Sonnet** — done
 
 **Request (2026-10-13):** warn if the *inference runtime* is not installed;
@@ -8542,6 +8543,166 @@ the file, because bol says it no longer enforces it; the chips on top of the
 Output section, with the size, format and transparency rows hidden while a
 template is chosen.
 
+## C3 · Colour management: ICC profiles and the output colour space — **Opus** — done
+
+**What.** The images Repackshot writes say what colour space they are in, and
+can be written in others: an ICC profile in every format that takes one, a
+*Colour space* in the render window, profiles made by our own code.
+
+**Done.** `core/colour-space.ts` (the spaces from their published primaries,
+white and curves, the matrices worked out from them, the conversion) and
+`io/icc.ts` (ICC.1:2001-04 matrix/TRC profiles, version 2.4: D50 colorants by
+Bradford that add up to the white to the last bit, sRGB's curve in 1024
+points, Adobe RGB (1998)'s exact gamma 563/256, the identity for linear;
+2.6 KB, or 0.6 without a table). PNG `iCCP`, JPEG APP2, TIFF tag 34675; an EXR
+says its primaries in `chromaticities`; a DNG's matrix already said them. (A
+JPEG already had a profile, the one Chrome's canvas writes: ours takes its
+place.) The passes have none: they are data. *Render window ▸ Colour space*: sRGB (the
+default), Display P3, Adobe RGB (1998) compatible, and Linear sRGB for 16-bit
+PNG and TIFF; in EXR and the 32-bit TIFF, which are linear always, the choice
+is of primaries. Queue jobs, frame sequences, the image before denoise, the
+partial image of a stopped job, the AI image and *Export viewport* go through
+it; a plugin works in sRGB and its image says so. A result that is not sRGB
+keeps an 8-bit sRGB picture beside its file, as an EXR does: the viewer, the
+AI step and the plugins read that one. `repackshot-cli render --colour-space`
+and the `colour_space` of its MCP tool (default: the project's).
+
+**Verified.** The sRGB files of a render before and after the phase have the
+same pixels, byte for byte, in PNG, JPEG, TIFF and EXR (the DNG is the same
+file). Chrome, reading the profile, shows the Display P3, Adobe and linear
+PNGs of a render as its sRGB one (1 level of 255 at most in Display P3, 2 in
+Adobe RGB, one channel of 129,600 over 1); without the profile they are 16 to 74
+levels away. LittleCMS 2.18 (Pillow) says the same of PNG and TIFF, and of the
+command line's files. Windows' own decoders read the 16-bit ones (0.2 levels in
+sRGB and linear, 2.2 in the darkest saturated pixels of Adobe RGB, which is that
+engine's own error: the profiles' arithmetic in double precision gives 0.02) and
+find the profile in the float TIFFs. The EXRs were only read with our own
+decoder. The desktop application was not run: its page writes the files with
+this same code. `tests/colour-management.test.ts` (29),
+`tools/colour-check.mjs`, `tools/colour-check.py`, `tools/colour-wic.ps1`.
+
+**What did not fit the plan.**
+
+- **A wide space adds no colour.** The engine's light has Rec.709 primaries
+  and the view transforms end between 0 and 1 there, so a Display P3 file
+  holds exactly the sRGB colours, in P3 numbers: right for a workflow that asks
+  for that space, not more vivid. Nothing can fall out of gamut (the test says
+  why: sRGB's triangle is inside both). The window says it in a sentence.
+- **`rt` is not touched**: its PNG and TIFF have no profile, and
+  `encodeTiff` without one is still byte for byte `rt_core::tiff` (the
+  fixtures did not change). `repackshot-cli` adds it to `rt`'s file, or
+  converts `rt`'s 16-bit picture. Whoever runs `rt` directly gets untagged sRGB.
+- **Not read**: the profile of a texture, a backplate or an HDRI, or the
+  `chromaticities` of an EXR used as one. They are taken as before (sRGB, or
+  linear Rec.709), so a Display P3 file of Repackshot used as a texture comes
+  out slightly duller.
+- **No CMYK**, nor black generation or ink profiles: a print shop converts from
+  the RGB file and its profile.
+- **Videos** are encoded from sRGB frames, as they were.
+- Chrome keeps 8 bits of a 16-bit PNG before it converts: *Linear* shows
+  up to 6 levels off in the darks there. The file has its 16 bits.
+- The choice is the project's; *Settings ▸ Render* has no default for it.
+
+**For the lead's verdict (◆).**
+
+- ◆ **The matrix goes after the view transform, not before it** (and before the
+  transfer curve): ARCHITECTURE §5.4 sexies says why. The other way would
+  let the *Standard* transform reach colours outside sRGB, at the price of a
+  file that is not the picture on the screen.
+- ◆ **ICC version 2.4 and not 4**: older programs and print software read it;
+  the difference is 2 KB a file.
+- ◆ **The names**: *Display P3* and *Adobe RGB (1998) compatible* in the window;
+  inside the profiles, "Repackshot" first and "compatible with". They are named
+  to describe the file; no vendor's profile, logo or text is used.
+- ◆ **The profile's copyright text** is *No copyright, use freely*: it travels in
+  the images of whoever renders.
+- ◆ **No *Linear* at 8 bits**: it would band in the darks.
+
+## R2 · 360° viewer to export — **Opus** — done
+
+**What.** An output of the render window that renders the product from many
+views round it and writes one package a shop can put on its web page: a
+viewer of our own with the pictures, as a ZIP and, when it is small enough,
+as one HTML file.
+
+**Done.**
+
+- **A third mode of the render window**, *Image · Animation · 360° viewer*
+  (`RenderMode` VIEWER, `core/viewer-output.ts`). It is an image job in
+  everything else: its camera (or all), its studio, its variant (a viewer for
+  each) and its size, which follows the camera's ratio. Its own section:
+  views per turn (4 to 180; 24, 36 and 72 one click away), one to five
+  heights and the degrees between them, what turns, JPEG or PNG (with or
+  without background), turning by itself, the language of the page and the
+  single HTML file. Saved with the project; a project of before has the
+  defaults.
+- **The views** (`core/viewer-views.ts`) are made with the animation's
+  machinery on copies of the project: a HINGE clip (WS2) on each node of the
+  product about the vertical through its middle, over the pose of the
+  playhead. The first view is the image as it is. The open project, its
+  clips and its cameras are not touched.
+- **The queue** (`ui/render-queue.ts`) renders the views one after another
+  like an animation's frames (*View 3 of 36*), and packs them at the end.
+  With the automatic exposure all of them have the first one's.
+- **The package** (`io/viewer360.ts`, `io/viewer360/player.js` and `.css`,
+  some 570 lines, no library): `index.html`, `frames/` and `embed.txt` in a folder
+  with a plain name. Dragging, a finger, two fingers, the wheel, the keys and
+  the buttons turn it, change the height and zoom; full screen; it starts
+  with a small picture, then the first view, then coarse to fine, showing the
+  nearest one there is; it fits any size; it never starts by itself for a
+  visitor with `prefers-reduced-motion`; it is a slider to a screen reader.
+  English or Spanish, chosen on export.
+- **Content security.** Every text of the project is escaped in the page, in
+  its data and in the iframe; the page's own policy allows its pictures and
+  its one script and one style, by their hashes, and nothing else.
+- **After the export**, a window with the files, where they went and the
+  iframe with *Copy* (when *Show when done* is on); the same is in the ZIP.
+
+**Verified** in Chrome 158 with the real engine (`tools/viewer360-check.mjs`):
+24 views (12 × 2 heights) of the example exported from the built app; the
+unpacked `index.html` and the single HTML opened from disk in a fresh
+browser, each way of turning checked by the view on the canvas, 12 different
+pictures a turn, and no request but the package's own files (25 and 1); the
+iframe in a page over HTTP with slow pictures; a foreign image and a foreign
+script stopped by the policy. Tests: `tests/r2-viewer360.test.ts` (22).
+
+**What did not fit the plan.**
+
+- A stopped or paused viewer starts again: its pictures are in memory until
+  the last one, so a Pause loses the views already made (an animation's
+  frames are files by then).
+- The history keeps the first view as a picture, not the package: *Save
+  again* saves that picture.
+- No WebP or AVIF pictures (the render writes PNG and JPEG); no AI, plugins
+  or passes on the views; not in the command line.
+- With *What turns: The product*, drops already recorded on the studio
+  floor, ambient particles and a liquid's own shape as a primitive outside
+  the product stay as they are while it turns.
+- A product whose parts hang from a group that also holds a pedestal, and
+  whose group an animation moves at the playhead, turns about where the
+  group was at rest.
+- The desktop launcher was not run in this phase: its files go through the
+  same port as every other output.
+- The labels of the exported page live with it (`PLAYER_TEXT`), not in
+  `src/ui/strings.ts`: they are the package's text and `io` cannot import
+  `ui`; both languages have the same keys by type.
+
+◆ For the verdict:
+
+- *The product turns* by default, and the camera as the other choice: a
+  turntable keeps the lighting, the floor and the backdrop as they were set
+  up, and the reflections move as on a real one; going round with the camera
+  shows the back of the set.
+- 36 views, one height, JPEG at the window's quality and *Turns by itself*
+  off as the defaults; 25° between heights, and never above 85°.
+- The focus of every view is the first one's: a camera that follows a point
+  of a part would take the focus to the back.
+- 20 MB as the most a single HTML file may be.
+- In an iframe the wheel scrolls the shop's page until the visitor has
+  clicked the viewer; zoomed in, a drag moves the picture instead of turning.
+- *Language of the viewer* is English until it is changed, also in a Spanish
+  interface.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
@@ -8789,6 +8950,7 @@ judgement call, who decides whether it changes):
   can only contain its rows, and the playhead already has the keyboard (Home, End,
   ← →) from the tree; it is hidden from assistive technology. If a dedicated control
   for the playhead is wanted, it goes outside the tree (another drawer structure).
+
 ## N2 · Queue, passes and batches — **Sonnet** — done
 
 **What.** Render queue with progress and cancellation on top of the engine's `render()`;
@@ -9057,6 +9219,7 @@ is not touched.
   project opened on another machine.
 - `tools/batch-check.mjs` was run with `--shots` to a separate folder and only the new
   capture was copied: those of N2 (`batch-window.png`, `batch-queue.png`) do not change.
+
 ## D1 · Engine Doctor — **Sonnet** — done
 
 **What.** The checks that depend on the engine: `rt.wasm` loaded and
@@ -9376,6 +9539,7 @@ had a false positive and the achromatic test was reading empty strings instead o
 is *Empty project* by default, as until now, with the standard mode
 already mounted. It found a P2 failure: an empty project is never
 rendered natively (the launcher asks for meshes that are not there).
+
 ## N3 · Camera walk — **Sonnet**
 
 **What.** The `WALK` animation type from `SPEC.md` §3.7: a
@@ -9520,6 +9684,7 @@ is still alive in its share (`share=`, the pool's lanes), and the same bits come
 passes with the render's cancellation signal and before releasing the
 job (`DELETE`, `pagehide`), and `GET /api/render/state` gives the mask of
 each job.
+
 ## X3 · Post-processing pipeline and guard — split into X3a–X3d
 
 The lead's decision (`AI-POST.md` §7): on desktop everything native (the

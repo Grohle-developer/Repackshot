@@ -498,7 +498,7 @@ function automationInfo(ctx: Ctx): Promise<{ paths: AutomationPaths | null; node
 }
 
 /** Copies a text, with the button saying so; the selection is the fallback where the clipboard is refused. */
-async function copyText(ctx: Ctx, text: string, button: HTMLButtonElement): Promise<void> {
+export async function copyText(ctx: Ctx, text: string, button: HTMLButtonElement): Promise<void> {
   let ok = false;
   try {
     await navigator.clipboard.writeText(text);

@@ -95,7 +95,7 @@ function decodePng(buf) {
   return { width: w, height: h, data: out };
 }
 
-const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8 };
+const TYPE_SIZE = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 10: 8 };
 
 /** A TIFF as the specification lays it out: the value bytes of every tag in file order, the strips joined. */
 function readTiff(buf) {

@@ -23,13 +23,16 @@ import { nextId } from './ids';
 import { embedStudio, findEmbedded, pruneEmbedded, studioHash, type EmbeddedStudio } from './job-studios';
 import type { SavedStudio } from './lighting';
 import { DEFAULT_NAME_TEMPLATE } from './name-template';
+import { COLOUR_SPACES, type ColourSpace } from './colour-space';
 import { NO_PASSES, normalisePasses, type PassesOutput } from './pass-files';
 import { addTemplate, NO_OUTPUTS, normaliseOutputs, outputsOf, patchTemplate, resolveTemplate, sanitizeJobOutput, sanitizeTemplates, specOfWindow, withTemplate, type OutputsChoice, type OutputTemplate, type OwnTemplate } from './outputs';
 import { normalisePlugins, NO_PLUGINS, type PluginsSettings } from './plugins';
+import { DEFAULT_VIEWER, normaliseViewer, type ViewerOutput } from './viewer-output';
 import { clampDpi, DEFAULT_DPI, lockedSide, PRINT_UNITS, type PrintUnit } from './print-size';
 
 export type RenderQuality = QualityKey | 'CUSTOM';
-export type RenderMode = 'IMAGE' | 'ANIMATION';
+/** R2: VIEWER is the 360° viewer: an image job (its camera, studio, variant and size) of many views, written as one package. */
+export type RenderMode = 'IMAGE' | 'ANIMATION' | 'VIEWER';
 export type OutputFormat = 'PNG' | 'JPEG' | 'EXR' | 'TIFF' | 'DNG';
 /** Bits per channel: 8 and 16 are sRGB (PNG, TIFF); 32 is the float TIFF in linear light. */
 export type BitDepth = 8 | 16 | 32;
@@ -228,6 +231,8 @@ export interface RenderSettings {
   bitDepth: BitDepth;
   /** JPEG quality, 1..100. */
   jpegQuality: number;
+  /** C3: the colour space of the pixels and of the profile in the file (`colourSpacesOf`: not every format offers each). */
+  colourSpace: ColourSpace;
   transparent: boolean;
   camera: CameraChoice;
   /**
@@ -284,6 +289,8 @@ export interface RenderSettings {
   noiseThreshold: number;
   advanced: AdvancedSettings;
   animation: AnimationOutput;
+  /** R2: the 360° viewer's views, what turns, its pictures and its page (core/viewer-output.ts). */
+  viewer: ViewerOutput;
   ai: AiSettings;
   /**
    * P6, Render window ▸ Plugins: each plugin's recipe and controls, by plugin id (core/plugins.ts). Undoable and saved
@@ -421,9 +428,26 @@ export function bitDepthsOf(format: OutputFormat): readonly BitDepth[] {
   return format === 'PNG' ? [8, 16] : format === 'TIFF' ? [8, 16, 32] : [8];
 }
 
-/** Whether the file is written from the engine's linear float sums (not from its 8-bit pixels): 16-bit PNG and TIFF, 32-bit TIFF, EXR and DNG. */
-export function needsLinearSums(format: OutputFormat, bitDepth: BitDepth): boolean {
-  return format === 'EXR' || format === 'DNG' || (format === 'PNG' && bitDepth === 16) || (format === 'TIFF' && bitDepth !== 8);
+/** C3: whether the file holds linear light in floats (EXR, 32-bit TIFF, DNG): its colour space is then only the primaries. */
+export function isLinearFile(format: OutputFormat, bitDepth: BitDepth): boolean {
+  return format === 'EXR' || format === 'DNG' || (format === 'TIFF' && bitDepth === 32);
+}
+
+/**
+ * C3: the colour spaces a format offers, sRGB first. Linear as a choice is for 16 bits (8 would band in the darks); the
+ * float files are linear always, so there the choice is of primaries; a DNG carries the engine's own, said by its matrix.
+ */
+export function colourSpacesOf(format: OutputFormat, bitDepth: BitDepth): readonly ColourSpace[] {
+  if (format === 'DNG') return ['SRGB'];
+  return bitDepth === 16 && (format === 'PNG' || format === 'TIFF') ? ['SRGB', 'DISPLAY_P3', 'ADOBE_RGB', 'LINEAR'] : ['SRGB', 'DISPLAY_P3', 'ADOBE_RGB'];
+}
+
+/**
+ * Whether the file is written from the engine's linear float sums (not from its 8-bit pixels): 16-bit PNG and TIFF, 32-bit
+ * TIFF, EXR and DNG, and (C3) every file in a colour space other than sRGB, converted from them and not from 8 bits.
+ */
+export function needsLinearSums(format: OutputFormat, bitDepth: BitDepth, colourSpace: ColourSpace = 'SRGB'): boolean {
+  return colourSpace !== 'SRGB' || format === 'EXR' || format === 'DNG' || (format === 'PNG' && bitDepth === 16) || (format === 'TIFF' && bitDepth !== 8);
 }
 
 /**
@@ -432,6 +456,14 @@ export function needsLinearSums(format: OutputFormat, bitDepth: BitDepth): boole
  */
 export function needsDisplayCopy(format: OutputFormat): boolean {
   return format === 'EXR' || format === 'TIFF' || format === 'DNG';
+}
+
+/**
+ * Whether a result has an 8-bit sRGB picture beside its file: the formats a browser does not show, and (C3) every file in
+ * another colour space, so what reads the picture's numbers (the AI step, the plugins) reads sRGB.
+ */
+export function hasDisplayCopy(r: { format: OutputFormat; colourSpace?: ColourSpace }): boolean {
+  return needsDisplayCopy(r.format) || (r.colourSpace ?? 'SRGB') !== 'SRGB';
 }
 
 /** The RESOLUTION_PRESETS key for a size, or 'CUSTOM'. */
@@ -463,6 +495,7 @@ export function defaultRenderSettings(): RenderSettings {
     format: 'PNG',
     bitDepth: 8,
     jpegQuality: 92,
+    colourSpace: 'SRGB',
     transparent: false,
     camera: { kind: 'ACTIVE' },
     studio: { kind: 'CURRENT' },
@@ -483,6 +516,7 @@ export function defaultRenderSettings(): RenderSettings {
     noiseThreshold: DEFAULT_NOISE_THRESHOLD,
     advanced: { ...DEFAULT_ADVANCED },
     animation: { range: 'ALL', rangeUnit: 'FRAMES', from: 1, to: 1, fps: 24, output: 'FRAMES', video: 'MP4' },
+    viewer: DEFAULT_VIEWER,
     ai: DEFAULT_AI,
     plugins: NO_PLUGINS,
   };
@@ -505,6 +539,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     format: r.format,
     bitDepth: r.bitDepth,
     jpegQuality: r.jpegQuality,
+    colourSpace: r.colourSpace ?? 'SRGB',
     transparent: r.transparent,
     camera: r.camera,
     studio: r.studio ?? DEFAULT_STUDIO,
@@ -525,6 +560,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     noiseThreshold: r.noiseThreshold ?? DEFAULT_NOISE_THRESHOLD,
     advanced: r.advanced,
     animation: r.animation,
+    viewer: r.viewer ?? DEFAULT_VIEWER,
     ai: r.ai,
     plugins: r.plugins ?? NO_PLUGINS,
   };
@@ -620,6 +656,8 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
   if (!WRITABLE_FORMATS.has(next.format)) next.format = 'PNG';
   if (!supportsAlpha(next.format)) next.transparent = false;
   if (!bitDepthsOf(next.format).includes(next.bitDepth)) next.bitDepth = 8;
+  // C3: a settings object of before has no colour space, and a format without the one chosen writes sRGB.
+  if (!colourSpacesOf(next.format, next.bitDepth).includes(next.colourSpace)) next.colourSpace = 'SRGB';
   if (p.jpegQuality !== undefined) next.jpegQuality = clampInt(p.jpegQuality, 1, 100);
   // N2: the studio, the passes and the ZIP; a settings object of before has none of them.
   next.studio = normaliseStudio(next.studio, s.studio ?? DEFAULT_STUDIO);
@@ -662,11 +700,13 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
       video: a.video === 'WEBM' ? 'WEBM' : 'MP4',
     };
   }
+  // R2: the 360° viewer; a settings object of before has none.
+  next.viewer = normaliseViewer(p.viewer, s.viewer ?? DEFAULT_VIEWER);
   // AI post-processing: merged into the current settings, then every control clamped (a slider drag is many patches).
   next.ai = normaliseAi(p.ai !== undefined ? { ...s.ai, ...p.ai } : s.ai, s.ai);
   // Plugins: the shape checked, the entries that did not change kept as they were (watchers compare by reference).
   next.plugins = p.plugins !== undefined ? normalisePlugins(p.plugins, s.plugins ?? NO_PLUGINS) : (s.plugins ?? NO_PLUGINS);
-  if (next.mode !== 'ANIMATION') next.mode = 'IMAGE';
+  if (next.mode !== 'ANIMATION' && next.mode !== 'VIEWER') next.mode = 'IMAGE';
   return next;
 }
 
@@ -681,7 +721,22 @@ function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioR
   // V1b: an animation has a variant as an image has; a studio it has not.
   const dressed: VariantChoice = variant ? { kind: 'ONE', id: variant.id, name: variant.name } : DEFAULT_VARIANT;
   if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES, outputs: NO_OUTPUTS };
-  return { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: dressed };
+  const image: RenderSettings = { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: dressed };
+  if (s.mode !== 'VIEWER') return image;
+  // R2: a viewer's pictures are its own format, 8 bits; it is one package, with nothing beside its pictures.
+  return {
+    ...image,
+    format: s.viewer.picture,
+    bitDepth: 8,
+    // C3: pictures for a web page: sRGB, whatever the files of an image are written in.
+    colourSpace: 'SRGB',
+    transparent: s.viewer.transparent,
+    passes: NO_PASSES,
+    outputs: NO_OUTPUTS,
+    zip: false,
+    advanced: s.advanced.saveNoisy ? { ...s.advanced, saveNoisy: false } : s.advanced,
+    ai: s.ai.enabled ? { ...s.ai, enabled: false } : s.ai,
+  };
 }
 
 /** V1: a variant of the product as a job names it: its id in the project and its name when the job was made. */
@@ -796,12 +851,12 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
   const looks = studiosOf(s.studio, studios, animation);
   const taken = r.queue.map((j) => j.id);
   // The jobs of one action share a ZIP when the settings ask for one; its id is the render number of the first.
-  const zip = s.zip ? `z${r.seq + 1}` : null;
+  const zip = s.zip && s.mode !== 'VIEWER' ? `z${r.seq + 1}` : null;
   const jobs: RenderJob[] = [];
   // V1, × variants: every camera in each studio shows each variant.
   const variants = variantsOf(state, s.variant);
   // R1, × outputs: each of them for each output template (the last, so the files of one picture go together).
-  const outputs = outputsOf(r.templates, s.outputs, animation);
+  const outputs = outputsOf(r.templates, s.outputs, s.mode !== 'IMAGE');
   const each = variants.flatMap((variant) => outputs.map((output) => ({ variant, output })));
   for (const cam of cams) {
     for (const look of looks) {
@@ -820,7 +875,7 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
 /** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) × outputs (R1) (an animation is one per variant). */
 export function batchSize(state: ProjectState, settings: RenderSettings, studios: readonly StudioRef[] = []): number {
   const animation = settings.mode === 'ANIMATION';
-  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant).length * outputsOf(state.render.templates, settings.outputs, animation).length;
+  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant).length * outputsOf(state.render.templates, settings.outputs, settings.mode !== 'IMAGE').length;
 }
 
 export type RenderAction =
@@ -939,7 +994,7 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const variant = s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant)[0];
       // R1: one job is one output: the same template keeps the job's copy of it, another one is copied now, none is the
       // draft's own size and file.
-      const key = s.mode === 'ANIMATION' ? undefined : s.outputs.keys[0];
+      const key = s.mode !== 'IMAGE' ? undefined : s.outputs.keys[0];
       const output = key === undefined ? null : job.output?.key === key ? job.output : resolveTemplate(r.templates, key);
       const settings = jobSettings(withTemplate(s, output), cam, look, variant);
       // N2b: the same studio keeps the job's copy (the copy wins: an edit does not swap it for the library's); another
@@ -947,7 +1002,7 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const keeps = !!look && !!own && look.id === own.id && !!findEmbedded(r.studios, own.id, job.studioCopy);
       const copy = !look ? undefined : keeps ? job.studioCopy : look.snapshot ? (look.hash ?? studioHash(look.snapshot)) : undefined;
       // Asking for a ZIP in an edit puts the job in a group of its own; not asking leaves its group.
-      const zip = s.zip ? (job.zip ?? `z${job.seq}`) : null;
+      const zip = settings.zip ? (job.zip ?? `z${job.seq}`) : null;
       const queue = r.queue.map((j) => {
         if (j.id !== action.id) return j;
         const { studioCopy: _drop, output: _was, ...rest } = j;
@@ -1137,13 +1192,15 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
   const height = num(raw.height);
   const maxSeconds = num(raw.maxSeconds);
   const patch: Partial<RenderSettings> = defined({
-    mode: oneOf<RenderMode>(raw.mode, ['IMAGE', 'ANIMATION']),
+    mode: oneOf<RenderMode>(raw.mode, ['IMAGE', 'ANIMATION', 'VIEWER']),
     name: str(raw.name),
     destination: dest,
     showWhenDone: bool(raw.showWhenDone),
     format: oneOf<OutputFormat>(raw.format, ['PNG', 'JPEG', 'EXR', 'TIFF', 'DNG']),
     bitDepth: raw.bitDepth === 32 ? (32 as const) : raw.bitDepth === 16 ? (16 as const) : raw.bitDepth === 8 ? (8 as const) : undefined,
     jpegQuality: num(raw.jpegQuality),
+    // C3: before it every file was sRGB.
+    colourSpace: oneOf<ColourSpace>(raw.colourSpace, COLOUR_SPACES),
     transparent: bool(raw.transparent),
     camera,
     // N2: before it there was no studio choice, no passes and no ZIP: the scene as it is, none, one file each.
@@ -1193,6 +1250,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
           video: oneOf<VideoCodec>(anim.video, ['MP4', 'WEBM']) ?? 'MP4',
         }
       : undefined,
+    // Before R2 there was no viewer: the defaults (the patch checks every field).
+    viewer: isObj(raw.viewer) ? (raw.viewer as unknown as ViewerOutput) : undefined,
   });
   // The quality goes with its samples: set both together so the tier is not lost to "custom".
   const quality = patch.quality;

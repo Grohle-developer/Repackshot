@@ -2088,6 +2088,12 @@ other result, within the same limits.
 
 ### 3.8 · Render
 
+Every image it writes says its colour space: an ICC profile made by Repackshot
+in PNG, JPEG and TIFF, the primaries in an EXR, the colour matrix in a DNG (C3;
+`ARCHITECTURE.md` §5.4 sexies). A file in a wide space shows the same colours
+as on the screen, for programs that read profiles; it has no colour sRGB lacks.
+CMYK is not written, and profiles inside imported images are not read.
+
 It is configured in the **render window** (`UI.md` §2.7), in the style of
 KeyShot's, and not in the bottom bar. A **render job**
 (`RenderJob`) stores: mode (*image* or *animation*), name as
@@ -2095,7 +2101,10 @@ template, destination folder (in the browser, *Downloads* or a
 folder chosen with file-system access where it exists),
 format (PNG 8/16 bit, JPEG with quality, linear EXR, TIFF 8/16 bit
 sRGB or 32-bit linear, linear RAW DNG), transparent
-background (not in JPEG or DNG), **passes** (N2: alpha, depth, normals, part
+background (not in JPEG or DNG), **colour space** (C3: sRGB by default,
+Display P3, compatible with Adobe RGB (1998), and linear sRGB for 16-bit PNG
+and TIFF; in EXR and the 32-bit TIFF, the primaries; a DNG has no choice and
+a video is sRGB), **passes** (N2: alpha, depth, normals, part
 id, one per file next to the image, in 16-bit PNG or EXR), camera (one or all),
 **studio** (N2: the scene as it is, one of the saved ones or all), whether the files of what is
 sent to the queue go in a single **ZIP** (N2), size in pixels with its print
@@ -2245,6 +2254,22 @@ those of the project, once per image. A studio that arrived in the project and i
 the library can be **added to the library** from the queue. A job from a
 project earlier than N2b has no copy: it looks for its studio in the library, as before,
 and without it fails with the reason and the queue goes on.
+
+**360° viewer** (R2). A third kind of output beside the image and the
+animation: the product from 4 to 180 views round it (36 by default), at one
+to five heights (the camera's own and above it, 5° to 45° apart, never over
+85°), packed as a ZIP with a web page that turns it and, when it is asked for
+and takes 20 MB at most, as one HTML file too. **What turns**: the product
+(a turntable: lights, floor, background and camera stay) or the camera (the
+lights stay with the product). It shows the pose of the playhead; the
+project's clips and cameras are not changed. One package per camera, studio
+and variant. The pictures are JPEG or PNG (with or without background), all
+with the first view's focus and, with the automatic exposure, its exposure;
+no passes, AI or plugins. The page is turned by dragging, touch, wheel, keys
+and buttons, zooms, goes full screen, can turn by itself (not for a visitor
+with `prefers-reduced-motion`), reads in English or Spanish, works with a
+screen reader, and asks nothing of any other address. Every text of the
+project in it is escaped. A stopped viewer writes nothing.
 
 With **ZIP**, the files of the jobs that a *Render* or *+ Add to queue* command
 put in the queue (images, passes, legends) are not saved one by one: they are accumulated and, when

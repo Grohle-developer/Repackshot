@@ -47,6 +47,22 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-output-results"></a><img src="ui/output-results.png" width="480" alt="Three pictures of the example bottle side by side: square on pure white, square and transparent over a checker, and a tall one on the dark background of the scene. In each the bottle is centred and large."><br>
 `output-results.png` · `1bf7a08` · The three files of that choice, rendered at once by the engine: the white of a shop, the cut-out and the story, each framed by itself from the same camera.
 
+#### C3 · Colour management: ICC profiles and the output colour space
+
+<a id="c-render-colour-space"></a><img src="ui/render-colour-space.png" width="480" alt="The render window with TIFF at 16 bits and, under the format, the row Colour space set to Adobe RGB (1998) compatible; its note says that the file has the colours on the screen, that it is opened with a program that reads profiles and that it adds no colour outside sRGB.">
+`render-colour-space.png` · `d66bb36` · *Render… ▸ Colour space* (`tools/colour-check.mjs`): a 16-bit TIFF compatible with Adobe RGB (1998), with its profile in the file.
+
+#### R2 · 360° viewer to export
+
+<a id="c-viewer360-window"></a><img src="ui/viewer360-window.png" width="480" alt="The render window in its third mode, 360° viewer: 12 views per turn, 2 heights 25 degrees apart, the product turns, JPEG pictures, turns by itself, English, also one HTML file; below, the size, and the summary 24 views, 480 by 270.">
+`viewer360-window.png` · `b4f26da` · The render window's *360° viewer* mode (`tools/viewer360-check.mjs`).
+
+<a id="c-viewer360-done"></a><img src="ui/viewer360-done.png" width="480" alt="A small window over the example bottle: 360° viewer saved, the two files in Downloads, how to put it on a web page and the code of the iframe, with Copy and Close.">
+`viewer360-done.png` · `b4f26da` · After the export: the files and the iframe to paste in the shop's page.
+
+<a id="c-viewer360-page"></a><img src="ui/viewer360-page.png" width="480" alt="A plain web page titled Bottle with the viewer in it: the bottle seen from its back, rendered by the engine, and eight white buttons along the bottom: left, play, right, up, down, zoom out, zoom in and full screen.">
+`viewer360-page.png` · `b4f26da` · The exported viewer inside a web page, half a turn round (480 × 270, 24 samples a view).
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1067,6 +1083,10 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 - [`output-templates.png`](#c-output-templates) · unreleased · R1
 - [`output-results.png`](#c-output-results) · unreleased · R1
+- [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3
+- [`viewer360-window.png`](#c-viewer360-window) · unreleased · R2
+- [`viewer360-done.png`](#c-viewer360-done) · unreleased · R2
+- [`viewer360-page.png`](#c-viewer360-page) · unreleased · R2
 - [`batch-window.png`](#c-batch-window) · v0.1.17 · N2
 - [`batch-queue.png`](#c-batch-queue) · v0.1.17 · N2
 - [`batch-queue-adopt.png`](#c-batch-queue-adopt) · v0.1.19 · N2b

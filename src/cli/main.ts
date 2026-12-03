@@ -8,9 +8,12 @@ import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
+import type { ColourSpace } from '../core/colour-space';
 import { VERSION } from '../core/version';
+import { iccProfile } from '../io/icc';
+import { convertRtTiff, rtFormatOf, rtIntermediateBits, tagRtFile } from '../io/rt-output';
 import { createMcpServer, objectSchema, type Tool, type ToolContent } from './mcp';
-import { cameraLabel, cameraOutput, finishArgument, freeOutput, openProject, parseSize, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, type RenderRequest, type SceneRequest } from './project-job';
+import { cameraLabel, cameraOutput, finishArgument, freeOutput, openProject, parseSize, parseSpace, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, SPACE_NAMES, type RenderRequest, type SceneRequest } from './project-job';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -40,6 +43,8 @@ OPTIONS:
     --threads <N>           render threads (default: every core)
     --denoise               denoise the image
     --transparent           transparent background (PNG)
+    --colour-space <name>   srgb, display-p3, adobe-rgb or linear (16 bits); default: the project's. The image carries
+                            its profile; a DNG carries its own colour matrix and takes no other space
     --rt <path>             the rt to run (default: REPACKSHOT_RT, then the one installed with Repackshot, then PATH)
     --json                  info as JSON
 
@@ -59,6 +64,7 @@ interface Options {
   threads?: number;
   denoise: boolean;
   transparent: boolean;
+  space?: ColourSpace;
   json: boolean;
   rt?: string;
   files: string[];
@@ -109,6 +115,10 @@ function parse(argv: string[]): Options {
         break;
       case '--transparent':
         o.transparent = true;
+        break;
+      case '--colour-space':
+      case '--color-space':
+        o.space = parseSpace(value(i++, a));
         break;
       case '--json':
         o.json = true;
@@ -161,6 +171,26 @@ function runRt(rt: string, args: string[], log: (line: string) => void): Promise
   });
 }
 
+/**
+ * C3: `rt` renders the image and the file ends with its colour space said inside it: rt's own sRGB file with the profile
+ * added, or its 16-bit picture (a TIFF in `work`) converted to another space. A DNG is rt's file as it is.
+ */
+async function renderTo(rt: string, scene: string, req: RenderRequest, space: ColourSpace, work: string, log: (line: string) => void): Promise<void> {
+  const format = rtFormatOf(req.output);
+  const bits = rtIntermediateBits(format, space);
+  if (format === 'DNG' || bits === null) {
+    await runRt(rt, rtArguments(scene, req), log);
+    if (format !== 'DNG') writeFileSync(req.output, await tagRtFile(readFileSync(req.output), format));
+    else if (space !== 'SRGB') log(`${req.output}: a DNG carries its own colour matrix; the colour space is chosen when developing it`);
+    return;
+  }
+  const picture = join(work, 'picture.tif');
+  await runRt(rt, rtArguments(scene, { ...req, output: picture, bits }), log);
+  writeFileSync(req.output, await convertRtTiff(readFileSync(picture), format, space));
+  rmSync(picture, { force: true });
+  log(`${req.output}: ${iccProfile(space).name}`);
+}
+
 // ------------------------------------------------------------------ the work
 
 const stem = (path: string) => basename(path).replace(/(\.repack)?(\.json)?$/i, '');
@@ -176,6 +206,8 @@ interface RenderJob extends SceneRequest, Omit<RenderRequest, 'output'> {
   output: string;
   cameraSelection?: string;
   variantSelection?: string;
+  /** C3: the colour space (default: the project's). */
+  space?: ColourSpace;
   rt?: string;
 }
 
@@ -200,7 +232,7 @@ async function render(job: RenderJob, log: (line: string) => void): Promise<stri
         // Size, samples and time go into the scene (the camera's frame follows the size); rt then just renders it.
         writeFileSync(scene, sceneBytes(state, { camera: cam.id, width: job.width, height: job.height, samples: job.samples, seconds: job.seconds, transparent: job.transparent }));
         log(`${basename(path)} · ${name} → ${output}`);
-        await runRt(rt, rtArguments(scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }), log);
+        await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }, job.space ?? state.render.colourSpace, work, log);
         written.push(output);
       }
     }
@@ -255,6 +287,7 @@ function tools(rtPath?: string): Tool[] {
           ...sizeProps,
           denoise: { type: 'boolean', description: 'Denoise the image' },
           transparent: { type: 'boolean', description: 'Transparent background (PNG)' },
+          colour_space: { type: 'string', enum: Object.keys(SPACE_NAMES), description: 'Colour space of the image, with its ICC profile in the file (default: the project render settings)' },
         },
         ['project', 'output'],
       ),
@@ -272,6 +305,7 @@ function tools(rtPath?: string): Tool[] {
             seconds: num(a.max_seconds, 'max_seconds'),
             denoise: a.denoise === true,
             transparent: a.transparent === true ? true : undefined,
+            space: typeof a.colour_space === 'string' ? parseSpace(a.colour_space) : undefined,
             rt: rtPath,
           },
           (l) => lines.push(l),
@@ -324,7 +358,8 @@ function tools(rtPath?: string): Tool[] {
         const width = num(a.width, 'width');
         const height = num(a.height, 'height');
         const out = str(a.output, 'output');
-        await runRt(findRt(rtPath), rtArguments(str(a.scene, 'scene'), { output: out, samples: num(a.samples, 'samples'), seconds: num(a.max_seconds, 'max_seconds'), width, height, denoise: a.denoise === true }), (l) => lines.push(l));
+        // An engine scene has no colour space of its own: sRGB, with its profile.
+        await renderTo(findRt(rtPath), str(a.scene, 'scene'), { output: out, samples: num(a.samples, 'samples'), seconds: num(a.max_seconds, 'max_seconds'), width, height, denoise: a.denoise === true }, 'SRGB', dirname(resolve(out)), (l) => lines.push(l));
         return { content: [{ type: 'text', text: `Wrote ${out}\n\n${lines.slice(-6).join('\n')}` }], structuredContent: { file: out } };
       },
     },
@@ -385,7 +420,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'render': {
       if (o.files.length === 0 || !o.output) throw new UsageError('render takes one or more projects and -o <image|folder>');
-      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), rt: o.rt }, log);
+      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), space: o.space, rt: o.rt }, log);
       return 0;
     }
     case 'mcp':
