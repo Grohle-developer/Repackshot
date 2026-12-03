@@ -1241,10 +1241,15 @@ const TABLE = {
   'wear.scale': ['Scale', 'Escala'],
   'wear.seed': ['Seed', 'Semilla'],
   'wear.perObject': ['Vary per part', 'Variar por pieza'],
+  'wear.around': ['Follow the scene', 'Seguir la escena'],
+  'wear.aroundAux': [
+    'Modelled round edges wear as sharp ones do, dirt gathers where parts meet and dust falls along the scene’s vertical, however the part is turned. Off: sharp edges and the part’s own corners and vertical, as version 0.1.34 drew it.',
+    'Los cantos redondos modelados se gastan como los vivos, la suciedad se junta donde se tocan las piezas y el polvo cae según la vertical de la escena, esté como esté girada la pieza. Apagado: las aristas vivas, los rincones y la vertical de la propia pieza, como lo dibujaba la versión 0.1.34.',
+  ],
   'wear.applyAll': ['Apply to the whole model', 'Aplicar a toda la pieza'],
   'wear.drawnNote': [
-    'Wear is drawn in Full mode and in the render. Fast mode shows an approximation, without the worn edges and the dirt in crevices.',
-    'El desgaste se ve en el modo Completo y en el render. El modo Rápido muestra una aproximación, sin las aristas gastadas ni la suciedad en las cavidades.',
+    'Wear is drawn in Full mode and in the render. Fast mode shows an approximation, without the worn edges, the dirt and the dust.',
+    'El desgaste se ve en el modo Completo y en el render. El modo Rápido muestra una aproximación, sin las aristas gastadas, la suciedad ni el polvo.',
   ],
   'wear.none': ['Emitters take no wear.', 'Los emisores no llevan desgaste.'],
   'wear.edgeWidth': ['Width', 'Anchura'],

@@ -247,6 +247,8 @@ try {
   preview = null;
 }
 const thumbs = new ThumbnailRenderer(platform.thumbs);
+// E7b: a worn material's sphere shows its wear.
+thumbs.setGraphWorkers(graphWorkers);
 
 // The project to the engine's scene (io/rsb.ts); the path tracer only sees this interface.
 const sceneSource: SceneSource = {

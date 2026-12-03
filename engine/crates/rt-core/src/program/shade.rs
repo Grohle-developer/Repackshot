@@ -28,7 +28,9 @@
 //!   the whole part; a computed one runs the program twice, at the plain shading point for the
 //!   weight and at the point bevelled by it for everything else.
 //! * **Curvature** (`EDGE`, `CAVITY`): from the bevel's sharp edges
-//!   ([`crate::bevel::BevelSetup::curvature`]); E7 is not there yet.
+//!   ([`crate::bevel::BevelSetup::curvature`]). **Surroundings** (E7b: `ROUND`, `NEAR`): the same
+//!   with the part's modelled fillets and with what is near the surface, other parts included
+//!   ([`crate::surroundings`]).
 //! * **Images** are filtered over the ray's footprint (the camera's ray differentials, the path's
 //!   cone after, as M2b's), on level 0 for shadow rays.
 //!
@@ -47,6 +49,7 @@ use crate::geometry::Hit;
 use crate::math::{Ray, Vec3};
 use crate::pattern::{Placement, Recipe};
 use crate::scene::{Material, Scene};
+use crate::surroundings;
 use crate::texture::shade::Local;
 use crate::texture::Footprint;
 use std::sync::Arc;
@@ -73,6 +76,8 @@ struct Prepared {
     see_through: bool,
     /// The program reads the part's curvature.
     curvature: bool,
+    /// E7b: the program reads the part's modelled fillets.
+    rounded: bool,
     /// M3c: its pattern instructions' recipes, each once (`k`, kind, recipe), placed per instance.
     patterns: Vec<(u32, u32, Recipe)>,
 }
@@ -104,7 +109,11 @@ impl Prepared {
                 Some([o, ..]) => o.is_nan() || o < 1.0,
                 None => true,
             };
-        let curvature = program.uses(super::op::EDGE) || program.uses(super::op::CAVITY);
+        let rounded = program.uses(super::op::ROUND);
+        let curvature = rounded
+            || program.uses(super::op::EDGE)
+            || program.uses(super::op::CAVITY)
+            || program.uses(super::op::NEAR);
         let runner = Runner::new(program, images);
         let patterns = runner.patterns();
         Prepared {
@@ -113,6 +122,7 @@ impl Prepared {
             bevel,
             see_through,
             curvature,
+            rounded,
             patterns,
         }
     }
@@ -168,6 +178,9 @@ struct HitHost<'a> {
     footprint: Option<LodFootprint>,
     /// The last curvature measured: (radius, convexity, concavity).
     curvature: Option<(f32, f32, f32)>,
+    /// E7b: the last bend and the last nearness measured, each with its radius.
+    bend: Option<(f32, f32)>,
+    nearness: Option<(f32, f32)>,
     /// M3c: where the program's patterns lie on this instance.
     placements: &'a [((u32, u32), Placement)],
     /// M3c: the first grain a pattern of the run told (part space).
@@ -196,6 +209,28 @@ impl Host for HitHost<'_> {
     }
     fn cavity(&mut self, radius: f32) -> f32 {
         self.measure(radius).1
+    }
+    fn rounded(&mut self, radius: f32) -> f32 {
+        let bend = match self.bend {
+            Some((r, b)) if r == radius => b,
+            _ => {
+                let b = surroundings::rounded(&self.scene.geometry, self.details, radius);
+                self.bend = Some((radius, b));
+                b
+            }
+        };
+        self.measure(radius).0.max(bend)
+    }
+    fn near(&mut self, radius: f32) -> f32 {
+        let nearness = match self.nearness {
+            Some((r, n)) if r == radius => n,
+            _ => {
+                let n = surroundings::near(&self.scene.geometry, self.details, radius);
+                self.nearness = Some((radius, n));
+                n
+            }
+        };
+        self.measure(radius).1.max(nearness)
     }
     fn placement(&mut self, k: u32, kind: u32) -> Option<&Placement> {
         self.placements
@@ -409,9 +444,13 @@ impl ProgramSetup {
             .collect();
         // The sharp edges the curvature is measured from, found now rather than at a first hit.
         for (i, p) in instances.iter().enumerate() {
-            if p.as_ref().is_some_and(|p| p.curvature) {
-                if let Some((mesh, _)) = scene.geometry.instance_mesh(i as u32) {
-                    mesh.sharp_edges();
+            let Some(p) = p.as_ref().filter(|p| p.curvature) else {
+                continue;
+            };
+            if let Some((mesh, _)) = scene.geometry.instance_mesh(i as u32) {
+                mesh.sharp_edges();
+                if p.rounded {
+                    mesh.bends();
                 }
             }
         }
@@ -496,6 +535,8 @@ impl ProgramSetup {
             details,
             footprint: lod_footprint(scene, details, &local, footprint),
             curvature: None,
+            bend: None,
+            nearness: None,
             placements: self.placements_of(details.instance),
             grain: None,
         };
@@ -596,6 +637,8 @@ impl ProgramSetup {
             details,
             footprint: None,
             curvature: None,
+            bend: None,
+            nearness: None,
             placements: self.placements_of(details.instance),
             grain: None,
         };

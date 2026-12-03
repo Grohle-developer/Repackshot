@@ -23,6 +23,7 @@ import { compileGraph, CTX, OP, OUTPUT_KEYS, OUTPUT_TYPES, WORDS, type CoordSour
 import { ProgramRunner, type ImagePixels, type PlacementOf, type ShadingPoint } from './material-interp';
 import { meetsBox, placeKnots, type KnotSpec } from './knots';
 import { familyBakeGraph } from './material-graph';
+import { buildWearGraph } from './wear-graph';
 import type { MaterialInstance } from './materials';
 import { fabricRecipe } from './pattern-recipe';
 import { f32Knot, IDENTITY_PLACEMENT, PATTERN_WOOD, recipeOf, woodPlacementFrame, type Placement, type V } from './patterns';
@@ -404,6 +405,34 @@ export function planBake(p: Program, bounds: Box | null, partSizeMm: number): Ba
     notes,
     surface: { kind: 'TRIPLANAR', uc: 0, vc, d },
     box: b,
+  };
+}
+
+// --- The sphere of a worn material's thumbnail (E7b) -------------------------------------------------
+
+/** Side of the maps a worn material's thumbnail is baked into, texels. */
+export const THUMB_BAKE = 256;
+
+/**
+ * E7b: the program of a worn material and the plan that bakes it over the whole sphere of the thumbnails (100 mm, its
+ * UVs around the vertical), or null for a material without wear. The sphere is the part: the wear's sizes are of one of
+ * its size, whatever the part the material is on. A sphere has no edges, crevices or neighbours: only those two types
+ * of wear show nothing on it.
+ */
+export function bakedSphere(m: MaterialInstance): { program: Program; plan: BakePlan } | null {
+  const graph = buildWearGraph({ ...m, wear: { ...m.wear, refSize: (2 * PREVIEW_RADIUS_MM) / 1000 } });
+  const program = graph ? compileGraph(graph).program : null;
+  if (!program) return null;
+  const source: Extract<CoordSource, { kind: 'PROJECTION' }> = { kind: 'PROJECTION', projection: 'SPHERICAL', axis: 'Z', uvSet: 0, sizeMm: 2 * PREVIEW_RADIUS_MM, rotationDeg: 0, repeat: [1, 1], offset: [0, 0] };
+  return {
+    program,
+    plan: {
+      mode: 'PROJECTION',
+      mapping: { projection: 'SPHERICAL', axis: 'Z', uvSet: 0, sizeMm: source.sizeMm, rotationDeg: 0, repeat: [1, 1], offset: [0, 0], wrap: 'REPEAT' },
+      notes: [],
+      surface: { kind: 'PROJECTION', source, u0: 0, v0: 0, d: 1 },
+      box: SPHERE_BOX,
+    },
   };
 }
 

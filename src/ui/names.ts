@@ -9,6 +9,7 @@ import type { CameraState } from '../core/camera';
 import type { MaterialInstance } from '../core/materials';
 import { partsUnder, type NodeId } from '../core/scene';
 import type { ProjectState } from '../core/store';
+import { wearActive } from '../core/wear-graph';
 import { L, STRINGS, getLang, tIn, type StringKey } from './strings';
 import { lightName } from './sentence';
 
@@ -95,10 +96,12 @@ export function primitiveParamKey(kind: string, key: string): StringKey {
 
 /** Cache key of a material sphere: presets by key, everything else by content (family and parameters). */
 export function thumbKey(mat: MaterialInstance): string {
-  if (mat.preset && !mat.edited && mat.role !== 'DEFAULT') return `preset:${mat.preset}`;
+  // E7b: a wear that draws something is part of what the sphere shows; a clean material keeps the key it had.
+  const wear = wearActive(mat) ? { ...mat.wear, perObject: undefined, refSize: undefined, preset: undefined } : null;
+  if (mat.preset && !mat.edited && mat.role !== 'DEFAULT' && !wear) return `preset:${mat.preset}`;
   // A graph counts by what it does, not by where its nodes sit on the editor's canvas.
   const graph = mat.graph ? { nodes: mat.graph.nodes.map((n) => [n.id, n.type, n.params, n.inputs]), links: mat.graph.links } : null;
-  const text = JSON.stringify(graph ? [mat.family, mat.params, graph] : [mat.family, mat.params]);
+  const text = JSON.stringify([mat.family, mat.params, ...(graph ? [graph] : []), ...(wear ? ['wear', wear] : [])]);
   let hash = 0;
   for (let i = 0; i < text.length; i++) hash = (hash * 31 + text.charCodeAt(i)) | 0;
   return `inst:${(hash >>> 0).toString(36)}`;

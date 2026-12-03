@@ -101,7 +101,7 @@ describe('a new material is clean', () => {
       expect(wearActive(m), p.key).toBe(false);
       // What it would wear is still its own: raising the master brings it in.
       const d = wearDefaults(p.key, 0.2)!;
-      expect({ ...m.wear, amount: d.amount, drawn: undefined }, p.key).toEqual({ ...d, drawn: undefined });
+      expect({ ...m.wear, amount: d.amount, drawn: undefined, around: undefined }, p.key).toEqual({ ...d, drawn: undefined });
     }
     expect(newWear('NOPE')).toBeNull();
     expect(wearActive({ ...instanceFromPreset('m', 'COPPER', 200)!, wear: { ...newWear('COPPER')!, amount: 0.35 } })).toBe(true);
@@ -321,8 +321,8 @@ describe('the eight types, point by point', () => {
 
   it('worn edges and dirt in crevices read the part’s curvature, which the engine measures', () => {
     for (const [type, output] of [
-      ['edges', 'edges'],
-      ['dirt', 'cavities'],
+      ['edges', 'rounded'],
+      ['dirt', 'near'],
     ] as const) {
       const m = worn('CAR_PAINT', { [type]: 1 });
       const g = buildWearGraph(m)!;
@@ -447,7 +447,8 @@ describe('the wear of files from before it was drawn', () => {
     expect(old.amount).toBeGreaterThan(0);
     expect(old.drawn).toBeUndefined();
     const settled = settleWear(old, 'COPPER');
-    expect(settled).toEqual({ ...old, amount: 0, drawn: true });
+    // E7b: with no look to keep, it goes by the scene from now on.
+    expect(settled).toEqual({ ...old, amount: 0, drawn: true, around: true });
     // Changed in anything, even only its master: kept, and drawn from now on.
     for (const patch of [{ amount: 0.6 }, { edges: 0.9 }, { patinaColor: [0.1, 0.2, 0.3, 1] as [number, number, number, number] }, { seed: 4 }, { preset: 'WORKSHOP' }]) {
       const mine = { ...old, ...patch };
@@ -470,7 +471,7 @@ describe('the wear of files from before it was drawn', () => {
     const old = { ...s, materials: { [id]: { ...s.materials[id], wear: was('COPPER', 150) } } };
     expect(wearActive(old.materials[id])).toBe(true);
     const opened = parseProject(await serializeProject(old).text());
-    expect(opened.materials[id].wear).toEqual({ ...was('COPPER', 150), amount: 0, drawn: true });
+    expect(opened.materials[id].wear).toEqual({ ...was('COPPER', 150), amount: 0, drawn: true, around: true });
     expect(wearActive(opened.materials[id])).toBe(false);
     // The same file with its wear changed by hand: drawn now.
     const touched = { ...old, materials: { [id]: { ...old.materials[id], wear: { ...was('COPPER', 150), edges: 0.9 } } } };
@@ -480,7 +481,7 @@ describe('the wear of files from before it was drawn', () => {
     // Saved by this version with the very numbers of the old default: it is a choice, and it stays.
     const chosen = reduce(opened, { type: 'material/setWear', id, patch: { amount: was('COPPER').amount } });
     const again = parseProject(await serializeProject(chosen).text());
-    expect(again.materials[id].wear).toEqual({ ...was('COPPER', 150), drawn: true });
+    expect(again.materials[id].wear).toEqual({ ...was('COPPER', 150), drawn: true, around: true });
     expect(wearActive(again.materials[id])).toBe(true);
   });
 });

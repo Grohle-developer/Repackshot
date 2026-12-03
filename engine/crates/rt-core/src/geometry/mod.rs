@@ -18,6 +18,7 @@
 //! in `[t_min, t_max]`, with early exit, for shadow rays). The `_with` variants take an explicit
 //! [`Isa`]; the others use [`Isa::detect`]. All paths return identical results.
 
+pub mod bends;
 mod bvh;
 pub mod edges;
 mod mesh;

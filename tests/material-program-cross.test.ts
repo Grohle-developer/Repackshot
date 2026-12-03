@@ -395,6 +395,14 @@ function instructionCases(): Case[] {
     }
     add('BUMP', b);
   }
+  {
+    // E7b: what is around the point: 0 on both sides, where there is no geometry. Last: a case's
+    // seed is its place, and the ones before keep their pins.
+    const b = new Builder();
+    b.out('F', b.op1(OP.ROUND, 'F', NONE, NONE, NONE, b.const(2)));
+    b.out('F', b.op1(OP.NEAR, 'F', NONE, NONE, NONE, b.const(0.5)));
+    add('ROUND NEAR', b);
+  }
   return cases;
 }
 

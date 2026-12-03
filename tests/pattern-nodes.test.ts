@@ -130,8 +130,8 @@ describe('the Wood and Fabric nodes (M3c)', () => {
     expect(programs({ programs: true })).toHaveLength(1);
     expect(programs({ programs: true, patternNodes: false })).toHaveLength(0);
     // The engine's word: bit 5 (rt_core::FEATURE_PATTERN_NODES) with the programs' (bits 0 and 1).
-    expect(programsView(1 | 2 | 32)).toEqual({ programs: true });
-    expect(programsView(1 | 2)).toEqual({ programs: true, patternNodes: false });
+    expect(programsView(1 | 2 | 32 | 32768)).toEqual({ programs: true });
+    expect(programsView(1 | 2 | 32768)).toEqual({ programs: true, patternNodes: false });
     expect(programsView(1)).toEqual({});
     // A graph without pattern nodes does not depend on the bit.
     s = reduce(s, { type: 'graph/set', material: id, graph: exampleGraph('MARBLE', null)! });
