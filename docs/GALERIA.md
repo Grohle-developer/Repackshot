@@ -26,11 +26,6 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 
 ### Unreleased
 
-#### No phase — Preloaded HDRI library (owner's request, 2026-12-02)
-
-<a id="c-env-hdri-library"></a><img src="ui/env-hdri-library.png" width="480" alt="Environment with HDRI file chosen: the Library strip with eight 2:1 panoramas (hard light, soft light, window studio, loft, hall, room, day sky, sunset), the licence note Poly Haven, CC0, the Load HDRI… button, and under it the loaded hard-studio.hdr at 2 048 × 1 024."><br>
-`env-hdri-library.png` · `2466354` · *Environment ▸ HDRI file* with the library that ships: eight Poly Haven panoramas, all CC0, one click away; the note says the licence and each preview's tooltip names the author. `tools/hdri-library-check.mjs`.
-
 #### G1 · The GPU tracer
 
 <a id="c-gpu-cpu"></a><img src="ui/gpu-cpu.png" width="480" alt="Twelve rows of three pictures: GPU, CPU (rt) and their difference times ten. Plastics, metals, brushed metals, clear coats, several lights, a flat world, a cut-out with its shadow, a lens blur, an orthographic tall picture, rounded edges twice and the example bottle. The first two columns look the same; the third is noise.">
@@ -59,6 +54,11 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 
 <a id="c-viewer360-page"></a><img src="ui/viewer360-page.png" width="480" alt="A plain web page titled Bottle with the viewer in it: the bottle seen from its back, rendered by the engine, and eight white buttons along the bottom: left, play, right, up, down, zoom out, zoom in and full screen.">
 `viewer360-page.png` · `b4f26da` · The exported viewer inside a web page, half a turn round (480 × 270, 24 samples a view).
+
+#### No phase — Preloaded HDRI library (owner's request, 2026-12-02)
+
+<a id="c-env-hdri-library"></a><img src="ui/env-hdri-library.png" width="480" alt="Environment with HDRI file chosen: the Library strip with eight 2:1 panoramas (hard light, soft light, window studio, loft, hall, room, day sky, sunset), the licence note Poly Haven, CC0, the Load HDRI… button, and under it the loaded hard-studio.hdr at 2 048 × 1 024."><br>
+`env-hdri-library.png` · `2466354` · *Environment ▸ HDRI file* with the library that ships: eight Poly Haven panoramas, all CC0, one click away; the note says the licence and each preview's tooltip names the author. `tools/hdri-library-check.mjs`.
 
 ### v0.1.34 · 2026-12-03
 
