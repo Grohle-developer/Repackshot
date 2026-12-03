@@ -234,7 +234,7 @@ try {
   await seg(page, 'TIFF').click();
   const note = await page.locator('.rw .note', { hasText: 'TIFF:' }).textContent();
   const tiffBits = [await visible('8-bit'), await visible('16-bit'), await visible('32-bit float')];
-  const transparentOn = await page.locator('.rw button[aria-label="Transparent background"]').isEnabled();
+  const transparentOn = await page.locator('.rw button[aria-label="Transparent background"]:visible').isEnabled();
   await seg(page, '32-bit float').click();
   // The screenshot of the window with TIFF and 32 bits chosen (Output folded back in only if it does not fit).
   await page.mouse.move(10, 990);
@@ -244,7 +244,7 @@ try {
   await seg(page, 'RAW (DNG)').click();
   const dngNote = await page.locator('.rw .note', { hasText: 'Linear floating-point DNG' }).textContent();
   const dngBits = { choose8: await visible('8-bit'), choose16: await visible('16-bit'), fixed: await page.locator('.rw .aux', { hasText: '32-bit float' }).first().isVisible() };
-  const dngTransparent = await page.locator('.rw button[aria-label="Transparent background"]').isDisabled();
+  const dngTransparent = await page.locator('.rw button[aria-label="Transparent background"]:visible').isDisabled();
   const dngWhy = await page.locator('.rw .note', { hasText: 'raw has no transparency' }).count();
   const summaryDng = await page.locator('.rw-summary').textContent();
   const extDng = await page.locator('.rw-preview').textContent();
@@ -330,7 +330,7 @@ try {
   await page.keyboard.press('Control+Enter');
   await page.waitForSelector('.rw');
   await seg(page, '8-bit').click();
-  await page.locator('.rw button[aria-label="Transparent background"]').click();
+  await page.locator('.rw button[aria-label="Transparent background"]:visible').click();
   const tiffA = await render(page);
   const tA = readTiff(tiffA.bytes);
   const alpha = Array.from({ length: tA.width * tA.height }, (_, i) => tA.pixels[i * 4 + 3]);
