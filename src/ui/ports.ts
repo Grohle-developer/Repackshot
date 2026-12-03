@@ -21,6 +21,7 @@ import type { RenderPasses } from '../core/passes';
 import type { ColourSpace } from '../core/colour-space';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
+import type { ViewerLang } from '../core/viewer-output';
 import type { NodeId } from '../core/scene';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
@@ -498,6 +499,31 @@ export interface AiPort {
   renderSource(): Promise<boolean>;
 }
 
+/** R2: the package of a 360° viewer (src/io/viewer360.ts); `ui` does not import `io`. */
+export interface Viewer360Port {
+  build(p: {
+    /** The product's name: any text (it is escaped in the page). */
+    title: string;
+    lang: ViewerLang;
+    /** The pictures, ring by ring, `views` each. */
+    pictures: readonly Blob[];
+    views: number;
+    width: number;
+    height: number;
+    autoRotate: boolean;
+    folder: string;
+    single: boolean;
+  }): Promise<{
+    zip: Blob;
+    /** The single HTML file; null when it was not asked for or is too big (`singleBytes`). */
+    html: Blob | null;
+    singleBytes: number;
+    /** The iframe for the shop's page. */
+    embed: string;
+    folder: string;
+  }>;
+}
+
 /** N2: our own ZIP (src/io/zip.ts), for the files of a batch; `ui` does not import `io`. */
 export interface ArchivePort {
   /** A ZIP of the files, stored (not compressed), in the order given; repeated names are told apart. */
@@ -767,6 +793,8 @@ export interface AppServices {
   files: FilesPort;
   /** N2: packs the files of a batch into a ZIP (the render window's ZIP switch); absent, the switch is not offered. */
   archive?: ArchivePort;
+  /** R2: packs a 360° viewer; absent, a viewer job fails saying so. */
+  viewer360?: Viewer360Port;
   /** The viewport as it is now, PNG. */
   captureViewport(): Promise<Blob | null>;
   /** The engine's scene file (RSB, what `rt` renders on the command line) for the output image. */

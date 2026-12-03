@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### 360° viewer
+
+- **A 360° viewer for a web page.** The render window has a third mode, *360° viewer*: the product from 24, 36, 72 or any number of views, at one or several heights, packed as a ZIP with a small page that turns it by dragging, touch, wheel or keys, zooms and goes full screen. When it is small enough it also comes as a single HTML file. The product turns under fixed lights, or the camera goes round it. The page asks nothing of any other address, tracks nobody, works with the keyboard and a screen reader, and speaks English or Spanish. After the export, the code to paste in the page is ready to copy (R2).
+
 ### Rendering
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).

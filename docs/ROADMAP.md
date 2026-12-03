@@ -8494,7 +8494,7 @@ this same code. `tests/colour-management.test.ts` (29),
 **For the lead's verdict (◆).**
 
 - ◆ **The matrix goes after the view transform, not before it** (and before the
-  transfer curve): ARCHITECTURE §5.4 quinquies says why. The other way would
+  transfer curve): ARCHITECTURE §5.4 sexies says why. The other way would
   let the *Standard* transform reach colours outside sRGB, at the price of a
   file that is not the picture on the screen.
 - ◆ **ICC version 2.4 and not 4**: older programs and print software read it;
@@ -8505,6 +8505,91 @@ this same code. `tests/colour-management.test.ts` (29),
 - ◆ **The profile's copyright text** is *No copyright, use freely*: it travels in
   the images of whoever renders.
 - ◆ **No *Linear* at 8 bits**: it would band in the darks.
+
+## R2 · 360° viewer to export — **Opus** — done
+
+**What.** An output of the render window that renders the product from many
+views round it and writes one package a shop can put on its web page: a
+viewer of our own with the pictures, as a ZIP and, when it is small enough,
+as one HTML file.
+
+**Done.**
+
+- **A third mode of the render window**, *Image · Animation · 360° viewer*
+  (`RenderMode` VIEWER, `core/viewer-output.ts`). It is an image job in
+  everything else: its camera (or all), its studio, its variant (a viewer for
+  each) and its size, which follows the camera's ratio. Its own section:
+  views per turn (4 to 180; 24, 36 and 72 one click away), one to five
+  heights and the degrees between them, what turns, JPEG or PNG (with or
+  without background), turning by itself, the language of the page and the
+  single HTML file. Saved with the project; a project of before has the
+  defaults.
+- **The views** (`core/viewer-views.ts`) are made with the animation's
+  machinery on copies of the project: a HINGE clip (WS2) on each node of the
+  product about the vertical through its middle, over the pose of the
+  playhead. The first view is the image as it is. The open project, its
+  clips and its cameras are not touched.
+- **The queue** (`ui/render-queue.ts`) renders the views one after another
+  like an animation's frames (*View 3 of 36*), and packs them at the end.
+  With the automatic exposure all of them have the first one's.
+- **The package** (`io/viewer360.ts`, `io/viewer360/player.js` and `.css`,
+  some 570 lines, no library): `index.html`, `frames/` and `embed.txt` in a folder
+  with a plain name. Dragging, a finger, two fingers, the wheel, the keys and
+  the buttons turn it, change the height and zoom; full screen; it starts
+  with a small picture, then the first view, then coarse to fine, showing the
+  nearest one there is; it fits any size; it never starts by itself for a
+  visitor with `prefers-reduced-motion`; it is a slider to a screen reader.
+  English or Spanish, chosen on export.
+- **Content security.** Every text of the project is escaped in the page, in
+  its data and in the iframe; the page's own policy allows its pictures and
+  its one script and one style, by their hashes, and nothing else.
+- **After the export**, a window with the files, where they went and the
+  iframe with *Copy* (when *Show when done* is on); the same is in the ZIP.
+
+**Verified** in Chrome 158 with the real engine (`tools/viewer360-check.mjs`):
+24 views (12 × 2 heights) of the example exported from the built app; the
+unpacked `index.html` and the single HTML opened from disk in a fresh
+browser, each way of turning checked by the view on the canvas, 12 different
+pictures a turn, and no request but the package's own files (25 and 1); the
+iframe in a page over HTTP with slow pictures; a foreign image and a foreign
+script stopped by the policy. Tests: `tests/r2-viewer360.test.ts` (22).
+
+**What did not fit the plan.**
+
+- A stopped or paused viewer starts again: its pictures are in memory until
+  the last one, so a Pause loses the views already made (an animation's
+  frames are files by then).
+- The history keeps the first view as a picture, not the package: *Save
+  again* saves that picture.
+- No WebP or AVIF pictures (the render writes PNG and JPEG); no AI, plugins
+  or passes on the views; not in the command line.
+- With *What turns: The product*, drops already recorded on the studio
+  floor, ambient particles and a liquid's own shape as a primitive outside
+  the product stay as they are while it turns.
+- A product whose parts hang from a group that also holds a pedestal, and
+  whose group an animation moves at the playhead, turns about where the
+  group was at rest.
+- The desktop launcher was not run in this phase: its files go through the
+  same port as every other output.
+- The labels of the exported page live with it (`PLAYER_TEXT`), not in
+  `src/ui/strings.ts`: they are the package's text and `io` cannot import
+  `ui`; both languages have the same keys by type.
+
+◆ For the verdict:
+
+- *The product turns* by default, and the camera as the other choice: a
+  turntable keeps the lighting, the floor and the backdrop as they were set
+  up, and the reflections move as on a real one; going round with the camera
+  shows the back of the set.
+- 36 views, one height, JPEG at the window's quality and *Turns by itself*
+  off as the defaults; 25° between heights, and never above 85°.
+- The focus of every view is the first one's: a camera that follows a point
+  of a part would take the focus to the back.
+- 20 MB as the most a single HTML file may be.
+- In an iframe the wheel scrolls the shop's page until the visitor has
+  clicked the viewer; zoomed in, a drag moves the picture instead of turning.
+- *Language of the viewer* is English until it is changed, also in a Spanish
+  interface.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
