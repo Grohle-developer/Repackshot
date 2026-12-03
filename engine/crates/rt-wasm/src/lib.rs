@@ -672,6 +672,9 @@ fn sample_floats(film: &Film, passes: &PassFilm) -> Vec<f32> {
     out.extend_from_slice(&passes.shadow);
     out.extend_from_slice(&passes.shadow_weight);
     out.extend_from_slice(&passes.reflection);
+    for plane in &passes.lights {
+        out.extend_from_slice(plane);
+    }
     out
 }
 
@@ -679,8 +682,9 @@ fn sample_floats(film: &Film, passes: &PassFilm) -> Vec<f32> {
 /// image's own paths (`mask`, known bits of [`PASS_PATHS`]; the others are ignored): the RGBA of
 /// [`render_tile_rgba`], bit for bit, then plane by plane and in the order of `PASS_KEYS` the
 /// shadow (`w * h` floats) and the weight it has in the pixel's mean (`w * h`: the sample's share
-/// off the objects), and the reflection (`w * h * 3`). The host sums every plane in sample order in
-/// `f32`; it divides the shadow by its summed weight and the reflection by the samples.
+/// off the objects), the reflection (`w * h * 3`) and the light groups asked for (`w * h * 3` each).
+/// The host sums every plane in sample order in `f32`; it divides the shadow by its summed weight
+/// and the others by the samples.
 #[allow(clippy::too_many_arguments)]
 pub fn render_tile_with_paths(
     handle: u32,
@@ -1163,6 +1167,7 @@ mod tests {
                 alpha: Vec::new(),
                 shadow: Vec::new(),
                 reflection: Vec::new(),
+                lights: Default::default(),
             };
             got.copy_region(tile.x, tile.y, &region);
         }
@@ -1260,6 +1265,7 @@ mod tests {
             );
             let rest: Vec<f32> = [&pf.shadow, &pf.shadow_weight, &pf.reflection]
                 .into_iter()
+                .chain(&pf.lights)
                 .flatten()
                 .copied()
                 .collect();
@@ -1281,7 +1287,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(path_floats(PASS_PATHS), 9);
+        assert_eq!(path_floats(PASS_PATHS), 33);
         let null = std::ptr::null_mut();
         assert_eq!(
             unsafe { rt_render_tile_paths(handle, 0, 0, 4, 4, 0, PASS_PATHS, null) },

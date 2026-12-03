@@ -184,11 +184,11 @@ export function readsNested(features: number | undefined): boolean {
 }
 
 /**
- * K8: bit 15 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
+ * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.
  */
-export const ENGINE_FEATURE_PATH_PASSES = 32768;
+export const ENGINE_FEATURE_PATH_PASSES = 131072;
 
 /** True when an engine of `features` renders the shadow and reflection passes (K8). */
 export function readsPathPasses(features: number | undefined): boolean {

@@ -17,7 +17,7 @@ export const AI_PASS_KEYS: readonly PassKey[] = ['albedo', 'normal', 'depth', 'p
 
 /**
  * K8: the passes that come with the image's own paths (`rt_core::passes::PASS_PATHS`), so with every sample of it, the
- * blocks of adaptive sampling included. An engine without bit 15 of its features (render/engine.ts `readsPathPasses`)
+ * blocks of adaptive sampling included. An engine without bit 17 of its features (render/engine.ts `readsPathPasses`)
  * does not render them.
  */
 export const PATH_PASS_KEYS = ['shadow', 'reflection'] as const satisfies readonly PassKey[];

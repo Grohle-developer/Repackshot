@@ -300,7 +300,7 @@ export interface EngineInfo {
    */
   nested?: boolean;
   /**
-   * K8: the engine renders the shadow and reflection passes (bit 15, render/engine.ts `readsPathPasses`): without it the
+   * K8: the engine renders the shadow and reflection passes (bit 17, render/engine.ts `readsPathPasses`): without it the
    * render window does not offer them, and a render that asks for them says so instead of starting. Absent: not known.
    */
   pathPasses?: boolean;

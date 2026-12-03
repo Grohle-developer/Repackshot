@@ -1145,7 +1145,7 @@ with the alpha pass `a`, `a + (1 − a) s` is the alpha of a transparent catcher
 adaptive round cuts and pastes the sums (`PassFilm::cut_paths`), as it does the film's. C API:
 `rt_render_tile_paths` and `rt_render_block_paths` write the sample's RGBA and then, plane by
 plane, the shadow with its weight and the reflection (`rt_wasm::path_floats`);
-`PassAccumulator.addPaths` sums them. `rt_features` and `/api/info` raise bit 15 (32768,
+`PassAccumulator.addPaths` sums them. `rt_features` and `/api/info` raise bit 17 (131072,
 `FEATURE_PATH_PASSES`); without it the page does not ask (`readsPathPasses`,
 `EngineInfo.pathPasses`). The GPU tracer sends them to the CPU like every pass. Pinned hashes:
 `PINNED_PASS_SHADOW` and `PINNED_PASS_REFLECTION` (`render/paths_tests.rs`).

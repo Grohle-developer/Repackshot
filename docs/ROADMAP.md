@@ -10743,7 +10743,7 @@ with the light groups, to composite a packshot).
   `render_block_paths` (so they follow the blocks of *Finish by Noise*, unlike
   the alpha and the albedo), in `rt`, the launcher and `rt.wasm`
   (`rt_render_tile_paths`, `rt_render_block_paths`; `PassAccumulator.addPaths`).
-  Bit 15 of the features (`FEATURE_PATH_PASSES`, 32768): an engine without it is
+  Bit 17 of the features (`FEATURE_PATH_PASSES`, 131072): an engine without it is
   not asked; the render window disables the two chips and a render with them
   says so.
 - Files (`core/pass-files.ts`, `io/passes.ts`): `_shadow` is black with its

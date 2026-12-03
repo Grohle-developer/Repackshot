@@ -235,14 +235,15 @@ pub unsafe extern "C" fn rt_render_block_rgba(
 }
 
 /// K8: like [`rt_render_tile_rgba`], with the passes that come with the image's own paths of `mask`
-/// (the shadow, bit 128, and the reflection, bit 256; other bits are ignored) after the pixels: the
+/// (the shadow, bit 128, the reflection, bit 256, and the light groups, bits 512 to 65536; other bits
+/// are ignored) after the pixels: the
 /// layout is `crate::render_tile_with_paths`'s. Same status codes.
 ///
 /// # Safety
 ///
 /// `out_ptr` must be null or point to at least `w * h * crate::path_floats(mask) * 4` writable bytes
 /// (alignment is not required): 4 floats a pixel, 2 more with the shadow, 3 more with the
-/// reflection.
+/// reflection and with each light group.
 #[no_mangle]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn rt_render_tile_paths(

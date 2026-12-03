@@ -184,7 +184,7 @@ fn passes_through_the_api_are_the_pinned_ones_and_leave_the_image_alone() {
         assert_eq!(reply.status, 200, "{}", reply.text());
         assert!(
             reply.text().contains(
-                r#""passes":["albedo","normal","depth","partId","materialId","coc","alpha","shadow","reflection"]"#
+                r#""passes":["albedo","normal","depth","partId","materialId","coc","alpha","shadow","reflection","light1","light2","light3","light4","light5","light6","light7","light8"]"#
             ),
             "{}",
             reply.text()
@@ -214,6 +214,10 @@ fn passes_through_the_api_are_the_pinned_ones_and_leave_the_image_alone() {
         assert!(paths.reflection.iter().any(|&v| v > 0.0));
         assert!(passes.reflection == paths.reflection, "the reflection");
         assert!(passes.shadow == paths.shadow, "the shadow");
+        assert!(passes.lights == paths.lights, "the light groups");
+        assert!(
+            paths.lights[0].iter().any(|&v| v > 0.0) && paths.lights[1].iter().all(|&v| v == 0.0)
+        );
         // The page forgets the job once it has the image: the passes stay for the AI.
         assert_eq!(
             t.api("DELETE", &format!("/api/render/{id}"), b"").status,

@@ -222,7 +222,8 @@ pub fn read_passes(bytes: &[u8]) -> Option<(u32, u32, Passes)> {
                 5 => passes.coc = floats,
                 6 => passes.alpha = floats,
                 7 => passes.shadow = floats,
-                _ => passes.reflection = floats,
+                8 => passes.reflection = floats,
+                _ => passes.lights[i - 9] = floats,
             }
         }
     }
@@ -423,6 +424,9 @@ mod tests {
         film.shadow_weight.iter_mut().for_each(|s| *s = 0.5);
         film.reflection.iter_mut().for_each(|r| *r = id as f32);
         film.path_weight.iter_mut().for_each(|w| *w = 2.0);
+        for (g, plane) in film.lights.iter_mut().enumerate() {
+            plane.iter_mut().for_each(|l| *l = (id + g as u32) as f32);
+        }
         let passes = film.resolve();
         KeptRender {
             id,
@@ -474,7 +478,7 @@ mod tests {
                 word(24),
                 word(28)
             ],
-            [32, 3, 2, 511, 5, 9, 0]
+            [32, 3, 2, 0x1_ffff, 5, 9, 0]
         );
         // Planes in key order: albedo (18 words), normal (18), depth (6), then the part ids; the
         // alpha (N2) comes after the circle of confusion, then the shadow and the reflection (K8).
@@ -486,6 +490,8 @@ mod tests {
         );
         assert_eq!(f32::from_bits(word(32 + 66 * 4)), 0.5, "the shadow");
         assert_eq!(f32::from_bits(word(32 + 72 * 4)), 4.5, "the reflection");
+        assert_eq!(f32::from_bits(word(32 + 90 * 4)), 4.5, "light1");
+        assert_eq!(f32::from_bits(word(32 + 216 * 4)), 8.0, "light8");
         let (id, samples, back) = read_passes(&bytes).unwrap();
         assert_eq!((id, samples), (9, 5));
         assert_eq!(&back, r.passes.as_ref());

@@ -14,19 +14,19 @@
 //! [`render_tile_exact`] once per tile (one ray through each pixel's centre, [`centre_ray`]) and
 //! [`render_tile_albedo`] for every sample the image gets (the sample's own camera ray). Neither
 //! touches the image's film or its random numbers. The passes of the image's own paths (K8,
-//! [`PASS_PATHS`]: the shadow and the reflection) come with the image's samples instead:
+//! [`PASS_PATHS`]: the shadow, the reflection and the light groups) come with the image's samples instead:
 //! [`render_tile_paths`] and [`render_block_paths`] render the same image and add to them.
 
 use crate::caustics::PhotonMap;
 use crate::color::Rgb;
 use crate::image::Film;
 use crate::integrator::{
-    first_hit, floor_shadow, radiance_split, BvhTracer, Prepared, Reflected, Split, Tracer,
+    first_hit, floor_shadow, radiance_split, BvhTracer, Grouped, Prepared, Reflected, Split, Tracer,
 };
 use crate::math::Ray;
 use crate::passes::{
-    albedo_of, coverage_of, Exact, PassFilm, PathSample, PASS_EXACT, PASS_PATHS, PASS_SAMPLED,
-    PASS_SHADOW,
+    albedo_of, coverage_of, Exact, PassFilm, PathSample, PASS_EXACT, PASS_LIGHTS, PASS_PATHS,
+    PASS_SAMPLED, PASS_SHADOW,
 };
 use crate::pixel_filter::{self, EdgeMask};
 use crate::sampler::{PixelSampler, DIM_CAMERA};
@@ -392,6 +392,17 @@ fn render_rect(
         isa,
     };
     match passes.filter(|p| p.mask & PASS_PATHS != 0) {
+        Some(passes) if passes.mask & PASS_LIGHTS != 0 => render_tile_traced::<_, Grouped>(
+            scene,
+            prepared,
+            rect,
+            sample_index,
+            film,
+            &tracer,
+            photons,
+            Some(edges),
+            Some(passes),
+        ),
         Some(passes) => render_tile_traced::<_, Reflected>(
             scene,
             prepared,
@@ -497,6 +508,16 @@ impl PathLight for () {
     fn finish(&self, _weight: Rgb, _into: &mut PathSample) {}
 }
 
+impl PathLight for Grouped {
+    fn start() -> Grouped {
+        Grouped::default()
+    }
+    fn finish(&self, weight: Rgb, into: &mut PathSample) {
+        into.reflection = self.reflected * weight;
+        into.lights = self.lights.map(|c| c * weight);
+    }
+}
+
 impl PathLight for Reflected {
     fn start() -> Reflected {
         Reflected::default()
@@ -553,7 +574,7 @@ fn render_tile_traced<T: Tracer, S: PathLight>(
                 let Some((ray, screen, kept)) = through_glass(scene, ray, screen) else {
                     return (Rgb::BLACK, 1.0, PathSample::ZERO);
                 };
-                let mut split = S::start();
+                let (mut split, mut connected) = (S::start(), S::start());
                 let weight = if kept < 1.0 { weight * kept } else { weight };
                 let (c, alpha) = match (&path, scene.camera.lens.as_ref()) {
                     (Some(path), Some(lens)) if lens.connects() => {
@@ -572,6 +593,8 @@ fn render_tile_traced<T: Tracer, S: PathLight>(
                             rays,
                         );
                         let mut sum = c * weight;
+                        // K8: the light of the connections, by group (beside the path's own, which
+                        // the weight multiplies).
                         for i in 0..lens.filters().len() {
                             if let Some((to, light, w)) = lens.connection(path, lights, i) {
                                 // S3: a connection the front glass would bend or dim is left
@@ -585,7 +608,13 @@ fn render_tile_traced<T: Tracer, S: PathLight>(
                                 *rays += 1;
                                 let t_geometry = tracer.trace(&to).map_or(f32::INFINITY, |h| h.t);
                                 let t = t_geometry.min(prepared.floor_t(&to, true));
-                                sum += prepared.lights().camera_light_radiance(light, &to, t) * w;
+                                let c = prepared.lights().camera_light_radiance(light, &to, t) * w;
+                                connected.light(
+                                    c,
+                                    Rgb::BLACK,
+                                    prepared.lights().camera_light_group(light),
+                                );
+                                sum += c;
                             }
                         }
                         (sum, alpha)
@@ -601,6 +630,9 @@ fn render_tile_traced<T: Tracer, S: PathLight>(
                 let mut paths = PathSample::ZERO;
                 if S::ON {
                     split.finish(weight, &mut paths);
+                    let mut direct = PathSample::ZERO;
+                    connected.finish(Rgb::WHITE, &mut direct);
+                    paths.add(&direct);
                     if shadows {
                         let shadow = floor_shadow(scene, prepared, tracer, &sampler, &ray, rays);
                         if let Some(s) = shadow {

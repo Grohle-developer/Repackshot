@@ -15,6 +15,7 @@
 //! | `alpha` | f32 | N2: coverage of the scene's objects, 0 to 1: the share of the pixel's samples whose camera ray meets a surface of an instance, averaged like the albedo (so the edges are anti-aliased). The studio floor, the environment, the background and the light panels the camera sees are not coverage | 0 |
 //! | `shadow` | f32 | K8: how much of the light reaching the studio floor the scene blocks there, 0 (open) to 1 (dark), as the shadow catcher shows it: the mean over the pixel's samples that do **not** meet an object, so it is the opacity of a black layer that goes under the cut-out of the objects | 0 (also without a floor) |
 //! | `reflection` | 3 × f32 | K8: the part of the image's light that the first surface reflected by its specular lobes (coat, mirror, gloss, the outside of glass), apart from its diffuse light, what it transmits and what it emits | 0 |
+//! | `light1` … `light8` | 3 × f32 | K8: the part of the image's light that comes from the lights of that light group ([`crate::scene::LightGroups`]: lights, emitters, the environment, the background): together they are the image, so a mix of them by an intensity and a colour each is the image those lights would give | 0 (a background colour or image is the light of its group) |
 //!
 //! `normal`, `depth`, the ids and `coc` come from **one ray through the centre of the pixel,
 //! without jitter, through the centre of the lens** ([`crate::render::centre_ray`]): they are
@@ -23,9 +24,9 @@
 //! in sample order in `f32` and divided like [`crate::image::Film::resolve`], so every host gets
 //! the same bits.
 //!
-//! `shadow` and `reflection` ([`PASS_PATHS`]) come with **the image's own samples**: the same paths,
-//! the same photons and, with adaptive sampling (E10), every sample of every block, so the
-//! reflection is exactly what the image's pixels hold of it ([`crate::render::render_tile_paths`]
+//! `shadow`, `reflection` and the `light` passes ([`PASS_PATHS`]) come with **the image's own
+//! samples**: the same paths, the same photons and, with adaptive sampling (E10), every sample of
+//! every block, so the reflection is exactly what the image's pixels hold of it ([`crate::render::render_tile_paths`]
 //! and [`crate::render::render_block_paths`]). They are as noisy as the image is before its denoise.
 //!
 //! The background (0) is what the guard never changes: the environment, the background colour
@@ -42,7 +43,7 @@
 use crate::color::Rgb;
 use crate::integrator::FirstHit;
 use crate::math::{Ray, Vec3};
-use crate::scene::{Camera, Scene};
+use crate::scene::{Camera, Scene, LIGHT_GROUPS};
 
 /// Bit of the albedo pass.
 pub const PASS_ALBEDO: u32 = 1 << 0;
@@ -62,6 +63,10 @@ pub const PASS_ALPHA: u32 = 1 << 6;
 pub const PASS_SHADOW: u32 = 1 << 7;
 /// Bit of the reflection pass (K8).
 pub const PASS_REFLECTION: u32 = 1 << 8;
+/// Bit of the `light1` pass (K8): the light of group 0; the others follow, up to `light8`.
+pub const PASS_LIGHT1: u32 = 1 << 9;
+/// The eight `light` passes (K8), one per light group.
+pub const PASS_LIGHTS: u32 = ((1 << LIGHT_GROUPS) - 1) * PASS_LIGHT1;
 /// Every pass this engine knows.
 pub const PASS_ALL: u32 = (1 << PASS_KEYS.len()) - 1;
 /// The six passes of phase X2, the AI guard's contract (`AI-POST.md` §7.4): `PASS_ALL` before N2
@@ -70,14 +75,15 @@ pub const PASS_X2: u32 = PASS_ALPHA - 1;
 /// The passes that follow the samples of the image (the albedo and the alpha): a camera ray per
 /// sample, summed and divided like the film.
 pub const PASS_SAMPLED: u32 = PASS_ALBEDO | PASS_ALPHA;
-/// The passes that come with the image's own paths (K8): the shadow and the reflection.
-pub const PASS_PATHS: u32 = PASS_SHADOW | PASS_REFLECTION;
+/// The passes that come with the image's own paths (K8): the shadow, the reflection and the light
+/// groups.
+pub const PASS_PATHS: u32 = PASS_SHADOW | PASS_REFLECTION | PASS_LIGHTS;
 /// The passes of the centre ray (all but the sampled ones and those of the image's paths).
 pub const PASS_EXACT: u32 = PASS_ALL & !(PASS_SAMPLED | PASS_PATHS);
 
 /// The pass names, in the order of their bits (`PASS_KEYS` of `src/core/passes.ts`). Stable:
 /// passes are added at the end.
-pub const PASS_KEYS: [&str; 9] = [
+pub const PASS_KEYS: [&str; 17] = [
     "albedo",
     "normal",
     "depth",
@@ -87,10 +93,18 @@ pub const PASS_KEYS: [&str; 9] = [
     "alpha",
     "shadow",
     "reflection",
+    "light1",
+    "light2",
+    "light3",
+    "light4",
+    "light5",
+    "light6",
+    "light7",
+    "light8",
 ];
 
 /// Words (an `f32` or a `u32`) per pixel of each pass, in the order of [`PASS_KEYS`].
-pub const PASS_CHANNELS: [usize; 9] = [3, 3, 1, 1, 1, 1, 1, 1, 3];
+pub const PASS_CHANNELS: [usize; 17] = [3, 3, 1, 1, 1, 1, 1, 1, 3, 3, 3, 3, 3, 3, 3, 3, 3];
 
 /// `partId` and `materialId` of the studio floor (the `FLOR` plane, not an instance).
 pub const FLOOR_ID: u32 = u32::MAX;
@@ -250,6 +264,8 @@ pub struct PathSample {
     pub open: f32,
     /// The light of the sample its first surface reflected by a specular lobe.
     pub reflection: Rgb,
+    /// The light of the sample by light group: together, the sample's.
+    pub lights: [Rgb; LIGHT_GROUPS],
 }
 
 impl PathSample {
@@ -258,6 +274,7 @@ impl PathSample {
         shadow: 0.0,
         open: 0.0,
         reflection: Rgb::BLACK,
+        lights: [Rgb::BLACK; LIGHT_GROUPS],
     };
 
     /// Adds another sample.
@@ -265,6 +282,9 @@ impl PathSample {
         self.shadow += o.shadow;
         self.open += o.open;
         self.reflection += o.reflection;
+        for (a, b) in self.lights.iter_mut().zip(&o.lights) {
+            *a += *b;
+        }
     }
 
     /// Every value times `k`.
@@ -273,6 +293,7 @@ impl PathSample {
             shadow: self.shadow * k,
             open: self.open * k,
             reflection: self.reflection * k,
+            lights: self.lights.map(|c| c * k),
         }
     }
 }
@@ -317,7 +338,9 @@ pub struct PassFilm {
     pub shadow_weight: Vec<f32>,
     /// Summed reflected light, 3 per pixel (K8).
     pub reflection: Vec<f32>,
-    /// Image samples summed into each pixel's reflection.
+    /// Summed light of each light group, 3 per pixel (K8).
+    pub lights: [Vec<f32>; LIGHT_GROUPS],
+    /// Image samples summed into each pixel's reflection and light groups.
     pub path_weight: Vec<f32>,
 }
 
@@ -360,7 +383,8 @@ impl PassFilm {
             shadow: plane(has(PASS_SHADOW), n, 0.0),
             shadow_weight: plane(has(PASS_SHADOW), n, 0.0),
             reflection: plane(has(PASS_REFLECTION), n * 3, 0.0),
-            path_weight: plane(has(PASS_REFLECTION), n, 0.0),
+            lights: std::array::from_fn(|g| plane(has(PASS_LIGHT1 << g), n * 3, 0.0)),
+            path_weight: plane(has(PASS_REFLECTION | PASS_LIGHTS), n, 0.0),
         }
     }
 
@@ -409,11 +433,17 @@ impl PassFilm {
             self.shadow[i] += s.shadow;
             self.shadow_weight[i] += s.open;
         }
-        if self.mask & PASS_REFLECTION != 0 {
-            self.reflection[i * 3] += s.reflection.r;
-            self.reflection[i * 3 + 1] += s.reflection.g;
-            self.reflection[i * 3 + 2] += s.reflection.b;
-            self.path_weight[i] += 1.0;
+        if self.mask & (PASS_REFLECTION | PASS_LIGHTS) == 0 {
+            return;
+        }
+        self.path_weight[i] += 1.0;
+        let light = std::iter::once((&mut self.reflection, &s.reflection));
+        for (sum, c) in light.chain(self.lights.iter_mut().zip(&s.lights)) {
+            if !sum.is_empty() {
+                sum[i * 3] += c.r;
+                sum[i * 3 + 1] += c.g;
+                sum[i * 3 + 2] += c.b;
+            }
         }
     }
 
@@ -438,12 +468,14 @@ impl PassFilm {
                 let (Some(i), Some(j)) = (self.index(x, y), from.index(x, y)) else {
                     continue;
                 };
-                for (to, src, c) in [
+                let planes = [
                     (&mut self.shadow, &from.shadow, 1),
                     (&mut self.shadow_weight, &from.shadow_weight, 1),
                     (&mut self.reflection, &from.reflection, 3),
                     (&mut self.path_weight, &from.path_weight, 1),
-                ] {
+                ];
+                let lights = self.lights.iter_mut().zip(&from.lights);
+                for (to, src, c) in planes.into_iter().chain(lights.map(|(a, b)| (a, b, 3))) {
                     if !to.is_empty() && !src.is_empty() {
                         to[i * c..i * c + c].copy_from_slice(&src[j * c..j * c + c]);
                     }
@@ -495,9 +527,12 @@ impl PassFilm {
                 alpha[i] = self.alpha[i] * (1.0 / w);
             }
         }
-        // The shadow by its samples off the objects, the reflection by the image's samples.
+        // The shadow by its samples off the objects, the others by the image's samples.
         let mean = |sum: &[f32], weight: &[f32], c: usize| {
             let mut out = vec![0.0; sum.len()];
+            if sum.is_empty() {
+                return out;
+            }
             for (i, &w) in weight.iter().enumerate() {
                 if w > 0.0 {
                     let inv = 1.0 / w;
@@ -514,6 +549,10 @@ impl PassFilm {
             mask: self.mask,
             shadow: mean(&self.shadow, &self.shadow_weight, 1),
             reflection: mean(&self.reflection, &self.path_weight, 3),
+            lights: std::array::from_fn(|g| match &self.lights[g] {
+                sum if sum.is_empty() => Vec::new(),
+                sum => mean(sum, &self.path_weight, 3),
+            }),
             albedo,
             normal: self.normal.clone(),
             depth: self.depth.clone(),
@@ -553,6 +592,8 @@ pub struct Passes {
     pub shadow: Vec<f32>,
     /// Reflected light, 3 per pixel (K8).
     pub reflection: Vec<f32>,
+    /// The light of each light group, 3 per pixel (K8).
+    pub lights: [Vec<f32>; LIGHT_GROUPS],
 }
 
 impl Passes {
@@ -592,6 +633,9 @@ impl Passes {
         copy(&mut self.alpha, &region.alpha, 1);
         copy(&mut self.shadow, &region.shadow, 1);
         copy(&mut self.reflection, &region.reflection, 3);
+        for (to, from) in self.lights.iter_mut().zip(&region.lights) {
+            copy(to, from, 3);
+        }
         let copy_ids = |dst: &mut Vec<u32>, src: &[u32]| {
             if dst.is_empty() || src.is_empty() {
                 return;
@@ -623,6 +667,7 @@ impl Passes {
             Plane::F32(&self.reflection),
         ];
         all.into_iter()
+            .chain(self.lights.iter().map(|l| Plane::F32(l)))
             .enumerate()
             .filter(|(i, _)| self.mask & (1 << i) != 0)
             .map(|(_, p)| p)
@@ -687,11 +732,12 @@ mod tests {
 
     #[test]
     fn masks_follow_the_order_of_the_keys() {
-        assert_eq!(PASS_ALL, 0b1_1111_1111);
+        assert_eq!(PASS_ALL, 0x1_ffff);
         assert_eq!(PASS_X2, 0b11_1111, "the six of X2 stay the six");
         assert_eq!(PASS_SAMPLED, 0b100_0001);
         assert_eq!(PASS_EXACT, 0b11_1110);
-        assert_eq!(PASS_PATHS, 0b1_1000_0000);
+        assert_eq!(PASS_PATHS, 0x1_ff80);
+        assert_eq!(PASS_LIGHTS, 0x1_fe00);
         assert_eq!(mask_of_keys(""), Ok(0));
         assert_eq!(mask_of_keys("albedo"), Ok(PASS_ALBEDO));
         assert_eq!(
@@ -709,12 +755,14 @@ mod tests {
             keys_of_mask(PASS_NORMAL | PASS_COC | 1 << 25),
             ["normal", "coc"]
         );
-        assert_eq!(words_per_pixel(PASS_ALL), 15);
+        assert_eq!(words_per_pixel(PASS_ALL), 39);
         assert_eq!(words_per_pixel(PASS_X2), 10);
         assert_eq!(mask_of_keys("alpha"), Ok(PASS_ALPHA));
         assert_eq!(PASS_KEYS[6], "alpha", "appended at the end");
         assert_eq!(mask_of_keys("shadow"), Ok(PASS_SHADOW));
         assert_eq!(mask_of_keys("reflection"), Ok(PASS_REFLECTION));
+        assert_eq!(mask_of_keys("light1"), Ok(PASS_LIGHT1));
+        assert_eq!(mask_of_keys("light8"), Ok(1 << 16));
         assert_eq!(words_per_pixel(PASS_ALBEDO | PASS_PART_ID), 4);
         assert_eq!(words_per_pixel(1 << 25), 0, "unknown bits hold nothing");
     }
@@ -802,12 +850,12 @@ mod tests {
         let mut bytes = Vec::new();
         whole.write_planes(&mut bytes);
         assert_eq!(bytes.len(), whole.byte_len());
-        assert_eq!(bytes.len(), 6 * 15 * 4);
+        assert_eq!(bytes.len(), 6 * 39 * 4);
         // The part ids come after albedo (18 words), normal (18) and depth (6).
         let at = |w: usize| u32::from_le_bytes(bytes[w * 4..w * 4 + 4].try_into().unwrap());
         assert_eq!(at(18 + 18 + 6 + 5), 7);
         assert_eq!(f32::from_bits(at(18 + 18 + 5)), 4.0);
-        assert_eq!(whole.planes().len(), 9);
+        assert_eq!(whole.planes().len(), 17);
         assert_ne!(whole.planes()[3].fnv1a(), Plane::U32(&[0; 6]).fnv1a());
     }
 
@@ -817,6 +865,7 @@ mod tests {
             shadow,
             open,
             reflection: Rgb::new(r, 0.5 * r, 0.0),
+            lights: std::array::from_fn(|g| Rgb::splat(r * g as f32)),
         };
         let mut f = PassFilm::region(4, 4, 2, 1, PASS_PATHS);
         // Three samples off the objects of four: the shadow is their mean, the reflection the
@@ -833,6 +882,21 @@ mod tests {
         let r = f.resolve();
         assert_eq!(r.shadow, [0.0, 0.75 * (1.0 / 3.0)]);
         assert_eq!(r.reflection, [0.0, 0.0, 0.0, 1.5, 0.75, 0.0]);
+        for (g, l) in r.lights.iter().enumerate() {
+            assert_eq!(l[..3], [0.0; 3]);
+            assert_eq!(l[3..], [1.5 * g as f32; 3], "group {g}");
+        }
+        // Some groups alone: only their planes, divided by the same samples.
+        let mut two = PassFilm::new(1, 1, PASS_LIGHT1 << 2 | PASS_LIGHT1 << 5);
+        two.add_paths(0, 0, &sample(0.0, 0.0, 3.0));
+        two.add_paths(0, 0, &sample(0.0, 0.0, 1.0));
+        let t = two.resolve();
+        assert_eq!((t.planes().len(), t.byte_len()), (2, 24));
+        assert_eq!(
+            (&t.lights[2], &t.lights[5]),
+            (&vec![4.0; 3], &vec![10.0; 3])
+        );
+        assert!(t.lights[0].is_empty() && t.reflection.is_empty());
         // A pixel wholly on an object has no floor to shade.
         f.add_paths(4, 4, &sample(0.0, 0.0, 0.0));
         assert_eq!(f.resolve().shadow[0], 0.0);

@@ -169,6 +169,7 @@ pub(crate) struct AreaLight {
     shadow: bool,
     /// Its entry in the selection.
     entry: u32,
+    pub(crate) group: u8,
     /// Selection weight before distance and orientation: `lum(L) · A` (A in m²), its on-axis
     /// intensity.
     base: f32,
@@ -310,6 +311,7 @@ pub(crate) struct SunLight {
     camera: bool,
     shadow: bool,
     entry: u32,
+    pub(crate) group: u8,
     /// Selection weight, the same everywhere: `lum(E)`, the irradiance it gives a surface facing it.
     base: f32,
 }
@@ -347,6 +349,7 @@ struct SphereLight {
     camera: bool,
     shadow: bool,
     entry: u32,
+    group: u8,
     /// Selection weight before the mask and the distance: `lum(I)`.
     base: f32,
     /// Squared radius in m², at least [`MIN_DISTANCE2_M2`]: the closest its weight takes it.
@@ -451,6 +454,7 @@ pub(crate) struct MeshEmitter {
     pub(crate) radiance: Rgb,
     pub(crate) two_sided: bool,
     entry: u32,
+    pub(crate) group: u8,
     /// Area-weighted centre of its triangles.
     centroid: Vec3,
     /// Radius of the sphere around the centroid that holds it (mm).
@@ -516,6 +520,8 @@ pub struct LightSample {
     /// The light casts shadows: a shadow ray decides whether the sample arrives. Without it
     /// (`LIGHT_FLAG_NO_SHADOW`, L4) it always does.
     pub shadow: bool,
+    /// Its light group (K8, [`crate::scene::LightGroups`]).
+    pub group: u8,
 }
 
 /// Light selection at one shading vertex ([`Lights::select`]): the vertex, the sum of the weights
@@ -570,6 +576,8 @@ pub struct Lights {
     /// Selection weight of the environment, the same everywhere: `π L̄`, the irradiance a uniform
     /// world of its mean radiance gives a surface.
     env_base: f32,
+    /// The environment's light group (K8).
+    env_group: u8,
     entries: Vec<LightRef>,
     /// Cumulative selection probabilities of `entries` by flux (the last one is exactly 1): the
     /// static selection, for scenes of more than [`MAX_LOCAL_LIGHTS`] entries.
@@ -699,7 +707,8 @@ impl Lights {
         let mut spheres = Vec::new();
         let mut weights = Vec::new();
         let mut entries = Vec::new();
-        for light in &scene.lights {
+        for (i, light) in scene.lights.iter().enumerate() {
+            let group = scene.light_group(i);
             let glossy = light.flags & LIGHT_FLAG_GLOSSY != 0;
             let camera = light.flags & LIGHT_FLAG_CAMERA != 0;
             let shadow = light.flags & LIGHT_FLAG_NO_SHADOW == 0;
@@ -748,6 +757,7 @@ impl Lights {
                         camera,
                         shadow,
                         entry,
+                        group,
                         base: radiance.luminance() * area * MM2_TO_M2,
                         bound,
                     });
@@ -786,6 +796,7 @@ impl Lights {
                         camera,
                         shadow,
                         entry,
+                        group,
                         base: irradiance.luminance(),
                     });
                 }
@@ -844,6 +855,7 @@ impl Lights {
                         camera,
                         shadow,
                         entry,
+                        group,
                         base: intensity.luminance(),
                         near2: (r_m * r_m).max(MIN_DISTANCE2_M2),
                     };
@@ -949,6 +961,7 @@ impl Lights {
                 radiance,
                 two_sided,
                 entry,
+                group: scene.material_group(instance.material_id as usize),
                 centroid,
                 bound,
                 axis,
@@ -980,6 +993,7 @@ impl Lights {
             env,
             env_entry: env_entry.filter(|_| !entries.is_empty()),
             env_base,
+            env_group: scene.environment_group(),
             // One entry is chosen for certain either way, with the same bits (a test renders it both
             // ways): by flux it costs nothing.
             per_point: (2..=MAX_LOCAL_LIGHTS).contains(&entries.len()),
@@ -1192,6 +1206,7 @@ impl Lights {
                     glossy: light.glossy,
                     photon: light.glossy,
                     shadow: light.shadow,
+                    group: light.group,
                 }
             }
             LightRef::Sun(s) => {
@@ -1206,6 +1221,7 @@ impl Lights {
                         glossy: sun.glossy,
                         photon: sun.glossy,
                         shadow: sun.shadow,
+                        group: sun.group,
                     }
                 } else {
                     let local = warp::uniform_cone(u, sun.one_minus_cos_max);
@@ -1218,6 +1234,7 @@ impl Lights {
                         glossy: sun.glossy,
                         photon: sun.glossy,
                         shadow: sun.shadow,
+                        group: sun.group,
                     }
                 }
             }
@@ -1247,6 +1264,7 @@ impl Lights {
                         glossy: light.glossy,
                         photon: false,
                         shadow: light.shadow,
+                        group: light.group,
                     }
                 } else {
                     let local = warp::uniform_cone(u, omc);
@@ -1264,6 +1282,7 @@ impl Lights {
                         glossy: light.glossy,
                         photon: false,
                         shadow: light.shadow,
+                        group: light.group,
                     }
                 }
             }
@@ -1294,6 +1313,7 @@ impl Lights {
                     glossy: true,
                     photon: true,
                     shadow: true,
+                    group: emitter.group,
                 }
             }
             LightRef::Environment => {
@@ -1307,6 +1327,7 @@ impl Lights {
                     glossy: true,
                     photon: false,
                     shadow: true,
+                    group: self.env_group,
                 }
             }
         };
@@ -1333,22 +1354,29 @@ impl Lights {
         bsdf: Option<Scattered<'_>>,
         offset: f32,
     ) -> Rgb {
-        // The spheres add to the areas' sum in the same order as ever (the same bits).
-        let areas = self.crossed_areas(ray, t_max, bsdf, offset);
-        self.crossed_spheres(areas, ray, t_max, bsdf, offset)
+        self.crossed_telling(ray, t_max, bsdf, offset, true, &mut |_, _| {})
     }
 
-    /// [`Lights::crossed_from`] of the lights that send no caustic photons only (the spheres of
+    /// [`Lights::crossed_from`] that also tells `tell` the light group and the light of each one it
+    /// adds (K8); without `photons`, only of the lights that send no caustic photons (the spheres of
     /// point lights and spots): what a path adds where the photon map brings the rest
     /// ([`crate::caustics`]). Every area light a BSDF-sampled ray can see sends photons.
-    pub(crate) fn crossed_without_photons(
+    pub(crate) fn crossed_telling(
         &self,
         ray: &Ray,
         t_max: f32,
         bsdf: Option<Scattered<'_>>,
         offset: f32,
+        photons: bool,
+        tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
-        self.crossed_spheres(Rgb::BLACK, ray, t_max, bsdf, offset)
+        // The spheres add to the areas' sum in the same order as ever (the same bits).
+        let areas = if photons {
+            self.crossed_areas(ray, t_max, bsdf, offset, tell)
+        } else {
+            Rgb::BLACK
+        };
+        self.crossed_spheres(areas, ray, t_max, bsdf, offset, tell)
     }
 
     fn crossed_areas(
@@ -1357,6 +1385,7 @@ impl Lights {
         t_max: f32,
         bsdf: Option<Scattered<'_>>,
         offset: f32,
+        tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
         let mut sum = Rgb::BLACK;
         for light in &self.areas {
@@ -1378,7 +1407,9 @@ impl Lights {
                     self.found_weight(s.pdf, light_pdf)
                 }
             };
-            sum += light.radiance_at(cos) * weight;
+            let c = light.radiance_at(cos) * weight;
+            tell(light.group, c);
+            sum += c;
         }
         sum
     }
@@ -1391,6 +1422,7 @@ impl Lights {
         t_max: f32,
         bsdf: Option<Scattered<'_>>,
         offset: f32,
+        tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
         for light in &self.spheres {
             let visible = match bsdf {
@@ -1419,9 +1451,20 @@ impl Lights {
                     _ => 0.0,
                 },
             };
-            sum += light.radiance * (mask * weight);
+            let c = light.radiance * (mask * weight);
+            tell(light.group, c);
+            sum += c;
         }
         sum
+    }
+
+    /// The light group of camera light `i` ([`Lights::camera_lights`], K8).
+    pub(crate) fn camera_light_group(&self, i: usize) -> u8 {
+        match self.camera.get(i) {
+            Some(c) if c.sphere => self.spheres[c.index as usize].group,
+            Some(c) => self.areas[c.index as usize].group,
+            None => 0,
+        }
     }
 
     /// The lights a camera ray sees, with their bounding spheres (O3a).
@@ -1463,11 +1506,24 @@ impl Lights {
         t_max: f32,
         weight: &dyn Fn(usize) -> f32,
     ) -> Rgb {
+        self.crossed_camera_telling(ray, t_max, weight, &mut |_, _| {})
+    }
+
+    /// [`Lights::crossed_camera_weighted`] that tells the light groups (K8).
+    pub(crate) fn crossed_camera_telling(
+        &self,
+        ray: &Ray,
+        t_max: f32,
+        weight: &dyn Fn(usize) -> f32,
+        tell: &mut impl FnMut(u8, Rgb),
+    ) -> Rgb {
         let mut sum = Rgb::BLACK;
         for i in 0..self.camera.len() {
             let le = self.camera_light_radiance(i, ray, t_max);
             if positive(le.r + le.g + le.b) {
-                sum += le * weight(i);
+                let c = le * weight(i);
+                tell(self.camera_light_group(i), c);
+                sum += c;
             }
         }
         sum
@@ -1500,10 +1556,26 @@ impl Lights {
     /// suns flagged `camera`; a BSDF-sampled ray sees the environment and the suns flagged
     /// `glossy`, weighted against next-event estimation.
     pub fn escaped(&self, dir: Vec3, bsdf: Option<Scattered<'_>>) -> Rgb {
+        self.escaped_telling(dir, bsdf, &mut |_, _| {})
+    }
+
+    /// The environment's light group (K8).
+    pub(crate) fn environment_group(&self) -> u8 {
+        self.env_group
+    }
+
+    /// [`Lights::escaped`] that tells the light groups (K8).
+    pub(crate) fn escaped_telling(
+        &self,
+        dir: Vec3,
+        bsdf: Option<Scattered<'_>>,
+        tell: &mut impl FnMut(u8, Rgb),
+    ) -> Rgb {
         let mut sum = match bsdf {
             Some(s) => self.escaped_environment(dir, s),
             None => self.env.radiance(dir),
         };
+        tell(self.env_group, sum);
         for sun in &self.suns {
             let visible = match bsdf {
                 None => sun.camera,
@@ -1513,7 +1585,9 @@ impl Lights {
                 let weight = bsdf.map_or(1.0, |s| {
                     self.found_weight(s.pdf, self.pmf(sun.entry, s.from) / sun.solid_angle)
                 });
-                sum += sun.radiance * weight;
+                let c = sun.radiance * weight;
+                tell(sun.group, c);
+                sum += c;
             }
         }
         sum

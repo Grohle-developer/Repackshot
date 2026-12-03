@@ -112,9 +112,13 @@
 //! NEST   4 B  the nested dielectrics (S7, new, at most one, written after SECT, only when a
 //!             priority is above 0): u32 count (at most the materials); u32 priority[count], of the
 //!             first `count` materials (the others 0)
+//! LGRP  16 B  the light groups (K8, new, at most one, written after NEST, only when the scene has
+//!             them): u32 environment backdrop lights materials; u32 group[lights], of the first
+//!             `lights` LGHT sections; u32 group[materials], of the first `materials` MATL ones
+//!             (the others 0); every group below 8
 //! ```
 //!
-//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF` and `WETG` may appear at most once (a missing one means
+//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST` and `LGRP` may appear at most once (a missing one means
 //! "defaults"; a missing `LENS` is the plain thin lens);
 //! `MESH`, `MATL`, `LGHT`, `INST`, `BMAP`, `PATN`, `FXAM`, `IESP`, `PROG`, `WETP` and `WTP2` repeat. A mesh refers to a material by its position
 //! among the `MATL` sections, an instance to a mesh by its position among the `MESH` sections, the
@@ -227,6 +231,12 @@
 //! exactly as before S7; an engine of before skips the section (the page writes it only for an
 //! engine with [`crate::FEATURE_NESTED_DIELECTRICS`]). An update replaces the priorities (a file
 //! without `NEST` has none). More priorities than materials make the file invalid.
+//!
+//! **Light groups** (K8). `LGRP` says which of the eight `light` passes
+//! ([`crate::passes::PASS_LIGHTS`]) the light of every light, of every material's emission, of the
+//! environment and of the background colour or image goes to. It changes no pixel of the image. A
+//! file without it has everything in group 0; an update replaces it. A group of 8 or more, or more
+//! lights or materials than sections, make the file invalid.
 //!
 //! **Section view** (Q1). `SECT` is the plane `normal · p = distance` (millimetres, world
 //! coordinates, Z up) of a section: everything on the side the normal points to is removed, from
@@ -368,7 +378,7 @@
 //!   indirect contribution (0: off). `max_seconds` is honoured by the host between sample
 //!   passes. `passes` (X2) is the mask of the exact passes the host writes next to the image:
 //!   bit `i` is [`crate::passes::PASS_KEYS`]`[i]` (albedo, normal, depth, partId, materialId,
-//!   coc, N2 alpha and, K8, shadow and reflection); 0, or a file written before X2, asks for none, and unknown bits are
+//!   coc, N2 alpha and, K8, shadow, reflection and light1 to light8); 0, or a file written before X2, asks for none, and unknown bits are
 //!   kept and ignored.
 //!   Asking for passes never changes a pixel of the image. `denoise` (E5b-1) tells the host what
 //!   to hand out: bit 0 the denoised image, bit 1 also the one without denoise; the renderer
@@ -425,8 +435,9 @@
 
 use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, Environment, Floor, FloorMode, Geometry,
-    Instance, Lens, LensParams, Light, LightKind, Material, MaterialTextures, Mesh, PixelFootprint,
-    Projection, RenderSettings, Scene, SectionPlane, SkyModel, TextureImage, Transform, NO_BITMAP,
+    Instance, Lens, LensParams, Light, LightGroups, LightKind, Material, MaterialTextures, Mesh,
+    PixelFootprint, Projection, RenderSettings, Scene, SectionPlane, SkyModel, TextureImage,
+    Transform, LIGHT_GROUPS, NO_BITMAP,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;
@@ -483,6 +494,8 @@ pub const TAG_WTP2: [u8; 4] = *b"WTP2";
 pub const TAG_WETG: [u8; 4] = *b"WETG";
 /// The nested-dielectric priorities of the materials (S7).
 pub const TAG_NEST: [u8; 4] = *b"NEST";
+/// The light groups (K8).
+pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 
 /// Widest field of view of a panoramic camera, degrees (`CAMR.fov_x_deg`, `fov_y_deg`; K3).
 pub const MAX_FOV_DEG: f32 = 3600.0;
@@ -1224,6 +1237,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut falling: Option<Vec<crate::weather::FallingDrop>> = None;
     let mut wet_floor: Option<crate::weather::FloorWeather> = None;
     let mut priorities: Option<Vec<u32>> = None;
+    let mut light_groups: Option<LightGroups> = None;
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
     let mut light_profiles: Vec<(usize, u32)> = Vec::new();
@@ -1345,6 +1359,21 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                 }
                 let list = (0..count).map(|_| r.u32()).collect::<Result<Vec<_>, _>>()?;
                 set_once(&mut priorities, tag, list)?;
+            }
+            TAG_LGRP => {
+                let (environment, backdrop) = (r.u32()?, r.u32()?);
+                let (lights, materials) = (r.u32()? as usize, r.u32()? as usize);
+                if lights.saturating_add(materials).saturating_mul(4) > payload.len() - 16 {
+                    return Err(RsbError::SectionTooShort { tag });
+                }
+                let mut list = |n: usize| (0..n).map(|_| r.u32()).collect::<Result<Vec<_>, _>>();
+                let groups = LightGroups {
+                    environment,
+                    backdrop,
+                    lights: list(lights)?,
+                    materials: list(materials)?,
+                };
+                set_once(&mut light_groups, tag, groups)?;
             }
             _ => {} // Unknown section: skipped for forward compatibility.
         }
@@ -1520,6 +1549,30 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             reason: "more priorities than MATL sections",
         });
     }
+    // K8: a group below eight for each light and material at most.
+    if let Some(g) = &light_groups {
+        let every = [g.environment, g.backdrop];
+        let reason = if g.lights.len() > scene.lights.len() {
+            Some("more groups of lights than LGHT sections")
+        } else if g.materials.len() > materials {
+            Some("more groups of materials than MATL sections")
+        } else if every
+            .iter()
+            .chain(&g.lights)
+            .chain(&g.materials)
+            .any(|&v| v >= LIGHT_GROUPS as u32)
+        {
+            Some("a light group past the eighth")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(RsbError::Invalid {
+                tag: TAG_LGRP,
+                reason,
+            });
+        }
+    }
     // S3d: the drops in the air, each from an instance of the file (or none).
     let falling = falling.unwrap_or_default();
     crate::weather::check_falling(&falling, instances.len()).map_err(|reason| {
@@ -1604,6 +1657,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.effects = effects;
     scene.section = section;
     scene.priorities = priorities;
+    scene.light_groups = light_groups;
     // S3c: the weather of the instances, and the caps of their drops.
     scene.wet_parts = wet;
     scene.wet_falling = falling;
@@ -1893,6 +1947,18 @@ impl Scene {
                 w.u32(self.priorities.len() as u32);
                 for &p in &self.priorities {
                     w.u32(p);
+                }
+            });
+        }
+        // K8: the light groups, only when the scene has them.
+        if let Some(g) = &self.light_groups {
+            w.section(TAG_LGRP, |w| {
+                w.u32(g.environment);
+                w.u32(g.backdrop);
+                w.u32(g.lights.len() as u32);
+                w.u32(g.materials.len() as u32);
+                for &v in g.lights.iter().chain(&g.materials) {
+                    w.u32(v);
                 }
             });
         }

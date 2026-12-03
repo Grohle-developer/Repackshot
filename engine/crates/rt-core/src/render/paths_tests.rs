@@ -10,8 +10,9 @@ use crate::color::Rgb;
 use crate::math::{Frame, Vec3};
 use crate::passes::*;
 use crate::scene::{
-    Camera, Environment, Floor, FloorMode, Geometry, Instance, Light, LightKind, Material, Mesh,
-    RenderSettings, Transform, BACKGROUND_COLOR, BACKGROUND_TRANSPARENT, LIGHT_FLAG_GLOSSY,
+    Camera, Environment, Floor, FloorMode, Geometry, Instance, Light, LightGroups, LightKind,
+    Material, Mesh, RenderSettings, Transform, BACKGROUND_COLOR, BACKGROUND_ENVIRONMENT,
+    BACKGROUND_TRANSPARENT, LIGHT_FLAG_GLOSSY, MATERIAL_EMISSIVE, MATERIAL_FLAG_LIGHT,
 };
 
 /// The image and the passes of `mask` as a host renders them, with the scene's own edge samples and
@@ -324,6 +325,217 @@ fn glass_reflects_outside_and_what_comes_through_it_is_not_a_reflection() {
     // Fresnel at normal incidence, 4 %: the rest of what the plate shows came through it.
     let share = reflected / image;
     assert!((0.005..0.15).contains(&share), "{share}");
+}
+
+/// Every light, emitter and the environment in a group of its own (round and round the eight), the
+/// backdrop in the last.
+fn grouped(mut scene: Scene) -> Scene {
+    let lights = scene.lights.len() as u32;
+    scene.light_groups = Some(LightGroups {
+        environment: 1,
+        backdrop: 7,
+        lights: (0..lights).map(|i| (2 + i) % 7).collect(),
+        materials: (0..scene.materials.len() as u32).map(|i| i % 7).collect(),
+    });
+    scene
+}
+
+#[test]
+fn the_light_groups_together_are_the_image() {
+    // The roadmap's acceptance: the sum of the groups equals the render (±1e-4), in scenes with
+    // everything that gives light and every way a path finds it: an HDRI over a background image
+    // through glass, a sky and its sun, caustics, the clamp, edge samples, a catcher, emitters and
+    // lamps in a room, IES lights, the lens's filters and their connections, textures and programs
+    // that emit, a front glass, ambient particles. The image itself does not change by a bit.
+    let mut clamped = crate::example::e5b_scene();
+    clamped.render.clamp_indirect = 0.5;
+    let mut emitter = packshot(FloorMode::Visible, BACKGROUND_ENVIRONMENT);
+    emitter.materials[2] = Material {
+        kind: MATERIAL_EMISSIVE,
+        emission: Rgb::WHITE,
+        emission_power: 4.0,
+        flags: MATERIAL_FLAG_LIGHT,
+        ..emitter.materials[2].clone()
+    };
+    let catcher = packshot(FloorMode::ShadowCatcher, BACKGROUND_ENVIRONMENT);
+    let mut scenes = vec![
+        ("example", crate::example::scene()),
+        ("HDRI", crate::example::e5_scene(false)),
+        ("sky", crate::example::e5_scene(true)),
+        ("caustics", crate::example::e5b_scene()),
+        ("clamp", clamped),
+        ("edges", crate::example::e11_scene()),
+        ("catcher", catcher),
+        ("emitter", emitter),
+        ("room", crate::example::k3_room()),
+        ("IES", crate::example::l5_scene()),
+        ("filters", crate::example::o3a_scene()),
+        ("textures", crate::example::m2b_scene()),
+        ("programs", crate::example::m3b_scene()),
+        ("front glass", crate::example::s3_glass_scene()),
+        ("particles", crate::example::ambient_scene()),
+        ("media", crate::example::e9_scene()),
+    ];
+    for (name, scene) in &mut scenes {
+        (scene.render.width, scene.render.height) = (48, 36);
+        let scene = grouped(scene.clone());
+        let tiles = tile_grid(48, 36, 32);
+        let isa = Isa::detect();
+        let (plain, _) = image_and_paths(&scene, 0, 3, &tiles, isa);
+        let (film, p) = image_and_paths(&scene, PASS_LIGHTS | PASS_REFLECTION, 3, &tiles, isa);
+        assert_eq!(film, plain, "{name}: the image");
+        let image = film.resolve();
+        for (i, &c) in image.iter().enumerate() {
+            let sum: f32 = p.lights.iter().map(|l| l[i]).sum();
+            assert!(
+                (sum - c).abs() <= 1.0e-4 * c.max(1.0),
+                "{name}, value {i}: the groups add up to {sum}, the image is {c}"
+            );
+        }
+        let used = p
+            .lights
+            .iter()
+            .filter(|l| l.iter().any(|&v| v > 0.0))
+            .count();
+        assert!(used >= 2, "{name}: {used} groups give light");
+        // The reflection is the same beside the groups and alone.
+        let (_, alone) = image_and_paths(&scene, PASS_REFLECTION, 3, &tiles, isa);
+        for (i, (a, b)) in p.reflection.iter().zip(&alone.reflection).enumerate() {
+            assert!(
+                (a - b).abs() <= 1.0e-4 * b.max(1.0),
+                "{name}, reflection {i}"
+            );
+        }
+    }
+}
+
+#[test]
+fn each_group_is_the_image_of_its_lights_alone() {
+    // Delta lights on a matt floor: what each group holds is exactly what its light gives when the
+    // others are off (every other scene only agrees on average).
+    let mut scene = lit_quad(
+        Material {
+            base_color: Rgb::splat(0.6),
+            ior: 1.0,
+            ..Material::default()
+        },
+        1,
+        LIGHT_FLAG_GLOSSY,
+    );
+    let mut second = scene.lights[0].clone();
+    second.direction = Vec3::new(0.5, 1.0, 0.0);
+    second.color = Rgb::new(1.0, 0.5, 0.1);
+    second.power = 2.0;
+    scene.lights.push(second);
+    scene.light_groups = Some(LightGroups {
+        lights: vec![4, 2],
+        ..LightGroups::default()
+    });
+    let tiles = tile_grid(4, 4, 32);
+    let mean = |v: &[f32], c: usize| v.iter().skip(c).step_by(3).sum::<f32>() / 16.0;
+    let (_, p) = image_and_paths(&scene, PASS_LIGHTS, 1024, &tiles, Isa::detect());
+    for (light, group) in [(0usize, 4usize), (1, 2)] {
+        let mut alone = scene.clone();
+        alone.lights = vec![scene.lights[light].clone()];
+        let (film, _) = image_and_paths(&alone, 0, 4, &tiles, Isa::detect());
+        let image = film.resolve();
+        for c in 0..3 {
+            let (got, want) = (mean(&p.lights[group], c), mean(&image, c));
+            assert!((got - want).abs() < 0.02 * want, "{got}, not {want}");
+        }
+    }
+    for g in [0, 1, 3, 5, 6, 7] {
+        assert!(p.lights[g].iter().all(|&v| v == 0.0), "group {g}");
+    }
+}
+
+#[test]
+fn a_mix_of_the_groups_is_the_render_of_the_mixed_lights() {
+    // The roadmap's second acceptance (±2 %): the example's panel at twice its power and in another
+    // colour, its studio at a third, its emitter at a half: the linear combination of the groups
+    // and the render of the scene with those lights have the same light, region by region.
+    let mut scene = packshot(FloorMode::Visible, BACKGROUND_ENVIRONMENT);
+    (scene.render.width, scene.render.height) = (32, 24);
+    scene.materials[2] = Material {
+        kind: MATERIAL_EMISSIVE,
+        emission: Rgb::WHITE,
+        emission_power: 2.0,
+        flags: MATERIAL_FLAG_LIGHT,
+        ..scene.materials[2].clone()
+    };
+    scene.light_groups = Some(LightGroups {
+        environment: 1,
+        backdrop: 7,
+        lights: vec![0],
+        materials: vec![0, 0, 2],
+    });
+    let mix = [
+        (0usize, Rgb::new(2.0, 1.0, 0.5)),
+        (1, Rgb::splat(1.0 / 3.0)),
+        (2, Rgb::splat(0.5)),
+    ];
+    let tiles = tile_grid(32, 24, 32);
+    let isa = Isa::detect();
+    let samples = 1024;
+    let (_, p) = image_and_paths(&scene, PASS_LIGHTS, samples, &tiles, isa);
+    let mut real = scene.clone();
+    real.lights[0].color = real.lights[0].color * mix[0].1;
+    real.environment.strength /= 3.0;
+    real.materials[2].emission_power *= 0.5;
+    real.render.seed = 99;
+    let (film, _) = image_and_paths(&real, 0, samples, &tiles, isa);
+    let image = film.resolve();
+    // Blocks of 8 × 8 pixels.
+    for by in 0..3 {
+        for bx in 0..4 {
+            for c in 0..3 {
+                let (mut mixed, mut want) = (0.0, 0.0);
+                for y in by * 8..by * 8 + 8 {
+                    for x in bx * 8..bx * 8 + 8 {
+                        let i = (y * 32 + x) * 3 + c;
+                        want += image[i];
+                        for (g, f) in mix {
+                            mixed += p.lights[g][i] * [f.r, f.g, f.b][c];
+                        }
+                    }
+                }
+                assert!(
+                    (mixed - want).abs() < 0.02 * want,
+                    "block ({bx}, {by}) channel {c}: {mixed}, not {want}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_light_groups_travel_in_the_file_and_a_wrong_one_is_refused() {
+    let plain = crate::example::scene();
+    let scene = grouped(plain.clone());
+    let bytes = scene.to_rsb();
+    assert_eq!(
+        Scene::from_rsb(&bytes).expect("valid").light_groups,
+        scene.light_groups
+    );
+    assert_eq!(
+        bytes.len(),
+        plain.to_rsb().len() + 8 + 16 + 4 * (scene.lights.len() + scene.materials.len()),
+        "a scene without groups has no section"
+    );
+    let with = |f: &dyn Fn(&mut LightGroups)| {
+        let mut s = scene.clone();
+        f(s.light_groups.as_mut().expect("groups"));
+        Scene::from_rsb(&s.to_rsb())
+    };
+    assert!(with(&|g| g.environment = 8).is_err());
+    assert!(with(&|g| g.materials[0] = 9).is_err());
+    assert!(with(&|g| g.lights.push(0)).is_err());
+    assert!(with(&|g| g.materials.push(0)).is_err());
+    assert!(with(&|g| g.materials.clear()).is_ok());
+    // An update replaces them.
+    let mut kept = scene.clone();
+    kept.update_from_rsb(&plain.to_rsb()).expect("valid");
+    assert_eq!(kept.light_groups, None);
 }
 
 #[test]
