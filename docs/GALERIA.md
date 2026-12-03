@@ -52,6 +52,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-images"></a><img src="ui/gpu-images.png" width="480" alt="The app in Full mode: the example bottle with a checked image around its paper and an oval label on the body. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised.">
 `gpu-images.png` · `9c1a857` · A project with an image, a height map and a label, in Full mode on the GPU (`tools/gpu-project-check.mjs`).
 
+#### G6 · Glass on the GPU
+
+<a id="c-gpu-glass"></a><img src="ui/gpu-glass.png" width="480" alt="Three rows of three pictures: GPU, CPU (rt) and their difference times ten. A green glass block with a thin orange cylinder on it, a clear ball and a frosted one; half clear plastic, a frosted thin wall and a crystal ball on a grey background; glass with labels, images and bumps. The first two columns look the same; the third is noise.">
+`gpu-glass.png` · `c2f2a5a` · The three scenes of G6, the GPU against the engine (`tools/gpu-check.mjs --only glass,glasses,bottle --sheet`).
+
+<a id="c-gpu-project-glass"></a><img src="ui/gpu-project-glass.png" width="480" alt="The app in Full mode: the example bottle with a tinted glass body that carries an oval label, and a crystal cap. The meter names the graphics card.">
+`gpu-project-glass.png` · `c2f2a5a` · A bottle of tinted glass with a label and a crystal cap, in Full mode on the GPU (`tools/gpu-project-check.mjs`).
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1094,6 +1102,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-environment.png`](#c-gpu-environment) · unreleased · G4
 - [`gpu-textures.png`](#c-gpu-textures) · unreleased · G5
 - [`gpu-images.png`](#c-gpu-images) · unreleased · G5
+- [`gpu-glass.png`](#c-gpu-glass) · unreleased · G6
+- [`gpu-project-glass.png`](#c-gpu-project-glass) · unreleased · G6
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10

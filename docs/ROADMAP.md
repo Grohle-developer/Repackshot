@@ -8527,6 +8527,58 @@ Tests: `tests/g5-gpu-textures.test.ts` (7), `labels` in
 - A metal with transmission under an image or a label stays the CPU's: what
   the image uncovers is glass.
 
+## G6 · Glass on the GPU — **Opus** — done
+
+**What.** The clear materials: what a bottle, a lens or a screen is made of.
+
+**Done.** The clear part of `bsdf.rs` in the shader: smooth and rough,
+reflected and refracted with the exact Fresnel, the energy of its rough lobe
+given back (`CLEAR_IN` and `CLEAR_OUT`, in a file of their own that only the
+scenes with glass load), thin walls with their straight way, the coat on the
+outside only, half clear plastics. Absorption by Beer and Lambert inside a
+solid, the dispersion of crystal (a channel and a wavelength for each path),
+the outside of a mirrored part and of a mesh wound inwards. Shadow rays are
+stopped by solids and cross thin walls, as the engine's. With it, the images
+and labels of G5 on glass, and a metal whose image uncovers it.
+
+**The wait for a shader.** A shader that does more draws the same picture
+(only the environment's image has to match), so a scene whose own is being
+compiled gets one that is there, and its own from the next pass on. The app
+compiles the two with everything in the background after its first scene.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, three new
+scenes): means within 0.04 %, blocks of 8 × 8 pixels within 0.24–0.47 % RMS
+(0.53–0.92 % with 1024). Controls: without `GLASS` `glass` is 44 % away, and
+the shader with everything gives `plastics`, `lens` and `hdri` as their own
+does. The 22 scenes of before, as they were. Speed of the example at
+1920 × 1080, six runs each with the CPU busy with other work: 779 to 988
+million samples a second with G3's shader, 800 to 985 with this one: no
+difference outside the noise. `glass` at that size: about 195. Compiling a
+set of features for the first time took 1.6 s (the plain one) to 6 s (all).
+In the built app (`tools/gpu-project-check.mjs`) a body of tinted glass with
+a label and a crystal cap is within 1.5 levels of 255 of the CPU's in the
+worst of the view's 1,728 cells.
+
+Tests: `tests/g1-gpu.test.ts` (the clear lobe's tables against the Rust, the
+outside of a part, the gaps), `glass` and `coats with everything` in
+`tests/g1-gpu-browser.test.ts`. Captures `docs/ui/gpu-glass.png`,
+`docs/ui/gpu-project-glass.png`.
+
+**What did not fit the plan.**
+
+- **Caustics** are the CPU's, and *Automatic* turns them on when glass or
+  polished metal meets a small light, a sun or a part that emits: those
+  scenes with glass stay on the CPU, and the meter says so. Under soft boxes
+  the card renders them. It is the gap worth most for glass.
+- **Scattering media** (wax, milk, soap, natural polypropylene) and **nested
+  liquids** stay the CPU's.
+- AMD, Intel and the launcher's own window are still not tried.
+- Wood and cloth, node materials and wear: not started.
+
+◆ The background compilation costs up to 12 s of one thread the first time
+the app runs after an update (the browser keeps the result); without it the
+first glass or image put on a part waited for its shader.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
