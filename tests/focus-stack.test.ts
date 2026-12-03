@@ -24,6 +24,7 @@ import {
 } from '../src/core/focus-stack';
 import { cocDiameter, lensOf } from '../src/core/lens-coc';
 import { add, scale, type Vec3 } from '../src/core/math';
+import { NO_OUTPUTS } from '../src/core/outputs';
 import { OPTICS_NEUTRAL } from '../src/core/optics';
 import { ContrastMerge, DepthMerge, focusMap, pyramidDown, pyramidUp, shotWeight } from '../src/core/stack-merge';
 import { createStore, reduce, type ProjectState } from '../src/core/store';
@@ -387,6 +388,19 @@ describe('the interface', () => {
     expect(resultData(r)).toContain('Focus stack of 3');
     // What the engine really did, for the estimate: three shots of 4 samples in 2 seconds.
     expect(ctx.ui.get().throughput).toBe((3 * 4 * 1920 * 1080) / 2);
+  });
+
+  it('with an output template (R1) the shots are those of the camera as the template frames it', async () => {
+    const { ctx, requests } = makeCtx(exampleState());
+    setStack(ctx, 'cam1', { on: true, shots: 3 }, 'camera.stack');
+    ctx.store.dispatch({ type: 'render/set', patch: { outputs: { ...NO_OUTPUTS, keys: ['EBAY'] } } });
+    await cmd.renderFromWindow(ctx);
+    await queueSettled(ctx);
+    const [req] = requests;
+    const framed = req.state!;
+    const cam = framed.camera.cameras.cam1;
+    expect(cam.distance).not.toBe(ctx.store.get().camera.cameras.cam1.distance);
+    expect(req.stack!.plan).toEqual(plan(framed, cam, 1600, { shots: 3 }));
   });
 
   it('an animation, a camera with it off and a lens that cannot: one render as before (the last one says so)', async () => {
