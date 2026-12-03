@@ -123,7 +123,7 @@ try {
   await setNumber(page, '.rw [data-section="rw.size"] .num[aria-label="Width"]', 384);
   await setNumber(page, '.rw .num[aria-label="Samples"]', 32);
   await seg(page, /^EXR$/).first().click();
-  const transparent = page.locator('.rw [role="switch"][aria-label="Transparent background"]');
+  const transparent = page.locator('.rw [role="switch"][aria-label="Transparent background"]:visible');
   if ((await transparent.getAttribute('aria-checked')) !== 'true') await transparent.click();
   for (const k of ['alpha', 'shadow', 'reflection']) await page.locator(`.rw .chip[data-pass="${k}"]`).click();
   // Without the denoiser: the passes are the image's own samples, so they are compared with those.
