@@ -1364,7 +1364,8 @@ a photograph, in order of how much it shows in a product photo.
 only adds value in dispersion and metamerism; dispersion is solved with
 one wavelength per path. Bidirectional or Metropolis: caustics
 are already given by the photon map and adaptive sampling solves the rest better.
-GPU: outside the engine's rules (portable, dependency-free, deterministic).
+GPU: outside the engine's rules (portable, dependency-free, deterministic);
+since 2026-12-03 there is a tracer beside the engine, on WebGPU (**G1**).
 
 **Order.** Wave A, in parallel: U11, E9 (a, then b, then c if it fits) and
 E6 (bevel first). Wave B: E10 (touches the render loop, after U11)
@@ -8295,6 +8296,47 @@ different images. Capture `docs/ui/variants.png` re-recorded.
   not make it again (*Take the look of the scene…* does, once the look
   differs).
 - A variant still holds materials and visibility only.
+
+## G1 · The GPU tracer — **Opus** — done
+
+**What.** The owner's request (2026-12-03): choose CPU or GPU. In phases:
+**G1**, the tracer, proven equal to the engine; **G2**, the choice in
+*Settings ▸ Engine*, the Full viewport and the final render, with the CPU
+for what the GPU does not do and the meter saying so; **G3** onwards, glass,
+textures, nodes and wear, bevel, HDRI, caustics, media and traced lenses.
+
+**Done.** `src/render/gpu` (ARCHITECTURE §5.3 bis): the engine's integrator,
+surfaces, lights and cameras in WGSL, the scene's buffers and BVH in
+TypeScript, and `gpuGaps`, the list of what makes a scene the CPU's. No
+interface yet.
+
+**Measured** (`tools/gpu-check.mjs`, NVIDIA RTX 5070 Ti, 4096 samples, ten
+scenes against `rt`): the means of the pictures within 0.04 % in nine, and
+blocks of 8 × 8 pixels within 0.08–0.51 % (RMS), falling with the samples as
+noise does. The tenth, the shadow catcher on a transparent background, is
+compared with 512 samples of `rt.wasm` (`rt` writes no alpha): 0.15 % and
+1.7 %. Speed of the example at 1920 × 1080: 1,335 million samples a second
+against 35 of `rt` with every core (its start included): 38 times. It is
+one scene on one machine.
+
+**Found on the way.** The first version let the light from under the
+visible floor through in the shadow rays: 2 % too bright in a flat world,
+invisible under a strong lamp. `flat` in `tests/g1-gpu-browser.test.ts`
+fails with it back (checked).
+
+Tests: `tests/g1-gpu.test.ts` (39), `tests/g1-gpu-browser.test.ts` (3,
+skipped without a Chromium: the local CI in WSL has none; run on Windows).
+Capture `docs/ui/gpu-cpu.png`.
+
+**What did not fit the plan.**
+
+- **The bevel** in shading is in every material of the catalogue and is not
+  in the GPU: its edges are sharp. The scenes compared have it at 0. G3
+  starts there.
+- **The desktop window and other cards** (AMD, Intel, Android) are not
+  tried.
+- The example, as it opens, is the GPU's except for the bevel; a product
+  with a textured label or a glass is not yet.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
@@ -16491,6 +16533,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **N2b** · The studio travels with the project. **Done**: see N2b, after N2.
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
+- **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, see G1, after V1b; the choice, **G2**.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
 - **S3c** · Drops and dust on the parts: rain that settles, runs and drips over the meshes, snow, the wet mark on the material and dust per part (S3b, “S3c”); and a warning when the engine lacks bit 7 and the scene's glass would come out clean. **Done in part**: the warning (and the bit 8 one) and everything that happens on still parts, in the engine and in *Fast*; drops through the air, dust motes, moving parts and the studio floor, **S3d** (see S3c and S3d, after S3b). **Done in part**: see S3c; the rest, S3d.
 - **S3d** · What remains of drops and dust on the parts: dripping and splashes that fall through the air, dust motes, dynamic parts getting wet, the studio floor, finer samples on the set, the drops' part id and the meter text (S3c, “S3d”). **Done in part**: the meter text, the drops' part id in the passes and the dripping and splashes that fall through the air (in the simulation, the engine and *Fast*); the dust motes, moving parts, the studio floor and the set's fine samples, **S3e** (see S3d and S3e, after S3c).
