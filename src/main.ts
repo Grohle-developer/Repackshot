@@ -44,8 +44,11 @@ import { autoExposure } from './core/image-passes';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
-import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, needsLinearSums, videoLabel } from './core/render';
-import { encodeDng, encodeExr, encodeImage, encodePixels, encodePng16, encodeTiff } from './io/image';
+import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, isLinearFile, needsLinearSums, videoLabel } from './core/render';
+import { encodeDng, encodeExr, encodeImage, encodePixels, encodePng16, encodeTiff, withPngProfile } from './io/image';
+import { decodeRenderExr, encodeDisplayFile } from './io/display-file';
+import { iccProfile } from './io/icc';
+import { convertLinear, PRIMARIES } from './core/colour-space';
 import { exportLibrary, importLibrary } from './io/library';
 import { connectHost, downloadsFor } from './io/host';
 import { AiRuntimeClient } from './io/ai-runtime';
@@ -93,9 +96,9 @@ import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
 import { bakeLaneCount, GraphWorkers } from './render/graph-client';
 import { ThumbnailRenderer } from './render/thumbs';
-import { exactWords16 as exactWords16Of, linearRgba, poolSize, straightBytes, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
+import { exactWords16 as exactWords16Of, linearRgba, poolSize, straightBytes, straightDisplay, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
 import { exposureGain } from './render/tonemap';
-import { fadeDisplay, fadeLinear } from './core/fade';
+import { fadeDisplay, fadeDisplayLight, fadeLinear } from './core/fade';
 import { finishLinear, finishOf } from './core/image-finish';
 import { mountApp } from './ui/app';
 import { watchReset as watchPhysicsReset } from './ui/physics';
@@ -845,21 +848,29 @@ const blobOf = (bytes: Uint8Array, type: string): Blob => new Blob([bytes as Uin
 async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]): Promise<Blob> {
   const { width, height } = img;
   let { rgba } = img;
+  // C3: the job's colour space, as the engine's own file has it (see `encode` in renderFrame).
+  const space = o.colourSpace ?? 'SRGB';
+  const icc = iccProfile('SRGB');
+  const primaries = PRIMARIES[space];
+  const linearIcc = iccProfile(space, true);
+  const displayFile = (light: Float32Array) => encodeDisplayFile(light, width, height, { ...o, colourSpace: space });
+  const converted = space !== 'SRGB' && !isLinearFile(o.format, o.bitDepth);
   if (o.tone) {
     // The render's own light (the RENDER source): written exactly as the engine's file was (render/tiles.ts).
     const { exposureEv, tonemap } = o.tone;
     // E5b-2a: and with the render's image adjustments, which the light the launcher kept does not carry.
     if (o.tone.finish) rgba = finishLinear(rgba, width, height, exposureGain(exposureEv), o.tone.finish);
-    if (o.format === 'EXR') return new Blob([encodeExr({ width, height, data: straightExr(rgba, exposureEv) }, { alpha: o.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
+    if (o.format === 'EXR') return new Blob([encodeExr({ width, height, data: convertLinear(straightExr(rgba, exposureEv), space) }, { alpha: o.transparent, primaries }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
     if (o.format === 'DNG') return blobOf(encodeDng({ width, height, data: straightLinear(rgba, exposureEv) }), DNG_TYPE);
+    if (converted) return displayFile(straightDisplay(rgba, exposureEv, tonemap));
     if (o.format === 'TIFF') {
-      const tiff = { alpha: o.transparent, dpi: o.dpi };
-      if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: straightLinear(rgba, exposureEv) }, { bits: 32, ...tiff }), TIFF_TYPE);
+      const tiff = { alpha: o.transparent, dpi: o.dpi, icc };
+      if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: convertLinear(straightLinear(rgba, exposureEv), space) }, { bits: 32, ...tiff, icc: linearIcc }), TIFF_TYPE);
       if (o.bitDepth === 16) return blobOf(encodeTiff({ width, height, data: straightWords16(rgba, exposureEv, tonemap) }, { bits: 16, ...tiff }), TIFF_TYPE);
       return blobOf(encodeTiff({ width, height, data: straightBytes(rgba, exposureEv, tonemap) }, { bits: 8, ...tiff }), TIFF_TYPE);
     }
-    if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: straightWords16(rgba, exposureEv, tonemap) }, { dpi: o.dpi })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
-    return encodePixels({ width, height, data: straightBytes(rgba, exposureEv, tonemap) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi });
+    if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: straightWords16(rgba, exposureEv, tonemap) }, { dpi: o.dpi, icc })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+    return encodePixels({ width, height, data: straightBytes(rgba, exposureEv, tonemap) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi, icc });
   }
   if (o.format === 'EXR') {
     // EXR holds premultiplied alpha.
@@ -871,7 +882,7 @@ async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]
       data[i + 2] = rgba[i + 2] * a;
       data[i + 3] = a;
     }
-    return new Blob([encodeExr({ width, height, data }, { alpha: o.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
+    return new Blob([encodeExr({ width, height, data: convertLinear(data, space) }, { alpha: o.transparent, primaries }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
   }
   // A picture in display light (decoded from 8 bits): the 16-bit words are its sRGB encoding.
   const words16 = () => {
@@ -883,14 +894,15 @@ async function encodeLinear(img: LinearImage, o: Parameters<AiPort['encode']>[1]
     return words;
   };
   if (o.format === 'DNG') return blobOf(encodeDng({ width, height, data: rgba }), DNG_TYPE);
+  if (converted) return displayFile(rgba);
   if (o.format === 'TIFF') {
-    const tiff = { alpha: o.transparent, dpi: o.dpi };
-    if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: rgba }, { bits: 32, ...tiff }), TIFF_TYPE);
+    const tiff = { alpha: o.transparent, dpi: o.dpi, icc };
+    if (o.bitDepth === 32) return blobOf(encodeTiff({ width, height, data: convertLinear(rgba, space) }, { bits: 32, ...tiff, icc: linearIcc }), TIFF_TYPE);
     if (o.bitDepth === 16) return blobOf(encodeTiff({ width, height, data: words16() }, { bits: 16, ...tiff }), TIFF_TYPE);
     return blobOf(encodeTiff({ width, height, data: linearToRgba8(img) }, { bits: 8, ...tiff }), TIFF_TYPE);
   }
-  if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: words16() }, { dpi: o.dpi })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
-  return encodePixels({ width, height, data: linearToRgba8(img) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi });
+  if (o.format === 'PNG' && o.bitDepth === 16) return new Blob([(await encodePng16({ width, height, data: words16() }, { dpi: o.dpi, icc })) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+  return encodePixels({ width, height, data: linearToRgba8(img) }, o.format === 'JPEG' ? 'JPEG' : 'PNG', o.jpegQuality / 100, { dpi: o.dpi, icc });
 }
 
 const aiPort: AiPort | null = preview
@@ -984,7 +996,7 @@ const pluginsService = new PluginsService({
   registry: pluginEntries,
   result: async (id) => (await resultsReady).get(id),
   decode: decodeRgba,
-  decodeExr: async (bytes) => (await import('./io/hdri')).decodeExr(bytes),
+  decodeExr: decodeRenderExr,
   encodePng: (img) => encodePixels({ width: img.width, height: img.height, data: img.rgba }, 'PNG'),
   store: pluginStore,
   now: () => performance.now(),
@@ -1009,7 +1021,8 @@ const pluginsPort: PluginsPort = {
   hasBase: (id) => pluginsService.hasBase(id),
   runImage: (req, signal) => pluginsService.runImage(req, signal),
   thumbnails: (id, onThumb, signal) => pluginsService.thumbnails(id, onThumb, signal),
-  encode: (img, format, dpi) => encodePixels({ width: img.width, height: img.height, data: img.rgba }, format, 0.92, { dpi }),
+  // A plugin works in sRGB, whatever the space of the render it was given (C3): its image is sRGB and says so.
+  encode: (img, format, dpi) => encodePixels({ width: img.width, height: img.height, data: img.rgba }, format, 0.92, { dpi, icc: iccProfile('SRGB') }),
 };
 
 // N1: encoded video. What this system encodes is asked of the browser once (WebCodecs, for a 1080p frame at 24 fps)
@@ -1053,7 +1066,9 @@ const services: AppServices = {
     const project = req.state ?? store.get();
     // M2b: the texture images the engine reads, decoded before the scene is written.
     await decodeTexturePixels(project);
-    const linear = needsLinearSums(req.format, req.bitDepth);
+    // C3: the file's colour space. Every one but sRGB is converted from the linear sums (core/colour-space.ts says the order).
+    const space = req.colourSpace ?? 'SRGB';
+    const linear = needsLinearSums(req.format, req.bitDepth, space);
     // E5b-2a: the image adjustments (glow, sharpen, saturation, contrast, vignette) are made here, on the render's
     // linear image, for every format; with none on, nothing below changes.
     const fin = finishOf(project.image);
@@ -1097,33 +1112,40 @@ const services: AppServices = {
       const data = fadeDisplay(fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw, fade, 255);
       const img = { ...px, data };
       const { width, height } = px;
+      const icc = iccProfile('SRGB');
+      // What the results viewer, the thumbnails, the AI step and the plugins read when the file is not one they can: sRGB, 8 bits.
+      const displayCopy = () => encodePixels(img, 'PNG', 0.92, { dpi: req.dpi, icc });
       const straightLinearRgba = (s: Float32Array, n: number, ev: number) => fadeLinear(fine ? straightLinear(fine, ev) : straightLinearRgbaOf(s, n, ev), fade);
       const exactWords16 = (s: Float32Array, n: number, ev: number, tm: number) => fadeDisplay(fine ? straightWords16(fine, ev, tm) : exactWords16Of(s, n, ev, tm), fade, 65535);
       if (req.format === 'EXR') {
         const linear = fadeLinear(fine ? straightExr(fine, px.exposureEv) : linearRgba(sum!, px.samples, px.exposureEv), fade);
-        const file = new Blob([encodeExr({ width, height, data: linear }, { alpha: req.transparent }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
+        const file = new Blob([encodeExr({ width, height, data: convertLinear(linear, space) }, { alpha: req.transparent, primaries: PRIMARIES[space] }) as Uint8Array<ArrayBuffer>], { type: 'image/x-exr' });
         // Browsers do not show EXR: the viewer and the thumbnails use the 8-bit image of the same render.
-        return { file, display: await encodePixels(img, 'PNG', 0.92, { dpi: req.dpi }) };
+        return { file, display: await displayCopy() };
+      }
+      if (space !== 'SRGB' && !isLinearFile(req.format, req.bitDepth)) {
+        const light = fadeDisplayLight(straightDisplay(fine ?? straightOf(sum!, px.samples), px.exposureEv, px.tonemap), fade);
+        return { file: await encodeDisplayFile(light, width, height, { ...req, colourSpace: space }), display: await displayCopy() };
       }
       if (req.format === 'DNG' || req.format === 'TIFF') {
         // TIFF and DNG keep straight alpha, so the linear data is divided by its coverage (EXR keeps it premultiplied).
-        const tiff = { alpha: req.transparent, dpi: req.dpi };
+        const tiff = { alpha: req.transparent, dpi: req.dpi, icc };
         const dng = req.format === 'DNG';
         const file = dng
           ? blobOf(encodeDng({ width, height, data: straightLinearRgba(sum!, px.samples, px.exposureEv) }), DNG_TYPE)
           : req.bitDepth === 32
-            ? blobOf(encodeTiff({ width, height, data: straightLinearRgba(sum!, px.samples, px.exposureEv) }, { bits: 32, ...tiff }), TIFF_TYPE)
+            ? blobOf(encodeTiff({ width, height, data: convertLinear(straightLinearRgba(sum!, px.samples, px.exposureEv), space) }, { bits: 32, ...tiff, icc: iccProfile(space, true) }), TIFF_TYPE)
             : req.bitDepth === 16
               ? blobOf(encodeTiff({ width, height, data: exactWords16(sum!, px.samples, px.exposureEv, px.tonemap) }, { bits: 16, ...tiff }), TIFF_TYPE)
               : blobOf(encodeTiff({ width, height, data }, { bits: 8, ...tiff }), TIFF_TYPE);
         // A browser shows neither: the viewer and the thumbnails get the 8-bit picture of the same render.
-        return { file, display: await encodePixels(img, 'PNG', 0.92, { dpi: req.dpi }) };
+        return { file, display: await displayCopy() };
       }
       if (req.format === 'PNG' && req.bitDepth === 16) {
         const words = exactWords16(sum!, px.samples, px.exposureEv, px.tonemap);
-        return { file: new Blob([(await encodePng16({ width, height, data: words }, { dpi: req.dpi })) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), display: null };
+        return { file: new Blob([(await encodePng16({ width, height, data: words }, { dpi: req.dpi, icc })) as Uint8Array<ArrayBuffer>], { type: 'image/png' }), display: null };
       }
-      return { file: await encodePixels(img, req.format === 'JPEG' ? 'JPEG' : 'PNG', req.jpegQuality / 100, { dpi: req.dpi }), display: null };
+      return { file: await encodePixels(img, req.format === 'JPEG' ? 'JPEG' : 'PNG', req.jpegQuality / 100, { dpi: req.dpi, icc }), display: null };
     };
     const { file, display } = await encode(px.data, px.sum);
     // E5b-1, Also save without denoise: the same render before the engine's denoiser, in the same format.
@@ -1180,12 +1202,16 @@ const services: AppServices = {
     if (!req.quick) {
       if (!tracer) throw new Error(t('render.noEngine'));
       await decodeTexturePixels(store.get());
-      return encodePixels(await tracer.renderPixels(opts), req.format);
+      return encodePixels(await tracer.renderPixels(opts), req.format, 0.92, { icc: iccProfile('SRGB') });
     }
     if (!preview) throw new Error('WebGL');
     return encodeImage(await preview.render(opts), req.format);
   },
-  captureViewport: () => (full && tracer ? tracer.capture() : preview ? preview.capture() : Promise.resolve(null)),
+  async captureViewport() {
+    const png = await (full && tracer ? tracer.capture() : preview ? preview.capture() : Promise.resolve(null));
+    // C3: a canvas writes the picture without saying it is sRGB.
+    return png && new Blob([(await withPngProfile(new Uint8Array(await png.arrayBuffer()), iccProfile('SRGB'))) as Uint8Array<ArrayBuffer>], { type: 'image/png' });
+  },
   exportScene(state) {
     // M2b: with the textures `rt` reads (the images decoded since the materials took them); M3b: and the programs; L5: and the IES lights.
     const { scene } = projectScene(state, { width: state.render.width, height: state.render.height, maxSamples: state.render.maxSamples, maxSeconds: state.render.maxSeconds, transparent: state.render.transparent && state.render.format === 'PNG', textures: true, programs: true, ies: true, drops: true, glassLayout: true, wetParts: true, wetFlight: true, wetShapes: true, nested: true });

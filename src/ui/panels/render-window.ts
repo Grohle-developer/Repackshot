@@ -14,12 +14,15 @@ import { totalDuration } from '../../core/animation';
 import { variantById } from '../../core/variants';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
+import type { ColourSpace } from '../../core/colour-space';
 import { outputFileName, repeatedNames } from '../../core/name-template';
 import { PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
 import { QUALITY_KEYS, QUALITY_PRESETS, RESOLUTION_PRESETS } from '../../data/quality';
 import {
   batchSize,
   bitDepthsOf,
+  colourSpacesOf,
+  isLinearFile,
   effectiveBounces,
   expandJobs,
   estimateSamples,
@@ -68,8 +71,12 @@ export function formatDuration(seconds: number): string {
   return t('time.h', { h: Math.floor(m / 60), m: m % 60 });
 }
 
-/** "PNG 16-bit", "JPEG 92", "TIFF 32-bit float", "DNG", "EXR". */
+/** "PNG 16-bit", "JPEG 92", "TIFF 32-bit float", "DNG", "EXR"; C3: and the colour space when it is not sRGB, "PNG 8-bit · Display P3". */
 function formatText(s: RenderSettings): string {
+  return s.colourSpace === 'SRGB' ? fileText(s) : `${fileText(s)} · ${t(dyn(`rw.space.${s.colourSpace}`))}`;
+}
+
+function fileText(s: RenderSettings): string {
   if (s.format === 'PNG') return `PNG ${t('rw.bits', { n: s.bitDepth })}`;
   if (s.format === 'TIFF') return `TIFF ${t(s.bitDepth === 32 ? 'rw.bitsFloat' : 'rw.bits', { n: s.bitDepth })}`;
   if (s.format === 'JPEG') return `JPEG ${s.jpegQuality}`;
@@ -255,6 +262,11 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   // U15: the bounded values of the window (a quality, a percentage, a threshold) are sliders with their field.
   const jpegQ = slider({ value: s0.jpegQuality, min: 1, max: 100, step: 1, ariaLabel: t('rw.jpegQuality'), onChange: (v, g) => set({ jpegQuality: v }, g) });
   const jpegBox = h('span', { class: 'rw-inline' }, h('span', { class: 'aux' }, t('rw.jpegQuality')), jpegQ.el);
+  // C3: the colour space of the file. The list is the format's own, rebuilt when it changes (an open dropdown stays open).
+  const spaceSel = select([], s0.colourSpace, (v) => set({ colourSpace: v as ColourSpace }), t('rw.colourSpace'));
+  spaceSel.el.setAttribute('data-colour-space', '');
+  const spaceNote = h('div', { class: 'note', 'data-space-note': '' });
+  let spaceKey = '';
   const transparent = toggle(s0.transparent, (v) => set({ transparent: v }), t('rw.transparent'));
   const transparentNote = h('span', { class: 'note' });
   // N2: the passes written beside the image: a chip for each, and the format of their files.
@@ -313,6 +325,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.folder'), h('div', { class: 'rw-stack' }, destSeg, destNote)),
     row(t('rw.showWhenDone'), showDone.el),
     row(t('rw.format'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, format.el, bitsPng.el, bitsTiff.el, bitsFixed, jpegBox), formatNote)),
+    row(t('rw.colourSpace'), h('div', { class: 'rw-stack' }, spaceSel.el, spaceNote)),
     row(t('rw.transparent'), h('div', { class: 'rw-inline' }, transparent.el, transparentNote)),
     row(t('rw.passes'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, h('div', { class: 'chips', role: 'group', 'aria-label': t('rw.passes') }, ...passChips), passFormat.el), passesNote)),
     row(t('rw.camera'), h('div', { class: 'rw-stack' }, cameraSel.el, cameraNote)),
@@ -651,6 +664,16 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     formatNote.textContent = s.format === 'EXR' ? t('rw.exrTip') : s.format === 'TIFF' ? t('rw.tiffTip') : s.format === 'DNG' ? t('rw.dngTip') : '';
     jpegBox.style.display = s.format === 'JPEG' ? '' : 'none';
     jpegQ.set(s.jpegQuality);
+    const toVideo = anim && s.animation.output === 'VIDEO';
+    const spaces = toVideo ? (['SRGB'] as const) : colourSpacesOf(s.format, s.bitDepth);
+    if (spaces.join() !== spaceKey) {
+      spaceKey = spaces.join();
+      spaceSel.el.replaceChildren(...spaces.map((v) => h('option', { value: v }, t(dyn(`rw.space.${v}`)))));
+    }
+    spaceSel.set(toVideo ? 'SRGB' : s.colourSpace);
+    (spaceSel.el as HTMLSelectElement).disabled = spaces.length < 2;
+    const about = toVideo ? 'VIDEO' : s.format === 'DNG' ? 'DNG' : isLinearFile(s.format, s.bitDepth) ? 'FLOAT' : s.colourSpace === 'SRGB' || s.colourSpace === 'LINEAR' ? s.colourSpace : 'WIDE';
+    spaceNote.textContent = t(dyn(`rw.spaceNote.${about}`));
     transparent.set(s.transparent);
     (transparent.el as HTMLButtonElement).disabled = !supportsAlpha(s.format);
     transparentNote.textContent = supportsAlpha(s.format) ? '' : t(s.format === 'DNG' ? 'rw.transparentNoDng' : 'rw.transparentNo');

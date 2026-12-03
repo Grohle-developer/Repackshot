@@ -18,6 +18,7 @@ import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
+import type { ColourSpace } from '../core/colour-space';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { NodeId } from '../core/scene';
@@ -327,6 +328,8 @@ export interface FrameRequest {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels; its profile goes in the file. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   /** Written into the file (PNG pHYs, JPEG JFIF, TIFF XResolution and YResolution). */
   dpi: number;
   /** An image job's camera. */
@@ -410,7 +413,7 @@ export interface VideoWriterPort {
 export interface FrameResult {
   /** The file as it is saved. */
   file: Blob;
-  /** An 8-bit picture of it when the browser cannot show the file (EXR, TIFF, DNG; `needsDisplayCopy`); null otherwise. */
+  /** An 8-bit sRGB picture of it when the browser cannot show the file (EXR, TIFF, DNG) or it is not sRGB (`hasDisplayCopy`); null otherwise. */
   display: Blob | null;
   width: number;
   height: number;
@@ -457,6 +460,8 @@ export interface AiEncodeOptions {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   dpi: number;
   transparent: boolean;
   /**

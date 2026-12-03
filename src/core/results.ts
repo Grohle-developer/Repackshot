@@ -5,6 +5,7 @@
 
 import type { GuardReport } from './ai';
 import type { ResultProvenance } from './plugins';
+import type { ColourSpace } from './colour-space';
 import type { BitDepth, OutputFormat } from './render';
 
 /**
@@ -41,6 +42,8 @@ export interface ResultMeta {
   camera: string;
   format: OutputFormat;
   bitDepth: BitDepth;
+  /** C3: the colour space of the file, when it is not sRGB (every result of before is). */
+  colourSpace?: ColourSpace;
   /** Where it was saved: the downloads, or a folder by its name. */
   savedTo: { kind: 'DOWNLOADS' } | { kind: 'FOLDER'; id: string; name: string };
   /** Animation: the frame this image is, and the frames of the job. */

@@ -261,7 +261,7 @@ export async function aiStep(
       const [image, passes] = await Promise.all([port.decode(out.display ?? out.file), port.passes({ width: out.width, height: out.height, camera: cam })]);
       source = { kind: 'INLINE', image, passes };
     }
-    const opts = { format: s.format, bitDepth: s.bitDepth, jpegQuality: s.jpegQuality, dpi: s.dpi, transparent: s.transparent, ...(kept && out.tone ? { tone: out.tone } : {}) };
+    const opts = { format: s.format, bitDepth: s.bitDepth, jpegQuality: s.jpegQuality, colourSpace: s.colourSpace, dpi: s.dpi, transparent: s.transparent, ...(kept && out.tone ? { tone: out.tone } : {}) };
     for (let v = done.length + 1; v <= variants; v++) {
       if (signal.aborted) throw abortError();
       // Each variant is one request with its own seed; the source (the kept render, or the decoded picture) is the same.
@@ -282,7 +282,7 @@ export async function aiStep(
       const blob = await port.encode(result.image, opts);
       await save(name, blob);
       // Browsers do not show EXR, TIFF or DNG: the thumbnail comes from an 8-bit picture of the same image (as the engine's does).
-      const shown = needsDisplayCopy(s.format) ? await port.encode(result.image, { ...opts, format: 'PNG', bitDepth: 8 }) : blob;
+      const shown = needsDisplayCopy(s.format) ? await port.encode(result.image, { ...opts, format: 'PNG', bitDepth: 8, colourSpace: 'SRGB' }) : blob;
       done.push({ blob, info: { name, thumb: await thumbnailOf(shown), bytes: blob.size, report: result.report } });
     }
     return done;
@@ -677,6 +677,8 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         format: video ? 'PNG' : s.format,
         bitDepth: video ? 8 : s.bitDepth,
         jpegQuality: s.jpegQuality,
+        // C3: a video's frames are sRGB for the encoder.
+        colourSpace: video ? 'SRGB' : s.colourSpace,
         dpi: s.dpi,
         advanced: video ? { ...s.advanced, saveNoisy: false } : s.advanced,
         // N1: the camera track's fade to a colour at this frame (a change of shot with a fade).
@@ -723,6 +725,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
             camera: anim ? t('rw.cameraTrack') : cameraName(st, st.camera.cameras[camId]),
             format: writer ? 'PNG' : s.format,
             bitDepth: writer ? 8 : s.bitDepth,
+            ...(writer || s.colourSpace === 'SRGB' ? {} : { colourSpace: s.colourSpace }),
             savedTo: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination : { kind: 'DOWNLOADS' },
             thumb: await thumbnailOf(out.display ?? out.file),
             bytes: out.file.size + (out.display?.size ?? 0),
@@ -806,6 +809,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           camera: anim ? t('rw.cameraTrack') : cameraName(st, st.camera.cameras[camId]),
           format: writer ? 'PNG' : s.format,
           bitDepth: writer ? 8 : s.bitDepth,
+          ...(writer || s.colourSpace === 'SRGB' ? {} : { colourSpace: s.colourSpace }),
           savedTo: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination : { kind: 'DOWNLOADS' },
           ...(writer ? { video: { name: names[0], codec: writer.track } } : {}),
           thumb: await thumbnailOf(out.display ?? out.file),

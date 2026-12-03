@@ -22,6 +22,7 @@ import { nextId } from './ids';
 import { embedStudio, findEmbedded, pruneEmbedded, studioHash, type EmbeddedStudio } from './job-studios';
 import type { SavedStudio } from './lighting';
 import { DEFAULT_NAME_TEMPLATE } from './name-template';
+import { COLOUR_SPACES, type ColourSpace } from './colour-space';
 import { NO_PASSES, normalisePasses, type PassesOutput } from './pass-files';
 import { normalisePlugins, NO_PLUGINS, type PluginsSettings } from './plugins';
 import { clampDpi, DEFAULT_DPI, lockedSide, PRINT_UNITS, type PrintUnit } from './print-size';
@@ -226,6 +227,8 @@ export interface RenderSettings {
   bitDepth: BitDepth;
   /** JPEG quality, 1..100. */
   jpegQuality: number;
+  /** C3: the colour space of the pixels and of the profile in the file (`colourSpacesOf`: not every format offers each). */
+  colourSpace: ColourSpace;
   transparent: boolean;
   camera: CameraChoice;
   /**
@@ -407,9 +410,26 @@ export function bitDepthsOf(format: OutputFormat): readonly BitDepth[] {
   return format === 'PNG' ? [8, 16] : format === 'TIFF' ? [8, 16, 32] : [8];
 }
 
-/** Whether the file is written from the engine's linear float sums (not from its 8-bit pixels): 16-bit PNG and TIFF, 32-bit TIFF, EXR and DNG. */
-export function needsLinearSums(format: OutputFormat, bitDepth: BitDepth): boolean {
-  return format === 'EXR' || format === 'DNG' || (format === 'PNG' && bitDepth === 16) || (format === 'TIFF' && bitDepth !== 8);
+/** C3: whether the file holds linear light in floats (EXR, 32-bit TIFF, DNG): its colour space is then only the primaries. */
+export function isLinearFile(format: OutputFormat, bitDepth: BitDepth): boolean {
+  return format === 'EXR' || format === 'DNG' || (format === 'TIFF' && bitDepth === 32);
+}
+
+/**
+ * C3: the colour spaces a format offers, sRGB first. Linear as a choice is for 16 bits (8 would band in the darks); the
+ * float files are linear always, so there the choice is of primaries; a DNG carries the engine's own, said by its matrix.
+ */
+export function colourSpacesOf(format: OutputFormat, bitDepth: BitDepth): readonly ColourSpace[] {
+  if (format === 'DNG') return ['SRGB'];
+  return bitDepth === 16 && (format === 'PNG' || format === 'TIFF') ? ['SRGB', 'DISPLAY_P3', 'ADOBE_RGB', 'LINEAR'] : ['SRGB', 'DISPLAY_P3', 'ADOBE_RGB'];
+}
+
+/**
+ * Whether the file is written from the engine's linear float sums (not from its 8-bit pixels): 16-bit PNG and TIFF, 32-bit
+ * TIFF, EXR and DNG, and (C3) every file in a colour space other than sRGB, converted from them and not from 8 bits.
+ */
+export function needsLinearSums(format: OutputFormat, bitDepth: BitDepth, colourSpace: ColourSpace = 'SRGB'): boolean {
+  return colourSpace !== 'SRGB' || format === 'EXR' || format === 'DNG' || (format === 'PNG' && bitDepth === 16) || (format === 'TIFF' && bitDepth !== 8);
 }
 
 /**
@@ -418,6 +438,14 @@ export function needsLinearSums(format: OutputFormat, bitDepth: BitDepth): boole
  */
 export function needsDisplayCopy(format: OutputFormat): boolean {
   return format === 'EXR' || format === 'TIFF' || format === 'DNG';
+}
+
+/**
+ * Whether a result has an 8-bit sRGB picture beside its file: the formats a browser does not show, and (C3) every file in
+ * another colour space, so what reads the picture's numbers (the AI step, the plugins) reads sRGB.
+ */
+export function hasDisplayCopy(r: { format: OutputFormat; colourSpace?: ColourSpace }): boolean {
+  return needsDisplayCopy(r.format) || (r.colourSpace ?? 'SRGB') !== 'SRGB';
 }
 
 /** The RESOLUTION_PRESETS key for a size, or 'CUSTOM'. */
@@ -449,6 +477,7 @@ export function defaultRenderSettings(): RenderSettings {
     format: 'PNG',
     bitDepth: 8,
     jpegQuality: 92,
+    colourSpace: 'SRGB',
     transparent: false,
     camera: { kind: 'ACTIVE' },
     studio: { kind: 'CURRENT' },
@@ -490,6 +519,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     format: r.format,
     bitDepth: r.bitDepth,
     jpegQuality: r.jpegQuality,
+    colourSpace: r.colourSpace ?? 'SRGB',
     transparent: r.transparent,
     camera: r.camera,
     studio: r.studio ?? DEFAULT_STUDIO,
@@ -604,6 +634,8 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
   if (!WRITABLE_FORMATS.has(next.format)) next.format = 'PNG';
   if (!supportsAlpha(next.format)) next.transparent = false;
   if (!bitDepthsOf(next.format).includes(next.bitDepth)) next.bitDepth = 8;
+  // C3: a settings object of before has no colour space, and a format without the one chosen writes sRGB.
+  if (!colourSpacesOf(next.format, next.bitDepth).includes(next.colourSpace)) next.colourSpace = 'SRGB';
   if (p.jpegQuality !== undefined) next.jpegQuality = clampInt(p.jpegQuality, 1, 100);
   // N2: the studio, the passes and the ZIP; a settings object of before has none of them.
   next.studio = normaliseStudio(next.studio, s.studio ?? DEFAULT_STUDIO);
@@ -1097,6 +1129,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
     format: oneOf<OutputFormat>(raw.format, ['PNG', 'JPEG', 'EXR', 'TIFF', 'DNG']),
     bitDepth: raw.bitDepth === 32 ? (32 as const) : raw.bitDepth === 16 ? (16 as const) : raw.bitDepth === 8 ? (8 as const) : undefined,
     jpegQuality: num(raw.jpegQuality),
+    // C3: before it every file was sRGB.
+    colourSpace: oneOf<ColourSpace>(raw.colourSpace, COLOUR_SPACES),
     transparent: bool(raw.transparent),
     camera,
     // N2: before it there was no studio choice, no passes and no ZIP: the scene as it is, none, one file each.

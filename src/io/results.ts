@@ -9,7 +9,7 @@
 // everything lives in memory for the session and `persistent()` says so; the
 // application starts the same.
 
-import { needsDisplayCopy } from '../core/render';
+import { hasDisplayCopy } from '../core/render';
 import { evictionPlan, HISTORY_LIMITS, sortResults, type HistoryLimits, type ResultMeta } from '../core/results';
 
 export interface StoredBlobs {
@@ -249,10 +249,10 @@ export function launcherResultsStore(api: LauncherResultsApi, initialLimits: His
       if (!m) return null;
       const file = await api.resultFile(id);
       if (!file) return null;
-      // Only a file a page cannot show (EXR, TIFF, DNG) has a picture of it. An AI image is there when the guard let one
+      // Only a file a page cannot show (EXR, TIFF, DNG), or one that is not sRGB (C3), has a picture of it. An AI image is there when the guard let one
       // through: the first variant (a result of before X4b has that one only), then the others (X4b).
       // WS2: a kept video's picture is its first frame.
-      const display = needsDisplayCopy(m.format) || m.video?.kept ? await api.resultFile(id, true) : null;
+      const display = hasDisplayCopy(m) || m.video?.kept ? await api.resultFile(id, true) : null;
       const ai = m.ai && m.ai.bytes > 0 ? await api.resultFile(id, 'ai', 1) : null;
       const more: (Blob | null)[] = [];
       for (const [i, v] of (m.aiMore ?? []).entries()) more.push(v && v.bytes > 0 ? await api.resultFile(id, 'ai', i + 2) : null);

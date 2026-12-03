@@ -117,6 +117,6 @@ export function createMcpServer(info: { name: string; version: string }, tools: 
 }
 
 /** A JSON schema object of string, number and boolean properties. */
-export function objectSchema(properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean'; description: string }>, required: string[] = []): Record<string, unknown> {
+export function objectSchema(properties: Record<string, { type: 'string' | 'number' | 'integer' | 'boolean'; description: string; enum?: string[] }>, required: string[] = []): Record<string, unknown> {
   return { type: 'object', properties, required, additionalProperties: false };
 }

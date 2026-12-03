@@ -299,7 +299,7 @@ describe('a job with AI on the desktop (X3c): the RENDER source', () => {
     // The pixels did not travel to the page and back: nothing was decoded for the pipeline.
     expect(f.decodes).toBe(0);
     // Written as the engine's file was: from the render's light, with its exposure and curve.
-    expect(f.encoded).toEqual([{ format: 'PNG', bitDepth: 8, jpegQuality: expect.any(Number), dpi: expect.any(Number), transparent: false, tone: { exposureEv: -0.5, tonemap: 3 } }]);
+    expect(f.encoded).toEqual([{ format: 'PNG', bitDepth: 8, jpegQuality: expect.any(Number), colourSpace: 'SRGB', dpi: expect.any(Number), transparent: false, tone: { exposureEv: -0.5, tonemap: 3 } }]);
     expect(f.saved.map((s) => s.name)).toEqual(['Bottle_Camera 1_0001.png', 'Bottle_Camera 1_0001_AI.png']);
     const [r] = f.ctx.ui.get().results;
     expect(r.ai!.report).toMatchObject({ verdict: 'ACCEPTED', runtime: 'SDCPP_LINUX_CPU', seed: 9 });
@@ -322,6 +322,18 @@ describe('a job with AI on the desktop (X3c): the RENDER source', () => {
       // The file in the job's format; a second, 8-bit PNG only for the formats a browser cannot show.
       expect(asked, label).toEqual(format === 'PNG' ? [[format, bitDepth]] : [[format, bitDepth], ['PNG', 8]]);
     }
+  });
+
+  it('the AI image is written in the colour space of the job, and what is shown of it when the file cannot be is sRGB (C3)', async () => {
+    const f = makeCtx(null);
+    f.renderSource = true;
+    (f.ctx.services as { ai: AiPort | null }).ai = port(f, launcherLike(f));
+    f.ctx.store.dispatch({ type: 'render/set', patch: { format: 'TIFF', bitDepth: 16, colourSpace: 'ADOBE_RGB' } });
+    withAi(f);
+    await cmd.renderNow(f.ctx);
+    await queueSettled(f.ctx);
+    expect(f.requests[0].colourSpace).toBe('ADOBE_RGB');
+    expect(f.encoded.map((e) => [e.format, e.colourSpace])).toEqual([['TIFF', 'ADOBE_RGB'], ['PNG', 'SRGB']]);
   });
 
   it('a service without the RENDER source gets the picture inline, and the render is not asked to keep passes', async () => {
