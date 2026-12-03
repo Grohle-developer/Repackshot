@@ -83,6 +83,8 @@ export interface TracerView {
   camera?: string;
   cameraPatch?: Partial<Omit<CameraState, 'id'>>;
   viewport?: { viewW: number; viewH: number };
+  /** O5: the sensor of a shot of a focus stack over the frame's (io/rsb.ts SceneView). */
+  sensorScale?: number;
   /** F1: a gesture's frames: a traced lens's followed focus takes the engine's last answer (io/rsb.ts SceneView). */
   focusFast?: boolean;
   /** Animation: the instant whose pose is rendered. */
@@ -1552,6 +1554,7 @@ export class PathTracerEngine implements RenderEngine {
       transparent: opts.transparent,
       ...(opts.camera ? { camera: opts.camera } : {}),
       ...(opts.time !== undefined ? { time: opts.time } : {}),
+      ...(opts.sensorScale !== undefined ? { sensorScale: opts.sensorScale } : {}),
       ...(opts.advanced ? { advanced: opts.advanced, ...engineFieldsOf(opts.advanced, 'RENDER') } : {}),
       ...(opts.passes?.length ? { passes: opts.passes } : {}),
       ...this.filter,

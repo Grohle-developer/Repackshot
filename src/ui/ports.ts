@@ -17,13 +17,17 @@ import type { MaterialInstance } from '../core/materials';
 import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { LightGroup, LightMix } from '../core/light-mix';
+import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
+import type { ColourSpace } from '../core/colour-space';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
+import type { ViewerLang } from '../core/viewer-output';
 import type { NodeId } from '../core/scene';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
+import type { StackMergeKind, StackPlan } from '../core/focus-stack';
 import type { ViewObject } from '../core/view-objects';
 import type { ProjectState } from '../core/store';
 import type { GizmoDelta, GizmoHandle, Space } from '../core/transform';
@@ -37,7 +41,8 @@ import type { DisplayPrefs, NavigationPrefs, ViewportLimit } from '../core/setti
 import type { InstallerPort, UpdateOutcome, UpdateTarget } from '../core/updates';
 import type { InstallOutcome, PluginImageRequest, PluginPresets, PluginRunRequest, PluginRunResult, PluginsSnapshot, ThumbsOutcome } from '../core/plugins';
 import type { PluginRegistryEntry } from '../data/plugins';
-import type { PerfResult, Tool, VideoSupportUi } from './ui-state';
+import type { PerfResult, SoundSupportUi, Tool, VideoSupportUi } from './ui-state';
+import type { MediaItem } from '../core/media';
 import type { PhysicsRunHandle, PhysicsRunOptions, PhysicsSpec, PhysicsUpdate } from '../core/physics';
 import type { EnginePane, PaneAxes, WetPaneSpec } from '../core/wet';
 import type { PartsShown } from '../core/wet-parts';
@@ -328,6 +333,8 @@ export interface FrameRequest {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels; its profile goes in the file. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   /** Written into the file (PNG pHYs, JPEG JFIF, TIFF XResolution and YResolution). */
   dpi: number;
   /** An image job's camera. */
@@ -342,18 +349,32 @@ export interface FrameRequest {
    * named from `imageName`.
    */
   passes?: PassesOutput;
+  /**
+   * R1, an output template: `white`, the picture over pure white (it is rendered without its background, `transparent`);
+   * `maxBytes`, the most the file may take (a JPEG's quality goes down until it fits); `box`, where the product is in the
+   * image, so that what is around it can be measured.
+   */
+  output?: { white: boolean; maxBytes: number | null; box: FrameBox01 | null };
   /** N2: the name of the image this request writes: its companions (the pass files) are named from it. */
   imageName?: string;
   /** A frame of an animation: the instant rendered (the camera track's camera). */
   time?: number;
   /** N1: the camera track's fade to a colour at that instant (core/animation.ts `shotFadeAt`): mixed into the file. */
   fade?: FadeToColor | null;
+  /**
+   * O5, focus stacking: take these shots of `camera` (required with it) and merge them into the image; the budget is each
+   * shot's. With `keepShots`, each one is also encoded and handed to `onShot` as soon as it is done.
+   */
+  stack?: { plan: StackPlan; merge: StackMergeKind; keepShots: boolean; onShot?: (i: number, file: Blob) => Promise<void> };
   advanced?: AdvancedSettings;
   /** E10, Finish by Noise: its threshold, percent (core/render.ts `adaptiveOf` makes it the engine's). */
   noiseThreshold?: number;
   signal?: AbortSignal;
-  /** 0..1, the samples every pixel has so far, and seconds; E10, an adaptive render: the engine's numbers of it. */
-  onProgress?: (progress: number, samples: number, seconds: number, adaptive?: RenderProgress['adaptive']) => void;
+  /**
+   * 0..1, the samples every pixel has so far, and seconds; E10, an adaptive render: the engine's numbers of it; O5, a focus
+   * stack: the shot in progress (0-based; its samples, the whole stack's progress and seconds).
+   */
+  onProgress?: (progress: number, samples: number, seconds: number, adaptive?: RenderProgress['adaptive'], shot?: number) => void;
   /**
    * The AI step follows (X3c): render the guard's passes too and let the desktop launcher keep them with the linear
    * image by the render's id (AI-POST.md §7.3), for the `RENDER` source. Ignored where there is no launcher.
@@ -395,6 +416,8 @@ export interface VideoPort {
   support(): Promise<VideoSupportUi>;
   /** A writer for one video of this size and rate in this container; rejects when the system cannot encode it. */
   open(opts: { container: VideoCodec; width: number; height: number; fps: number }): Promise<VideoWriterPort>;
+  /** N7: the sound codec each container is written with here (null: this system does not encode it). */
+  sound?(): Promise<SoundSupportUi>;
 }
 
 export interface VideoWriterPort {
@@ -402,6 +425,8 @@ export interface VideoWriterPort {
   readonly track: string;
   /** Frame `index` of the video (0 for the first), a picture the browser decodes; resolves once it is taken. */
   add(picture: Blob, index: number): Promise<void>;
+  /** N7: the sound of the video (one array of samples per channel), encoded and put beside the frames; before `finish`. */
+  addSound?(sound: { sampleRate: number; channels: readonly Float32Array[] }, signal?: AbortSignal): Promise<void>;
   /** The file, once every frame is encoded and muxed. */
   finish(): Promise<Blob>;
   /** Stops and lets the encoder go. */
@@ -411,7 +436,7 @@ export interface VideoWriterPort {
 export interface FrameResult {
   /** The file as it is saved. */
   file: Blob;
-  /** An 8-bit picture of it when the browser cannot show the file (EXR, TIFF, DNG; `needsDisplayCopy`); null otherwise. */
+  /** An 8-bit sRGB picture of it when the browser cannot show the file (EXR, TIFF, DNG) or it is not sRGB (`hasDisplayCopy`); null otherwise. */
   display: Blob | null;
   width: number;
   height: number;
@@ -428,6 +453,11 @@ export interface FrameResult {
   denoised?: boolean;
   /** E5b-1, Advanced ▸ Also save without denoise: the same render before denoise, in the same format. */
   noisyFile?: Blob;
+  /**
+   * R1, for a request with `output`: the share of the pixels around the product that are not pure white (null: not a white
+   * output, or nothing around it) and the JPEG quality the file was written with (null: a PNG).
+   */
+  measured?: { offWhite: number | null; quality: number | null };
   /** How its file was converted from the render's light. */
   tone?: FrameTone;
   /** N2: the files beside the image: the pass files and the part-id legend, each with its whole name. */
@@ -458,6 +488,8 @@ export interface AiEncodeOptions {
   bitDepth: BitDepth;
   /** 1..100 */
   jpegQuality: number;
+  /** C3: the colour space of the file's pixels. Absent: sRGB. */
+  colourSpace?: ColourSpace;
   dpi: number;
   transparent: boolean;
   /**
@@ -492,6 +524,31 @@ export interface AiPort {
   materials(state: ProjectState, camera: CameraId | null): AiGuardMaterial[];
   /** The service takes the `RENDER` source: the desktop launcher kept the final render with its passes (X3c). */
   renderSource(): Promise<boolean>;
+}
+
+/** R2: the package of a 360° viewer (src/io/viewer360.ts); `ui` does not import `io`. */
+export interface Viewer360Port {
+  build(p: {
+    /** The product's name: any text (it is escaped in the page). */
+    title: string;
+    lang: ViewerLang;
+    /** The pictures, ring by ring, `views` each. */
+    pictures: readonly Blob[];
+    views: number;
+    width: number;
+    height: number;
+    autoRotate: boolean;
+    folder: string;
+    single: boolean;
+  }): Promise<{
+    zip: Blob;
+    /** The single HTML file; null when it was not asked for or is too big (`singleBytes`). */
+    html: Blob | null;
+    singleBytes: number;
+    /** The iframe for the shop's page. */
+    embed: string;
+    folder: string;
+  }>;
 }
 
 /** N2: our own ZIP (src/io/zip.ts), for the files of a batch; `ui` does not import `io`. */
@@ -577,7 +634,7 @@ export interface ProjectFault {
 /** Something a load noticed that the person should hear about. */
 export interface ProjectWarning {
   /** This many parts have no geometry in the file (a project from before meshes were embedded). */
-  code: 'MISSING_MESHES' | 'MISSING_IMAGES';
+  code: 'MISSING_MESHES' | 'MISSING_IMAGES' | 'MISSING_MEDIA';
   count: number;
 }
 
@@ -645,6 +702,22 @@ export interface ImagesPort {
   loadHdri(file: File): Promise<ImageRef>;
   /** Reads a background image (.png, .jpg, .webp) into the image registry; rejects like `loadHdri`. */
   loadBackplate(file: File): Promise<ImageRef>;
+}
+
+/** N7: why a file was not taken for the Video workspace. */
+export type MediaFault = 'FORMAT' | 'EMPTY' | 'TOO_LONG';
+
+/** N7: files from outside for the Video workspace (io/media.ts): what the browser decodes, and nothing else. */
+export interface MediaPort {
+  /**
+   * Reads a video, an image or a sound, and registers it (core/media.ts). `room`: the bytes the project file still has
+   * for media; a larger file is linked. Rejects with an error whose `code` is a `MediaFault`.
+   */
+  read(file: File, room: number): Promise<{ item: MediaItem; sound: AudioBuffer | null }>;
+  /** The sound of a file as samples at 48 kHz, or null when it has none this browser decodes. */
+  decode(file: Blob): Promise<AudioBuffer | null>;
+  /** The file of an item whose content is not here: registered when it is the same one; false when it is another. */
+  locate(item: MediaItem, file: File): Promise<boolean>;
 }
 
 /**
@@ -787,12 +860,16 @@ export interface AppServices {
   lightMix(req: LightMixRequest): Promise<LightMixRender>;
   /** N1: encoded video (WebCodecs); absent, a video job cannot run and the window offers frames. */
   video?: VideoPort;
+  /** N7: media from outside for the Video workspace; absent, it offers the project's results only. */
+  media?: MediaPort;
   /** The results history. */
   results: ResultsPort;
   /** Saving outputs. */
   files: FilesPort;
   /** N2: packs the files of a batch into a ZIP (the render window's ZIP switch); absent, the switch is not offered. */
   archive?: ArchivePort;
+  /** R2: packs a 360° viewer; absent, a viewer job fails saying so. */
+  viewer360?: Viewer360Port;
   /** The viewport as it is now, PNG. */
   captureViewport(): Promise<Blob | null>;
   /** The engine's scene file (RSB, what `rt` renders on the command line) for the output image. */

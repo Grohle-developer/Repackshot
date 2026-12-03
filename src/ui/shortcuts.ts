@@ -13,6 +13,7 @@ import { startTour } from './tour';
 import { openMaterialEditor } from './graph-commands';
 import { flipSection, toggleSection } from './section-commands';
 import type { Tool } from './ui-state';
+import { toggleFocusStack } from './stack-commands';
 
 export interface AppAction {
   id: string;
@@ -141,6 +142,8 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'focusDistance', label: 'action.focusDistance', run: (ctx) => cmd.setFocusMode(ctx, 'DISTANCE') },
   // C2: the focal length's switch of the camera that is seen.
   { id: 'keepFocusSize', label: 'action.keepFocusSize', run: (ctx) => cmd.toggleKeepFocusSize(ctx) },
+  // O5: focus stacking of the camera that is seen.
+  { id: 'focusStack', label: 'action.focusStack', run: (ctx) => toggleFocusStack(ctx) },
   // Q1: the section view.
   { id: 'section', label: 'action.section', run: (ctx) => toggleSection(ctx) },
   { id: 'sectionFlip', label: 'action.sectionFlip', run: (ctx) => flipSection(ctx) },

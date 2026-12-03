@@ -257,6 +257,45 @@
 .rw-preview {
   overflow-wrap: anywhere;
 }
+/* R1: the output templates (panels/output-templates.ts). */
+.rw-out-group {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  width: 100%;
+}
+.rw-out-prompt:empty {
+  display: none;
+}
+.rw-out-prompt {
+  width: 100%;
+}
+.rw-out-list,
+.rw-out-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.rw-out-list:empty {
+  display: none;
+}
+.rw-out-item {
+  padding-left: 8px;
+  border-left: 2px solid var(--line-strong);
+  font-size: var(--fs-label);
+}
+.rw-out-item .note {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.rw-out-label {
+  width: 110px;
+}
+.rw-out-editor .text-input {
+  width: 220px;
+}
 .rw .seg button {
   display: inline-flex;
   align-items: center;

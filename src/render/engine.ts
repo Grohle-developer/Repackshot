@@ -206,10 +206,25 @@ export function readsLightGroups(features: number | undefined): boolean {
   return ((features ?? 0) & ENGINE_FEATURE_LIGHT_GROUPS) !== 0;
 }
 
-/** The scene view's program switches for an engine of `features` (M3b programs, M3c their pattern nodes). */
-export function programsView(features: number | undefined): { programs?: true; patternNodes?: false } {
+/**
+ * E7b: bit 15 of the engine's features (rt_core::FEATURE_SURROUNDINGS): it runs the instructions of a program that look
+ * around the point (ROUND: the part's modelled fillets; NEAR: what is near the surface, other parts included). An engine
+ * without it rejects them, so the page writes EDGE and CAVITY in their place for it (io/rsb.ts `SceneView.surroundings`).
+ */
+export const ENGINE_FEATURE_SURROUNDINGS = 32768;
+
+/** True when an engine of `features` runs a program's surroundings (E7b). */
+export function readsSurroundings(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_SURROUNDINGS) !== 0;
+}
+
+/**
+ * The scene view's program switches for an engine of `features` (M3b programs, M3c their pattern nodes, E7b their
+ * surroundings).
+ */
+export function programsView(features: number | undefined): { programs?: true; patternNodes?: false; surroundings?: false } {
   if (!readsPrograms(features)) return {};
-  return readsPatternNodes(features) ? { programs: true } : { programs: true, patternNodes: false };
+  return { programs: true, ...(readsPatternNodes(features) ? {} : { patternNodes: false }), ...(readsSurroundings(features) ? {} : { surroundings: false }) };
 }
 
 export interface EngineStatus {
@@ -323,6 +338,11 @@ export interface RenderOptions {
   camera?: CameraId;
   /** Animation: the instant whose pose is rendered, seconds. */
   time?: number;
+  /**
+   * O5, a shot of a focus stack: the sensor the image covers over the frame's (default 1), which undoes the breathing of a
+   * traced lens (render/focus-stack.ts).
+   */
+  sensorScale?: number;
   /** Engine settings of the window's Advanced section. */
   advanced?: AdvancedSettings;
   /** Path tracer: also hand back the accumulated linear sums (16-bit PNG, EXR). */

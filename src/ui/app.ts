@@ -11,6 +11,7 @@ import { header } from './panels/header';
 import { inspectorPanel } from './panels/inspector';
 import { lightMixWindow } from './panels/light-mix';
 import { renderWindow } from './panels/render-window';
+import { viewerDone } from './panels/viewer-done';
 import { settingsWindow } from './panels/settings-window';
 import { materialEditor } from './panels/material-editor';
 import { lensEditor } from './panels/lens-editor';
@@ -171,7 +172,9 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const tourHost = dynamic(sc, (_s, u) => (u.tour ? 'on' : null), (tsc, key) => (key ? tourOverlay(ctx, tsc) : null), undefined, 'div', 'tour-mount');
     // The window that asks about a newer version at startup, over everything but the tour.
     const updateHost = dynamic(sc, (_s, u) => u.updates.prompt?.version ?? null, (usc, key) => (key ? updatePrompt(ctx, usc) : null), undefined, 'div', 'up-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, tourHost, updateHost);
+    // R2: after a 360° viewer's export, its iframe to paste in a page.
+    const viewerDoneHost = dynamic(sc, (_s, u) => u.viewerDone, (vsc, done) => (done ? viewerDone(ctx, vsc, done) : null), undefined, 'div', 'vd-mount');
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, tourHost, updateHost);
     sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace] as const,
       ([lc, rc, lw, rw, narrow, workspace]) => {

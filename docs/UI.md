@@ -975,6 +975,22 @@ except the two that build things: *Create studio* and *Render*.
    focus point with a small glyph in the same style as those of lights and cameras:
    a ring with four marks in *Point* and four corners in *Object*,
    with a dot in the centre, where the point is at the playhead.
+   **Focus stacking** (O5, `src/ui/panels/insp-stack.ts`; capture
+   `docs/ui/o5-stack-inspector.png`) is a switch below the note on depth of
+   field, off on a new camera. On, it opens: what it is for, and when a small
+   aperture does the same; *Sharp between* **The product · Two distances**
+   (the second starts from the product's) with, for two distances, *From* and
+   *To* and ***Click two points*** (the first click the nearest, the second
+   the farthest, in either order; one undo entry, *Focus stacking between two
+   points*; `Esc` cancels; the distances then follow the points and a note
+   names their parts; typing one lets its point go); *Shots* **Automatic · By
+   hand** (2 to 100, starting from the automatic number); the line of the
+   plan (how many shots, from where to where, the depth a shot is sharp in,
+   and the most blur left; with too few, how many would overlap); *Merge by*
+   **Depth · Contrast**, each with its note; *Keep the shots*; and that the
+   viewport shows one shot. The render window says the shots under its
+   estimate and multiplies it (*× 11 shots*), or why the stack does not apply;
+   the job reads *Shot 3 of 11* and its result *Focus stack of 11*.
    **Keep the size of what is in focus** (C2, `core/focal.ts`; capture
    `docs/ui/c2-focal-switch.png`) is a switch just below the
    focal length, off on a new camera. Off (as on a camera), changing
@@ -1384,19 +1400,28 @@ except the two that build things: *Create studio* and *Render*.
    basics of `WEAR_PRESETS` in a row of chips, the master control, and
    a slider per type (only those of `WEAR_FAMILY_TYPES` for the current
    family) that unfolds its controls when activated. Scale, seed, *vary
-   per part*, and *Apply to the whole model*.
+   per part*, *follow the scene* (E7b), and *Apply to the whole model*.
    E7: **wear is drawn.** A material comes out clean (*New* pressed,
    *Amount* 0) with the mix of its category under it: *Used* and *Old*,
    a basic or the slider bring it in. *Full* mode and the render draw the
    eight types; a change starts the Full image over, as any change of a
    material does. *Fast* mode shows what it can bake of it (patina,
-   scratches, smudges, dust, roughness, dents) a moment after the change,
-   without the worn edges and the dirt in crevices, which need the part's
-   curvature. The note at the top of the section says so: *Wear is drawn
-   in Full mode and in the render. Fast mode shows an approximation,
-   without the worn edges and the dirt in crevices.* With *Vary per part*
-   on, the parts that share the material do not repeat its pattern.
+   scratches, smudges, roughness, dents) a moment after the change,
+   without the worn edges and the dirt, which need the part's curvature, and
+   the dust, which needs its tops. The note at the top of the section says
+   so: *Wear is drawn in Full mode and in the render. Fast mode shows an
+   approximation, without the worn edges, the dirt and the dust.* With *Vary
+   per part* on, the parts that share the material do not repeat its
+   pattern, in *Fast* mode either (E7b).
    ![wear in Full](ui/wear.png)
+   ![a worn material on five parts, in Fast](ui/wear-fast-variants.png)
+   E7b: ***Follow the scene***, on in a new material. Its tip: *Modelled round
+   edges wear as sharp ones do, dirt gathers where parts meet and dust falls
+   along the scene’s vertical, however the part is turned. Off: sharp edges
+   and the part’s own corners and vertical, as version 0.1.34 drew it.* A
+   wear of a project of that version has it off. The material's sphere, here
+   and in *Mine*, shows the wear.
+   ![off and on](ui/wear-around.png)
 4. **Part** — Name, visible, **visible to camera** (K3: off, the
    camera does not see it and it still gives light, reflections and shadow; *Hide Ceiling from the
    camera*; it is what removes the ceiling from a plan), locked, position / rotation / scale
@@ -1670,8 +1695,9 @@ way an editing suite lays them out (copying none):
   from the same recipe an export draws, as large as the zone allows. Under
   it, the transport: *Back to start*, *Play / Pause* (`Space`), *Go to the
   end*, the playhead and the total (*0:01.00 / 0:01.80*), the frame, and the
-  picture (*160 × 90 · 24 fps*). A clip whose result is no longer in the
-  history shows the background, and a line under the monitor names it.
+  picture (*160 × 90 · 24 fps*). A clip whose source is not here
+  (a result no longer in the history, a file to locate) shows the background,
+  and a line under the monitor names it.
 - **Right, the inspector**:
   - of the **clip** selected: its name and *0.5 s on screen of 0.5 s · 160 ×
     90*; **From** and **To** (the part of its source, seconds), **Speed**
@@ -1709,6 +1735,43 @@ way an editing suite lays them out (copying none):
 - **Keyboard**, with the focus in the workspace: `Space`, `Home`, `End`,
   `←` `→` (a frame; with `⇧`, ten), `S` (split at the playhead), `Delete`,
   `Ctrl/⌘ D`.
+
+**Footage and sound from outside** (N7), in the same four zones:
+
+- **Footage**: **Import media…** in its header (the system's dialog on the
+  desktop, the file input in the browser; several files at once), or files
+  dropped on the workspace. While one is read: *Reading movie.mp4…*. They are
+  listed under *From outside*, below the project's own (*From the project*),
+  with their picture and *4 s · 320 × 180 · 30 fps · with sound · 17 kB*;
+  **+** or a double click puts them on the track (a sound on a sound track,
+  at the playhead), the loudspeaker adds only the sound of a video, the bin
+  takes the file out with what was cut from it. One line says what they
+  weigh: *2.1 MB of media in the project file (up to 200 MB): it takes a
+  third more there*. A file that does not fit is *linked* (a message says
+  so); one whose file is not here says *file not here* and has **Locate…**,
+  which takes the same file again and refuses another by name.
+- **Dropped on the track**, files go there: pictures between the clips where
+  they fall, a sound where it falls in time and on that track.
+- **Inspector of a clip with sound**: **Sound** (kept or left out) and
+  **Volume**; a note when it plays backwards (no sound) or at another speed
+  (higher or lower).
+- **Inspector of a sound**: its name, *10 s of 10 s* and, when it goes past
+  the end, *Cut at the end of the video, where its fade out ends*; **Start**,
+  **From**, **To**, **Volume** (0 to 200 %), **Fade in**, **Fade out**,
+  **Muted**, **Track** (1 to 4); *Split*, *Duplicate*, *Delete*.
+- **Sound tracks**, under the titles: those in use and an empty one, each
+  with a button that mutes it. A sound shows its name and its **waveform as
+  it is heard** (its volume and fades), in the greys of its block; its body
+  moves it in time and between tracks, its edges trim it; what is past the
+  end of the video is hatched. Muted ones are faint. A clip with sound shows
+  its own waveform along its lower edge. With many tracks the zone scrolls.
+- **Export**: a line says *With sound (AAC).* or *(Opus).* When this system
+  does not encode the sound of the format chosen: *This system does not
+  encode sound for MP4 (it has no AAC encoder). WebM takes it.* and **Use
+  WebM**, with *Export video* off meanwhile. When it encodes neither, it says
+  the video goes without sound.
+
+![the Video workspace with a film, a still, music and a voice from outside: the footage, the sound's inspector, and the sound tracks with their waveforms](ui/video-media.png)
 
 ![the Video workspace: the footage, the monitor in the middle of a cross dissolve with a title, the clip's inspector and the track](ui/video-workspace.png)
 
@@ -2183,19 +2246,41 @@ closed with `Esc` or the ×, keeping the settings. The settings belong
 to the project (`state.render`) and are remembered. The whole window is
 achromatic, like the rest of the chrome.
 
-**Title bar**: *Render* and an **Image · Animation** segment that
+**Title bar**: *Render* and an **Image · Animation · 360° viewer** (R2) segment that
 decides what is going to be rendered. Below, three collapsible sections.
 
 **1 · Output**
 
+- **Output for** (R1): chips, any number pressed. *This window's size and
+  format* (none), **General** (square on white, transparent cut-out, social
+  4:5 and square, story 9:16, banner 3:1), **Shops** (Amazon, eBay, Google
+  Merchant Center, Etsy, Shopify, Walmart Canada, bol, Mercado Libre; names,
+  no logos) and, when there are any, **Mine**. Each chosen template is one job
+  and has its line: what it makes (*2000 × 2000 · JPEG 92 · pure white ·
+  product 90 % of the frame*), what it would not meet as things stand
+  (*product too small: 50 % of the frame, 85 % asked*; what is only advised
+  ends in *(recommended)*) or that it meets what the page asks, and the
+  **source**: the official page, as a link, and the day it was read. *Frame
+  the product* (on: each job frames its own camera; the project's does not
+  move) and, with a white or a transparent output of a scene that has one,
+  *Keep the contact shadow* (off). While a template is chosen the format, the
+  transparency and the *Size* section are hidden: the template decides them,
+  and they come back as they were. **Save as my template…** (with one or none
+  chosen) asks for a name and opens the editor of the new one: name, pixels,
+  background, *Product fills* (slider), format and quality, size limit in MB,
+  *Delete*; each change is an undo step. The batch note counts the outputs
+  (*Batch of 3 images: cameras 1 × studios 1 × variants 1 × outputs 3*), the
+  foot says *3 outputs*, and the results viewer says under the image's data
+  whether it meets its template. In *Animation* the chips are disabled.
+  ![the output templates](ui/output-templates.png)
 - **Name**: template with insertable chips (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`, and `{variant}` since V1) and the preview of the resulting
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}` since V1 and `{output}` since R1) and the preview of the resulting
   name in auxiliary text (*Bottle_Camera 1_0001.png*). `{studio}` is the saved
   studio of the job in a batch (N2) and, in any other, the product type;
   `{variant}` is the job's variant and, for the product as it is, the variant
   the scene shows (*Current* when it shows none);
   the keys of the chips are the same in every language (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`), only what each chip says changes.
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`, `{output}`), only what each chip says changes.
 - **Folder when done**: where it is saved. In the browser, *Downloads*
   by default or **Choose folder…** (with the browser's file system
   access where it exists; the permission is remembered and the
@@ -2209,14 +2294,13 @@ decides what is going to be rendered. Below, three collapsible sections.
   that needs an explanation carries **a help line** under the
   selector, the same as the tooltip of the button: *EXR: linear
   32-bit float, for compositing*; *TIFF: uncompressed, 8/16-bit
-  sRGB or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
+  for editing and print, or 32-bit linear*; *Linear floating-point DNG: a raw developer opens it
   like a camera raw*. The bit depth appears to the right of the
   selector only where it is chosen: PNG offers *8-bit* and *16-bit*; TIFF,
   *8-bit*, *16-bit* and *32-bit float* (linear, with the exposure of the
   render and no curve, like the EXR); RAW (DNG) offers nothing to choose and
   says *32-bit float*. TIFF carries the DPI of the window as its
-  resolution; the 8 and 16-bit TIFF and the DNG are read as sRGB and as
-  linear sRGB primaries, with no ICC profile. The file name ends in
+  resolution, and the profile of its colour space. The file name ends in
   `.tif` or `.dng`. When it finishes, the results viewer and the thumbnails
   use an **8-bit PNG copy** of the same render (Chromium and Firefox do not
   show TIFF or DNG, as they do not show EXR), and *Save again* writes
@@ -2224,6 +2308,16 @@ decides what is going to be rendered. Below, three collapsible sections.
   float → Downloads*. Capture: `docs/ui/render-format-tiff.png`
   (`tools/render-format-check.mjs`). An old or foreign configuration with a format
   that this version does not write opens as PNG.
+- **Colour space** (C3): a dropdown under the format with what the format
+  carries: *sRGB* (the default), *Display P3*, *Adobe RGB (1998) compatible*
+  and, for 16-bit PNG and TIFF, *Linear sRGB*. A note says what each is for: the
+  wide ones, *The colours on the screen, written in this space with its
+  profile… It adds no colour outside sRGB*; EXR and 32-bit TIFF, *Linear light in
+  the primaries of this space, with nothing clipped*. RAW (DNG) and a video show
+  *sRGB*, disabled, and why. Changing to a format without the space chosen goes
+  back to sRGB. The summary names it when it is not sRGB: *PNG 8-bit · Display
+  P3 → Downloads*. Capture: `docs/ui/render-colour-space.png`
+  (`tools/colour-check.mjs`).
 - **Passes** (N2, K8): chips that switch on and off, *Alpha*, *Depth*,
   *Normals*, *Part ID*, *Shadow* and *Reflection* (each with its sentence in the tooltip), and, with any
   on, the segment for the files' format: *EXR 32-bit float* (the
@@ -2369,6 +2463,30 @@ frames at 24 fps* (or, if the chosen container is not encoded here,
 1920 × 1080* when the size is odd. The *Output* format is still
 that of the frames; the summary at the foot says that of the video (*WebM VP9 →
 Downloads*). Capture: `docs/ui/render-window-video.png`.
+
+**2 ter · 360° viewer** (R2; above *Size*, when the segment is on *360°
+viewer*; *Output* then has no *Format*, *Transparent background*, *Passes* or
+*ZIP* rows, and the *AI* and *Plugins* sections are not there):
+
+- **Views per turn**: a number and *24 · 36 · 72*, with *One every 10°*.
+- **Heights**: *1 · 2 · 3 · 4 · 5* and, from 2, the degrees between them; the
+  note lists them (*The camera's own height and above it: 22°, 47°*).
+- **What turns**: *The product · The camera*, with a line on what each does
+  to the lights and the background.
+- **Pictures**: *JPEG* with its quality, or *PNG* with *Transparent
+  background*.
+- **Turns by itself**, **Language of the viewer** (*English · Español*) and
+  **Also one HTML file**, each with its note; **Package** names the ZIP
+  (*Bottle_Camera 1_0001_360.zip*).
+
+*Finish by* applies to each view; the estimate and the summary count them
+(*36 views · 1920 × 1080 · 256 samples per view · JPEG 92 · ZIP →
+Downloads*). The queue says *View 3 of 36*. When it ends, and *Show when
+done* is on, a window (*360° viewer saved*, `ui/panels/viewer-done.ts`) names
+the files and where they are, and shows the **iframe** to paste in the shop's
+page, with *Copy* (focused) and *Close*; `Esc` or a click outside close it.
+Captures: `docs/ui/viewer360-window.png`, `docs/ui/viewer360-done.png`,
+`docs/ui/viewer360-page.png`.
 
 **3 · AI post-processing** (X4; `AI-POST.md` §4): collapsed and off by
 default, in the body of the window (`ui/panels/ai-post.ts`).
@@ -3171,6 +3289,9 @@ view: *Focus on a point (click on it)* and *Focus on an object (click
 on it)* start the pick, *Keep the selection in focus* switches to
 *Object* with the selection and *Focus by distance* returns to
 *Distance* with the distance it was at.
+
+Focus stacking (O5) has one: *Focus stacking of the camera (on or
+off)*, for the camera in view.
 
 The focal length switch (C2) has its own: *Focal length: keep the size
 of what is in focus (on or off)*, for the camera in view, in one

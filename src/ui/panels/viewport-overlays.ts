@@ -25,6 +25,7 @@ import { cameraLabel, cameraName, dyn, lightName, targetLabel } from '../names';
 import { shallowEq, type Ctx, type Scope } from '../reactive';
 import { finishSectionPick, sectionBanner } from '../section-commands';
 import { finishTiltPick, tiltBanner } from '../lens-commands';
+import { finishStackPick } from '../stack-commands';
 import { focusPlaneHint } from '../../core/focus-plane';
 import { kbdFor } from '../shortcuts';
 import { L, formatNumber, getLang, isaLabel, t } from '../strings';
@@ -395,6 +396,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
       pickBanner.style.display = pm ? '' : 'none';
       if (pm?.kind === 'focus') pickBanner.textContent = t('viewport.pickFocus');
       else if (pm?.kind === 'focusObject') pickBanner.textContent = t('viewport.pickFocusObject');
+      else if (pm?.kind === 'stack') pickBanner.textContent = t(pm.near ? 'viewport.pickStack.far' : 'viewport.pickStack.near');
       else if (pm?.kind === 'reflect') pickBanner.textContent = t('viewport.pickReflect', { light: lightName(s, pm.light, getLang()) });
       else if (pm?.kind === 'pivot') pickBanner.textContent = t('viewport.pickPivot');
       else if (pm?.kind === 'link') pickBanner.textContent = t('viewport.pickLink');
@@ -641,6 +643,13 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
 
   // F1, focus with a click: the point the pixel shows as the engine renders it (its own chief ray of that pixel, cast at
   // the viewport's geometry through both faces), for the camera that is seen; a click on nothing keeps the pick on.
+  // O5: the two ends of a focus stack are picked the same way, each the surface the pixel shows.
+  const stackClick = async (x: number, y: number, camera: string) => {
+    const hit = port.pickFocus ? await port.pickFocus(x, y, { camera }) : port.pick(x, y);
+    const pm = ui.get().pickMode;
+    if (!hit || !store.get().scene.nodes[hit.node] || pm?.kind !== 'stack' || pm.camera !== camera) return;
+    finishStackPick(ctx, { node: hit.node, point: hit.point });
+  };
   const focusClick = async (x: number, y: number, kind: 'focus' | 'focusObject', camera: string | undefined) => {
     const hit = port.pickFocus ? await port.pickFocus(x, y, { settle: kind === 'focus', ...(camera ? { camera } : {}) }) : port.pick(x, y);
     const s = store.get();
@@ -663,6 +672,10 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
     const pm = ui.get().pickMode;
     if (pm?.kind === 'focus' || pm?.kind === 'focusObject') {
       void focusClick(p.x, p.y, pm.kind, pm.camera);
+      return;
+    }
+    if (pm?.kind === 'stack') {
+      void stackClick(p.x, p.y, pm.camera);
       return;
     }
     const tg = targetAt(p.x, p.y);

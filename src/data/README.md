@@ -10,6 +10,7 @@ logic lives here beyond tiny lookups (`studioPreset(key)`, `materialPreset(key)`
 | --- | --- |
 | `types.ts` | Shared contracts: `Label`, `LightSpec`, `StudioPreset`, `MaterialPreset`, `WearProps`, ... |
 | `quality.ts` | `QUALITY_PRESETS` (3), `RESOLUTION_PRESETS` (5) |
+| `output-templates.ts` | `OUTPUT_TEMPLATES` (14, R1; stable keys): 6 general and 8 of shops, what each makes and, for a shop, what its official page asks (`must`, `advice`), its address and the day it was read (`source`). Logic is `src/core/outputs.ts` |
 | `aspects.ts` | `ASPECT_PRESETS` (10, U13): the image aspect ratios a camera is offered (`3:2`, `4:3`, `16:9`, `1:1`, `5:4`, `4:5`, `9:16`, `21:9`, `2:1`, `65:24`) with stable keys, and `CUSTOM` (`w : h` kept on the camera). Logic is `src/core/aspect.ts` |
 | `studios.ts` | `STUDIO_PRESETS` (16 product types, 50 lights) |
 | `light-setups.ts` | `LIGHT_STYLES` (10: the 16 sets of L6 first, the Interior style of K1 last), `LIGHT_SETUPS` (95: 16 sets, the 72 of the base catalogue, the 7 of Interior), `SPEC_DEFAULTS`, `LIGHT_ROLES`, camera angles |

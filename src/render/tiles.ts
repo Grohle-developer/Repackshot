@@ -566,6 +566,24 @@ export function straightWords16(rgba: Float32Array, ev: number, tonemap: number,
   return out;
 }
 
+/**
+ * C3: a straight-alpha linear image as the display picture in linear light, before any transfer curve: exposure and view
+ * transform, between 0 and 1 (Rec.709), alpha as `alphaByte` and `alphaWord` read it. `encodeDisplay` of
+ * core/colour-space.ts turns it into the pixels of a space; with sRGB they are `straightBytes` and `straightWords16`.
+ */
+export function straightDisplay(rgba: Float32Array, ev: number, tonemap: number, out: Float32Array = new Float32Array(rgba.length)): Float32Array {
+  const gain = exposureGain(ev);
+  const curve = toneCurve(tonemap);
+  const tmp = [0, 0, 0];
+  const f = Math.fround;
+  for (let i = 0; i < rgba.length; i += 4) {
+    applyCurve(curve, f(rgba[i] * gain), f(rgba[i + 1] * gain), f(rgba[i + 2] * gain), tmp);
+    for (let c = 0; c < 3; c++) out[i + c] = tmp[c] > 0 ? Math.min(1, tmp[c]) : 0;
+    out[i + 3] = rgba[i + 3] >= OPAQUE ? 1 : rgba[i + 3];
+  }
+  return out;
+}
+
 /** EXR data (premultiplied, with the exposure) of a straight-alpha linear image, as `linearRgba`. */
 export function straightExr(rgba: Float32Array, ev: number, out: Float32Array = new Float32Array(rgba.length)): Float32Array {
   const gain = Math.fround(exposureGain(ev));

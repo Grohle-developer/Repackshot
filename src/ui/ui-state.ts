@@ -11,6 +11,7 @@ import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { NodeId } from '../core/scene';
 import type { CameraId } from '../core/camera';
+import type { StackEnd } from '../core/focus-stack';
 import type { ImageRef } from '../core/images';
 import type { Space } from '../core/transform';
 import type { Vec3 } from '../core/math';
@@ -49,6 +50,12 @@ export interface VideoEditUi {
   selected: string | null;
   /** The title the inspector edits, or null (a clip and a title are not selected at once). */
   title: string | null;
+  /** N7: the sound the inspector edits, or null. */
+  audio: string | null;
+  /** N7: goes up when a file from outside comes in or is located again: what shows it looks again. */
+  mediaRev: number;
+  /** N7: the name of the file being read, or null. */
+  reading: string | null;
   /** 1: the whole edit fits the track; more scrolls. */
   zoom: number;
   /** The container an export is encoded in (when this system encodes it). */
@@ -102,6 +109,8 @@ export type PickMode =
   | { kind: 'section'; pick: SectionPick }
   /** O4: the plane of sharp focus of camera `camera` through two points of the product (the first, once clicked). */
   | { kind: 'tiltPlane'; camera: string; first: Vec3 | null }
+  /** O5: the two ends of camera `camera`'s focus stack (the first, once clicked). */
+  | { kind: 'stack'; camera: string; near: StackEnd | null }
   | null;
 
 /**
@@ -135,6 +144,8 @@ export interface WizardState {
 
 /** N1: the track codec of each container on this system (null: it cannot be encoded here). */
 export type VideoSupportUi = { MP4: 'H264' | null; WEBM: 'VP9' | 'VP8' | null };
+/** N7: the sound codec of each container where the browser encodes it. */
+export type SoundSupportUi = { MP4: 'AAC' | null; WEBM: 'OPUS' | null };
 
 /**
  * Where the read of a CAD file (STEP, IGES) is. The sheet opens at once for them and says it: the reader
@@ -379,6 +390,18 @@ export interface UpdatesUi {
 /** The queue: not started, running every job, running Render's jobs, or paused (Resume goes on). */
 export type QueueRun = 'IDLE' | 'ALL' | 'ONLY' | 'PAUSED';
 
+/** R2: what the window that follows a 360° viewer's export says: its files, where they went and the iframe. */
+export interface ViewerDone {
+  zip: string;
+  html: string | null;
+  /** The folder they were saved to; null: Downloads. */
+  saved: string | null;
+  /** The folder inside the ZIP, the one to upload. */
+  folder: string;
+  embed: string;
+  views: number;
+}
+
 export interface UiState {
   sceneTab: SceneTab;
   tool: Tool;
@@ -501,6 +524,8 @@ export interface UiState {
   resultView: ResultViewState | null;
   /** U14: the live view of a queue job (the results viewer in progress); null: closed. Never open with `resultView`. */
   liveView: LiveViewState | null;
+  /** R2: the 360° viewer just exported, with the iframe to paste in a page; null: nothing to show. */
+  viewerDone: ViewerDone | null;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -514,6 +539,8 @@ export interface UiState {
    * `H264`), null for one it cannot encode; the whole field null until the browser has answered.
    */
   video: VideoSupportUi | null;
+  /** N7: the sound codec each container is written with on this system, asked once at start; null until it answers. */
+  videoSound: SoundSupportUi | null;
   /**
    * E10: what the Full view sampling adaptively to a noise target (a fraction) said: the seconds it takes to reach it
    * (those rendered and those it expects from its last pass) on `pixels` pixels; null until it said so.
@@ -636,7 +663,7 @@ export function defaultUiState(): UiState {
     tool: 'select',
     workspace: 'render',
     dockHeight: 340,
-    videoEdit: { playhead: 0, playing: false, selected: null, title: null, zoom: 1, container: 'MP4' },
+    videoEdit: { playhead: 0, playing: false, selected: null, title: null, audio: null, mediaRev: 0, reading: null, zoom: 1, container: 'MP4' },
     videoExport: null,
     leftCollapsed: false,
     rightCollapsed: false,
@@ -697,11 +724,13 @@ export function defaultUiState(): UiState {
     lensEditor: null,
     resultView: null,
     liveView: null,
+    viewerDone: null,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',
     throughput: null,
     video: null,
+    videoSound: null,
     noiseEstimate: null,
     aiThroughput: null,
     aiApiKeys: 0,

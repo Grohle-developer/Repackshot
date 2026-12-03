@@ -632,10 +632,12 @@ fn the_programs_are_the_same_bits_with_1_4_or_16_threads() {
 fn the_pattern_nodes_are_the_same_bits_with_1_4_or_16_threads() {
     // M3c: the pattern nodes sample E6's wood and cloth at each hit, placed per part when the
     // scene is prepared; the M3c scenes are rt-core's pinned images (PINNED_M3C_WOOD_4SPP, the E6
-    // pattern scene's, and PINNED_M3C_CLOTH_4SPP) on any number of threads.
+    // pattern scene's, and PINNED_M3C_CLOTH_4SPP) on any number of threads. E7b: and so is what a
+    // program sees around a point (PINNED_E7B_AROUND_4SPP), whose rays take no random number.
     for (scene, pinned) in [
         (rt_core::example::m3c_wood_scene(), 0x5ed1_bf32u32),
         (rt_core::example::m3c_cloth_scene(), 0x1cb5_860d),
+        (rt_core::example::e7b_scene(), 0xdc59_fe7d),
     ] {
         for threads in [1, 4, 16] {
             let out = rt_cli::render(&scene, 4, threads);

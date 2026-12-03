@@ -18,7 +18,7 @@ import { effectFxam, engineParticleCap, fxamPayload, type AmbientEffect, type Fx
 import { instanceFromPreset } from '../core/materials';
 import type { EffectMaterial } from '../data/effects';
 import { flattenGraph } from '../core/material-preview';
-import { compileGraph, encodeProgram, OUTPUT_KEYS, type Program } from '../core/material-program';
+import { compileGraph, encodeProgram, OUTPUT_KEYS, withoutSurroundings, withSceneUp, type Program } from '../core/material-program';
 import type { MaterialGraph } from '../core/material-graph';
 import { drawnGraph, wearGraph, wearVariant } from '../core/wear-graph';
 import { activeCamera, cameraPosition, isPanoramic, outputFrameRect, SENSOR_MM, type CameraId, type CameraState } from '../core/camera';
@@ -29,7 +29,7 @@ import { kelvinToRgb } from '../core/light-math';
 import { iesBytesOf, iesProfileOf, iesSpot } from '../core/ies';
 import { isSphereLike, lightFrame, SPOT_DEFAULTS, type LightInstance } from '../core/lighting';
 import { fabricMeanColor, type MaterialInstance } from '../core/materials';
-import { mat4Compose, mat4Multiply, type Mat4 } from '../core/math';
+import { mat4Compose, mat4Invert, mat4Multiply, normalize, transformDirection, type Mat4 } from '../core/math';
 import { getMesh, type MeshData } from '../core/meshes';
 import type { PassIds, PassInstance } from '../core/pass-ids';
 import { groupIndexes, lightGroupsOf } from '../core/light-mix';
@@ -52,7 +52,7 @@ import { lensFilterType } from '../data/lens-filters';
 import type { CoatingId, LensSurface } from '../data/lenses';
 import { composeLens, tracedLensTilts, type ComposedLens, type TracedLens } from '../core/traced-lens';
 import { polar, toWorldAzimuth } from '../core/light-math';
-import { allParts, hiddenToCamera, localMatrix, type NodeId, type SceneNode } from '../core/scene';
+import { allParts, hiddenToCamera, localMatrix, worldMatrix, type NodeId, type SceneNode } from '../core/scene';
 import type { ProjectState } from '../core/store';
 import { QUALITY_PRESETS } from '../data/quality';
 import { DOME_FLOOR, DOME_HORIZON, DOME_ZENITH } from '../data/environment';
@@ -1404,6 +1404,11 @@ export interface SceneView {
    * the output frame itself (Render).
    */
   viewport?: { viewW: number; viewH: number };
+  /**
+   * O5, a shot of a focus stack through a lens that breathes: the sensor the image covers over the frame's (default 1), so
+   * every shot has the framing of the camera's own focus (render/focus-stack.ts). The lens is still the frame's.
+   */
+  sensorScale?: number;
   /** The animation pose to render (default: the playhead's, when clips move anything). */
   pose?: Pose | null;
   /** `RNDR.max_depth` (default: the quality tier's bounces). */
@@ -1445,6 +1450,11 @@ export interface SceneView {
    * Fabric nodes, render/engine.ts `readsPatternNodes`): a node material with them is then the mean of its outputs.
    */
   patternNodes?: boolean;
+  /**
+   * E7b: with `programs`, false for an engine that does not run the instructions that look around a point (render/engine.ts
+   * `readsSurroundings`): the part's sharp folds stand for its fillets and for what is near it.
+   */
+  surroundings?: boolean;
   /**
    * L5: write the IES lights as such (LGHT kind 5 and the IESP sections) for an engine that renders them (render/engine.ts
    * `readsIes`). Off by default: an IES light is the spot light that stands for it in Fast, which any engine reads.
@@ -1851,6 +1861,14 @@ export function cameraToRsb(cam0: CameraState, outW: number, outH: number, width
   };
 }
 
+/** O5: the camera with its sensor `scale` times as large (a traced lens keeps the frame it was made for, as in F1). */
+export function withSensorScale(camera: RsbCamera, scale: number | undefined): RsbCamera {
+  if (scale === undefined || scale === 1 || !(scale > 0) || !Number.isFinite(scale)) return camera;
+  // The shift moves the same frame on the same image circle: it grows with it.
+  const lens = camera.lens ? { ...camera.lens, shiftXMm: camera.lens.shiftXMm * scale, shiftYMm: camera.lens.shiftYMm * scale, ...(camera.lens.prescription && !camera.lens.frameSensorMm ? { frameSensorMm: SENSOR_MM } : {}) } : undefined;
+  return { ...camera, sensorMm: camera.sensorMm * scale, ...(lens ? { lens } : {}) };
+}
+
 /**
  * S3: the GLAS fields of a front glass: its knobs, the rest the pane's fixed values (data/front-glass.ts). S3b: with
  * the frame of a recorded simulation, its drops and motes one by one (no coverage, the cap angle it was recorded with).
@@ -2187,13 +2205,13 @@ export function viewCamera(state: ProjectState, view: Pick<SceneView, 'camera' |
  * image), at the view's size, and nothing else: the engine gives the chief ray of a point of that image, and the
  * viewport finds what it meets.
  */
-export function focusPickRsb(state: ProjectState, view: Pick<SceneView, 'width' | 'height' | 'camera' | 'cameraPatch' | 'viewport' | 'pose'>): Uint8Array {
+export function focusPickRsb(state: ProjectState, view: Pick<SceneView, 'width' | 'height' | 'camera' | 'cameraPatch' | 'viewport' | 'pose' | 'sensorScale'>): Uint8Array {
   const pose = view.pose === undefined ? currentPose(state) : view.pose;
   const width = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.width)));
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));
   const { cam, frame } = viewCamera(state, view, pose);
   return writeRsb({
-    camera: cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport),
+    camera: withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale),
     materials: [],
     meshes: [],
     instances: null,
@@ -2255,7 +2273,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));
 
   const { cam, frame } = viewCamera(state, view, pose);
-  const camera = cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport);
+  const camera = withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale);
   // S3: the front glass, for an engine that draws it (not through a panoramic camera, which has no front element).
   // S3b: one fed by the scene goes drop by drop (the frame of its recording the pose shows), for an engine that reads
   // that; without a recording it is a dry pane, which changes nothing and is left out.
@@ -2330,9 +2348,19 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   // material that varies per part has a copy for each variant its parts fall in, with that variant's program.
   const wornIndex = new Map<string, number>();
   const posed = new Map<number, MaterialInstance>();
+  const readsVertical = new Set<number>();
   const programOf = (graph: MaterialGraph | null): Program | null => {
     const compiled = view.programs && view.textures && graph ? graphProgram(graph) : null;
-    return compiled && (view.patternNodes !== false || !compiled.uses.patterns) ? compiled : null;
+    if (!compiled || (view.patternNodes === false && compiled.uses.patterns)) return null;
+    return view.surroundings === false ? withoutSurroundings(compiled) : compiled;
+  };
+  // E7b: where the scene's vertical is in a part's own space, for a program that reads it (the dust of the wear): null
+  // for a part that stands upright. From the part as it stands, not as a clip or a simulation holds it: the dust a part
+  // has gathered moves with it.
+  const standing = new Map<NodeId, Mat4>();
+  const verticalOf = (id: NodeId): [number, number, number] | null => {
+    const v = normalize(transformDirection(mat4Invert(worldMatrix(state, id, standing)), [0, 0, 1])).map((x) => Math.round(x * 1000) / 1000 + 0) as [number, number, number];
+    return !v.every(Number.isFinite) || (v[0] === 0 && v[1] === 0 && v[2] > 0) ? null : v;
   };
   const pushProgram = (program: Program, material: number) => programs.push({ material, bytes: encodeProgram(program, (ref, k) => imageFor(ref.id, program.images[k].srgb ? IMAGE_SRGB : IMAGE_LINEAR)) });
   const baseFor = (key: string | null, mp: Pose['materials'][string] | undefined): number => {
@@ -2344,6 +2372,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
       if (view.textures && key) m.textures = texturesToRsb(state.materials[key].textures, imageFor);
       i = materials.push(m) - 1;
       if (program) pushProgram(program, i);
+      if (program?.sceneUp !== undefined) readsVertical.add(i);
       // A wood or a fabric of the family drawn through its wear's program draws its pattern there (its Wood or
       // Fabric node), not twice.
       const pattern = program && inst && !inst.graph ? null : patternToRsb(inst, state.scene.partSizeMm, i);
@@ -2354,15 +2383,20 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
     }
     return i;
   };
-  /** The copy of material `i` a part of variant `variant` wears: the same material, its wear's noises moved. */
-  const wornFor = (i: number, key: string | null, variant: number): number => {
+  /**
+   * The copy of material `i` part `part` of variant `variant` wears: the same material, its wear's noises moved, and
+   * (E7b) the scene's vertical where the part, turned, has it.
+   */
+  const wornFor = (i: number, key: string | null, variant: number, part: NodeId): number => {
     const inst = posed.get(i);
-    if (!inst || variant === 0) return i;
-    const wk = `${i}|${variant}`;
+    const up = part && readsVertical.has(i) ? verticalOf(part) : null;
+    if (!inst || (variant === 0 && !up)) return i;
+    const wk = `${i}|${variant}|${up?.join(',') ?? ''}`;
     let wi = wornIndex.get(wk);
     if (wi === undefined) {
-      const graph = wearGraph(inst, variant);
-      const program = graph && programs.some((p) => p.material === i) ? programOf(graph) : null;
+      const graph = variant === 0 ? drawnGraph(inst) : wearGraph(inst, variant);
+      const upright = graph && programs.some((p) => p.material === i) ? programOf(graph) : null;
+      const program = upright && up ? withSceneUp(upright, normalize(up)) : upright;
       if (!program) wi = i;
       else {
         wi = materials.push({ ...materials[i] }) - 1;
@@ -2376,7 +2410,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   const materialFor = (id: string | null, partOpacity = 1, part = ''): number => {
     const key = id && state.materials[id] ? id : null;
     const mp = key ? pose?.materials[key] : undefined;
-    const i = wornFor(baseFor(key, mp), key, key ? wearVariant(state.materials[key], part) : 0);
+    const i = wornFor(baseFor(key, mp), key, key ? wearVariant(state.materials[key], part) : 0, part);
     const opacity = (mp?.opacity ?? 1) * partOpacity;
     if (!(opacity < 1)) return i;
     const fk = `${i}|${opacity}`;

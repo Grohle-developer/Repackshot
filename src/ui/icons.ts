@@ -112,6 +112,8 @@ export const ICONS = {
   slide: ['M3 8h9v8H3z', 'M14 12h7', 'M18 9l3 3-3 3'],
   screw: ['M12 21V4', 'M9 7l3-3 3 3', 'M6.5 12a5.5 2 0 1 0 11 0', 'M6.5 17a5.5 2 0 1 0 11 0'],
   scissors: ['c:6,7,2.5', 'c:6,17,2.5', 'M8.2 8.3 20 18', 'M8.2 15.7 20 6'],
+  sound: ['M4 9.5h4l5-4.5v14l-5-4.5H4z', 'M16 9a4.5 4.5 0 0 1 0 6', 'M18.5 6.5a8 8 0 0 1 0 11'],
+  soundOff: ['M4 9.5h4l5-4.5v14l-5-4.5H4z', 'M16.5 9.5l5 5', 'M21.5 9.5l-5 5'],
   results: ['M4 5h16v14H4z', 'M4 9h16', 'M10 12.5l4 2.3-4 2.3z'],
 } as const satisfies Record<string, readonly string[]>;
 

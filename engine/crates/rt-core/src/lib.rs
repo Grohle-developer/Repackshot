@@ -56,6 +56,7 @@ pub mod scene;
 pub mod simd;
 pub mod sky;
 pub mod sky_table;
+pub mod surroundings;
 pub mod texture;
 pub mod tiff;
 pub mod warp;
@@ -160,6 +161,11 @@ pub const FEATURE_PATH_PASSES: u32 = 131072;
 /// [`scene::LightGroups`]) and renders the light of each ([`passes::PASS_LIGHTS`]). An engine
 /// without it skips the section and the bits, so the page does not ask it for a light mix.
 pub const FEATURE_LIGHT_GROUPS: u32 = 65536;
+/// Bit 15 of [`FEATURES`] (E7b): the engine runs the instructions of a material program that look
+/// around the point ([`program::op::ROUND`], [`program::op::NEAR`]: the part's modelled fillets,
+/// and what is next to the surface, other parts included). An engine without it rejects a program
+/// with them, so the page writes `EDGE` and `CAVITY` in their place for it.
+pub const FEATURE_SURROUNDINGS: u32 = 32768;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -179,6 +185,7 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_WET_FINE
     | FEATURE_WET_MOTES
     | FEATURE_NESTED_DIELECTRICS
+    | FEATURE_SURROUNDINGS
     | FEATURE_PATH_PASSES
     | FEATURE_LIGHT_GROUPS;
 

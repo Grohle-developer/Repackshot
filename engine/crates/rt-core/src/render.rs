@@ -1641,6 +1641,40 @@ mod tests {
     pub(crate) const PINNED_M3C_CLOTH_4SPP: u32 = 0x1cb5_860d;
 
     #[test]
+    fn the_e7b_surroundings_have_a_pinned_hash_on_every_platform() {
+        // E7b: a paint worn at its edges, modelled round or sharp (ROUND), and dirty next to what
+        // touches it (NEAR). Through an RSB round trip; `tools/wasm-parity.mjs` checks the real
+        // module against it (`rt --write-e7b-example`).
+        let scene = crate::example::e7b_scene();
+        assert_eq!(Scene::from_rsb(&scene.to_rsb()).as_ref(), Ok(&scene));
+        for isa in Isa::available() {
+            let hash = scene_4spp_hash(&scene, isa);
+            eprintln!("E7b surroundings at 4 spp on {}: {hash:#010x}", isa.name());
+            assert_eq!(hash, PINNED_E7B_AROUND_4SPP, "{}", isa.name());
+        }
+        // With the instructions of before in their place (what an engine without them is written)
+        // the fillets and the joints are clean: another image.
+        let mut before = scene.clone();
+        let mut program = crate::example::e7b_program();
+        for i in &mut program.code {
+            i.op = match i.op {
+                crate::program::op::ROUND => crate::program::op::EDGE,
+                crate::program::op::NEAR => crate::program::op::CAVITY,
+                same => same,
+            };
+        }
+        before.programs[1] = Some(std::sync::Arc::new(program));
+        assert_ne!(
+            scene_4spp_hash(&before, Isa::detect()),
+            PINNED_E7B_AROUND_4SPP
+        );
+    }
+
+    /// Pinned hash of the E7b example (the fillets and the joints between parts) at 4 samples per
+    /// pixel.
+    pub(crate) const PINNED_E7B_AROUND_4SPP: u32 = 0xdc59_fe7d;
+
+    #[test]
     fn the_o2_traced_lens_has_a_pinned_hash_on_every_platform() {
         // O2 traced the camera rays through the double Gauss of the catalogue (f/2.8, seven
         // rounded blades, the bokeh lights of O1): the prescription at the end of LENS, prepared

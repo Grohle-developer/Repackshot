@@ -1,0 +1,127 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+}
+[hidden] {
+  display: none !important;
+}
+.v360 {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  font: 14px/1.3 system-ui, sans-serif;
+  color: #111;
+}
+.v360:fullscreen {
+  background: #fff;
+}
+.v360-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.v360-stage[data-grab='1'] {
+  cursor: grabbing;
+}
+.v360-stage:focus-visible,
+.v360 button:focus-visible {
+  outline: 3px solid #111;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px #fff;
+}
+.v360-stage canvas,
+.v360-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.v360-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+}
+.v360-bar::-webkit-progress-bar {
+  background: transparent;
+}
+.v360-bar::-webkit-progress-value {
+  background: #555;
+}
+.v360-bar::-moz-progress-bar {
+  background: #555;
+}
+.v360-controls {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.v360 button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid #767676;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #111;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.v360 button:hover {
+  background: #fff;
+  border-color: #111;
+}
+.v360 button:disabled {
+  color: #8a8a8a;
+  cursor: default;
+}
+.v360 svg {
+  display: block;
+  margin: auto;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#v360-play[data-on='1'] .v360-go,
+#v360-play:not([data-on='1']) .v360-stop {
+  display: none;
+}
+.v360-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 340px), (max-height: 220px) {
+  .v360 button {
+    width: 30px;
+    height: 30px;
+  }
+}

@@ -101,6 +101,13 @@
 // are placed with the project's under the same ids. A file from before N2b has neither and opens as it always did. The
 // schema stays at 2.
 //
+// Media of the Video workspace (N7): `video.media` lists the files brought in from outside (core/media.ts), and the
+// envelope's `media` block holds the embedded ones as they are, in base64, once each under the id that names their content
+// (`[ { "id": "media:…", "file": "<base64>" }, … ]`), as the HDRIs and the textures travel in `images`. They are 200 MB in all at
+// most (a third more as text); a larger file is linked: not in the block. On open a file that is not there, or is not the
+// one its id names, keeps its place in the footage and its clips, and is reported (`MISSING_MEDIA`): the Video workspace
+// locates it. A file from before N7 has neither and opens as it always did. The schema stays at 2.
+//
 // Opening is all or nothing: the text is read and checked (envelope, schema, state, meshes) before the registry
 // or the store are touched, so a damaged file leaves the open project as it was.
 
@@ -126,6 +133,7 @@ import {
 } from '../core/meshes';
 import { normalizeOptics } from '../core/optics';
 import { normalizeTracedLens } from '../core/traced-lens';
+import { getMedia, mediaIdOfBlob, registerMedia } from '../core/media';
 import { getImage, nextImageId, type ImageData, type ImageId, type ImageRef } from '../core/images';
 import { checkTextureFile, registerTextureImage, textureImageId } from '../core/texture-images';
 import { normalizeTextures, TEXTURE_SLOTS, textureImages, type MaterialTextures } from '../core/textures';
@@ -136,6 +144,7 @@ import { CAMERA_PROJECTIONS, withCameraAspects, type CameraState } from '../core
 import { exteriorOf } from '../core/interior-camera';
 import { fisheyeFov } from '../core/panorama';
 import { withNormalFocus } from '../core/focus';
+import { normaliseFocusStack } from '../core/focus-stack';
 import { migrateRender, syncOutputSize } from '../core/render';
 import { isAnchor, isTrack, type PhysicsProps } from '../core/physics';
 import { isGlassTrack } from '../core/wet';
@@ -153,6 +162,7 @@ import { baseMeshId } from '../core/transform';
 import { base64ToBytes, bytesToBase64 } from './base64';
 import { glbToMesh, meshToGlb, packUint32, unpackUint32 } from './glb';
 import type { PixelDecoder } from './hdri';
+import { mediaTypeOf } from './media-types';
 
 export const PROJECT_FORMAT = 'repackshot-project';
 export const PROJECT_SCHEMA = 2;
@@ -220,7 +230,7 @@ export function serializeProject(state: ProjectState): Blob {
   // A file on disk is by definition the saved state: the flag is written clean.
   const clean: ProjectState = state.meta.dirty ? { ...state, meta: { ...state.meta, dirty: false } } : state;
   const made = madeFromMeasures(state);
-  const parts: string[] = [
+  const parts: (string | Blob)[] = [
     `{\n "format": ${JSON.stringify(PROJECT_FORMAT)},\n "schema": ${PROJECT_SCHEMA},\n "state": `,
     stateJson(clean).replace(/\n/g, '\n '),
     ',\n "meshes": [',
@@ -261,6 +271,13 @@ export function serializeProject(state: ProjectState): Blob {
         throw err;
       }
     });
+    parts.push('\n ]');
+  }
+  // N7: the media of the Video workspace the project carries, with the base64 made when each came in.
+  const media = state.video.media.filter((m) => m.embedded && getMedia(m.id)?.base64);
+  if (media.length > 0) {
+    parts.push(',\n "media": [');
+    media.forEach((m, i) => parts.push(`${i === 0 ? '' : ','}\n  {"id":${JSON.stringify(m.id)},"file":"`, getMedia(m.id)!.base64!, '"}'));
     parts.push('\n ]');
   }
   parts.push('\n}\n');
@@ -472,6 +489,18 @@ function checkState(raw: RawState): ProjectState {
     }
     s.camera = { ...s.camera, cameras };
   }
+  // O5: a camera's focus stacking (absent on every camera of before O5: one shot, as always): what can be read of it, and
+  // a picked end whose part is not in the scene keeps its distance.
+  if (Object.values(s.camera.cameras).some((c) => 'focusStack' in c)) {
+    const cameras = { ...s.camera.cameras };
+    for (const [id, c] of Object.entries(cameras)) {
+      const { focusStack: raw, ...rest } = c;
+      const read = raw === undefined ? undefined : normaliseFocusStack(raw, c);
+      const kept = (end: NonNullable<typeof read>['near']) => (end.point && !isObject(s.scene.nodes[end.point.node]) ? { ...end, point: null } : end);
+      cameras[id] = read ? { ...rest, focusStack: { ...read, near: kept(read.near), far: kept(read.far) } } : rest;
+    }
+    s.camera = { ...s.camera, cameras };
+  }
   if (!Array.isArray(s.studio.lights) || s.studio.lights.some((l) => !isObject(l) || typeof l.id !== 'string')) throw damaged('studio.lights is damaged');
   // L5: an IES light whose profile is damaged, or is not a file the engine reads, opens as the point light it stands on.
   s.studio = { ...s.studio, lights: s.studio.lights.map(withReadableProfile) };
@@ -672,7 +701,7 @@ function withReadableProfile(l: LightInstance): LightInstance {
 }
 
 /** The envelope of a parsed file and the state it holds, migrated to the current schema and checked. */
-function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; images: unknown } {
+function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; images: unknown; media: unknown } {
   if (!isObject(body) || body.format !== PROJECT_FORMAT) throw new ProjectError('NOT_A_PROJECT', 'not a Repackshot project');
   // A file without `schema` is a hand-made one; the first schema is the oldest there is.
   const schema = body.schema === undefined ? 1 : body.schema;
@@ -689,7 +718,7 @@ function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; im
     meta: cleanMeta(checked.meta),
     animation: { ...checked.animation, playing: false },
   };
-  return { state: loaded, meshes: body.meshes, images: body.images };
+  return { state: loaded, meshes: body.meshes, images: body.images, media: body.media };
 }
 
 /**
@@ -873,9 +902,10 @@ export interface ProjectWarning {
   /**
    * MISSING_MESHES: parts whose geometry is not in the file (a project from before the meshes block, other than
    * the example). MISSING_IMAGES: environment images that are not in the file or do not decode (dropped), and
-   * texture images that are not in the file (their slots and labels dropped, M2a).
+   * texture images that are not in the file (their slots and labels dropped, M2a). MISSING_MEDIA: files of the Video
+   * workspace that are linked, or not in the file (N7; kept, to be located).
    */
-  code: 'MISSING_MESHES' | 'MISSING_IMAGES';
+  code: 'MISSING_MESHES' | 'MISSING_IMAGES' | 'MISSING_MEDIA';
   count: number;
 }
 
@@ -891,6 +921,40 @@ export interface LoadedProject {
   warnings: ProjectWarning[];
   /** The `images` block (entries that are not images are left out): `placeImages` decodes them. */
   images: SavedImage[];
+  /** N7: the `media` block: `placeMedia` registers it. */
+  media: SavedMedia[];
+}
+
+/** N7: a file of the `media` block, its base64 as it is in the project. */
+export interface SavedMedia {
+  id: string;
+  base64: string;
+}
+
+function savedMedia(block: unknown): SavedMedia[] {
+  if (!Array.isArray(block)) return [];
+  return block.filter(isObject).flatMap((e) => (typeof e.id === 'string' && typeof e.file === 'string' ? [{ id: e.id, base64: e.file }] : []));
+}
+
+/**
+ * N7: the media of a loaded project into the registry, each under the id that names its content; how many of the state's
+ * have no file (linked ones, unless this session has them, and those that are missing or are not what they say).
+ */
+export async function placeMedia(state: ProjectState, saved: readonly SavedMedia[]): Promise<number> {
+  let missing = 0;
+  for (const m of state.video.media) {
+    if (getMedia(m.id)) continue;
+    const entry = saved.find((e) => e.id === m.id);
+    try {
+      if (!entry) throw new Error('not in the file');
+      const file = new Blob([base64ToBytes(entry.base64) as Uint8Array<ArrayBuffer>], { type: mediaTypeOf(m.name) });
+      if ((await mediaIdOfBlob(file)) !== m.id) throw new Error('another content');
+      registerMedia(m.id, { file, base64: new Blob([entry.base64], { type: 'text/plain' }) });
+    } catch {
+      missing++;
+    }
+  }
+  return missing;
 }
 
 /** The well-formed entries of an `images` block. */
@@ -1049,12 +1113,12 @@ export function placeTextureImages(state: ProjectState, saved: readonly SavedIma
 export function loadProject(text: string): LoadedProject {
   const registered: MeshId[] = [];
   try {
-    const { state, meshes, images } = readEnvelope(parseText(text));
+    const { state, meshes, images, media } = readEnvelope(parseText(text));
     const placed = placeMeshes(state, decodeMeshes(meshes), registered);
     const checked = cleanSelection(placed.state);
     // The Doctor's findings follow the model and the catalogue of this version, not the file's.
     const withDoctor: ProjectState = { ...checked, doctor: { results: runDoctor(checked), stamp: checked.doctor.stamp } };
-    return { state: withDoctor, warnings: placed.missing > 0 ? [{ code: 'MISSING_MESHES', count: placed.missing }] : [], images: savedImages(images) };
+    return { state: withDoctor, warnings: placed.missing > 0 ? [{ code: 'MISSING_MESHES', count: placed.missing }] : [], images: savedImages(images), media: savedMedia(media) };
   } catch (err) {
     for (const id of registered) unregisterMesh(id);
     if (err instanceof ProjectError) throw err;
@@ -1086,7 +1150,9 @@ export async function readProjectFile(file: Blob, decode?: PixelDecoder): Promis
   try {
     const loaded = loadProject(text);
     const { state, missing } = await placeImages(loaded.state, loaded.images, decode);
-    const warnings: ProjectWarning[] = missing > 0 ? [...loaded.warnings, { code: 'MISSING_IMAGES', count: missing }] : loaded.warnings;
+    const warnings: ProjectWarning[] = missing > 0 ? [...loaded.warnings, { code: 'MISSING_IMAGES', count: missing }] : [...loaded.warnings];
+    const lost = await placeMedia(state, loaded.media);
+    if (lost > 0) warnings.push({ code: 'MISSING_MEDIA', count: lost });
     return { ok: true, state, warnings };
   } catch (err) {
     if (err instanceof ProjectError) return { ok: false, fault: { code: err.code, detail: err.message, ...(err.schema !== undefined ? { schema: err.schema } : {}) } };

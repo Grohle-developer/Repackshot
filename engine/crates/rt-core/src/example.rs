@@ -1377,6 +1377,111 @@ pub(crate) fn as_pattern_nodes(mut scene: Scene) -> Scene {
     scene
 }
 
+/// The program of the E7b scene: a paint whose edges, sharp or modelled round, are worn to bare
+/// metal (`ROUND`) and that gathers dirt next to whatever touches it (`NEAR`), over a noise so that
+/// neither ends in a line.
+pub fn e7b_program() -> crate::program::Program {
+    use crate::program::build::{Builder, P};
+    use crate::program::{op, NONE, OUT_BASE_COLOR, OUT_METALLIC, OUT_ROUGHNESS};
+    let mut b = Builder::new();
+    let k = b.fconst(0.01);
+    let obj = b.v(op::VSCALE, P, k, NONE, NONE);
+    let noise = b.noise(obj, 9.0, false, 3.0, 4.0);
+    let half = b.fconst(0.5);
+    let by = b.f(op::FADD, noise, half, NONE, NONE);
+    let r = b.konst(&[4.0]);
+    let edge = b.f(op::ROUND, NONE, NONE, NONE, r);
+    let edge = b.f(op::FMUL, edge, by, NONE, NONE);
+    let r = b.konst(&[9.0]);
+    let near = b.f(op::NEAR, NONE, NONE, NONE, r);
+    let near = b.f(op::FMUL, near, by, NONE, NONE);
+    let (lo, hi) = (b.fconst(0.3), b.fconst(0.6));
+    let worn = b.f(op::FSSTEP, edge, lo, hi, NONE);
+    let (lo, hi) = (b.fconst(0.1), b.fconst(0.7));
+    let dirty = b.f(op::FSSTEP, near, lo, hi, NONE);
+    let paint = b.vconst([0.05, 0.22, 0.42]);
+    let metal = b.vconst([0.72, 0.7, 0.66]);
+    let dirt = b.vconst([0.05, 0.038, 0.025]);
+    let colour = b.v(op::VLERP, paint, metal, worn, NONE);
+    let colour = b.v(op::VLERP, colour, dirt, dirty, NONE);
+    let (plain, matte) = (b.fconst(0.3), b.fconst(0.9));
+    let rough = b.f(op::FLERP, plain, matte, dirty, NONE);
+    b.out(OUT_BASE_COLOR, colour, true);
+    b.out(OUT_METALLIC, worn, false);
+    b.out(OUT_ROUGHNESS, rough, false);
+    b.build()
+}
+
+/// The E7b scene (`render.rs` pins its hash; `rt --write-e7b-example` writes it for
+/// `tools/wasm-parity.mjs`): on the floor of the M3b scene, under its light, a block with its
+/// upright edges modelled round (its top and bottom ones sharp) and a smaller one standing on it,
+/// turned, both in the paint of [`e7b_program`], and a faceted one at half size beside them. The fillets
+/// wear as the sharp edges do, and the dirt is in the joint between the parts and along the floor.
+pub fn e7b_scene() -> Scene {
+    use crate::geometry::bends::round_box;
+    let mut scene = m3b_scene();
+    let floor = scene.geometry.meshes().first().cloned().unwrap_or_default();
+    let block = round_box(
+        Vec3::new(-45.0, -32.0, 0.0),
+        Vec3::new(45.0, 32.0, 34.0),
+        3.0,
+        6,
+        true,
+    );
+    let post = round_box(
+        Vec3::new(-16.0, -16.0, 0.0),
+        Vec3::new(16.0, 16.0, 46.0),
+        8.0,
+        8,
+        true,
+    );
+    let faceted = round_box(
+        Vec3::new(-9.0, -9.0, 0.0),
+        Vec3::new(9.0, 9.0, 60.0),
+        4.0,
+        8,
+        false,
+    );
+    let turned = |deg: f32, x: f32, y: f32, z: f32, scale: f32| {
+        let (s, c) = crate::fmath::sin_cos(deg * crate::fmath::DEG_TO_RAD);
+        Transform::from_rows([
+            [c * scale, -s * scale, 0.0, x],
+            [s * scale, c * scale, 0.0, y],
+            [0.0, 0.0, scale, z],
+        ])
+    };
+    let on_floor = scene
+        .geometry
+        .instances()
+        .first()
+        .map_or(Transform::IDENTITY, |i| i.transform);
+    let instances = vec![
+        Instance::new(0, on_floor, 0),
+        Instance::new(1, turned(20.0, 0.0, 0.0, 0.0, 1.0), 1),
+        Instance::new(2, turned(-25.0, -6.0, 4.0, 34.0, 1.0), 1),
+        // Half the size in its own millimetres: the radii are the world's.
+        Instance::new(3, turned(50.0, 48.0, -44.0, 0.0, 0.5), 1),
+    ];
+    scene.geometry =
+        Geometry::new(vec![floor, block, post, faceted], instances).unwrap_or_default();
+    let plain = Material {
+        base_color: Rgb::new(0.55, 0.55, 0.53),
+        roughness: 0.6,
+        ..Material::default()
+    };
+    let paint = Material {
+        bevel_mm: 0.8,
+        ..Material::default()
+    };
+    scene.materials = vec![plain, paint];
+    scene.programs = vec![None, Some(std::sync::Arc::new(e7b_program()))];
+    scene.images.clear();
+    scene.camera.position = Vec3::new(150.0, -250.0, 170.0);
+    scene.camera.target = Vec3::new(4.0, -6.0, 30.0);
+    scene.camera.focal_mm = 70.0;
+    scene
+}
+
 /// The M3c wood scene (`render.rs` pins its hash; `rt --write-m3c-wood-example` writes it for
 /// `tools/wasm-parity.mjs`): the E6 pattern scene ([`e6_patterns_scene`]) with the oak board and
 /// the walnut sphere drawn by `WOOD` nodes. The same picture as the E6 scene, bit for bit.
