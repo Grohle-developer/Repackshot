@@ -119,11 +119,17 @@ def main():
     root.mkdir(parents=True)
     logs.mkdir(parents=True, exist_ok=True)
     subprocess.run(['tar', 'xf', tar, '-C', str(root)], check=True)
-    # The engine's build cache stays between runs.
+    # The engine's build cache stays between runs, for the engine's workflow only: the tests of qa look for a built
+    # rt.wasm in engine/target too (tests/wasm-engine.ts), and there it would be another commit's (on GitHub qa has
+    # none, and those tests are skipped).
     (HOME / 'target').mkdir(exist_ok=True)
-    (root / 'engine/target').symlink_to(HOME / 'target')
+    cache = root / 'engine/target'
     try:
-        results = {n: run(root, n, sha, logs) for n in names}
+        results = {}
+        for n in names:
+            if n == 'engine' and not cache.exists():
+                cache.symlink_to(HOME / 'target')
+            results[n] = run(root, n, sha, logs)
     finally:
         shutil.rmtree(run_dir, ignore_errors=True)
     print(f'{sha[:7]}: ' + ', '.join(f'{n} {"pass" if v else "FAIL"}' for n, v in results.items()), flush=True)
