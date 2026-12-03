@@ -1364,6 +1364,18 @@ except the two that build things: *Create studio* and *Render*.
    a slider per type (only those of `WEAR_FAMILY_TYPES` for the current
    family) that unfolds its controls when activated. Scale, seed, *vary
    per part*, and *Apply to the whole model*.
+   E7: **wear is drawn.** A material comes out clean (*New* pressed,
+   *Amount* 0) with the mix of its category under it: *Used* and *Old*,
+   a basic or the slider bring it in. *Full* mode and the render draw the
+   eight types; a change starts the Full image over, as any change of a
+   material does. *Fast* mode shows what it can bake of it (patina,
+   scratches, smudges, dust, roughness, dents) a moment after the change,
+   without the worn edges and the dirt in crevices, which need the part's
+   curvature. The note at the top of the section says so: *Wear is drawn
+   in Full mode and in the render. Fast mode shows an approximation,
+   without the worn edges and the dirt in crevices.* With *Vary per part*
+   on, the parts that share the material do not repeat its pattern.
+   ![wear in Full](ui/wear.png)
 4. **Part** — Name, visible, **visible to camera** (K3: off, the
    camera does not see it and it still gives light, reflections and shadow; *Hide Ceiling from the
    camera*; it is what removes the ceiling from a plan), locked, position / rotation / scale
@@ -3383,7 +3395,7 @@ What **must** really work in U1:
   family that are reflected in the viewport (colour, metal, roughness, clear coat,
   transmission, emission; wood and fabric as a flat-colour approximation
   in U1), wear as state (the sliders exist and are saved;
-  the viewport does not paint it yet and the panel says so in an auxiliary line).
+  the viewport did not paint it until E7, and the panel said so in an auxiliary line).
 - Camera: optics, focal length, aperture, perspective / orthographic, views,
   frame, saved cameras.
 - Environment: procedural dome (floor → horizon → zenith gradient with the

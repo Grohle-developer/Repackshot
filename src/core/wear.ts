@@ -96,3 +96,32 @@ export function wearDefaults(presetKey: string, refSize?: number): WearProps | n
   out = { ...out, patinaColor: WEAR_PATINA_BY_CATEGORY[category] };
   return withPatch(out, WEAR_PRESET_OVERRIDES[presetKey] ?? {});
 }
+
+/**
+ * E7: the master amount a material comes out with. Zero: a product is photographed new, and wear is asked for (the
+ * levels *Used* and *Old*, a basic, the slider). The mix of its category stays (`wearDefaults`), so raising the master
+ * brings in the wear that material would have. The catalogue's own amount (`WEAR_CATEGORY_DEFAULTS`) is what the
+ * versions before E7 stored in every material, and drew in none.
+ */
+export const NEW_WEAR_AMOUNT = 0;
+
+/** The wear a new instance of a library material gets: `wearDefaults`, clean. Null for an unknown preset. */
+export function newWear(presetKey: string, refSize?: number): WearProps | null {
+  const d = wearDefaults(presetKey, refSize);
+  return d ? { ...d, amount: Math.min(d.amount, NEW_WEAR_AMOUNT), drawn: true } : null;
+}
+
+const sameValue = (a: unknown, b: unknown): boolean => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
+
+/**
+ * E7: the wear of a material read from a file. One a version that draws wear wrote (`drawn`) is taken as it is. One
+ * from before was never seen: if it is still exactly what its library material came out with (`presetKey`; only the
+ * part size may differ), nobody chose it, and it is made clean, so that a project of before opens looking as it
+ * did; a wear somebody changed is theirs, and is drawn now.
+ */
+export function settleWear(wear: WearProps, presetKey: string | null): WearProps {
+  if (wear.drawn) return wear;
+  const was = presetKey ? wearDefaults(presetKey) : null;
+  const untouched = was !== null && (Object.keys(was) as (keyof WearProps)[]).every((k) => k === 'refSize' || k === 'drawn' || sameValue(wear[k], was[k]));
+  return { ...wear, ...(untouched ? { amount: Math.min(wear.amount, NEW_WEAR_AMOUNT) } : {}), drawn: true };
+}

@@ -6573,7 +6573,7 @@ smoke-test fix, E9 a, b and c, the `GRADIENT_POOL` adjustment).
   §5.2 septies (bevel) and §5.2 octies (wood and fabric); E6's CHANGELOG
   lines go in *Unreleased*, not in v0.1.6.
 
-## E7 · Visible wear — **Opus**, with sign-off **Fable**
+## E7 · Visible wear — **Opus**, with sign-off **Fable** — done (by **Fable**, 2026-12-03)
 
 **What.** The eight wear types of `src/data/wear.ts` as shading
 layers in `rt-core` (edges by curvature and bevel, scratches by level
@@ -6590,6 +6590,92 @@ After the sign-off, the wear panel stops saying
 **Acceptance.** Sheet `out/wear-sheet.html`; with the master at 0 the image is
 identical to without wear (pixel test); the same material on two parts
 with `wearPerObject` does not repeat the pattern (low correlation between masks).
+
+**Done** (owner's request, 2026-12-03: finish what was half done).
+
+- **Wear as a graph, not as engine code.** Since M3b the engine runs a
+  material's program point by point, with noise, curvature and bump; the
+  plan of E7 predates it. The eight types are a graph of the node
+  catalogue laid over the material (`core/wear-graph.ts`,
+  `buildWearGraph`): over its own graph in Nodes mode, over the minimal
+  graph of its parameters otherwise. It is made when the scene is written
+  (`io/rsb.ts`), compiled like any graph and run by the engine there is:
+  **no line of Rust changed**, no RSB section added, no earlier hash moved.
+- **The layers** in SPEC §3.3's table: roughness variation, patina, worn
+  edges, scratches, dents, dirt, smudges, dust; each its own amount times
+  the master, with the physical scale (`refSize`, `scale`), the seed, the
+  colours of the recipe and its realism knobs (`accumInside`,
+  `accumOutside`, `relief`, `colorVar`). A family has only its types.
+- **Per-part variation**: a part's variant (one of 16, from its id) moves
+  every noise; the scene carries a copy of the material per variant in use.
+- **A node for the dust**: *Geometry* (the normal, and *Facing up*), a node
+  like any other in the editor, compiled to instructions that existed.
+- **Fast mode** bakes the same graph (`preview.ts` ▸ `bakeGraph`): what a
+  bake holds of it.
+- **A new material is clean** and the wear nobody chose in a project of
+  before is made clean on opening (`core/wear.ts`, `settleWear`, the mark
+  `wear.drawn`): see *What did not fit*.
+- **The panel** no longer says *coming soon*; it says where wear is seen.
+
+Acceptance: `out/wear-sheet.html` and `docs/ui/wear-sheet.png`
+(`tests/e7-wear-sheet.test.ts`, the real `rt.wasm`: nine materials under
+the nine basics); the master at 0 gives **the same bytes of scene**, which
+is more than the same pixels (`tests/e7-wear.test.ts`); two variants'
+patina masks correlate under 0.25, and so does a change of seed.
+
+Tests: `tests/e7-wear.test.ts` (24: each type's rule point by point with
+the reference interpreter, the order of the layers, the family's types, the
+scene's programs and variants, a wood's pattern not drawn twice, an engine
+without programs, every library material compiling inside the limits,
+sizes in part sizes, wear over a graph, and the wear of files from
+before), the catalogue tests with the new node. `tools/wear-check.mjs` in
+the built app: Fast (the bake arrives, undo gives the picture back), Full
+(the image starts over, the body is another picture, *New* gives it back),
+the render's file, the same render twice byte for byte, the note in both
+languages. Captures `docs/ui/wear.png`, `docs/ui/wear-sheet.png`.
+
+Cost, measured on a run of the sheet at 64 samples (240 px, one thread of
+`rt.wasm`, the machine otherwise idle): a clean cell 2.4 to 3.7 s; with the
+eight types on, 6.2 to 7.0 s (glass 11.7 s). A worn material renders about
+2.3 times slower where it is seen; a clean one costs nothing.
+
+**What did not fit the plan.**
+
+- **Not in `rt-core`**, as said: in the graph. The price: what the node
+  catalogue cannot say, wear cannot do (below).
+- **The curvature is M3b's**: sharp folds (more than 20°) and open rims of
+  the part's own mesh. A smooth, modelled fillet wears no edge; the joint
+  between two parts holds no dirt (the sheet's cylinder stands on its box
+  without a ring of dirt). The curvature of the mesh itself, and occlusion
+  between parts, are engine work that is still to do (the comment in
+  `bevel.rs` says so).
+- **Dust settles along the part's own Z**, not the scene's: right for a
+  part modelled upright, wrong for one that was turned.
+- **Fast mode** shows no worn edges and no dirt (its bake has no curvature)
+  and a part's variant is not in it: every part shows variant 0.
+- **The material thumbnails** show the material without wear.
+- **The command line** renders wear (it writes the same scene).
+- **A new material is clean, and old projects are made so** (◆ below). The
+  data's intention was a master of 0.45 in every library material: with
+  wear drawn, every project made before would have changed its look on
+  opening and rendered more than twice as slowly. The mix is kept; only
+  the master starts at 0.
+- Not run in the desktop window nor on Android. The desktop launcher's
+  engine runs programs since M3b; an older launcher draws no wear.
+
+**For the verdict** (rule 11, ◆; the sheet is `docs/ui/wear-sheet.png`):
+
+1. **Clean by default** (`NEW_WEAR_AMOUNT = 0`), and the wear of old
+   projects that nobody touched made clean. The alternative is one line:
+   the catalogue's 0.45.
+2. **The look's numbers** (`WEAR_LOOK`): the thresholds of each mask, the
+   patina at 55 % on what is not a metal, the scratches' width, tint and
+   depth, the dents' height, the dust's opacity. Seen on the sheet: the
+   patina of *Weathered* and *Aged* takes about half the surface; the
+   scratches of *Scratched* are fine and read at 240 px only as a sheen.
+3. **Sixteen variants** per material for the parts that share it.
+4. *Aged*, *Weathered* and *Everything at once* on glass give a
+   frosted, limescaled glass that is noisy at 96 samples.
 
 ## E8 · Native batches and performance — **Sonnet**
 

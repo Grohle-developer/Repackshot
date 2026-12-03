@@ -5,6 +5,15 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Materials
+
+- **Wear is drawn.** The *Wear* section of a material was saved and shown nowhere. Now *Full* mode and every render draw its eight types: worn edges, scratches, fingerprints and smudges, dust on what faces up, dirt in crevices, patina and rust, roughness variation and dents, each with its own amount under one master. *Used*, *Old* and the nine basics (*Showroom*, *Handled*, *Scratched*, *Dusty*, *Workshop*, *Weathered*, *Aged*…) are one click (E7).
+- **Vary per part.** Parts that share a worn material do not repeat its pattern (E7).
+- **Fast mode** shows an approximation a moment after a change: patina, scratches, smudges and dust, without the worn edges and the dirt in crevices (E7).
+- **A new node, *Geometry*:** the surface's normal and how much it faces up, for your own graphs (E7).
+- **Changed:** a material now comes out clean: its *Amount* starts at 0, with the wear its kind of material would have ready under it. Projects made before open as they looked: a wear nobody had changed (it was never visible) is set to *New*; one you had changed is kept, and is drawn now.
+- **Not yet:** smooth, modelled fillets do not wear at the edge and the joint between two parts collects no dirt; dust settles along the part's own vertical; material thumbnails show the material clean.
+
 ### Image
 
 - **Glow, sharpen, saturation, contrast and vignette now work.** The five sliders of *Scene ▸ Image* were saved with the project and applied by nothing. They are now drawn in *Full* mode as you move them, without starting the image over, and written into every render: PNG, JPEG, TIFF, EXR, DNG and the frames of an animation. In the viewport the vignette follows the camera's frame, so what you see inside the frame is the file (E5b-2a).

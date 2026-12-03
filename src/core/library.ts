@@ -8,6 +8,7 @@
 import { lightSetup } from '../data/light-setups';
 import type { LightSpec, MaterialCategory, MaterialFamily, MaterialParams, ResolvedLight, StudioPreset, WearProps, WorldKind } from '../data/types';
 import { WEAR_PROP_DEFAULTS } from '../data/wear';
+import { settleWear } from './wear';
 import { activeCamera } from './camera';
 import { isLibraryKey, libraryKey, presetRefOf, snapshotStudio, type CustomSetup, type LightInstance, type SavedStudio } from './lighting';
 import { cloneInstance, defaultTextures, type MaterialInstance, type MaterialTextures } from './materials';
@@ -293,7 +294,8 @@ export function instanceFromItem(item: MaterialItem): MaterialInstance {
     family: m.family,
     category: m.category,
     params: m.params,
-    wear: { ...WEAR_PROP_DEFAULTS, ...m.wear },
+    // E7: a wear of a library written before wear was drawn, and that nobody chose, comes in clean (core/wear.ts).
+    wear: settleWear({ ...WEAR_PROP_DEFAULTS, ...m.wear }, item.source ?? null),
     textures: { ...defaultTextures(), mapping: { ...defaultTextures().mapping, ...m.textures?.mapping } },
     bevelRadiusMm: m.bevelRadiusMm,
     ...(m.graph ? { graph: m.graph } : {}),

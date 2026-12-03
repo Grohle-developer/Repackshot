@@ -412,7 +412,7 @@ function wearSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTM
       return h(
         'div',
         { class: 'stack' },
-        h('div', { class: 'note' }, t('wear.previewNote')),
+        h('div', { class: 'note', 'data-field': 'wear.drawnNote' }, t('wear.drawnNote')),
         levels.el,
         h('div', { class: 'subhead' }, t('wear.basics')),
         chips,

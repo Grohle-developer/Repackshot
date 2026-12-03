@@ -1197,9 +1197,9 @@ const TABLE = {
   'wear.seed': ['Seed', 'Semilla'],
   'wear.perObject': ['Vary per part', 'Variar por pieza'],
   'wear.applyAll': ['Apply to the whole model', 'Aplicar a toda la pieza'],
-  'wear.previewNote': [
-    'Wear is stored; the viewport does not draw it yet (coming soon).',
-    'El desgaste se guarda; el visor aún no lo pinta (próximamente).',
+  'wear.drawnNote': [
+    'Wear is drawn in Full mode and in the render. Fast mode shows an approximation, without the worn edges and the dirt in crevices.',
+    'El desgaste se ve en el modo Completo y en el render. El modo Rápido muestra una aproximación, sin las aristas gastadas ni la suciedad en las cavidades.',
   ],
   'wear.none': ['Emitters take no wear.', 'Los emisores no llevan desgaste.'],
   'wear.edgeWidth': ['Width', 'Anchura'],

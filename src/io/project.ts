@@ -130,6 +130,7 @@ import { checkTextureFile, registerTextureImage, textureImageId } from '../core/
 import { normalizeTextures, TEXTURE_SLOTS, textureImages, type MaterialTextures } from '../core/textures';
 import { mapGraphImages, normalizeGraph } from '../core/material-graph';
 import type { MaterialInstance } from '../core/materials';
+import { settleWear } from '../core/wear';
 import { CAMERA_PROJECTIONS, withCameraAspects, type CameraState } from '../core/camera';
 import { exteriorOf } from '../core/interior-camera';
 import { fisheyeFov } from '../core/panorama';
@@ -545,6 +546,9 @@ function filledBlock(have: unknown, want: RawState, at: string): RawState {
 /** A material of a project or of a studio's copy as this version reads it (M2a maps and labels, M3a graph). */
 function readMaterial(m: MaterialInstance): MaterialInstance {
   const next: MaterialInstance = { ...m, textures: normalizeTextures(m.textures) };
+  // E7: wear is drawn now. A wear stored by a version that drew none and that nobody changed is made clean, so the
+  // project looks as it did (core/wear.ts).
+  if (isObject(m.wear)) next.wear = settleWear(m.wear, typeof m.preset === 'string' ? m.preset : typeof m.origin === 'string' ? m.origin : null);
   const graph = (m as { graph?: unknown }).graph;
   if (graph !== undefined) {
     const g = normalizeGraph(graph);
