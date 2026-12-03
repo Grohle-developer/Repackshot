@@ -323,6 +323,13 @@ jobs:
           test -n "$expected"
           node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/m3cc.rsb" --expect "$expected"
           node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/m3cc.rsb" --expect "$expected" --passes
+          # E7b: the instructions of a material program that look around the point (ROUND: the modelled
+          # fillets of the part; NEAR: what is next to it, other parts included), alone and with the passes.
+          cargo run --release -p rt-cli -- --write-e7b-example "$RUNNER_TEMP/e7b.rsb"
+          expected=$(sed -n 's/.*PINNED_E7B_AROUND_4SPP: u32 = 0x\([0-9a-f_]*\);.*/\1/p' crates/rt-core/src/render.rs | tr -d _)
+          test -n "$expected"
+          node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/e7b.rsb" --expect "$expected"
+          node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/e7b.rsb" --expect "$expected" --passes
           # O2: the example through the traced double Gauss (the prescription at the end of LENS, its
           # preparation when the module reads the scene), alone and with the passes.
           cargo run --release -p rt-cli -- --write-o2-example "$RUNNER_TEMP/o2.rsb"

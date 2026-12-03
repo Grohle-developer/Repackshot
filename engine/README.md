@@ -133,6 +133,7 @@ cargo run --release -p rt-cli -- --write-example scene.rsb   # the same scene as
 cargo run --release -p rt-cli -- --write-e5-example e5.rsb   # the E5 parity scene (glass, HDRI, background image)
 cargo run --release -p rt-cli -- --write-e5b-example e5b.rsb # the E5b-1 parity scene (the E5 scene with caustic photons)
 cargo run --release -p rt-cli -- --write-m2b-example m2b.rsb # the M2b texture scene (every projection, normal maps, a cut-out, labels)
+cargo run --release -p rt-cli -- --write-e7b-example e7b.rsb # the E7b scene of surroundings (worn fillets, dirt between parts)
 cargo run --release -p rt-cli -- --write-m3b-example m3b.rsb # the M3b scene of material programs (noise, a bump, curvature, a cut-out, emission)
 cargo run --release -p rt-cli -- --write-film-thumb t.rsb    # the film plugin's recipe-card scene (bottle beside the lit lamp, 320x200)
 cargo run --release -p rt-cli -- scene.rsb -o out.png --samples 16 --denoise --keep-noisy   # out.png denoised, out-noisy.png

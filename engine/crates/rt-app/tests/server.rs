@@ -163,7 +163,9 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
         rt_core::FEATURES & rt_core::FEATURE_NESTED_DIELECTRICS,
         16384
     );
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(32767.0));
+    // E7b: and what is around a point (fillets, other parts) in a program.
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SURROUNDINGS, 32768);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(65535.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }

@@ -215,7 +215,7 @@ export function instanceFromPreset(id: MaterialId, presetKey: string, partSizeMm
     category: preset.category,
     params: structuredCloneParams(preset.params),
     // E7: clean (the mix of its category at a master of 0): wear is asked for, and is drawn.
-    wear: newWear(preset.key, partSizeMm / 1000) ?? { ...WEAR_PROP_DEFAULTS, drawn: true },
+    wear: newWear(preset.key, partSizeMm / 1000) ?? { ...WEAR_PROP_DEFAULTS, drawn: true, around: true },
     textures: defaultTextures(),
     bevelRadiusMm: preset.family === 'EMISSIVE' ? 0 : defaultBevelMm(partSizeMm),
   };
@@ -232,7 +232,7 @@ export function plainInstance(id: MaterialId, name: string, params: MaterialPara
     family: 'SIMPLE',
     category: 'OTHER',
     params: structuredCloneParams(params),
-    wear: { ...WEAR_PROP_DEFAULTS, drawn: true },
+    wear: { ...WEAR_PROP_DEFAULTS, drawn: true, around: true },
     textures: defaultTextures(),
     bevelRadiusMm: 0,
   };
@@ -616,6 +616,7 @@ export function reduceMaterials(state: ProjectState, action: MaterialAction): Pr
         scale: src.wear.scale,
         seed: src.wear.seed,
         perObject: src.wear.perObject,
+        around: src.wear.around === true,
         preset: src.wear.preset,
       };
       for (const t of ['edges', 'scratches', 'smudges', 'dust', 'dirt', 'patina', 'roughVar', 'dents'] as const) mix[t] = src.wear[t];

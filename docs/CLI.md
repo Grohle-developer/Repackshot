@@ -57,6 +57,7 @@ The output's extension chooses the format: `.png` (default), `.tif`/`.tiff`
 | `--threads <N>` | render threads (default every core) |
 | `--denoise` | denoise the image |
 | `--transparent` | transparent background (PNG) |
+| `--colour-space <name>` | `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)) or `linear` (linear sRGB, 16 bits); default the project's. The image carries its ICC profile; a DNG carries its own colour matrix and takes no other space. `rt` run by itself writes sRGB without a profile |
 
 `repackshot-cli info bottle.repack` lists the cameras, parts, materials and
 render settings (`--json` for scripts). `repackshot-cli scene bottle.repack -o

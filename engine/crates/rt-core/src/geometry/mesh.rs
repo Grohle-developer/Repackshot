@@ -1,5 +1,6 @@
 //! Indexed triangle meshes, structure-of-arrays, with their own BVH.
 
+use super::bends::{BendCache, MeshBends};
 use super::bvh::{leaf_ref, BuildParams, Bvh, BvhStats, BvhWidth, MAX_LEAF_FIRST};
 use super::edges::{EdgeCache, MeshEdges};
 use super::solid::{Solid, SolidCache};
@@ -108,6 +109,8 @@ pub struct Mesh {
     edges: EdgeCache,
     /// Whether the mesh is a closed solid, worked out on first use (Q1, the section view).
     solid: SolidCache,
+    /// The convex bends of the surface, measured on first use (E7b, the wear of round edges).
+    bends: BendCache,
     /// Sets of texture coordinates (M2b): one `(u, v)` pair per vertex each, v up.
     uvs: Vec<Vec<[f32; 2]>>,
 }
@@ -168,6 +171,7 @@ impl Mesh {
             inside_out: false,
             edges: EdgeCache::default(),
             solid: SolidCache::default(),
+            bends: BendCache::default(),
             uvs: Vec::new(),
         };
         mesh.inside_out = mesh.normals_oppose_winding();
@@ -341,6 +345,13 @@ impl Mesh {
     /// its clones) as long as it lives, like its BVH.
     pub fn sharp_edges(&self) -> &MeshEdges {
         self.edges.get(self)
+    }
+
+    /// The convex bends of the mesh (E7b): where its own surface curves, and how much, for the worn
+    /// edges of a part whose edges are modelled round. Measured the first time they are asked for,
+    /// then kept with the mesh (and its clones).
+    pub fn bends(&self) -> &MeshBends {
+        self.bends.get(self)
     }
 
     /// What the mesh is as a solid (Q1): closed with its winding outwards or inwards, or open (no

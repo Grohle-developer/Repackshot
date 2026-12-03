@@ -92,6 +92,9 @@ export const OP = {
   CAVITY: 123,
   NMAP: 124,
   BUMP: 125,
+  // E7b: EDGE with the part's modelled fillets; CAVITY with whatever is near the surface, other parts included.
+  ROUND: 126,
+  NEAR: 127,
   // M3c: E6's patterns as nodes: a point (a, part space, mm), a normal (b) and the 25 constants of the recipe at k.
   WOOD: 130,
   WOODR: 131,
@@ -179,6 +182,8 @@ export const OP_SHAPES: Readonly<Record<number, OpShape>> = {
   [OP.CAVITY]: shape('CAVITY', 'F', '-', '-', '-', 'const'),
   [OP.NMAP]: shape('NMAP', 'V', 'V', 'F', 'V', 'imm'),
   [OP.BUMP]: shape('BUMP', 'V', 'V', 'F', 'F'),
+  [OP.ROUND]: shape('ROUND', 'F', '-', '-', '-', 'const'),
+  [OP.NEAR]: shape('NEAR', 'F', '-', '-', '-', 'const'),
   [OP.WOOD]: shape('WOOD', 'V', 'V', 'V', '-', 'const'),
   [OP.WOODR]: shape('WOODR', 'F', 'V', 'V', 'F', 'const'),
   [OP.WOODH]: shape('WOODH', 'F', 'V', 'V', '-', 'const'),
@@ -283,7 +288,12 @@ export interface Program {
   thinWalls: boolean;
   probes: Probe[];
   /** What the graph reads, for the Fast preview (core/material-preview.ts); `patterns`: it has Wood or Fabric nodes (M3c). */
-  uses: { coords: CoordSource[]; fresnel: boolean; curvature: boolean; bump: boolean; patterns?: boolean };
+  uses: { coords: CoordSource[]; fresnel: boolean; curvature: boolean; bump: boolean; patterns?: boolean; surroundings?: boolean };
+  /**
+   * E7b: where in `consts` the scene's vertical is (three numbers, in the part's space), for a graph that reads
+   * *Geometry ▸ Facing up (scene)*: the part's own Z until `withSceneUp` says otherwise. Absent when it reads none.
+   */
+  sceneUp?: number;
 }
 
 export type CompileErrorCode = 'NO_OUTPUT' | 'TOO_MANY_INSTRUCTIONS' | 'TOO_MANY_REGISTERS' | 'TOO_MANY_CONSTANTS' | 'TOO_MANY_IMAGES';
@@ -345,6 +355,8 @@ class Compiler {
   curvature = false;
   bump = false;
   patterns = false;
+  surroundings = false;
+  sceneUp: number | null = null;
 
   constructor(readonly g: MaterialGraph) {}
 
@@ -394,6 +406,19 @@ class Compiler {
     const d = this.newV();
     this.emit(OP.VCONST, d, null, null, null, this.constIndex(v));
     this.memo.set(key, d);
+    return d;
+  }
+
+  /** E7b: the scene's vertical in the part's space: three constants of its own (never shared: `withSceneUp` writes them). */
+  private sceneVertical(): Val {
+    const hit = this.memo.get('sceneUp');
+    if (hit) return hit;
+    if (this.consts.length + 3 > MAX_CONSTS) throw new Overflow({ code: 'TOO_MANY_CONSTANTS', limit: MAX_CONSTS });
+    this.sceneUp = this.consts.length;
+    this.consts.push(0, 0, 1);
+    const d = this.newV();
+    this.emit(OP.VCONST, d, null, null, null, this.sceneUp);
+    this.memo.set('sceneUp', d);
     return d;
   }
 
@@ -583,12 +608,17 @@ class Compiler {
       case 'CURVATURE': {
         this.curvature = true;
         const d = this.newF();
-        this.emit(socket === 'cavities' ? OP.CAVITY : OP.EDGE, d, null, null, null, this.constIndex([Number(p.radiusMm)]));
+        // E7b: the two outputs that see more than the part's sharp folds.
+        if (socket === 'rounded' || socket === 'near') this.surroundings = true;
+        const op = socket === 'cavities' ? OP.CAVITY : socket === 'rounded' ? OP.ROUND : socket === 'near' ? OP.NEAR : OP.EDGE;
+        this.emit(op, d, null, null, null, this.constIndex([Number(p.radiusMm)]));
         return d;
       }
       case 'GEOMETRY':
         // E7: the surface itself: its normal, or the normal's Z (how much the point faces up in the part's space).
-        return socket === 'up' ? this.op1(OP.VZ, 'F', env.N) : env.N;
+        if (socket === 'up') return this.op1(OP.VZ, 'F', env.N);
+        // E7b: how much it faces up in the scene, however the part is turned.
+        return socket === 'upScene' ? this.op1(OP.VDOT, 'F', env.N, this.sceneVertical()) : env.N;
       case 'VALUE':
         return this.fconst(Number(p.value));
       case 'COLOR':
@@ -778,13 +808,36 @@ export function compileGraph(g: MaterialGraph, opts: CompileOptions = {}): Compi
       absorptionMm: Number(out.params.absorptionMm) || 0,
       thinWalls: out.params.thinWalls === true,
       probes: probeVals.map((p) => ({ node: p.node, socket: p.socket, type: p.type, ref: toRef(p.v) })),
-      uses: { coords: cc.coords, fresnel: cc.fresnel, curvature: cc.curvature, bump: cc.bump, patterns: cc.patterns },
+      uses: { coords: cc.coords, fresnel: cc.fresnel, curvature: cc.curvature, bump: cc.bump, patterns: cc.patterns, ...(cc.surroundings ? { surroundings: true } : {}) },
+      ...(cc.sceneUp === null ? {} : { sceneUp: cc.sceneUp }),
     };
     return { program, error: null };
   } catch (err) {
     if (err instanceof Overflow) return { program: null, error: err.error };
     throw err;
   }
+}
+
+/** E7b: a program on a part where the scene's vertical is `up` (part space, unit): itself when it does not read it. */
+export function withSceneUp(p: Program, up: readonly number[]): Program {
+  if (p.sceneUp === undefined) return p;
+  const consts = p.consts.slice();
+  consts.set([up[0], up[1], up[2]], p.sceneUp);
+  return { ...p, consts };
+}
+
+/**
+ * E7b: a program for an engine that does not look around the point (render/engine.ts `readsSurroundings`): `EDGE` for
+ * `ROUND` and `CAVITY` for `NEAR`, which see the part's sharp folds alone.
+ */
+export function withoutSurroundings(p: Program): Program {
+  if (!p.uses.surroundings) return p;
+  const code = p.code.slice();
+  for (let i = 0; i < code.length; i += WORDS) {
+    if (code[i] === OP.ROUND) code[i] = OP.EDGE;
+    else if (code[i] === OP.NEAR) code[i] = OP.CAVITY;
+  }
+  return { ...p, code };
 }
 
 /** The number of instructions of a program. */

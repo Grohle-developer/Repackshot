@@ -465,6 +465,12 @@ export interface WearProps {
    * before: its wear was stored and never seen.
    */
   drawn?: boolean;
+  /**
+   * E7b: the wear goes by what the part is in the scene: its modelled fillets wear as its sharp edges do, dirt gathers
+   * next to other parts, dust falls along the scene's vertical. Absent or false in a wear drawn before E7b, which
+   * keeps the look it had (sharp folds alone, the part's own Z).
+   */
+  around?: boolean;
 }
 
 export type WearPatch = Readonly<Partial<WearProps>>;

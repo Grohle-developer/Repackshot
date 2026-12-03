@@ -1763,9 +1763,10 @@
 }
 .vt-body {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  grid-template-columns: 104px minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
 }
 .vt-labels {
   display: flex;
@@ -1786,8 +1787,15 @@
 .vt-label-ruler {
   height: 24px;
 }
-.vt-label:last-child {
+.vt-label-titles {
   height: 34px;
+}
+/* N7: the sound tracks, as many as there are: the body scrolls down to them. */
+.vt-label-sound {
+  height: 42px;
+  justify-content: space-between;
+  padding-right: 2px;
+  white-space: nowrap;
 }
 .vt-scroll {
   position: relative;
@@ -1830,6 +1838,88 @@
 }
 .vt-titles {
   height: 34px;
+}
+.vt-sounds {
+  height: 42px;
+}
+.vt-sounds.is-muted .vt-sound,
+.vt-sound.is-quiet {
+  opacity: 0.55;
+}
+.vt-sound {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  background: var(--bg-0);
+  color: var(--ink-0);
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.vt-sound.is-selected {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+  z-index: 2;
+}
+.vt-sound.is-missing {
+  border-style: dashed;
+}
+.vt-sound .vt-name {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: 0;
+}
+/* A waveform: in the colour of the text of its block, under its name. */
+.vt-wave {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 14px;
+  pointer-events: none;
+}
+.vt-sound .vt-wave {
+  height: 100%;
+}
+.vt-wave path {
+  fill: currentColor;
+  fill-opacity: 0.4;
+}
+.vt-wave.is-silent path {
+  fill-opacity: 0.15;
+}
+/* The part of a sound past the end of the video. */
+.vt-past {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: repeating-linear-gradient(135deg, var(--ink-2) 0 1px, transparent 1px 6px);
+  border-left: 1px dashed var(--ink-2);
+  pointer-events: none;
+}
+.vbin-group {
+  padding-top: 4px;
+}
+.vbin-reading {
+  flex: none;
+  margin: 0;
+  padding: 6px var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.vhead .btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.vbin-item.is-missing .results-pic {
+  opacity: 0.4;
 }
 .vt-empty {
   position: absolute;

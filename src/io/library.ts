@@ -224,6 +224,8 @@ function wear(v: unknown, path: string): WearProps {
   }
   // E7: a wear a version that draws it wrote says so; one of before is settled when it is used (core/wear.ts).
   if (o.drawn === true) out.drawn = true;
+  // E7b: whether it goes by the scene; a wear of before does not say (core/wear.ts settles it too).
+  if (typeof o.around === 'boolean') out.around = o.around;
   return out as unknown as WearProps;
 }
 

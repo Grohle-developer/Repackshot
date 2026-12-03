@@ -65,8 +65,8 @@ import { lensProfileTable, PROFILE_GLSL, ProfileUniformSet, shownOfSource, sourc
 import type { EngineLensInfo } from '../core/traced-lens';
 import { GraphBakes } from './graph-preview';
 import type { MaterialGraph } from '../core/material-graph';
-import { wearGraph } from '../core/wear-graph';
-import { fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
+import { wearGraph, wearVariant, wornVariants } from '../core/wear-graph';
+import { BAKE_SIZE, fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
 import type { MaterialInstance } from '../core/materials';
 import type { GraphWorkers } from './graph-client';
 
@@ -338,6 +338,11 @@ export class PreviewEngine implements RenderEngine {
   /** S9: the geometry each cloth part draws while the pose shows a recorded frame of it (its layout key, the geometry). */
   private readonly clothGeometries = new Map<NodeId, { layout: string; geometry: THREE.BufferGeometry }>();
   private readonly materials = new Map<string, THREE.MeshPhysicalMaterial>();
+  /**
+   * E7b: a worn material that varies per part has a copy for each variant its parts fall in (`material|variant`), with
+   * that variant's bake, as the engine's scene has (io/rsb.ts); variant 0 is the shared material.
+   */
+  private readonly wornMaterials = new Map<string, { id: string; variant: number; m: THREE.MeshPhysicalMaterial }>();
   private readonly fallbackMaterial = new THREE.MeshPhysicalMaterial({ color: 0xb3b3b3, roughness: 0.5 });
   /** Q1: the section view: the cutting plane every material of the model carries, and the caps of the cut solids. */
   private readonly section = new SectionPreview();
@@ -788,7 +793,7 @@ export class PreviewEngine implements RenderEngine {
     // N1: what the playhead fades and tints (the materials as the clips leave them, see-through copies for the parts).
     const fadesChanged = this.fades.update(state, pose);
     if (matsChanged) this.syncMaterials(state, prev);
-    if (matsChanged || fadesChanged) this.fades.applyMaterials(state, this.materials, pose, (m, inst, posed) => this.resetMaterial(m, inst, posed, state));
+    if (matsChanged || fadesChanged) this.fades.applyMaterials(state, this.materials, pose, (m, inst, posed) => this.resetMaterial(m, inst, posed, state), (id) => [...this.wornMaterials.values()].filter((w) => w.id === id).map((w) => w.m));
     if (nodesChanged) this.syncNodes(state, prev);
     if (nodesChanged || matsChanged || fadesChanged) this.assignMaterials(state);
     const anim = state.animation;
@@ -820,7 +825,7 @@ export class PreviewEngine implements RenderEngine {
     const planeMoved = this.section.setPlane(cut ? { normal: toThree(cut.normal), distance: cut.distance, cap: cut.cap } : null);
     if (this.section.active !== wasCutting) {
       // Both sides of every material while it cuts (an open mesh shows its inside), the front otherwise.
-      for (const m of [this.fallbackMaterial, ...this.materials.values(), ...this.knotMaterials.values()]) this.section.sided(m);
+      for (const m of [this.fallbackMaterial, ...this.allMaterials(), ...this.knotMaterials.values()]) this.section.sided(m);
       // The studio's pieces take the material that carries no plane while it cuts, their own again after.
       this.assignMaterials(state);
     }
@@ -881,8 +886,9 @@ export class PreviewEngine implements RenderEngine {
   private bakeGraph(inst: MaterialInstance | undefined, state: ProjectState): MaterialGraph | null {
     if (!inst) return null;
     // E7: a worn material is baked through its wear's graph (core/wear-graph.ts): what the bake can hold of it (the
-    // noises: patina, scratches, smudges, dust, roughness, dents; not the edges nor the dirt, which need the part's
-    // curvature). Without graph workers it keeps its own drawing.
+    // noises: patina, scratches, smudges, roughness, dents; not the edges nor the dirt, which need the part's curvature,
+    // nor the dust, which needs its tops: the maps are a slice through its front). Without graph workers it keeps its own
+    // drawing.
     const worn = this.graphs.hasWorkers() ? wearGraph(inst) : null;
     if (worn) return worn;
     // M3e: a fabric of the family too, when its threads read in the bake (core/material-preview.ts fastFamilyGraph).
@@ -893,9 +899,41 @@ export class PreviewEngine implements RenderEngine {
    * Bakes `inst` through `graph` into `m`. M3e: a fabric of the family keeps its fuzz on top (three.js's sheen, as
    * Simple mode draws it): the bake gives a Simple material without one.
    */
-  private applyBake(m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, graph: MaterialGraph, state: ProjectState): void {
+  private applyBake(m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, graph: MaterialGraph, state: ProjectState, variant = 0): void {
     const fuzz = !inst.graph && inst.family === 'FABRIC' ? (x: THREE.MeshPhysicalMaterial) => applyFuzz(x, inst.params) : undefined;
-    this.graphs.apply(m, { ...inst, graph }, state, fuzz);
+    if (variant === 0) this.graphs.apply(m, { ...inst, graph }, state, fuzz);
+    // E7b: many variants of one material share the texels of four.
+    else this.graphs.apply(m, { ...inst, graph }, state, fuzz, `${inst.id}|${variant}`, wornVariants(state, inst).length > 4 ? BAKE_SIZE / 2 : BAKE_SIZE);
+  }
+
+  /** The materials the parts draw with before what is laid on top: the shared ones and the copies of the worn. */
+  private allMaterials(): THREE.MeshPhysicalMaterial[] {
+    return [...this.materials.values(), ...[...this.wornMaterials.values()].map((w) => w.m)];
+  }
+
+  /**
+   * E7b: what part `part` draws material `id` with: the shared one, or for a worn material that varies per part the copy
+   * of the part's variant, baked when a part first asks for it. Without graph workers no wear is drawn, and none varies.
+   */
+  private materialOf(state: ProjectState, part: NodeId, id: string, used: Set<string>): THREE.MeshPhysicalMaterial {
+    const shared = this.materials.get(id);
+    const inst = state.materials[id];
+    if (!shared || !inst) return this.fallbackMaterial;
+    const variant = this.graphs.hasWorkers() && wearGraph(inst) ? wearVariant(inst, part) : 0;
+    if (variant === 0) return shared;
+    const key = `${id}|${variant}`;
+    used.add(key);
+    const hit = this.wornMaterials.get(key);
+    if (hit) return hit.m;
+    const m = this.section.sided(this.section.clip(makeMaterial(null, state.scene.partSizeMm)));
+    this.applyBake(m, inst, wearGraph(inst, variant)!, state, variant);
+    // As a clip of the playhead leaves the shared one.
+    if (shared.opacity < m.opacity) {
+      m.opacity = shared.opacity;
+      m.transparent = shared.transparent;
+    }
+    this.wornMaterials.set(key, { id, variant, m });
+    return m;
   }
 
   /**
@@ -934,14 +972,27 @@ export class PreviewEngine implements RenderEngine {
       }
     }
     this.bakedMaterials = baked;
-    this.graphs.prune(baked);
+    // E7b: the copies of the worn materials follow theirs; one whose wear is gone goes.
+    const copies = new Set<string>();
+    for (const [key, w] of this.wornMaterials) {
+      const inst = state.materials[w.id];
+      const graph = inst && this.graphs.hasWorkers() ? wearGraph(inst, w.variant) : null;
+      if (!graph) {
+        w.m.dispose();
+        this.wornMaterials.delete(key);
+        continue;
+      }
+      copies.add(key);
+      if (!prev || prev.materials[w.id] !== inst || prev.scene !== state.scene) this.applyBake(w.m, inst, graph, state, w.variant);
+    }
+    this.graphs.prune(new Set([...baked, ...copies]));
     for (const [id, m] of this.materials) {
       if (!state.materials[id]) {
         m.dispose();
         this.materials.delete(id);
       }
     }
-    this.textures.prune(this.materials.values());
+    this.textures.prune(this.allMaterials());
   }
 
   /** S7: the geometries of the liquids' recorded frames, by mesh id. */
@@ -1172,6 +1223,7 @@ export class PreviewEngine implements RenderEngine {
 
   private assignMaterials(state: ProjectState): void {
     const used = new Set<string>();
+    const worn = new Set<string>();
     const studio = new Set<string>();
     const faded = new Set<string>();
     for (const [id, obj] of this.objects) {
@@ -1181,7 +1233,7 @@ export class PreviewEngine implements RenderEngine {
       const free = this.section.active && isSetPiece(node);
       const opacity = this.fades.opacityOf(id);
       const get = (m: string | null | undefined) => {
-        const base = m ? (this.materials.get(m) ?? this.fallbackMaterial) : this.fallbackMaterial;
+        const base = m ? this.materialOf(state, id, m, worn) : this.fallbackMaterial;
         // M3e: E6's knots on top, the bake's left out of its maps, so that they fall where Full puts them.
         const knots = m ? this.partKnotsOf(state, id, m) : null;
         const knotted = knots && knots.knots.length > 0 ? this.knotted(id, m!, base, knots, used) : base;
@@ -1199,6 +1251,12 @@ export class PreviewEngine implements RenderEngine {
     this.section.pruneStudio(studio);
     this.fades.prune(faded);
     this.weather.prune();
+    for (const [key, w] of this.wornMaterials) {
+      if (worn.has(key)) continue;
+      w.m.dispose();
+      this.wornMaterials.delete(key);
+      this.graphs.forget(key);
+    }
     for (const [key, m] of this.knotMaterials) {
       if (used.has(key)) continue;
       m.dispose();
@@ -1213,9 +1271,11 @@ export class PreviewEngine implements RenderEngine {
    * not reach a wood: it has no base colour of its own).
    */
   private resetMaterial(m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, posed: MaterialInstance, state: ProjectState): void {
-    const graph = this.bakeGraph(inst, state);
+    // E7b: a copy of a worn material goes back to its own variant's bake.
+    const variant = [...this.wornMaterials.values()].find((w) => w.m === m)?.variant ?? 0;
+    const graph = variant > 0 ? wearGraph(inst, variant) : this.bakeGraph(inst, state);
     if (graph) {
-      this.applyBake(m, inst, graph, state);
+      this.applyBake(m, inst, graph, state, variant);
       return;
     }
     applyMaterial(m, posed, state.scene.partSizeMm);
@@ -3021,7 +3081,7 @@ export class PreviewEngine implements RenderEngine {
     this.clearEffects();
     this.gizmo.dispose();
     for (const g of this.geometries.values()) g.dispose();
-    for (const m of this.materials.values()) m.dispose();
+    for (const m of this.allMaterials()) m.dispose();
     for (const m of this.knotMaterials.values()) m.dispose();
     this.section.dispose();
     this.panorama.dispose();

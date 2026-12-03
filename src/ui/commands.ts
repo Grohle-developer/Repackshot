@@ -72,6 +72,7 @@ import { focusCameraOf, focusModeAction, focusObjectAction, lookThroughCamera, o
 import { boxCenter, isEmptyBox } from '../core/math';
 import { actionParts, assignAction, inventoryFor, partMaterials, type MaterialId } from '../core/materials';
 import { imageIdsInUse, retainImages } from '../core/images';
+import { retainMedia } from '../core/media';
 import { embeddedImageIds, studiosToAdopt } from '../core/job-studios';
 import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } from '../core/material-drop';
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
@@ -108,6 +109,7 @@ import {
 import { patchSettings, settingsOf, type RenderSettings } from '../core/render';
 import { denoiseIn, toggledViewportDenoise } from '../core/caustics';
 import { doctorCheck } from '../data/doctor';
+import type { OutputSpec } from '../data/output-templates';
 import { showFirstRunChooser } from '../core/models';
 import type { ConfirmSpec } from './components/widgets';
 import { downloadBlob } from './dom';
@@ -606,7 +608,7 @@ export function cancelImport(ctx: Ctx): void {
 }
 
 /** "All files" in the system's dialogs. */
-const allFiles = () => ({ name: t('dialog.allFiles'), extensions: ['*'] });
+export const allFiles = () => ({ name: t('dialog.allFiles'), extensions: ['*'] });
 
 export async function importDialog(ctx: Ctx): Promise<void> {
   // The desktop: the system's open dialog through the launcher; the browser: its file input.
@@ -648,6 +650,8 @@ function replaceProject(ctx: Ctx, state: ProjectState): void {
   retainMeshes(meshIdsInUse(state));
   // N2b: the images of the studios its jobs keep a copy of, too.
   retainImages([...imageIdsInUse(state.environment), ...textureImages(state).keys(), ...embeddedImageIds(state.render.studios)]);
+  // N7: and the media of the Video workspace.
+  retainMedia(state.video.media.map((m) => m.id));
   ctx.ui.set({ labelTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, selectedClip: null, selectedClips: [] });
 }
 
@@ -818,7 +822,7 @@ export async function openProjectFile(ctx: Ctx, file: File, handle?: Promise<unk
     // Language and theme are the person's, not the project's.
     replaceProject(ctx, { ...state, meta: { ...state.meta, lang: cur.meta.lang, theme: cur.meta.theme } });
     ctx.ui.toast(t('project.opened', { name: file.name }));
-    for (const w of warnings) ctx.ui.toast(t(w.code === 'MISSING_IMAGES' ? 'project.warn.missingImages' : 'project.warn.missingMeshes', { n: w.count }));
+    for (const w of warnings) ctx.ui.toast(t(w.code === 'MISSING_IMAGES' ? 'project.warn.missingImages' : w.code === 'MISSING_MEDIA' ? 'project.warn.missingMedia' : 'project.warn.missingMeshes', { n: w.count }));
     void place.then((h) => ctx.services.projectFiles.adopt(h ?? null));
   });
 }
@@ -2602,6 +2606,21 @@ export function setRenderSettings(ctx: Ctx, patch: Partial<RenderSettings>, gest
     return;
   }
   ctx.store.dispatch({ type: 'render/set', patch, label: label ?? L('undo.render'), ...(gesture ? { gesture } : {}) });
+}
+
+/** R1: a template of the person's own, made from the one `from` names or from the window's size and format; it becomes the one chosen. */
+export function addOutputTemplate(ctx: Ctx, name: string, from?: string): void {
+  ctx.store.dispatch({ type: 'render/addTemplate', name, ...(from ? { from } : {}), label: L('undo.output.add', { name }) });
+}
+
+export function setOutputTemplate(ctx: Ctx, key: string, patch: Partial<OutputSpec & { name: string }>, gesture?: string): void {
+  const name = ctx.store.get().render.templates.find((x) => x.key === key)?.name ?? '';
+  ctx.store.dispatch({ type: 'render/setTemplate', key, patch, label: L('undo.output.set', { name }), ...(gesture ? { gesture } : {}) });
+}
+
+export function removeOutputTemplate(ctx: Ctx, key: string): void {
+  const name = ctx.store.get().render.templates.find((x) => x.key === key)?.name ?? '';
+  ctx.store.dispatch({ type: 'render/removeTemplate', key, label: L('undo.output.remove', { name }) });
 }
 
 /** Asks again for the folder's permission while the click still counts as a user gesture. */

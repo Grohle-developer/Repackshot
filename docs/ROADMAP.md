@@ -7629,6 +7629,7 @@ permissive; the tests were fixed).
 - *Scale…* in the context menu shows no shortcut (`S` switches the
   tool on, it does not open the panel). The modifiers of the selection box and of the clicks
   are those of *Move*.
+
 ## U10 · Guided tour and AI notices — **Sonnet** — done
 
 **Request (2026-10-13):** warn if the *inference runtime* is not installed;
@@ -7961,7 +7962,8 @@ count five tabs. Capture `docs/ui/video-workspace.png`.
 - **One video track and one lane of titles.** No picture over picture, no
   second track, no keyframes: a cut-together of product clips, not a
   compositor.
-- **No sound.** The renders have none and the writer muxes none.
+- **No sound.** The renders have none and the writer muxes none. (N7: sound
+  from outside, and the writer muxes it.)
 - **The monitor seeks; it does not stream**: playing asks each video for the
   instant under the playhead, one seek at a time, so a long or heavy clip
   plays at the rate its seeks allow. The export waits for every frame and is
@@ -7969,7 +7971,7 @@ count five tabs. Capture `docs/ui/video-workspace.png`.
 - **The export draws PNG frames for the encoder** (the writer's contract),
   which costs more than handing it canvases; a 4K edit exports slowly.
 - **Footage is this project's results in the history**: a file from the disk
-  cannot be brought in yet, and a clip whose result was evicted from the
+  cannot be brought in yet (N7: it can), and a clip whose result was evicted from the
   history (its limits are in Settings ▸ Storage) shows the background and
   blocks the export, saying which.
 - **Titles are one typeface** (the system's), centred, in white or black.
@@ -8543,6 +8545,450 @@ correction taken out.
 - A path tracer could focus each ray by the depth it meets and make the
   picture in one render. It would not be what a lens does; not done.
 
+## E7b · Wear everywhere — **Opus** — done
+
+**What.** The five things E7 left out: wear on modelled fillets, dirt
+between parts, dust along the scene's vertical, the per-part variation in
+*Fast* mode, and the wear in the material thumbnails.
+
+**Done.**
+
+- **Modelled fillets wear.** A part whose edges are round in its own mesh had
+  no sharp fold to be measured from. `rt_core::geometry::bends` gives every
+  triangle the convex curvature its three shading normals describe
+  (Rusinkiewicz 2004: it does not depend on how finely the fillet was
+  meshed; a faceted mesh is smoothed first, across folds of up to 20°). The
+  bend at a point within `r` is the largest over the bent triangles of
+  `smoothstep(1 − d/r) · min(tan(r κ), 1)`: the half-angle the surface turns
+  within the radius, the measure a sharp edge has. New instruction `ROUND`.
+- **Dirt between parts.** `rt_core::surroundings::near`: an obscurance of
+  short reach (Zhukov 1998) of thirteen fixed directions, no random number,
+  whatever they meet: the part itself or another one. A wall standing on the
+  surface is full at its foot and fades to the radius; a surface flush with
+  the point's own is not near. New instruction `NEAR`.
+- **Engine bit 15** (`FEATURE_SURROUNDINGS` = 32768; `/api/info` says 65535).
+  For an engine without it the page writes `EDGE` and `CAVITY` in their place
+  (`withoutSurroundings`). **No pinned hash of before moved**; the new scene
+  is pinned (`PINNED_E7B_AROUND_4SPP` = `0xdc59fe7d`, `rt
+  --write-e7b-example`, the step of `engine.yml`).
+- **Dust along the scene's vertical, without the engine.** *Geometry ▸ Facing
+  up (scene)* is the normal against three constants that `io/rsb.ts` writes
+  for each part (`withSceneUp`): a turned part has a copy of the material with
+  the vertical in its own space; upright parts share one. The vertical is of
+  the part **as it stands**, not as a clip or a simulation holds it: the dust
+  it has gathered moves with it.
+- **Per-part variation in Fast mode.** A worn material has a copy for each
+  variant its parts fall in, with that variant's bake (`preview.ts` ▸
+  `wornMaterials`), as the engine's scene has. Up to four variants are baked
+  at 512², more at 256².
+- **Thumbnails.** The sphere of a worn material is baked over the sphere
+  itself (`bakedSphere`, 256², by the graph workers); the part size of the
+  wear is the sphere's. Its key has the wear in it; a clean material keeps
+  its key and its stored picture.
+- **Old projects look as they did.** A new field, `wear.around`, says whether
+  a wear goes by the scene; *Wear ▸ Follow the scene* changes it. A new
+  material has it on. A wear that v0.1.34 drew has no such field and writes
+  **the bytes it wrote** (hashes taken at the starting commit); one that draws
+  nothing has no look to keep and gets it on opening.
+- In the node editor: *Curvature ▸ Edges and fillets* and *Cavities and
+  contact*, *Geometry ▸ Facing up (scene)*.
+
+Tests: `tests/e7b-wear.test.ts` (17, five against the real `rt.wasm`, on the
+albedo pass: the fillets are worn and the flat of the face is not, the foot of
+a post is dirty and clean when it is lifted 14 mm, the dust is on the top of a
+part turned 90°, Fast's bake of a part's variant correlates over 0.9 with the
+engine's picture of that part and under 0.4 with variant 0's, and the
+thumbnail's maps over 0.9 with the engine's picture of the sphere);
+`geometry::bends` (4) and `surroundings` (3) in `rt-core`; the pinned scene on
+every instruction set, on 1, 4 and 16 threads, in the launcher's engine and in
+both `rt.wasm`. `tools/wear-check.mjs --only scene` in the built app. Captures
+`docs/ui/wear-around.png`, `docs/ui/wear-fast-variants.png`.
+
+Cost: the capture (480 × 420, 256 samples, one thread of `rt.wasm`, edges,
+dirt, dust and scratches on every part), with other work on the machine:
+89.8 s as v0.1.34 draws it, 126.3 s now, 1.4 times. A clean material and a
+wear of before cost what they did.
+
+**What did not fit the plan.**
+
+- **Fast mode** still shows no worn edges and no dirt, and **it never showed
+  dust**: its maps are a slice through the part's front, which faces up
+  nowhere. E7's documents said it did; the note in the panel and the documents
+  now say it does not (and a test).
+- **The thumbnail's sphere** has no edge, crevice or neighbour: worn edges and
+  dirt do not show on it.
+- **The studio floor holds no dirt**: it is not a part, and the thirteen rays
+  do not meet it. A floor made of parts (a set's) does.
+- **A thin rod or a small ball** is all bend: with the radius of a big part it
+  wears all over, as by any curvature mask. The radius is the wear's *Width*.
+- **The GPU engine** (G1–G3) draws no node material, so no wear: a worn scene
+  is the CPU's, as before.
+- The example scene's pass hashes are not pinned apart, only the image.
+- Not run in the desktop window nor on Android; `npm run ci` is the lead's.
+
+**For the verdict** (rule 11, ◆):
+
+1. **A wear of v0.1.34 keeps its look** until *Follow the scene* is switched
+   on; one switch for the three things rather than three.
+2. **A fillet wears by its radius** against the wear's *Width*: one of up to
+   about 1.3 times the width wears as a sharp edge, a wider one less. On a
+   strong wear the whole fillet goes bare (the capture).
+3. **Dust lies as the part stands** in the project, not as an animation or a
+   simulation leaves it.
+4. **Nearness reads 1** at the foot of a wall: the same scale as a sharp
+   concave corner, so the dirt's thresholds of E7 were not touched.
+5. **More than four variants** in use share smaller Fast maps (256²).
+
+## N7 · Footage and sound from outside in the Video workspace — **Opus** — done
+
+**What.** The Video workspace (WS3) cut only the project's own results and
+was mute. Bring in video files, stills and sound; keep or mute the sound of
+a video; sound tracks with trim, position, volume, fades and mute and their
+waveform; play in step; export with the sound encoded and muxed by our own
+writers; the files kept with the project. No decoding library.
+
+**Done.**
+
+- **Media from outside** (`core/media.ts`, `io/media.ts`): *Import media…*
+  in the footage (the system's dialog through the launcher on the desktop,
+  the file input in the browser) or a drop, on the footage or on the track.
+  What the browser decodes comes in, and what it does not says so. A file is
+  named by its content; its rate is measured while a few frames play
+  (nothing says it), and the instant its sound track begins is read from the
+  container (`io/media-start.ts`).
+- **Clips of them are clips** like the project's own: the same part, speed,
+  fit, transitions, split and reorder. A clip whose source has sound keeps it
+  or not, with its volume; an export of the project with sound keeps it when
+  it is cut again.
+- **Sound tracks** (four at most): position, part, volume up to 200 %,
+  fades, mute per sound and per track, dragged between tracks, split,
+  duplicated; the waveform as it is heard, in greys.
+- **One list of pieces** (`core/video-sound.ts`, pure) for the monitor and
+  the export: the sound of a clip goes with its picture's transitions; a
+  sound under them has its own fades and ends with the video.
+- **Playing follows the sound's clock.** The videos play (they were sought
+  frame by frame) and are kept in step with it.
+- **Export** with Opus in WebM and AAC in MP4 (`io/sound-encode.ts`,
+  WebCodecs `AudioEncoder`), muxed by `io/webm.ts` and `io/mp4.ts`. What the
+  encoder puts before the sound is left out: Opus says it, AAC's is measured
+  on this system. Where a container's sound is not encoded, it says so and
+  offers the other one; where neither is, the video goes without, said
+  beforehand.
+- **With the project**: embedded like the HDRIs and the textures, a new
+  `media` block of the envelope, 200 MB in all (267 MB of text); beyond
+  that a file is linked, and *Locate…* takes the same file again. Videos
+  without sound are written byte for byte as before, and an old project
+  opens as it did.
+
+**Measured** (`tools/video-media-check.mjs`, Chrome on Windows, files made
+and read by ffmpeg, not by us): footage whose every frame carries its number,
+with a tone on frame 60. Exported after a still and trimmed, as MP4 and as
+WebM: 120 frames of 120, each the right one, 4.000 s; the tone 0.0 ms from
+its frame by ffmpeg in both, 0.0 ms (MP4) and −0.5 ms (WebM) by the browser.
+A sound track that starts 0.5 s late in its file: −0.7 ms (MP4), 1.0 ms
+(WebM). Music at half volume with fades of 1 s: its level within 0.012 at
+five instants. Playing: the frame on the monitor against the playhead, median
+within 0.2 frames of 30 fps, 5 % to 95 % within one frame.
+
+Tests: `tests/n7-video-media.test.ts` (28, one with ffmpeg where there is
+one). The check walks the import, the tracks, the undo steps, the playing,
+both exports, the project saved, opened, and opened without its files; it
+needs ffmpeg. `docs/ui/video-media.png`.
+
+**What did not fit the plan.**
+
+- **The sound is decoded whole**, 0.37 MB a second of stereo: a file with
+  more than an hour of it is not taken (a video comes in without it), and a
+  long video is read whole into memory to decode its sound.
+- **A linked file is asked for again** each time the project is opened: the
+  page keeps no path, and the launcher's grants last a launch.
+- **A video played backwards is silent**, and one at another speed changes
+  pitch (it is resampled).
+- **Two clips of the same file on screen at once** are sought, not played,
+  while they overlap; at a cut that jumps inside the same file the monitor
+  may show the old frame for a moment. The export is exact.
+- **The AAC path was run on Windows only** (Chrome's Media Foundation
+  encoder). Where the browser has no AAC encoder, the offer of the other
+  container is tested without a browser.
+- **Fragmented MP4** recordings: when their sound starts late is not read.
+- No solo, no keyframes of volume, no ducking, no recording of a voice.
+
+◆ For the verdict: embedded up to 200 MB in all and linked beyond; the sound
+never makes the video longer; the sound of a clip follows its transitions;
+four sound tracks; a first clip from outside gives a picture of 3840 pixels
+at most; the default volume 100 % with the sound of a video kept.
+
+## R1 · Output templates for shops and marketplaces — **Opus** — done
+
+**What.** Owner's request (2026-12-03): in the render window, an *Output
+for* choice that sets a whole output at once (size, background, how much of
+the frame the product fills, format and size limit), with the camera framed
+by itself and a check of what the image does not meet; general templates
+and those of real marketplaces, with numbers read on their own pages.
+
+**Done.**
+
+- **The catalogue** (`data/output-templates.ts`, stable keys): six general
+  (square on white, transparent cut-out, social 4:5 and square, story 9:16,
+  banner 3:1) and eight shops. What Repackshot makes and what the page asks
+  (`must`, `advice`) are separate fields; each shop carries the page's
+  address and the day it was read, which the window shows as a link.
+- **The choice** (`core/outputs.ts`, `RenderSettings.outputs`): any number
+  of templates, one job each, × cameras × studios × variants
+  (`expandJobs`). The window's own size and the camera are not touched, so
+  taking the choice back is one undo step. The job keeps a whole copy of its
+  template (`RenderJob.output`). Name token `{output}`.
+- **The framing** (`core/output-frame.ts`) is the job's: on its copy of the
+  project, after the studio and the variant, the camera moves along and
+  across its own view until every vertex of the product is inside a centred
+  frame of the template's share, with its orientation, lens, shift and
+  straight verticals; what was in focus stays in focus. Orthographic
+  cameras take a width. The pose of the playhead, recorded cloth and liquids
+  count. The project's camera is never moved.
+- **Pure white** is the render without its background, put over 255, 255,
+  255 in light (`overWhite`): exact whatever the exposure and the curve. In a
+  white or a transparent output the pieces of a set, the flats and the
+  backdrops are hidden to the camera (they go on lighting and being
+  reflected), the lights are not seen, and the contact shadow goes unless it
+  is kept.
+- **The size limit**: a JPEG's quality goes down (binary search, 50 at the
+  least) until the file fits.
+- **The check** (`checkOutput`): before rendering, what is known (size,
+  format, background, shadow, the product with the camera as it is); after,
+  measured on the image: the pixels around the product that are not pure
+  white, the size of the file. In the window, in a notice, and in the
+  results viewer, where each result keeps it (`ResultMeta.output`).
+- **The person's own templates** are the project's (`render.templates`, 32
+  at most): made from any other (and still checked against its page) or from
+  the window, edited in place, deleted; every change undoable.
+
+**Where the numbers come from** (read on 2026-12-03; the text quoted is in
+the catalogue's comments):
+
+| Template | Page |
+| --- | --- |
+| `AMAZON_MAIN` | <https://sell.amazon.com/blog/product-photos> |
+| `EBAY` | <https://www.ebay.com/help/selling/listings/adding-pictures-listings?id=4148> |
+| `GOOGLE_MERCHANT` | <https://support.google.com/merchants/answer/6324350?hl=en> |
+| `ETSY_LISTING` | <https://help.etsy.com/hc/en-us/articles/115015663347> |
+| `SHOPIFY_PRODUCT` | <https://help.shopify.com/en/manual/products/product-media/product-media-types> |
+| `WALMART_CA_SILO` | <https://marketplacelearn.walmart.com/ca/guides/product-content-page-image-guidelines-requirements> |
+| `BOL_MAIN` | <https://partnerplatform.bol.com/en/idp/rules-for-images> |
+| `MERCADO_LIBRE` | <https://developers.mercadolibre.com.ar/trabajar-con-imagenes> |
+
+Tests: `tests/r1-outputs.test.ts` (32: the keys and their sources, every
+template against its own page, the framing of seven cameras in three shapes
+of image measured with the camera as it is written for the engine, the
+jobs, the own templates, the project file and its damage, the check and its
+words, the white, the limit, the queue; mutation checked: the job rendered
+from the open project, the white without its transparency, the templates
+lost on reading, a job's copy not kept, the shift ignored, the product not
+centred, the lights seen, the white not white).
+`tools/output-templates-check.mjs` in the built app, with the real engine:
+the files are measured pixel by pixel (the product fills 0.901 and 0.902 of
+2000 for a 0.9, centred to half a pixel; nothing but 255 around it, also
+under *High key white* with its backdrop and cards), and with the contact
+shadow kept the result says the share that is not white. Captures
+`docs/ui/output-templates.png`, `docs/ui/output-results.png`.
+
+**What did not fit the plan.**
+
+- **Amazon's help page** (Seller Central, G1881) asks to sign in: the
+  numbers are those of Amazon's own selling blog, which has no size limit in
+  MB. **Walmart's** are of its Canadian guide; the United States' page came
+  empty. Shopify's page refuses a plain download and was read through the
+  reading tool only. **Left out** for want of an official page that could be
+  read: Allegro, Instagram and Mercado Libre's seller help (its developers'
+  page is the one used).
+- **Own templates are in the project**, not in the library: another project
+  does not have them. A library kind would be a schema change of its file.
+- **PNG and JPEG only** in a template, at 8 bits, and images only: an
+  animation uses its own size.
+- **The white is measured before the JPEG** is written: its compression can
+  leave a few levels next to the product, as any JPEG does.
+- A **PNG over its limit** is not made smaller: the check says it.
+- **AI post-processing** does not run on a template's job (it says so); a
+  **plugin** for jobs makes its own file, which is not checked.
+- The framing does not count the distortion of a **traced lens**, the part
+  a **section** cuts away nor the displacement of the surface; a
+  **panorama** is not framed, and the check says so.
+- With **the scene's background** the pieces of a set stay where they were
+  fitted to the project's camera: a very different shape of image can show
+  where a backdrop ends. In a room the camera can end up outside it.
+- Caustics on the floor do not show with a white or a transparent output
+  (the engine's shadow catcher has none without a background).
+- The **command line** has no option for a template.
+- Not run in the desktop window nor on Android.
+
+**For the verdict** (rule 11, ◆): the fill measured as the larger of the
+product's width and height over the image's; the fill, size and JPEG 92 of
+each template (the pages give limits, not a choice); the contact shadow off
+in white and transparent outputs; MB read as a million bytes; 50 as the
+lowest quality of the limit; bol's page as an advice but for the limits of
+the file, because bol says it no longer enforces it; the chips on top of the
+Output section, with the size, format and transparency rows hidden while a
+template is chosen.
+
+## C3 · Colour management: ICC profiles and the output colour space — **Opus** — done
+
+**What.** The images Repackshot writes say what colour space they are in, and
+can be written in others: an ICC profile in every format that takes one, a
+*Colour space* in the render window, profiles made by our own code.
+
+**Done.** `core/colour-space.ts` (the spaces from their published primaries,
+white and curves, the matrices worked out from them, the conversion) and
+`io/icc.ts` (ICC.1:2001-04 matrix/TRC profiles, version 2.4: D50 colorants by
+Bradford that add up to the white to the last bit, sRGB's curve in 1024
+points, Adobe RGB (1998)'s exact gamma 563/256, the identity for linear;
+2.6 KB, or 0.6 without a table). PNG `iCCP`, JPEG APP2, TIFF tag 34675; an EXR
+says its primaries in `chromaticities`; a DNG's matrix already said them. (A
+JPEG already had a profile, the one Chrome's canvas writes: ours takes its
+place.) The passes have none: they are data. *Render window ▸ Colour space*: sRGB (the
+default), Display P3, Adobe RGB (1998) compatible, and Linear sRGB for 16-bit
+PNG and TIFF; in EXR and the 32-bit TIFF, which are linear always, the choice
+is of primaries. Queue jobs, frame sequences, the image before denoise, the
+partial image of a stopped job, the AI image and *Export viewport* go through
+it; a plugin works in sRGB and its image says so. A result that is not sRGB
+keeps an 8-bit sRGB picture beside its file, as an EXR does: the viewer, the
+AI step and the plugins read that one. `repackshot-cli render --colour-space`
+and the `colour_space` of its MCP tool (default: the project's).
+
+**Verified.** The sRGB files of a render before and after the phase have the
+same pixels, byte for byte, in PNG, JPEG, TIFF and EXR (the DNG is the same
+file). Chrome, reading the profile, shows the Display P3, Adobe and linear
+PNGs of a render as its sRGB one (1 level of 255 at most in Display P3, 2 in
+Adobe RGB, one channel of 129,600 over 1); without the profile they are 16 to 74
+levels away. LittleCMS 2.18 (Pillow) says the same of PNG and TIFF, and of the
+command line's files. Windows' own decoders read the 16-bit ones (0.2 levels in
+sRGB and linear, 2.2 in the darkest saturated pixels of Adobe RGB, which is that
+engine's own error: the profiles' arithmetic in double precision gives 0.02) and
+find the profile in the float TIFFs. The EXRs were only read with our own
+decoder. The desktop application was not run: its page writes the files with
+this same code. `tests/colour-management.test.ts` (29),
+`tools/colour-check.mjs`, `tools/colour-check.py`, `tools/colour-wic.ps1`.
+
+**What did not fit the plan.**
+
+- **A wide space adds no colour.** The engine's light has Rec.709 primaries
+  and the view transforms end between 0 and 1 there, so a Display P3 file
+  holds exactly the sRGB colours, in P3 numbers: right for a workflow that asks
+  for that space, not more vivid. Nothing can fall out of gamut (the test says
+  why: sRGB's triangle is inside both). The window says it in a sentence.
+- **`rt` is not touched**: its PNG and TIFF have no profile, and
+  `encodeTiff` without one is still byte for byte `rt_core::tiff` (the
+  fixtures did not change). `repackshot-cli` adds it to `rt`'s file, or
+  converts `rt`'s 16-bit picture. Whoever runs `rt` directly gets untagged sRGB.
+- **Not read**: the profile of a texture, a backplate or an HDRI, or the
+  `chromaticities` of an EXR used as one. They are taken as before (sRGB, or
+  linear Rec.709), so a Display P3 file of Repackshot used as a texture comes
+  out slightly duller.
+- **No CMYK**, nor black generation or ink profiles: a print shop converts from
+  the RGB file and its profile.
+- **Videos** are encoded from sRGB frames, as they were.
+- Chrome keeps 8 bits of a 16-bit PNG before it converts: *Linear* shows
+  up to 6 levels off in the darks there. The file has its 16 bits.
+- The choice is the project's; *Settings ▸ Render* has no default for it.
+
+**For the lead's verdict (◆).**
+
+- ◆ **The matrix goes after the view transform, not before it** (and before the
+  transfer curve): ARCHITECTURE §5.4 sexies says why. The other way would
+  let the *Standard* transform reach colours outside sRGB, at the price of a
+  file that is not the picture on the screen.
+- ◆ **ICC version 2.4 and not 4**: older programs and print software read it;
+  the difference is 2 KB a file.
+- ◆ **The names**: *Display P3* and *Adobe RGB (1998) compatible* in the window;
+  inside the profiles, "Repackshot" first and "compatible with". They are named
+  to describe the file; no vendor's profile, logo or text is used.
+- ◆ **The profile's copyright text** is *No copyright, use freely*: it travels in
+  the images of whoever renders.
+- ◆ **No *Linear* at 8 bits**: it would band in the darks.
+
+## R2 · 360° viewer to export — **Opus** — done
+
+**What.** An output of the render window that renders the product from many
+views round it and writes one package a shop can put on its web page: a
+viewer of our own with the pictures, as a ZIP and, when it is small enough,
+as one HTML file.
+
+**Done.**
+
+- **A third mode of the render window**, *Image · Animation · 360° viewer*
+  (`RenderMode` VIEWER, `core/viewer-output.ts`). It is an image job in
+  everything else: its camera (or all), its studio, its variant (a viewer for
+  each) and its size, which follows the camera's ratio. Its own section:
+  views per turn (4 to 180; 24, 36 and 72 one click away), one to five
+  heights and the degrees between them, what turns, JPEG or PNG (with or
+  without background), turning by itself, the language of the page and the
+  single HTML file. Saved with the project; a project of before has the
+  defaults.
+- **The views** (`core/viewer-views.ts`) are made with the animation's
+  machinery on copies of the project: a HINGE clip (WS2) on each node of the
+  product about the vertical through its middle, over the pose of the
+  playhead. The first view is the image as it is. The open project, its
+  clips and its cameras are not touched.
+- **The queue** (`ui/render-queue.ts`) renders the views one after another
+  like an animation's frames (*View 3 of 36*), and packs them at the end.
+  With the automatic exposure all of them have the first one's.
+- **The package** (`io/viewer360.ts`, `io/viewer360/player.js` and `.css`,
+  some 570 lines, no library): `index.html`, `frames/` and `embed.txt` in a folder
+  with a plain name. Dragging, a finger, two fingers, the wheel, the keys and
+  the buttons turn it, change the height and zoom; full screen; it starts
+  with a small picture, then the first view, then coarse to fine, showing the
+  nearest one there is; it fits any size; it never starts by itself for a
+  visitor with `prefers-reduced-motion`; it is a slider to a screen reader.
+  English or Spanish, chosen on export.
+- **Content security.** Every text of the project is escaped in the page, in
+  its data and in the iframe; the page's own policy allows its pictures and
+  its one script and one style, by their hashes, and nothing else.
+- **After the export**, a window with the files, where they went and the
+  iframe with *Copy* (when *Show when done* is on); the same is in the ZIP.
+
+**Verified** in Chrome 158 with the real engine (`tools/viewer360-check.mjs`):
+24 views (12 × 2 heights) of the example exported from the built app; the
+unpacked `index.html` and the single HTML opened from disk in a fresh
+browser, each way of turning checked by the view on the canvas, 12 different
+pictures a turn, and no request but the package's own files (25 and 1); the
+iframe in a page over HTTP with slow pictures; a foreign image and a foreign
+script stopped by the policy. Tests: `tests/r2-viewer360.test.ts` (22).
+
+**What did not fit the plan.**
+
+- A stopped or paused viewer starts again: its pictures are in memory until
+  the last one, so a Pause loses the views already made (an animation's
+  frames are files by then).
+- The history keeps the first view as a picture, not the package: *Save
+  again* saves that picture.
+- No WebP or AVIF pictures (the render writes PNG and JPEG); no AI, plugins
+  or passes on the views; not in the command line.
+- With *What turns: The product*, drops already recorded on the studio
+  floor, ambient particles and a liquid's own shape as a primitive outside
+  the product stay as they are while it turns.
+- A product whose parts hang from a group that also holds a pedestal, and
+  whose group an animation moves at the playhead, turns about where the
+  group was at rest.
+- The desktop launcher was not run in this phase: its files go through the
+  same port as every other output.
+- The labels of the exported page live with it (`PLAYER_TEXT`), not in
+  `src/ui/strings.ts`: they are the package's text and `io` cannot import
+  `ui`; both languages have the same keys by type.
+
+◆ For the verdict:
+
+- *The product turns* by default, and the camera as the other choice: a
+  turntable keeps the lighting, the floor and the backdrop as they were set
+  up, and the reflections move as on a real one; going round with the camera
+  shows the back of the set.
+- 36 views, one height, JPEG at the window's quality and *Turns by itself*
+  off as the defaults; 25° between heights, and never above 85°.
+- The focus of every view is the first one's: a camera that follows a point
+  of a part would take the focus to the back.
+- 20 MB as the most a single HTML file may be.
+- In an iframe the wheel scrolls the shop's page until the visitor has
+  clicked the viewer; zoomed in, a drag moves the picture instead of turning.
+- *Language of the viewer* is English until it is changed, also in a Spanish
+  interface.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
@@ -8790,6 +9236,7 @@ judgement call, who decides whether it changes):
   can only contain its rows, and the playhead already has the keyboard (Home, End,
   ← →) from the tree; it is hidden from assistive technology. If a dedicated control
   for the playhead is wanted, it goes outside the tree (another drawer structure).
+
 ## N2 · Queue, passes and batches — **Sonnet** — done
 
 **What.** Render queue with progress and cancellation on top of the engine's `render()`;
@@ -9058,6 +9505,7 @@ is not touched.
   project opened on another machine.
 - `tools/batch-check.mjs` was run with `--shots` to a separate folder and only the new
   capture was copied: those of N2 (`batch-window.png`, `batch-queue.png`) do not change.
+
 ## D1 · Engine Doctor — **Sonnet** — done
 
 **What.** The checks that depend on the engine: `rt.wasm` loaded and
@@ -9377,6 +9825,7 @@ had a false positive and the achromatic test was reading empty strings instead o
 is *Empty project* by default, as until now, with the standard mode
 already mounted. It found a P2 failure: an empty project is never
 rendered natively (the launcher asks for meshes that are not there).
+
 ## N3 · Camera walk — **Sonnet**
 
 **What.** The `WALK` animation type from `SPEC.md` §3.7: a
@@ -9521,6 +9970,7 @@ is still alive in its share (`share=`, the pool's lanes), and the same bits come
 passes with the render's cancellation signal and before releasing the
 job (`DELETE`, `pagehide`), and `GET /api/render/state` gives the mask of
 each job.
+
 ## X3 · Post-processing pipeline and guard — split into X3a–X3d
 
 The lead's decision (`AI-POST.md` §7): on desktop everything native (the

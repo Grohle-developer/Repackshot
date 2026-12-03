@@ -4,7 +4,10 @@
 // is over its limits (oldest first).
 
 import type { GuardReport } from './ai';
+import type { OutputIssue } from './outputs';
+import type { Label } from '../data/types';
 import type { ResultProvenance } from './plugins';
+import type { ColourSpace } from './colour-space';
 import type { BitDepth, OutputFormat } from './render';
 
 /**
@@ -41,6 +44,8 @@ export interface ResultMeta {
   camera: string;
   format: OutputFormat;
   bitDepth: BitDepth;
+  /** C3: the colour space of the file, when it is not sRGB (every result of before is). */
+  colourSpace?: ColourSpace;
   /** Where it was saved: the downloads, or a folder by its name. */
   savedTo: { kind: 'DOWNLOADS' } | { kind: 'FOLDER'; id: string; name: string };
   /** Animation: the frame this image is, and the frames of the job. */
@@ -51,7 +56,7 @@ export interface ResultMeta {
    * result's file is the video itself (its `fps` and `frames` say how long it is) and its picture the first frame;
    * without it (every result of before WS2, and a video still rendering) the file is the first frame alone.
    */
-  video?: { name: string; codec: string; fps?: number; frames?: number; kept?: boolean };
+  video?: { name: string; codec: string; fps?: number; frames?: number; kept?: boolean; /** N7: the video has sound, in this codec. */ sound?: string };
   /** WS2: the project it was rendered from (`meta.id`): the project's results box and the Video workspace list by it. */
   project?: string;
   /** A small JPEG (data URL) for the queue and the history. */
@@ -78,6 +83,11 @@ export interface ResultMeta {
   partial?: boolean;
   /** O5: the picture is a focus stack of this many shots, `samples` samples each. */
   stack?: number;
+  /**
+   * R1: the output template it was rendered for, and what the finished image does not meet of it (empty: it meets
+   * everything that is checked). Absent: no template.
+   */
+  output?: { key: string; label: Label; issues: OutputIssue[] };
 }
 
 /** Every AI variant of a result, the first one first (a result of before X4b has one at most). */

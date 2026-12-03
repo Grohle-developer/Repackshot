@@ -2,8 +2,9 @@ Pure domain model: scene, parts, materials, lights, camera, studios, animation, 
 
 Render (U5): `render.ts` (the render window's settings, `RenderJob`, the queue reducer, `carryRuntime` for undo,
 `migrateRender` for U1 projects, animation ranges and estimates), `print-size.ts` (pixels, print size and DPI),
-`name-template.ts` (output names with `{project}`, `{camera}`, `{studio}`, `{date}`, `{n}`), `results.ts` (the
-results history's record and eviction).
+`name-template.ts` (output names with `{project}`, `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`, `{output}`), `results.ts` (the
+results history's record and eviction). Output templates (R1): `outputs.ts` (the choice, the person's own, the check, the
+picture over white) and `output-frame.ts` (the job's camera framed on the product).
 
 Doctor of the engine (D1): `doctor-engine.ts` (the Doctor's checks that read the engine: `rt.wasm` and its workers, SIMD,
 denoise, view transform, fireflies, video output, time budget. What the engine and the system say is not project state:

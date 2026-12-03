@@ -624,7 +624,9 @@ export class ProgramRunner {
         }
         case OP.EDGE:
         case OP.CAVITY:
-          // The engine measures the part's curvature (M3b); the reference has no geometry around the point.
+        case OP.ROUND:
+        case OP.NEAR:
+          // The engine measures the part's curvature (M3b) and what is around the point (E7b); the reference has no geometry around the point.
           F[d] = 0;
           break;
         case OP.NMAP: {

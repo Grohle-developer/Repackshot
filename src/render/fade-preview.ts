@@ -60,23 +60,26 @@ export class FadePreview {
   /**
    * The shared materials as the pose leaves them: the ones it tints or fades set from their instance as the clips
    * leave it, the ones it touched before and no longer does set back. `reset` sets a material from its instance and
-   * the instance as the clips leave it (`posed`): its parameters and textures, or, M3d, a family's wood's bake.
+   * the instance as the clips leave it (`posed`): its parameters and textures, or, M3d, a family's wood's bake. E7b:
+   * `copies` gives the other materials that draw the same instance (its wear's variants), treated as it is.
    */
-  applyMaterials(state: ProjectState, materials: ReadonlyMap<string, THREE.MeshPhysicalMaterial>, pose: Pose | null, reset: (m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, posed: MaterialInstance) => void): void {
+  applyMaterials(state: ProjectState, materials: ReadonlyMap<string, THREE.MeshPhysicalMaterial>, pose: Pose | null, reset: (m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, posed: MaterialInstance) => void, copies: (id: string) => readonly THREE.MeshPhysicalMaterial[] = () => []): void {
     const want = pose?.materials ?? {};
     for (const id of new Set([...this.posed, ...Object.keys(want)])) {
-      const m = materials.get(id);
+      const shared = materials.get(id);
       const inst = state.materials[id];
-      if (!m || !inst || inst.graph) continue;
+      if (!shared || !inst || inst.graph) continue;
       const mp = want[id];
-      const was = m.transparent;
-      reset(m, inst, mp ? posedMaterial(inst, mp) : inst);
-      const o = mp?.opacity ?? 1;
-      if (o < 1) {
-        m.opacity *= o;
-        m.transparent = true;
+      for (const m of [shared, ...copies(id)]) {
+        const was = m.transparent;
+        reset(m, inst, mp ? posedMaterial(inst, mp) : inst);
+        const o = mp?.opacity ?? 1;
+        if (o < 1) {
+          m.opacity *= o;
+          m.transparent = true;
+        }
+        if (m.transparent !== was) m.needsUpdate = true;
       }
-      if (m.transparent !== was) m.needsUpdate = true;
     }
     this.posed = new Set(Object.keys(want).filter((id) => materials.has(id)));
   }

@@ -24,6 +24,8 @@ export const QUICK_BAKE_SIZE = 128;
 
 interface Entry {
   key: string;
+  /** The side of the full pass, texels. */
+  size: number;
   program: Program;
   plan: BakePlan;
   result: BakeResult | null;
@@ -117,9 +119,11 @@ export class GraphBakes {
    * wood of the family comes here too, with the graph Simple → Nodes makes of it as its `graph` (core/material-graph.ts
    * `familyBakeGraph`), and is baked as the Wood node is. M3e: the knots of the wood whose colour asks for them are
    * left out of the maps (`BakePlan.knotless`): the preview draws them on top, part by part, where the engine puts
-   * them (render/knots.ts). `finish` runs after every drawing of the material (M3e: a baked fabric's fuzz).
+   * them (render/knots.ts). `finish` runs after every drawing of the material (M3e: a baked fabric's fuzz). E7b: `id`
+   * names the bake (the material's id; a copy of its wear for a part's variant has its own) and `size` is the side of
+   * its full pass.
    */
-  apply(m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, state: ProjectState, finish?: (m: THREE.MeshPhysicalMaterial) => void): void {
+  apply(m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, state: ProjectState, finish?: (m: THREE.MeshPhysicalMaterial) => void, id = inst.id, size = BAKE_SIZE): void {
     const g = inst.graph!;
     const program = programOf(g);
     if (!program) {
@@ -132,20 +136,25 @@ export class GraphBakes {
     const plan: BakePlan = planBake(program, materialBounds(state, inst.id), state.scene.partSizeMm);
     const knots = programKnots(program);
     if (knots) plan.knotless = knots.k;
-    const key = bakeKey(program, plan);
-    let e = this.entries.get(inst.id);
+    const key = `${size}|${bakeKey(program, plan)}`;
+    let e = this.entries.get(id);
     if (!e || e.key !== key) {
-      e = { key, program, plan, result: null, version: (e?.version ?? 0) + 1, target: null };
-      this.entries.set(inst.id, e);
-      this.request(inst.id, e);
+      e = { key, size, program, plan, result: null, version: (e?.version ?? 0) + 1, target: null };
+      this.entries.set(id, e);
+      this.request(id, e);
     }
     e.target = { m, inst, partSizeMm: state.scene.partSizeMm, finish };
-    this.draw(e);
+    this.draw(id, e);
   }
 
   /** Forgets the bakes of materials that are gone. */
   prune(live: ReadonlySet<string>): void {
     for (const id of [...this.entries.keys()]) if (!live.has(id)) this.entries.delete(id);
+  }
+
+  /** E7b: forgets one bake (a copy of a worn material no part draws with any more). */
+  forget(id: string): void {
+    this.entries.delete(id);
   }
 
   private request(id: string, e: Entry): void {
@@ -158,7 +167,7 @@ export class GraphBakes {
       if (e.result && e.result.size > r.size) return;
       e.result = r;
       e.version++;
-      this.draw(e);
+      this.draw(id, e);
       this.ready();
     };
     const count = (p: Promise<BakeResult | null>) => {
@@ -170,10 +179,10 @@ export class GraphBakes {
       });
     };
     void count(w.bake(e.program, e.plan, QUICK_BAKE_SIZE, `${channel}:quick`)).then(take);
-    void count(w.bake(e.program, e.plan, BAKE_SIZE, channel)).then(take);
+    void count(w.bake(e.program, e.plan, e.size, channel)).then(take);
   }
 
-  private draw(e: Entry): void {
+  private draw(bake: string, e: Entry): void {
     const t = e.target;
     if (!t) return;
     const { m, inst, partSizeMm, finish } = t;
@@ -192,7 +201,7 @@ export class GraphBakes {
       const px = r.maps[map];
       // The material's own image in that slot wins: the output is its mean under it.
       if (!px || own[slot]) continue;
-      const id = `${BAKED_PREFIX}${inst.id}:${e.version}:${slot}`;
+      const id = `${BAKED_PREFIX}${bake}:${e.version}:${slot}`;
       tp.setBaked(id, px, r.size);
       const s = newSlot(slot, { id, name: `${slot}.graph`, width: r.size, height: r.size });
       s.mapping = { ...e.plan.mapping, offset: [...e.plan.mapping.offset], repeat: [...e.plan.mapping.repeat] };

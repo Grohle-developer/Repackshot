@@ -392,10 +392,19 @@ export const MATERIAL_NODES: readonly NodeSpec[] = [
     key: 'CURVATURE',
     category: 'SURFACE',
     label: L('Curvature', 'Curvatura'),
-    description: L('Convex edges and concave corners of the part, measured by the engine within a radius (the worn edges and the dirt in crevices of the wear).', 'Aristas convexas y rincones cóncavos de la pieza, medidos por el motor dentro de un radio (las aristas gastadas y la suciedad en rendijas del desgaste).'),
-    keywords: 'edges cavity wear aristas cavidad desgaste',
+    description: L(
+      'Convex edges and concave corners of the part, measured by the engine within a radius (the worn edges and the dirt in crevices of the wear). Edges and Cavities see the sharp folds of the part; Edges and fillets, its modelled round edges too; Cavities and contact, whatever is near the surface too, other parts included.',
+      'Aristas convexas y rincones cóncavos de la pieza, medidos por el motor dentro de un radio (las aristas gastadas y la suciedad en rendijas del desgaste). Aristas y Cavidades ven los pliegues vivos de la pieza; Aristas y redondeos, también sus cantos redondos modelados; Cavidades y contacto, también lo que esté cerca de la superficie, otras piezas incluidas.',
+    ),
+    keywords: 'edges cavity wear fillet round contact occlusion aristas cavidad desgaste redondeo contacto oclusión',
     inputs: [],
-    outputs: [out('edges', 'float', 'Edges', 'Aristas'), out('cavities', 'float', 'Cavities', 'Cavidades')],
+    outputs: [
+      out('edges', 'float', 'Edges', 'Aristas'),
+      out('cavities', 'float', 'Cavities', 'Cavidades'),
+      // E7b: with the part's modelled fillets, and with what is near, other parts included.
+      out('rounded', 'float', 'Edges and fillets', 'Aristas y redondeos'),
+      out('near', 'float', 'Cavities and contact', 'Cavidades y contacto'),
+    ],
     params: [{ key: 'radiusMm', kind: 'number', label: L('Radius', 'Radio'), default: 1, min: 0.01, max: 100, step: 0.1, unit: 'mm' }],
   },
   {
@@ -512,10 +521,13 @@ export const MATERIAL_NODES: readonly NodeSpec[] = [
     key: 'GEOMETRY',
     category: 'SURFACE',
     label: L('Geometry', 'Geometría'),
-    description: L('The surface at the point: its normal, and how much it faces up along the part’s own Z axis (1 up, 0 a wall, −1 down): where the dust of the wear settles.', 'La superficie en el punto: su normal, y cuánto mira hacia arriba según el eje Z de la pieza (1 arriba, 0 una pared, −1 abajo): donde se posa el polvo del desgaste.'),
+    description: L(
+      'The surface at the point: its normal, and how much it faces up (1 up, 0 a wall, −1 down): along the part’s own Z axis, or along the scene’s vertical, however the part is turned, which is where the dust of the wear settles.',
+      'La superficie en el punto: su normal, y cuánto mira hacia arriba (1 arriba, 0 una pared, −1 abajo): según el eje Z de la pieza, o según la vertical de la escena, esté como esté girada la pieza, que es donde se posa el polvo del desgaste.',
+    ),
     keywords: 'normal up facing dust arriba polvo',
     inputs: [],
-    outputs: [out('normal', 'normal', 'Normal', 'Normal'), out('up', 'float', 'Facing up', 'Hacia arriba')],
+    outputs: [out('normal', 'normal', 'Normal', 'Normal'), out('up', 'float', 'Facing up', 'Hacia arriba'), out('upScene', 'float', 'Facing up (scene)', 'Hacia arriba (escena)')],
     params: [],
   },
 ];
