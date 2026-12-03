@@ -2091,3 +2091,37 @@
     border-bottom: 1px solid var(--line);
   }
 }
+
+/* WS5: the recorded simulation, a row of the Physics dock. */
+.physw-rec-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  min-height: 38px;
+  padding: 4px var(--pad);
+  border-top: 1px solid var(--line);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.physw-rec-head {
+  flex: none;
+  font-weight: 600;
+}
+.physw-rec-row .note {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.physw-rec-slider {
+  flex: 0 1 380px;
+  min-width: 200px;
+}
+.physw-rec-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.physw-rec-row .btn {
+  height: 26px;
+  flex: none;
+}

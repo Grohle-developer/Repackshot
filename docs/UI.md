@@ -1860,6 +1860,18 @@ so nothing has to be looked for in the inspector:
     parts each would change; and the scene's **Ambient** section (rain,
     dust, snow).
 - **The dock**, under the physics bar (below):
+  - **Recording** (WS5): what the runs left recorded in the animation, to
+    make an effect's animation without leaving the workspace. *Play the
+    recording* (from its start when the playhead is outside it; pressed
+    again, it pauses), a slider that moves through it with its time, what it
+    holds (*1 s · 25 frames · 5 bodies*; also *1 cloth*, *2 liquids*, *rain,
+    dust or snow on the parts*, *the front glass*), and **Render
+    animation…**: the render window (§2.7) in *Animation* mode with its
+    range set to the recording's frames, its last frame the one where
+    everything came to rest. The video lands in the project's results
+    (*Animation*) and is footage for *Video*. Before any run: *Nothing
+    recorded yet…*; while one is on: *Recording the simulation…*. *Reset*
+    takes the recording away with the run;
   - **With the selection**: its name, then *Drop*, *Drape over the part*,
     *Simulate as cloth*, *Convert to liquid ▾* and *Convert to liquid
     source ▾* (the same as the part's context menu, §2.2), disabled with

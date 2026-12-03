@@ -127,6 +127,7 @@ src/
     explode.ts              the configurable exploded view (N6): geometries, levels, order, exceptions; what moves and when
     timeline.ts             the timeline arithmetic (N6): tree rows, ruler, camera spans, magnet
     motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track (WS2: a joint's line and the part's swing)
+    physics-recording.ts    what the runs left recorded in the animation (WS5): its span, its kinds and its frames; ui/physics-recording.ts plays it and renders it from the Physics workspace
     physics-overview.ts     what takes part in a simulation, one row each (WS4): bodies with the numbers the simulator gets, cloth, liquids and sources, what stays still; the body presets' patch and which one a body's numbers are
     video-edit.ts           the Video workspace's edit (WS3): clips, transitions, titles, where they fall (`layout`), what a frame is made of (`frameAt`), the edits as actions (`video/…`), what is read from a file (`sanitizeVideo`); its catalogues are data/video.ts
     joints.ts               the joints of the product animator (WS2): a line in the node's own space, placed on the part's box (`jointFromAnchor`), guessed (`defaultJoint`, `openingSign`); HINGE, SLIDE and SCREW are evaluated with it in animation.ts
