@@ -26,7 +26,7 @@ import { defaultLayout, defaultSettings, type EditorRect, type Layout, type Sect
 import type { SetupGroup } from '../core/setup-groups';
 import { NO_INSTALL, type InstallRequest, type InstallStatus, type ReleaseInfo, type UpdateFault } from '../core/updates';
 
-export type SceneTab = 'parts' | 'cameras' | 'lights' | 'studios';
+export type SceneTab = 'parts' | 'cameras' | 'lights' | 'studios' | 'variants';
 /** What the viewport shows (UI.md §2.1): the rasterised preview or the path tracer. */
 export type ViewportMode = 'FAST' | 'FULL';
 /** Whether the path tracer can run, and why not (main.ts finds out). */

@@ -11,6 +11,7 @@
 // Save changes instead. ⏎ is Render and ⇧ ⏎ + Add to queue.
 
 import { totalDuration } from '../../core/animation';
+import { variantById } from '../../core/variants';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
 import { outputFileName, repeatedNames } from '../../core/name-template';
@@ -39,7 +40,7 @@ import {
   type CameraChoice,
   type OutputFormat,
   type RenderSettings,
-  type StudioChoice,
+  type StudioChoice, type VariantChoice,
 } from '../../core/render';
 import { matchPrintPreset, pixelsFor, printLength, printPresetPixels, PRINT_PRESETS, PRINT_UNITS, type PrintUnit } from '../../core/print-size';
 import { NAME_TOKENS, type NameToken } from '../../core/name-template';
@@ -293,6 +294,13 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     set({ studio: c });
   }, t('rw.studio'));
   const studioNote = h('div', { class: 'note', 'data-studio-note': '' });
+  // V1: the variant of the product each image shows, × the cameras and the studios.
+  const variantSel = select([], studioValue(s0.variant), (v) => {
+    const c: VariantChoice = v === 'ALL' ? { kind: 'ALL' } : v === 'CURRENT' ? { kind: 'CURRENT' } : { kind: 'ONE', id: v.slice(4), name: variantById(store.get(), v.slice(4))?.name ?? v.slice(4) };
+    set({ variant: c });
+  }, t('rw.variant'));
+  variantSel.el.setAttribute('data-variant-select', '');
+  const variantNote = h('div', { class: 'note', 'data-variant-note': '' });
   const batchNote = h('div', { class: 'note tabular', 'data-batch-note': '' });
   const namesNote = h('div', { class: 'note warn-text', 'data-names-note': '', role: 'status' });
   const zipToggle = toggle(s0.zip, (v) => set({ zip: v }), t('rw.zipToggle'));
@@ -308,7 +316,8 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.transparent'), h('div', { class: 'rw-inline' }, transparent.el, transparentNote)),
     row(t('rw.passes'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, h('div', { class: 'chips', role: 'group', 'aria-label': t('rw.passes') }, ...passChips), passFormat.el), passesNote)),
     row(t('rw.camera'), h('div', { class: 'rw-stack' }, cameraSel.el, cameraNote)),
-    row(t('rw.studio'), h('div', { class: 'rw-stack' }, studioSel.el, studioNote, batchNote, namesNote)),
+    row(t('rw.studio'), h('div', { class: 'rw-stack' }, studioSel.el, studioNote)),
+    row(t('rw.variant'), h('div', { class: 'rw-stack' }, variantSel.el, variantNote, batchNote, namesNote)),
     row(t('rw.zip'), h('div', { class: 'rw-inline' }, zipToggle.el, zipNote)),
   );
 
@@ -684,17 +693,37 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     if (ssel.value === '') ssel.value = 'CURRENT';
     ssel.disabled = anim;
     studioNote.textContent = anim ? t('rw.studioAnimation') : refs.length === 0 ? t('rw.studioNone') : s.studio.kind === 'ALL' ? t('rw.studioAllNote') : '';
-    // The batch: cameras × studios, and any names it would give twice.
+    // V1: the variant, rebuilt when the project's variants change.
+    const variants = st.variants.list;
+    const lost = s.variant.kind === 'ONE' && !variants.some((x) => x.id === (s.variant as { id: string }).id) ? s.variant : null;
+    const variantOpts = [
+      { value: 'CURRENT', label: t('rw.variantCurrent'), disabled: false },
+      ...variants.map((x) => ({ value: `ONE:${x.id}`, label: x.name, disabled: false })),
+      ...(lost ? [{ value: `ONE:${lost.id}`, label: t('rw.variantGone', { name: lost.name }), disabled: false }] : []),
+      { value: 'ALL', label: t('rw.variantAll', { n: variants.length }), disabled: editing || variants.length === 0 },
+    ];
+    const vsel = variantSel.el as HTMLSelectElement;
+    const variantKey = variantOpts.map((o) => `${o.value}=${o.label}=${o.disabled}`).join('|');
+    if (vsel.dataset.options !== variantKey) {
+      vsel.dataset.options = variantKey;
+      vsel.replaceChildren(...variantOpts.map((o) => h('option', { value: o.value, disabled: o.disabled }, o.label)));
+    }
+    vsel.value = studioValue(s.variant);
+    if (vsel.value === '') vsel.value = 'CURRENT';
+    vsel.disabled = anim;
+    variantNote.textContent = anim ? t('rw.studioAnimation') : variants.length === 0 ? t('rw.variantNone') : s.variant.kind === 'ALL' ? t('rw.variantAllNote') : '';
+    // The batch: cameras × studios × variants, and any names it would give twice.
     const cameraCount = anim ? 1 : s.camera.kind === 'ALL' ? cams.length : 1;
     const studioCount = anim ? 1 : s.studio.kind === 'ALL' ? Math.max(1, refs.length) : 1;
+    const variantCount = anim ? 1 : s.variant.kind === 'ALL' ? Math.max(1, variants.length) : 1;
     const images = batchSize(st, s, refs);
     batchNote.style.display = images > 1 ? '' : 'none';
-    batchNote.textContent = images > 1 ? t('rw.batchNote', { n: images, c: cameraCount, s: studioCount }) : '';
+    batchNote.textContent = images > 1 ? (variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
     let again = '';
     if (images > 1 && !editing) {
       const names = expandJobs(st, s, 0, refs).flatMap((j) => jobFileNames(st, j));
       const dup = repeatedNames(names)[0];
-      if (dup !== undefined) again = t('rw.namesRepeat', { count: names.filter((n) => n.toLowerCase() === dup.toLowerCase()).length, name: dup });
+      if (dup !== undefined) again = t(variantCount > 1 ? 'rw.namesRepeatVariants' : 'rw.namesRepeat', { count: names.filter((n) => n.toLowerCase() === dup.toLowerCase()).length, name: dup });
     }
     namesNote.textContent = again;
     namesNote.style.display = again ? '' : 'none';
@@ -792,7 +821,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   };
   // Settings, not progress: a running job's ticks change `s.render` but none of these.
   scope.watch(
-    (s, u) => [u.renderWindow, ...Object.values(settingsOf(s.render)), s.render.seq, s.camera, s.meta.name, s.animation.shots, s.animation.clips, s.studio.preset, s.studio.customPreset, s.studio.saved, s.render.studios, u.library.studios, u.throughput, u.noiseEstimate, u.video] as unknown[],
+    (s, u) => [u.renderWindow, ...Object.values(settingsOf(s.render)), s.render.seq, s.camera, s.meta.name, s.animation.shots, s.animation.clips, s.studio.preset, s.studio.customPreset, s.studio.saved, s.render.studios, s.variants.list, u.library.studios, u.throughput, u.noiseEstimate, u.video] as unknown[],
     sync,
     (x, y) => x.length === y.length && x.every((v, i) => v === y[i]),
   );

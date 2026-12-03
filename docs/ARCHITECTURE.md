@@ -125,6 +125,7 @@ src/
     fade.ts                 the fade-to-colour of the camera track on a frame's pixels (N1): in image values or in linear light
     pass-files.ts           the files of a render's passes (N2): the four outputs (alpha, depth, normals, part id), `PassesOutput` (what and in which format: 16-bit PNG or EXR), each pass's 16-bit words, the file names and the id legend; `normalisePasses`
     job-studios.ts          the studios of the jobs inside the project (N2b): the copy of each studio a job uses, one per id and *hash* of its content (`studioHash`, `embedStudio`, `pruneEmbedded`), their images, where a job's studio comes from (`resolveStudio`: the copy, the library, the project's saved ones) and those that can be added to the library (`studiosToAdopt`); §8
+    variants.ts             the product's variants (V1): a look is the material and the visibility of every node (`captureLook`), applied to a state (`applyVariant`), what the scene shows (`showsVariant`, `activeVariant`), the materials they keep from pruning (`variantMaterials`), the `variant/*` actions; core/render.ts expands a batch by them and ui/render-queue.ts applies a job's to its copy of the project
     explode.ts              the configurable exploded view (N6): geometries, levels, order, exceptions; what moves and when
     timeline.ts             the timeline arithmetic (N6): tree rows, ruler, camera spans, magnet
     motion-hint.ts          what the viewer draws of the chosen animation (N6): its target and its track (WS2: a joint's line and the part's swing)

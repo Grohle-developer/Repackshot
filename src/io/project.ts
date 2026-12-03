@@ -111,6 +111,7 @@ import { embeddedImageRefs, type EmbeddedStudio } from '../core/job-studios';
 import { normalizeEffects } from '../core/effects';
 import { normalizeSection } from '../core/section';
 import { sanitizeVideo } from '../core/video-edit';
+import { sanitizeVariants } from '../core/variants';
 import { sanitizeSimulation } from '../core/physics';
 import { normalizeSceneType, normalizeTypeBase } from '../core/scene-type';
 import { buildExample } from '../core/example';
@@ -506,6 +507,8 @@ function checkState(raw: RawState): ProjectState {
   s.section = normalizeSection(s.section);
   // WS3: the Video workspace's edit, every number where it can be (a project of before has an empty one).
   s.video = sanitizeVideo(s.video);
+  // V1: the product's variants (a project of before has none).
+  s.variants = sanitizeVariants(s.variants);
   // WS4: how a simulation runs (a project of before runs the default).
   s.simulation = sanitizeSimulation(s.simulation);
   // K1: the scene type (a project saved before it has none and opens as Product; a name this version does not know is

@@ -10,6 +10,7 @@ import { VERSION } from './version';
 import { reduceAnimation, type AnimationAction, type MotionClip, type Shot } from './animation';
 import { SIMULATION_LIMITS } from '../data/physics';
 import { defaultVideo, reduceVideo, type VideoAction, type VideoState } from './video-edit';
+import { defaultVariants, reduceVariants, type VariantAction, type VariantsState } from './variants';
 import { makeCamera, reduceCamera, type CameraAction, type CameraId, type CameraState } from './camera';
 import { reduceInteriorCamera, type InteriorCameraAction } from './interior-camera';
 import { reduceFocal, type FocalAction } from './focal';
@@ -143,6 +144,8 @@ export interface ProjectState {
   animation: { shots: Shot[]; clips: MotionClip[]; fps: number; playhead: number; playing: boolean };
   /** WS3: the Video workspace's edit of the project's results (core/video-edit.ts). */
   video: VideoState;
+  /** V1: the product's variants: its looks, each a material and a visibility for every node (core/variants.ts). */
+  variants: VariantsState;
   /** WS4: how a simulation runs: `seconds`, the simulated time after which bodies and cloth stop by themselves. */
   simulation: { seconds: number };
   /** The render window's settings, the queue and the job in flight (core/render.ts). */
@@ -185,6 +188,7 @@ export type Action =
   | FocalAction
   | AnimationAction
   | VideoAction
+  | VariantAction
   | RenderAction
   | DoctorAction
   | MetaAction
@@ -271,6 +275,7 @@ export function createInitialState(opts: { lang?: Lang; theme?: ThemeSetting } =
     image: { exposureEv: 0, viewTransform: 'FILMIC', bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 },
     animation: { shots: [], clips: [], fps: 24, playhead: 0, playing: false },
     video: defaultVideo(),
+    variants: defaultVariants(),
     simulation: { seconds: SIMULATION_LIMITS.seconds.default },
     render: defaultRenderState(),
     doctor: { results: [], stamp: 0 },
@@ -350,6 +355,9 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
     case 'video':
       // WS3: the edit of the Video workspace.
       return reduceVideo(state, action as VideoAction);
+    case 'variant':
+      // V1: the product's variants.
+      return reduceVariants(state, action as VariantAction);
     case 'render':
       return reduceRender(state, action as RenderAction);
     case 'doctor':
