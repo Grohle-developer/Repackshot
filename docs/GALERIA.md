@@ -39,6 +39,11 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### C3 · Colour management: ICC profiles and the output colour space
+
+<a id="c-render-colour-space"></a><img src="ui/render-colour-space.png" width="480" alt="The render window with TIFF at 16 bits and, under the format, the row Colour space set to Adobe RGB (1998) compatible; its note says that the file has the colours on the screen, that it is opened with a program that reads profiles and that it adds no colour outside sRGB.">
+`render-colour-space.png` · `d66bb36` · *Render… ▸ Colour space* (`tools/colour-check.mjs`): a 16-bit TIFF compatible with Adobe RGB (1998), with its profile in the file.
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1057,6 +1062,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3
 - [`batch-window.png`](#c-batch-window) · v0.1.17 · N2
 - [`batch-queue.png`](#c-batch-queue) · v0.1.17 · N2
 - [`batch-queue-adopt.png`](#c-batch-queue-adopt) · v0.1.19 · N2b

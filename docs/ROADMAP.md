@@ -8431,6 +8431,81 @@ re-recorded.
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
 
+## C3 · Colour management: ICC profiles and the output colour space — **Opus** — done
+
+**What.** The images Repackshot writes say what colour space they are in, and
+can be written in others: an ICC profile in every format that takes one, a
+*Colour space* in the render window, profiles made by our own code.
+
+**Done.** `core/colour-space.ts` (the spaces from their published primaries,
+white and curves, the matrices worked out from them, the conversion) and
+`io/icc.ts` (ICC.1:2001-04 matrix/TRC profiles, version 2.4: D50 colorants by
+Bradford that add up to the white to the last bit, sRGB's curve in 1024
+points, Adobe RGB (1998)'s exact gamma 563/256, the identity for linear;
+2.6 KB, or 0.6 without a table). PNG `iCCP`, JPEG APP2, TIFF tag 34675; an EXR
+says its primaries in `chromaticities`; a DNG's matrix already said them. (A
+JPEG already had a profile, the one Chrome's canvas writes: ours takes its
+place.) The passes have none: they are data. *Render window ▸ Colour space*: sRGB (the
+default), Display P3, Adobe RGB (1998) compatible, and Linear sRGB for 16-bit
+PNG and TIFF; in EXR and the 32-bit TIFF, which are linear always, the choice
+is of primaries. Queue jobs, frame sequences, the image before denoise, the
+partial image of a stopped job, the AI image and *Export viewport* go through
+it; a plugin works in sRGB and its image says so. A result that is not sRGB
+keeps an 8-bit sRGB picture beside its file, as an EXR does: the viewer, the
+AI step and the plugins read that one. `repackshot-cli render --colour-space`
+and the `colour_space` of its MCP tool (default: the project's).
+
+**Verified.** The sRGB files of a render before and after the phase have the
+same pixels, byte for byte, in PNG, JPEG, TIFF and EXR (the DNG is the same
+file). Chrome, reading the profile, shows the Display P3, Adobe and linear
+PNGs of a render as its sRGB one (1 level of 255 at most in Display P3, 2 in
+Adobe RGB, one channel of 129,600 over 1); without the profile they are 16 to 74
+levels away. LittleCMS 2.18 (Pillow) says the same of PNG and TIFF, and of the
+command line's files. Windows' own decoders read the 16-bit ones (0.2 levels in
+sRGB and linear, 2.2 in the darkest saturated pixels of Adobe RGB, which is that
+engine's own error: the profiles' arithmetic in double precision gives 0.02) and
+find the profile in the float TIFFs. The EXRs were only read with our own
+decoder. The desktop application was not run: its page writes the files with
+this same code. `tests/colour-management.test.ts` (29),
+`tools/colour-check.mjs`, `tools/colour-check.py`, `tools/colour-wic.ps1`.
+
+**What did not fit the plan.**
+
+- **A wide space adds no colour.** The engine's light has Rec.709 primaries
+  and the view transforms end between 0 and 1 there, so a Display P3 file
+  holds exactly the sRGB colours, in P3 numbers: right for a workflow that asks
+  for that space, not more vivid. Nothing can fall out of gamut (the test says
+  why: sRGB's triangle is inside both). The window says it in a sentence.
+- **`rt` is not touched**: its PNG and TIFF have no profile, and
+  `encodeTiff` without one is still byte for byte `rt_core::tiff` (the
+  fixtures did not change). `repackshot-cli` adds it to `rt`'s file, or
+  converts `rt`'s 16-bit picture. Whoever runs `rt` directly gets untagged sRGB.
+- **Not read**: the profile of a texture, a backplate or an HDRI, or the
+  `chromaticities` of an EXR used as one. They are taken as before (sRGB, or
+  linear Rec.709), so a Display P3 file of Repackshot used as a texture comes
+  out slightly duller.
+- **No CMYK**, nor black generation or ink profiles: a print shop converts from
+  the RGB file and its profile.
+- **Videos** are encoded from sRGB frames, as they were.
+- Chrome keeps 8 bits of a 16-bit PNG before it converts: *Linear* shows
+  up to 6 levels off in the darks there. The file has its 16 bits.
+- The choice is the project's; *Settings ▸ Render* has no default for it.
+
+**For the lead's verdict (◆).**
+
+- ◆ **The matrix goes after the view transform, not before it** (and before the
+  transfer curve): ARCHITECTURE §5.4 quinquies says why. The other way would
+  let the *Standard* transform reach colours outside sRGB, at the price of a
+  file that is not the picture on the screen.
+- ◆ **ICC version 2.4 and not 4**: older programs and print software read it;
+  the difference is 2 KB a file.
+- ◆ **The names**: *Display P3* and *Adobe RGB (1998) compatible* in the window;
+  inside the profiles, "Repackshot" first and "compatible with". They are named
+  to describe the file; no vendor's profile, logo or text is used.
+- ◆ **The profile's copyright text** is *No copyright, use freely*: it travels in
+  the images of whoever renders.
+- ◆ **No *Linear* at 8 bits**: it would band in the darks.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

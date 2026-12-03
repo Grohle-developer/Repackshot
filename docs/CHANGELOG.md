@@ -9,6 +9,13 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
 
+### Output
+
+- **Colour profiles.** Every image Repackshot writes now says what colour space it is in: an ICC profile in PNG, JPEG and TIFF, the primaries in EXR. The pixels of an sRGB image are the ones of before (C3).
+- **Colour space.** *Render… ▸ Colour space*: sRGB, Display P3, compatible with Adobe RGB (1998) and, for 16-bit PNG and TIFF, linear sRGB; in EXR and 32-bit TIFF, the primaries. For queue jobs, frame sequences and the AI image too. A wide space shows the same colours as the screen: it adds none outside sRGB (C3).
+- **The command line**: `repackshot-cli render --colour-space display-p3` (default: the project's), and `colour_space` in the MCP tool (C3).
+- **Not yet:** the profiles inside the textures and backgrounds you import are not read, there is no CMYK, videos are sRGB, and images made by running `rt` directly carry no profile.
+
 ### Image
 
 - **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).

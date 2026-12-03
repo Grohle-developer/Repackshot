@@ -127,6 +127,7 @@ src/
     aspect.ts               a camera's image aspect ratio (U13): preset or custom, its reading, the size that falls to it; the viewer frame and an image's size follow it (`syncOutputSize`, in `render.ts`)
     animation.ts            shots, moves, evaluation over time (reverse, repeat, smoothness: N6); N1: the types FADE, PAN, MATERIAL_COLOR, SUN_ARC (and PATH reserved), a spin's pivot, the material target, the shot change with a fade (`shotFadeAt`)
     curve.ts                the custom two-handle time curve (N1): cubic Bézier from (0, 0) to (1, 1), Newton with bisection
+    colour-space.ts         the output colour spaces (C3): published primaries and curves, the matrices, linear light to a file's pixels (§5.4 quinquies)
     fade.ts                 the fade-to-colour of the camera track on a frame's pixels (N1): in image values or in linear light
     pass-files.ts           the files of a render's passes (N2): the four outputs (alpha, depth, normals, part id), `PassesOutput` (what and in which format: 16-bit PNG or EXR), each pass's 16-bit words, the file names and the id legend; `normalisePasses`
     job-studios.ts          the studios of the jobs inside the project (N2b): the copy of each studio a job uses, one per id and *hash* of its content (`studioHash`, `embedStudio`, `pruneEmbedded`), their images, where a job's studio comes from (`resolveStudio`: the copy, the library, the project's saved ones) and those that can be added to the library (`studiosToAdopt`); §8
@@ -225,6 +226,7 @@ src/
     import.ts               entry point: detects the format, applies the options sheet, produces nodes
     gltf.ts  obj.ts  stl.ts  fbx.ts  rhino.ts  threemf.ts  ply.ts  collada.ts  usd.ts  three-scene.ts  step.ts step-worker.ts occt-protocol.ts occt-convert.ts (I2, OCCT)
     project.ts (.repack)  library.ts (own library, JSON)  image.ts (PNG/JPEG/EXR/TIFF/DNG)
+    icc.ts                  the ICC profiles (C3), made from core/colour-space.ts; display-file.ts, a render in a space other than sRGB; rt-output.ts, what repackshot-cli does to rt's image (§5.4 quinquies)
     zip.ts                  the own ZIP writer (N2): *store* method, CRC-32, UTF-8 names, no dependencies; `zipStore` and `uniqueNames` (§5.4 quater)
     passes.ts               the pass files (N2): from the engine's planes to 16-bit PNG (`encodePngWords`) or EXR (`encodeExrPlanes`), one per pass, and the id legend (§5.4 quater)
     video.ts                encoded video (N1): WebCodecs queried at run time, the frame-by-frame video writer (§5.4 ter); webm.ts and mp4.ts, the own *muxers*; video-track.ts, their types
@@ -3667,8 +3669,10 @@ desktop: the launcher only saves it, `image/tiff` as `.tif` and
   (`Compression` 1), in *strips* of about 8 KiB (§7), RGB (photometric 2)
   or RGBA with **unassociated** alpha (`ExtraSamples` 2), at 8 or 16 bits, or at
   32-bit `f32` (`SampleFormat` 3). `XResolution` and `YResolution` are the
-  window's DPI (72 in the CLI), `ResolutionUnit` 2 (inches), with no ICC
-  profile: 8 and 16 bits are sRGB by convention and the float is linear
+  window's DPI (72 in the CLI), `ResolutionUnit` 2 (inches). `rt`
+  writes no ICC profile; the interface adds its own in tag 34675 (C3,
+  §5.4 quinquies), and without one its bytes are still `rt`'s. 8 and 16
+  bits are sRGB unless the profile says another space, and the float is linear
   light with the render's exposure and no curve, like the EXR (which does
   store the alpha premultiplied; the TIFF, straight: the colour divided by the
   coverage, `straightLinearRgba` in `render/tiles.ts`). The tags are
@@ -3860,6 +3864,67 @@ passes as files, the studio as the batch axis and the ZIP.
   names, the PNGs re-read with node's `zlib` and the EXRs with three.js's
   `EXRLoader`), `tests/passes-engine.test.ts` (the real `rt.wasm`'s alpha against
   the pinned *hashes*) and `tools/batch-check.mjs` in Chromium.
+
+### 5.4 quinquies · Colour spaces and profiles (C3)
+
+The engine's light is linear with the primaries of Rec.709 (sRGB's) and the
+white D65. `core/colour-space.ts` is what turns it into a file's numbers, for
+every colour space but sRGB, whose pixels are the engine's own conversion
+(`render/tiles.ts`) and did not change. The order, always:
+
+1. light × exposure, the image adjustments, and the **view transform**
+   (`straightDisplay`): it ends between 0 and 1, still linear, still Rec.709;
+2. the fade of a frame, mixed in the sRGB values as in an sRGB file;
+3. the **matrix** from Rec.709 to the space's primaries, on linear values
+   (`convertLinear`; same white, no adaptation; a grey stays exactly grey);
+4. the space's **transfer curve** and the rounding to 8 or 16 bits
+   (`encodeDisplay`, in the engine's f32 arithmetic; with sRGB it gives
+   `straightBytes` and `straightWords16`, byte for byte: a test).
+
+**Why there.** Before the view transform (1) the matrix would change the look:
+its curves work channel by channel, AgX's matrix is written for Rec.709, and the
+file would not be the picture on the screen. After the transfer curve (4) it
+would multiply numbers that are not light. The conversion starts from the float
+sums, not from the 8-bit sRGB picture, so it rounds once. The linear files (EXR,
+32-bit TIFF) have no curve: exposure, then the matrix. A DNG is not converted:
+`ColorMatrix1` says its primaries.
+
+**Out of gamut.** sRGB's triangle is inside Display P3's and Adobe RGB (1998)'s
+(every number of both matrices is ≥ 0 and each row adds up to 1), so a
+display picture never leaves them and nothing is clipped there; for the same
+reason a wide file has **no colour sRGB lacks**. What the view transform
+clips, it clipped for the screen too. The linear files keep values over 1 and
+under 0.
+
+**Profiles** (`io/icc.ts`): matrix/TRC display profiles of ICC.1:2001-04 (version
+2.4) built from the same published primaries and curves; no vendor's profile is
+embedded or copied. Colorants adapted to D50 with Bradford (`chad` says it)
+and rounded so that their sum is D50 exactly; sRGB's curve as 1024 points,
+Adobe RGB (1998)'s as 563/256, linear as the empty curve. The date is fixed
+and no point is near a rounding tie: the same bytes everywhere.
+
+| Format | Where it says it |
+| --- | --- |
+| PNG 8 and 16 | `iCCP`, right after `IHDR` |
+| JPEG | APP2 `ICC_PROFILE` after the JFIF header (a canvas's own, if any, goes) |
+| TIFF 8 and 16 | tag 34675 |
+| TIFF 32 | tag 34675, the linear profile of its primaries |
+| EXR | the standard `chromaticities` attribute (an EXR carries no ICC) |
+| DNG | `ColorMatrix1`, as before |
+| passes | nothing: they are data, not colour |
+
+**What reads pixels back.** A result that is not sRGB has an 8-bit sRGB picture
+beside its file (`hasDisplayCopy`; `ResultMeta.colourSpace`), and the AI step
+and the plugins decode that one; an EXR handed to a plugin goes back to
+Rec.709 first (`decodeRenderExr`). The AI image is converted like the render
+(`encodeLinear` in `main.ts`); a plugin's is sRGB. Profiles **inside** imported
+images are not read.
+
+**The command line.** `rt` writes sRGB without a profile and is not touched.
+`repackshot-cli` finishes the file (`io/rt-output.ts`): it adds the profile to
+`rt`'s sRGB PNG or TIFF, or asks `rt` for a 16-bit sRGB TIFF and converts it
+(8 bits, or 16 for linear): from 16 bits and not from floats, because the view
+transforms live in `render/`, which `cli` does not import.
 
 ### 5.5 · Desktop: the `repackshot` launcher
 
