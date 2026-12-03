@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### 360° viewer
+
+- **A 360° viewer for a web page.** The render window has a third mode, *360° viewer*: the product from 24, 36, 72 or any number of views, at one or several heights, packed as a ZIP with a small page that turns it by dragging, touch, wheel or keys, zooms and goes full screen. When it is small enough it also comes as a single HTML file. The product turns under fixed lights, or the camera goes round it. The page asks nothing of any other address, tracks nobody, works with the keyboard and a screen reader, and speaks English or Spanish. After the export, the code to paste in the page is ready to copy (R2).
+
 ### Rendering
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
@@ -17,6 +21,25 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Material thumbnails show the wear** (not the worn edges nor the dirt: a sphere has no edges or crevices) (E7b).
 - **In the node editor:** *Curvature* has *Edges and fillets* and *Cavities and contact*, and *Geometry* has *Facing up (scene)* (E7b).
 - **Not yet:** *Fast* mode shows no worn edges, dirt or dust, and the studio floor gathers no dirt. (The notes of v0.1.34 said Fast showed the dust; it did not.)
+
+### Video
+
+- **Your own footage in the Video workspace.** *Import media…* (or a drop) brings in videos, still images and sound: MP4, WebM, PNG, JPEG, WAV, MP3, M4A, OGG and whatever else the system decodes. They are cut like the project's own results, with the same transitions (N7).
+- **Sound.** Keep or mute the sound of a video; put music and voices on up to four sound tracks, with position, trim, volume, fades and mute, and their waveform on the track. Playing follows the sound (N7).
+- **Exports with sound**: AAC in MP4 and Opus in WebM. If the system cannot encode one of them, the export says so and offers the other (N7).
+- **The files travel inside the project**, up to 200 MB in all (they take a third more in the `.repack`). Larger ones are linked: the project asks for them when it is opened again (N7).
+- **Smoother playing** of long videos in the monitor: they play instead of being sought frame by frame (N7).
+- **Not yet:** a video played backwards has no sound, one at another speed changes pitch, and a file may have an hour of sound at most.
+
+### Output
+
+- **Output for: a whole output in one click.** The render window starts with templates: square on white, transparent cut-out, social, story and banner, and those of Amazon, eBay, Google Merchant Center, Etsy, Shopify, Walmart Canada, bol and Mercado Libre, with the numbers of their own public pages, the link and the day they were read. Each sets the size, the background, the format and the size limit, and frames the product by itself; your camera does not move. Choose several and they are rendered at once, with every camera, studio and variant you ask for (R1).
+- **It tells you what an image does not meet**: product too small, background not pure white, under the size, file too big; before rendering what can be known, and in the result what was measured (R1).
+- **Your own templates**, saved with the project, made from any other or from the window. `{output}` in the name tells the files apart (R1).
+- **Colour profiles.** Every image Repackshot writes now says what colour space it is in: an ICC profile in PNG, JPEG and TIFF, the primaries in EXR. The pixels of an sRGB image are the ones of before (C3).
+- **Colour space.** *Render… ▸ Colour space*: sRGB, Display P3, compatible with Adobe RGB (1998) and, for 16-bit PNG and TIFF, linear sRGB; in EXR and 32-bit TIFF, the primaries. For queue jobs, frame sequences and the AI image too. A wide space shows the same colours as the screen: it adds none outside sRGB (C3).
+- **The command line**: `repackshot-cli render --colour-space display-p3` (default: the project's), and `colour_space` in the MCP tool (C3).
+- **Not yet:** the profiles inside the textures and backgrounds you import are not read, there is no CMYK, videos are sRGB, and images made by running `rt` directly carry no profile.
 
 ### Image
 

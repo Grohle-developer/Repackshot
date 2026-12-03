@@ -86,10 +86,21 @@ export const VIDEO_LIMITS = {
   transition: { min: 0.1, max: 5, default: 0.5 },
   fps: { min: 1, max: 60, default: 24 },
   size: { min: 16, max: 8192 },
+  /** N7: the longest side an edit takes from a first clip that comes from outside. */
+  mediaSide: 3840,
   /** A title's height as a percentage of the picture's. */
   titleSize: { min: 2, max: 30, default: 7 },
   titleSeconds: 3,
   titleChars: 200,
   maxClips: 200,
   maxTitles: 50,
+  /** N7: files from outside in a project, sounds on its sound tracks, and how many of those there are. */
+  maxMedia: 200,
+  maxAudio: 200,
+  audioTracks: 4,
+  /** N7: the volume of a sound, as its amplitude (2 is +6 dB), and the longest fade, seconds. */
+  volume: { min: 0, max: 2 },
+  maxFade: 60,
+  /** N7: seconds of sound a file may have: it is decoded whole, 0.37 MB a second in stereo (an hour is 1.3 GB). */
+  maxSoundSeconds: 3600,
 } as const;

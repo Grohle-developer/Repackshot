@@ -8,8 +8,16 @@
 //           brings it in), the selected title, or, with nothing selected, the picture, the ending and the export;
 //   bottom  the track: a ruler, the clips in order (magnetic: no gaps), their transitions, and the titles' lane.
 // The keys (Space, Home, End, ← →, S, Delete, Ctrl D) work while the focus is in the workspace.
+//
+// N7: the footage also lists what was brought in from outside (Import media…, or a drop on the workspace; on the track, it
+// goes there), with what it weighs in the project file and a way to locate a file that is not here; under the titles, the
+// sound tracks, each sound with its waveform as it is heard (its volume and its fades), dragged, trimmed and moved
+// between tracks; a clip with sound shows its own. While it plays, the playhead follows the sound.
 
 import { videoLabel, type VideoCodec } from '../../core/render';
+import { audioSeconds, embeddedBytes, MEDIA_EMBED_BYTES, type AudioClip, type MediaItem } from '../../core/media';
+import { formatBytes } from '../../core/models';
+import { audibleEnd, shownTracks, soundGainAt, soundPlan, timelineSeconds, type SoundItem } from '../../core/video-sound';
 import { clipSeconds, editFrames, editSeconds, frameAt, layout } from '../../core/video-edit';
 import { TITLE_PLACES, TRANSITION_DIRECTIONS, VIDEO_ENDINGS, VIDEO_FITS, VIDEO_LIMITS, VIDEO_SIZES, videoTransition, type EndingKey, type FitKey, type TitlePlace, type TransitionDirection, type TransitionKey, type VideoTone } from '../../data/video';
 import { field, numberField, segmented, select, textField, toggle } from '../components/controls';
@@ -17,9 +25,11 @@ import { section } from '../components/section';
 import { h, icon } from '../dom';
 import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
 import { formatNumber, getLang, lbl, t } from '../strings';
+import * as cmd from '../commands';
 import * as video from '../video';
-import { cancelExport, exportContainer, exportContainers, exportName, exportVideo } from '../video-export';
-import { VideoStage } from '../video-player';
+import { cancelExport, exportContainer, exportContainers, exportName, exportSound, exportVideo, soundOtherText } from '../video-export';
+import { playAhead, VideoStage } from '../video-player';
+import { PEAKS_PER_S, SoundPlayer } from '../video-sound';
 import { resultLine } from './project-results';
 
 const secs = (v: number, digits = 2): string => `${formatNumber(v, getLang(), digits)} s`;
@@ -45,19 +55,55 @@ function dragOnWindow(e: PointerEvent, move: (dx: number, ev: PointerEvent) => v
 
 // --- the footage -----------------------------------------------------------------------------------------------
 
+/** "2.5 s · 1920 × 1080 · 30 fps · with sound · 12 MB": a file from outside in a line. */
+function mediaLine(ctx: Ctx, m: MediaItem, used: number): string {
+  const parts: string[] = [];
+  if (m.kind !== 'IMAGE') parts.push(secs(m.seconds, 1));
+  if (m.kind !== 'AUDIO') parts.push(`${m.width} × ${m.height}`);
+  if (m.fps > 0) parts.push(`${formatNumber(m.fps, getLang(), 2)} ${t('anim.fps')}`);
+  if (m.kind === 'VIDEO' && m.sound) parts.push(t('video.withSound'));
+  parts.push(formatBytes(m.bytes, getLang()));
+  if (!m.embedded) parts.push(t('video.linked'));
+  if (!video.isHere(ctx, m.id)) parts.push(t('video.notHere'));
+  if (used > 0) parts.push(t('video.used', { n: used }));
+  return parts.join(' · ');
+}
+
+function mediaRow(ctx: Ctx, m: MediaItem, used: number): HTMLElement {
+  const here = video.isHere(ctx, m.id);
+  const add = () => video.addToTrack(ctx, m.id);
+  const btn = (ic: Parameters<typeof icon>[0], label: string, tip: string, action: string, run: () => void) => h('button', { type: 'button', class: 'icon-btn', 'data-action': action, 'aria-label': `${label}: ${m.name}`, 'data-tip': tip, onclick: run }, icon(ic, 14));
+  const item = h(
+    'div',
+    { class: `vbin-item${here ? '' : ' is-missing'}`, role: 'listitem', 'data-source': m.id, 'data-media': m.kind.toLowerCase(), 'data-kind': m.kind === 'IMAGE' ? 'image' : m.kind === 'AUDIO' ? 'sound' : 'video', 'data-used': used, 'data-here': here ? 1 : 0 },
+    h('span', { class: 'results-pic' }, m.thumb ? h('img', { src: m.thumb, alt: '' }) : icon(m.kind === 'AUDIO' ? 'sound' : 'film', 16), m.kind === 'VIDEO' ? h('span', { class: 'results-badge', 'aria-hidden': 'true' }, icon('play', 12)) : null),
+    h('span', { class: 'results-text', 'data-tip': `${mediaLine(ctx, m, used)}${m.embedded ? '' : `. ${t('video.linkedTip')}`}` }, h('span', { class: 'results-name' }, m.name), h('span', { class: 'aux tabular results-line' }, mediaLine(ctx, m, used))),
+    here ? null : h('button', { type: 'button', class: 'btn', 'data-action': 'video.locate', 'data-tip': t('video.locateTip'), onclick: () => void video.locateMedia(ctx, m.id) }, t('video.locate')),
+    m.kind === 'VIDEO' && m.sound ? btn('sound', t('video.addSound'), t('video.addSound'), 'video.addSound', () => video.addSound(ctx, m.id)) : null,
+    btn('trash', t('common.delete'), t('common.delete'), 'video.removeMedia', () => video.removeMedia(ctx, m.id)),
+    btn('plus', t('video.add'), t('video.addTip'), 'video.add', add),
+  );
+  item.addEventListener('dblclick', (e) => {
+    if (!(e.target as HTMLElement).closest('button')) add();
+  });
+  return item;
+}
+
 function bin(ctx: Ctx, scope: Scope): HTMLElement {
   const { store, ui } = ctx;
   const list = h('div', { class: 'vbin-list', role: 'list', 'aria-label': t('video.footage') });
   const count = h('span', { class: 'aux tabular' });
   scope.watch(
-    (s, u) => [u.results, s.meta.id, s.video.clips] as const,
+    (s, u) => [u.results, s.meta.id, s.video.clips, s.video.media, s.video.audio, u.videoEdit.mediaRev] as const,
     () => {
       const sources = video.footage(ctx);
+      const media = video.outside(ctx);
       const results = ui.get().results;
       const used = new Map<string, number>();
-      for (const c of store.get().video.clips) used.set(c.source, (used.get(c.source) ?? 0) + 1);
-      count.textContent = sources.length > 0 ? String(sources.length) : '';
-      if (sources.length === 0) {
+      for (const c of [...store.get().video.clips, ...store.get().video.audio]) used.set(c.source, (used.get(c.source) ?? 0) + 1);
+      const n = sources.length + media.length;
+      count.textContent = n > 0 ? String(n) : '';
+      if (n === 0) {
         list.replaceChildren(
           h('p', { class: 'note', 'data-field': 'video.footageEmpty' }, t('video.footageEmpty')),
           h('button', { type: 'button', class: 'btn', 'data-action': 'video.toAnimation', onclick: () => ui.set({ workspace: 'animation' }) }, icon('film', 14), t('video.toAnimation')),
@@ -79,11 +125,30 @@ function bin(ctx: Ctx, scope: Scope): HTMLElement {
           item.addEventListener('dblclick', add);
           return item;
         }),
+        ...(media.length > 0
+          ? [
+              h('p', { class: 'note vbin-group' }, t('video.fromOutside')),
+              ...media.map((m) => mediaRow(ctx, m, used.get(m.id) ?? 0)),
+              h('p', { class: 'note vbin-size', 'data-field': 'video.embedded' }, t('video.embeddedLine', { size: formatBytes(embeddedBytes(media), getLang()), max: formatBytes(MEDIA_EMBED_BYTES, getLang()) })),
+            ]
+          : []),
       );
+      if (media.length > 0 && sources.length > 0) list.prepend(h('p', { class: 'note vbin-group' }, t('video.fromProject')));
     },
-    (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2],
+    shallowEq,
   );
-  return h('aside', { class: 'vbin', 'aria-label': t('video.footage') }, h('div', { class: 'vhead' }, icon('results', 14), h('span', { class: 'field-label', style: 'font-weight:600' }, t('video.footage')), count), list);
+  // N7: bringing files in, and the one being read.
+  const bring = h('button', { type: 'button', class: 'btn', 'data-action': 'video.importMedia', 'data-tip': t('video.importMediaTip'), onclick: () => void video.importMedia(ctx) }, icon('upload', 14), t('video.importMedia'));
+  const reading = h('p', { class: 'note vbin-reading', role: 'status', 'data-field': 'video.reading' });
+  scope.watch(
+    (_s, u) => u.videoEdit.reading,
+    (name) => {
+      reading.textContent = name ? t('video.reading', { name }) : '';
+      reading.style.display = name ? '' : 'none';
+      bring.toggleAttribute('disabled', name !== null);
+    },
+  );
+  return h('aside', { class: 'vbin', 'aria-label': t('video.footage') }, h('div', { class: 'vhead' }, icon('results', 14), h('span', { class: 'field-label', style: 'font-weight:600' }, t('video.footage')), count, h('span', { style: 'flex:1' }), ctx.services.media ? bring : null), reading, list);
 }
 
 // --- the monitor -----------------------------------------------------------------------------------------------
@@ -93,6 +158,8 @@ const MONITOR_MAX = 960;
 
 function monitor(ctx: Ctx, scope: Scope, stage: VideoStage): HTMLElement {
   const { store, ui } = ctx;
+  const bank = video.soundBank(ctx);
+  const player = new SoundPlayer(bank);
   const canvas = h('canvas', { class: 'vmon-canvas', 'aria-label': t('video.monitor'), role: 'img' }) as HTMLCanvasElement;
   const empty = h('p', { class: 'note vmon-empty', 'data-field': 'video.empty' }, t('video.empty'));
   const gone = h('p', { class: 'note vmon-missing', 'data-field': 'video.missing', role: 'status' });
@@ -116,9 +183,11 @@ function monitor(ctx: Ctx, scope: Scope, stage: VideoStage): HTMLElement {
         canvas.height = hh;
       }
       const g = canvas.getContext('2d');
-      if (g) await stage.draw(g, w, hh, frameAt(v, ui.get().videoEdit.playhead), false);
-      // A machine-readable copy for the browser check: the playhead the picture is of.
-      canvas.dataset.t = String(ui.get().videoEdit.playhead);
+      const { playhead: at, playing } = ui.get().videoEdit;
+      if (g) await stage.draw(g, w, hh, frameAt(v, at), playing ? 'playing' : 'still', playing ? playAhead(v, at) : undefined);
+      // Machine-readable copies for the browser checks: the playhead the picture is of, and what keeps the time.
+      canvas.dataset.t = String(at);
+      canvas.dataset.clock = playing ? (player.active ? 'sound' : 'page') : '';
     } finally {
       drawing = false;
       if (again && !disposed) {
@@ -131,28 +200,52 @@ function monitor(ctx: Ctx, scope: Scope, stage: VideoStage): HTMLElement {
   scope.onDispose(() => {
     disposed = true;
   });
-  scope.watch((s, u) => [s.video, u.videoEdit.playhead, u.results] as const, () => void paint(), (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2]);
+  scope.watch((s, u) => [s.video, u.videoEdit.playhead, u.results, u.videoEdit.playing] as const, () => void paint(), shallowEq);
   scope.watch(
-    (s, u) => [s.video.clips, u.results] as const,
+    (_s, u) => u.videoEdit.mediaRev,
+    () => void stage.retryMissing(),
+  );
+  scope.watch(
+    (s, u) => [s.video.clips, u.results, s.video.audio, u.videoEdit.mediaRev] as const,
     () => {
-      const have = new Set(ui.get().results.map((r) => r.id));
-      const missing = [...new Set(store.get().video.clips.filter((c) => !have.has(c.source)).map((c) => c.name))];
+      const missing = video.missingNames(ctx);
       empty.style.display = store.get().video.clips.length === 0 ? '' : 'none';
       gone.style.display = missing.length > 0 ? '' : 'none';
       gone.textContent = missing.length > 0 ? t('video.missing', { names: missing.join(', ') }) : '';
     },
-    (a, b) => a[0] === b[0] && a[1] === b[1],
+    shallowEq,
   );
 
-  // Playback: the playhead follows the clock while it plays, and stops at the end.
+  // Playback: the playhead follows the clock while it plays, and stops at the end. N7: with sound, the sound's clock; a
+  // playhead put somewhere else while it plays takes the sound there.
   let raf = 0;
   let last = 0;
+  let shown = 0;
+  let starting = false;
+  const begin = async () => {
+    starting = true;
+    const from = ui.get().videoEdit.playhead;
+    await player.start(soundPlan(store.get().video), from);
+    starting = false;
+    if (!ui.get().videoEdit.playing || disposed) {
+      player.stop();
+      return;
+    }
+    shown = ui.get().videoEdit.playhead;
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  };
   const tick = (now: number) => {
     const u = ui.get().videoEdit;
     if (!u.playing || disposed) return;
     const total = editSeconds(store.get().video);
-    const next = u.playhead + Math.min(0.25, (now - last) / 1000);
+    if (player.active && Math.abs(u.playhead - shown) > 1e-6) {
+      void begin();
+      return;
+    }
+    const next = player.active ? player.position() : u.playhead + Math.min(0.25, (now - last) / 1000);
     last = now;
+    shown = next;
     if (next >= total) ui.set({ videoEdit: { ...u, playhead: total, playing: false } });
     else {
       ui.set({ videoEdit: { ...u, playhead: next } });
@@ -164,12 +257,17 @@ function monitor(ctx: Ctx, scope: Scope, stage: VideoStage): HTMLElement {
     (playing) => {
       cancelAnimationFrame(raf);
       if (playing) {
-        last = performance.now();
-        raf = requestAnimationFrame(tick);
-      }
+        if (!starting) void begin();
+      } else player.stop();
     },
   );
+  // What is heard follows the edit, and takes in a source as soon as it is decoded.
+  const resound = () => player.update(soundPlan(store.get().video));
+  scope.watch((s) => s.video, resound);
+  bank.listeners.add(resound);
   scope.onDispose(() => {
+    bank.listeners.delete(resound);
+    player.dispose();
     cancelAnimationFrame(raf);
     if (ui.get().videoEdit.playing) ui.set({ videoEdit: { ...ui.get().videoEdit, playing: false } });
   });
@@ -235,6 +333,13 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   if (isVideo) rows.push(field(t('video.in'), inF.el), field(t('video.out'), outF.el), field(t('video.speed'), speed.el), field(t('anim.reverse'), reverse.el));
   else rows.push(field(t('video.stillSeconds'), outF.el));
   rows.push(field(t('video.fit'), fit.el));
+  // N7: the sound of its source, kept or left out.
+  const kept = toggle(c0.sound ? !c0.sound.muted : false, (v) => video.setClip(ctx, id, { sound: { muted: !v, volume: get()?.sound?.volume ?? 1 } }), t('video.soundKept'));
+  kept.el.setAttribute('data-tip', t('video.soundKeptTip'));
+  kept.el.setAttribute('data-field', 'video.soundKept');
+  const volume = numberField({ value: (c0.sound?.volume ?? 1) * 100, min: VIDEO_LIMITS.volume.min * 100, max: VIDEO_LIMITS.volume.max * 100, step: 5, digits: 0, unit: '%', ariaLabel: t('video.volume'), onChange: (v, gs) => video.setClip(ctx, id, { sound: { muted: get()?.sound?.muted ?? false, volume: v / 100 } }, gs) });
+  const soundNote = h('p', { class: 'note', style: 'margin:0' });
+  if (c0.sound) rows.push(field(t('video.soundKept'), kept.el), field(t('video.volume'), volume.el), soundNote);
 
   // The transition that brings it in.
   const tr0 = c0.transition;
@@ -262,6 +367,10 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
       reverse.set(c.reverse);
       fit.set(c.fit);
       dur.set(c.transition.duration);
+      kept.set(c.sound ? !c.sound.muted : false);
+      volume.set((c.sound?.volume ?? 1) * 100);
+      soundNote.textContent = c.reverse ? t('video.soundReversed') : c.speed !== 1 ? t('video.soundSpeed') : '';
+      soundNote.style.display = soundNote.textContent ? '' : 'none';
     },
   );
   const split = h('button', { type: 'button', class: 'btn', 'data-action': 'video.split', 'data-kbd': 'S', onclick: () => video.splitAtPlayhead(ctx) }, icon('scissors', 14), t('video.split'));
@@ -273,6 +382,67 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
     line,
     section(ctx, 'video-clip', t('video.secClip'), h('div', { class: 'stack' }, ...rows)),
     section(ctx, 'video-transition', t('video.secTransition'), h('div', { class: 'stack' }, ...trRows)),
+    h(
+      'div',
+      { class: 'row anim-props-actions' },
+      split,
+      h('button', { type: 'button', class: 'btn', 'data-action': 'video.duplicate', onclick: () => video.duplicateSelected(ctx) }, icon('duplicate', 14), t('common.duplicate')),
+      h('button', { type: 'button', class: 'btn', 'data-action': 'video.delete', onclick: () => video.removeSelected(ctx) }, icon('trash', 14), t('common.delete')),
+    ),
+  );
+}
+
+/** N7: the inspector of a sound. */
+function audioView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
+  const { store } = ctx;
+  const get = () => store.get().video.audio.find((x) => x.id === id);
+  const a0 = get();
+  if (!a0) return h('div');
+  const set = (patch: Partial<Omit<AudioClip, 'id' | 'source'>>, gs?: string) => video.setAudio(ctx, id, patch, gs);
+  const head = h('div', { class: 'anim-props-head', 'data-field': 'video.soundHead' }, a0.name);
+  const line = h('div', { class: 'note', 'data-field': 'video.soundLine' });
+  const num = (value: number, label: string, max: number | undefined, onChange: (v: number, gs?: string) => void) => numberField({ value, min: 0, max, step: 0.1, digits: 2, unit: 's', ariaLabel: label, onChange });
+  const start = num(a0.start, t('anim.start'), undefined, (v, gs) => set({ start: v }, gs));
+  const inF = num(a0.in, t('video.in'), a0.sourceSeconds, (v, gs) => set({ in: v }, gs));
+  const outF = num(a0.out, t('video.out'), a0.sourceSeconds, (v, gs) => set({ out: v }, gs));
+  const fadeIn = num(a0.fadeIn, t('video.fadeIn'), VIDEO_LIMITS.maxFade, (v, gs) => set({ fadeIn: v }, gs));
+  const fadeOut = num(a0.fadeOut, t('video.fadeOut'), VIDEO_LIMITS.maxFade, (v, gs) => set({ fadeOut: v }, gs));
+  const volume = numberField({ value: a0.volume * 100, min: VIDEO_LIMITS.volume.min * 100, max: VIDEO_LIMITS.volume.max * 100, step: 5, digits: 0, unit: '%', ariaLabel: t('video.volume'), onChange: (v, gs) => set({ volume: v / 100 }, gs) });
+  const muted = toggle(a0.muted, (v) => set({ muted: v }), t('video.muted'));
+  muted.el.setAttribute('data-field', 'video.soundMuted');
+  const tracks = Array.from({ length: VIDEO_LIMITS.audioTracks }, (_, i) => ({ value: String(i), label: String(i + 1) }));
+  const track = segmented<string>(tracks, String(a0.track), (v) => set({ track: Number(v) }), { ariaLabel: t('video.soundTrack') });
+  const split = h('button', { type: 'button', class: 'btn', 'data-action': 'video.split', 'data-kbd': 'S', onclick: () => video.splitAtPlayhead(ctx) }, icon('scissors', 14), t('video.split'));
+  scope.watch((s, u) => [s.video, u.videoEdit.playhead, u.videoEdit.audio] as const, () => split.toggleAttribute('disabled', !video.canSplit(ctx)), shallowEq);
+  scope.watch(
+    (s) => s.video,
+    (v) => {
+      const a = get();
+      if (!a) return;
+      const total = editSeconds(v);
+      const past = a.start >= total ? ` · ${t('video.soundPast')}` : audibleEnd(a, total) < a.start + audioSeconds(a) - 1e-6 ? ` · ${t('video.soundCut')}` : '';
+      line.textContent = `${t('video.soundLine', { len: secs(audioSeconds(a)), src: secs(a.sourceSeconds) })}${past}`;
+      start.set(a.start);
+      inF.set(a.in);
+      outF.set(a.out);
+      fadeIn.set(a.fadeIn);
+      fadeOut.set(a.fadeOut);
+      volume.set(a.volume * 100);
+      muted.set(a.muted);
+      track.set(String(a.track));
+    },
+  );
+  return h(
+    'div',
+    { class: 'anim-props-body' },
+    head,
+    line,
+    section(
+      ctx,
+      'video-sound',
+      t('video.secSound'),
+      h('div', { class: 'stack' }, field(t('anim.start'), start.el), field(t('video.in'), inF.el), field(t('video.out'), outF.el), field(t('video.volume'), volume.el), field(t('video.fadeIn'), fadeIn.el), field(t('video.fadeOut'), fadeOut.el), field(t('video.muted'), muted.el), field(t('video.soundTrack'), track.el)),
+    ),
     h(
       'div',
       { class: 'row anim-props-actions' },
@@ -329,7 +499,7 @@ function exportBlock(ctx: Ctx, scope: Scope): HTMLElement {
   const { store, ui } = ctx;
   const host = h('div', { class: 'stack', 'data-field': 'video.export' });
   scope.watch(
-    (s, u) => [s.video, u.video, u.videoEdit.container, u.videoExport, u.results, s.meta.name] as const,
+    (s, u) => [s.video, u.video, u.videoEdit.container, u.videoExport, u.results, s.meta.name, u.videoSound] as const,
     () => {
       const v = store.get().video;
       const all = exportContainers(ctx);
@@ -351,10 +521,16 @@ function exportBlock(ctx: Ctx, scope: Scope): HTMLElement {
       const seg = segmented<VideoCodec>(all.map((c) => ({ value: c, label: videoLabel(c, ui.get().video?.[c]) })), container, (c) => ui.set({ videoEdit: { ...ui.get().videoEdit, container: c } }), { ariaLabel: t('video.container') });
       const frames = editFrames(v);
       const go = h('button', { type: 'button', class: 'btn btn-primary btn-block', 'data-action': 'video.export', onclick: () => void exportVideo(ctx) }, icon('download', 14), t('video.exportNow'));
-      go.toggleAttribute('disabled', frames === 0);
+      // N7: what becomes of the sound in this container.
+      const sound = exportSound(ctx, container);
+      const other: VideoCodec = container === 'MP4' ? 'WEBM' : 'MP4';
+      const soundText = sound === 'NONE' || frames === 0 ? '' : sound === 'OTHER' ? soundOtherText(container) : sound === 'SILENT' ? t('video.soundNone') : t('video.exportSound', { codec: sound === 'OPUS' ? 'Opus' : 'AAC' });
+      go.toggleAttribute('disabled', frames === 0 || sound === 'OTHER');
       host.replaceChildren(
         field(t('video.container'), seg.el),
         h('p', { class: 'note', style: 'margin:0', 'data-field': 'video.exportLine' }, frames > 0 ? t('video.exportLine', { name: exportName(ctx, container), s: secs(editSeconds(v)), n: frames }) : t('video.exportEmpty')),
+        ...(soundText ? [h('p', { class: 'note', style: 'margin:0', 'data-field': 'video.exportSound', 'data-sound': sound }, soundText)] : []),
+        ...(sound === 'OTHER' ? [h('button', { type: 'button', class: 'btn', 'data-action': 'video.useOther', onclick: () => ui.set({ videoEdit: { ...ui.get().videoEdit, container: other } }) }, t('video.useOther', { video: other === 'MP4' ? 'MP4' : 'WebM' }))] : []),
         go,
       );
     },
@@ -411,23 +587,61 @@ function inspector(ctx: Ctx, scope: Scope): HTMLElement {
       const e = u.videoEdit;
       const c = e.selected ? s.video.clips.find((x) => x.id === e.selected) : undefined;
       if (c) return `c:${c.id}:${c.kind}:${c.transition.kind}:${s.video.clips[0]?.id === c.id ? 1 : 0}`;
+      if (e.audio && s.video.audio.some((x) => x.id === e.audio)) return `a:${e.audio}`;
       if (e.title && s.video.titles.some((x) => x.id === e.title)) return `t:${e.title}`;
       return 'out';
     },
-    (sc, key) => (key.startsWith('c:') ? clipView(ctx, sc, key.split(':')[1]) : key.startsWith('t:') ? titleView(ctx, sc, key.slice(2)) : outputView(ctx, sc)),
+    (sc, key) => (key.startsWith('c:') ? clipView(ctx, sc, key.split(':')[1]) : key.startsWith('a:') ? audioView(ctx, sc, key.slice(2)) : key.startsWith('t:') ? titleView(ctx, sc, key.slice(2)) : outputView(ctx, sc)),
     undefined,
     'div',
     'anim-props vinsp-body',
   );
   const head = h('span', { class: 'field-label', style: 'font-weight:600' });
-  scope.watch((_s, u) => [u.videoEdit.selected, u.videoEdit.title] as const, ([c, ti]) => (head.textContent = c ? t('video.inspClip') : ti ? t('video.inspTitle') : t('video.inspOutput')), (a, b) => a[0] === b[0] && a[1] === b[1]);
+  scope.watch((_s, u) => [u.videoEdit.selected, u.videoEdit.title, u.videoEdit.audio] as const, ([c, ti, a]) => (head.textContent = c ? t('video.inspClip') : ti ? t('video.inspTitle') : a ? t('video.inspSound') : t('video.inspOutput')), shallowEq);
   return h('aside', { class: 'vinsp', 'aria-label': t('video.inspector') }, h('div', { class: 'vhead' }, head), body);
 }
 
 // --- the track -------------------------------------------------------------------------------------------------
 
+/**
+ * N7: the waveform of a piece of a source, `width` × `height` pixels, in the colour of the text around it: the peaks of its
+ * part, by what it is heard at (`item`: its volume and its fades; absent, as the source is).
+ */
+function waveform(peaks: Float32Array, piece: { at: number; in: number; seconds: number; rate: number; soundStart: number }, item: SoundItem | undefined, width: number, height: number): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', `vt-wave${item ? '' : ' is-silent'}`);
+  svg.setAttribute('viewBox', `0 0 ${Math.max(1, width)} ${height}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+  const n = Math.max(1, Math.min(2000, Math.round(width / 2)));
+  const top: string[] = [];
+  const bottom: string[] = [];
+  let most = 0;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * piece.seconds;
+    const b = ((i + 1) / n) * piece.seconds;
+    const from = Math.max(0, Math.floor((piece.in - piece.soundStart + a * piece.rate) * PEAKS_PER_S));
+    const to = Math.max(from + 1, Math.ceil((piece.in - piece.soundStart + b * piece.rate) * PEAKS_PER_S));
+    let v = 0;
+    for (let k = from; k < Math.min(to, peaks.length); k++) v = Math.max(v, peaks[k]);
+    if (item) v *= soundGainAt(item, piece.at + (a + b) / 2);
+    most = Math.max(most, v);
+    const y = Math.min(1, v) * (height / 2 - 1) + 0.5;
+    const x = ((i + 0.5) / n) * width;
+    top.push(`${x.toFixed(1)} ${(height / 2 - y).toFixed(1)}`);
+    bottom.push(`${x.toFixed(1)} ${(height / 2 + y).toFixed(1)}`);
+  }
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('d', `M${top.join('L')}L${bottom.reverse().join('L')}Z`);
+  svg.append(path);
+  svg.dataset.peak = most.toFixed(3);
+  return svg;
+}
+
 function timeline(ctx: Ctx, scope: Scope): HTMLElement {
   const { store, ui } = ctx;
+  const bank = video.soundBank(ctx);
   const tool = (ic: Parameters<typeof icon>[0], label: string, run: () => void, action: string, kbd?: string) =>
     h('button', { type: 'button', class: 'btn', 'data-action': action, 'data-kbd': kbd, onclick: run }, icon(ic, 14), h('span', null, label)) as HTMLButtonElement;
   const split = tool('scissors', t('video.split'), () => video.splitAtPlayhead(ctx), 'video.splitBar', 'S');
@@ -439,15 +653,15 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
   const total = h('span', { class: 'aux tabular', 'data-field': 'video.total' });
   const exportBtn = h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'video.exportBar' });
   scope.watch(
-    (s, u) => [s.video, u.videoEdit.selected, u.videoEdit.title, u.videoEdit.playhead, u.videoExport] as const,
+    (s, u) => [s.video, u.videoEdit.selected, u.videoEdit.title, u.videoEdit.playhead, u.videoExport, u.videoEdit.audio] as const,
     () => {
       const v = store.get().video;
       const e = ui.get().videoEdit;
       split.disabled = !video.canSplit(ctx);
-      dup.disabled = !video.selectedClip(ctx);
-      del.disabled = !e.selected && !e.title;
+      dup.disabled = !video.selectedClip(ctx) && !video.selectedAudio(ctx);
+      del.disabled = !e.selected && !e.title && !e.audio;
       title.disabled = v.clips.length === 0;
-      total.textContent = v.clips.length > 0 ? t('video.total', { s: secs(editSeconds(v)), n: editFrames(v), clips: v.clips.length }) : '';
+      total.textContent = v.clips.length > 0 ? t('video.total', { s: secs(editSeconds(v)), n: editFrames(v), clips: v.clips.length }) + (v.audio.length > 0 ? t('video.totalSounds', { n: v.audio.length }) : '') : '';
       const running = ui.get().videoExport;
       exportBtn.replaceChildren(icon('download', 14), running ? t('video.exportingShort', { i: running.frame, n: running.frames }) : t('video.exportNow'));
       exportBtn.disabled = v.clips.length === 0 || running !== null;
@@ -461,7 +675,7 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
   const playhead = h('div', { class: 'tl-playhead vt-playhead', 'aria-hidden': 'true' }, h('span', { class: 'tl-playhead-cap' }));
   let pps = 40;
   const measure = () => {
-    const span = Math.max(5, editSeconds(store.get().video));
+    const span = Math.max(5, timelineSeconds(store.get().video));
     const fit = Math.max(200, (scroll.clientWidth || 1000) - 24);
     pps = (fit * ui.get().videoEdit.zoom) / span;
     return span * pps;
@@ -477,7 +691,9 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
     const width = measure();
     lanes.style.width = `${width}px`;
     scroll.dataset.pxPerS = String(pps);
-    const results = ui.get().results;
+    const plan = new Map(soundPlan(v).map((x) => [x.id, x]));
+    const startOf = new Map(v.media.map((m) => [m.id, m.soundStart]));
+    bank.retain([...v.clips, ...v.audio, ...v.media.map((m) => ({ source: m.id }))].map((c) => c.source));
     // The ruler: a mark every second (every five or ten when they would crowd).
     const span = width / pps;
     const every = pps >= 40 ? 1 : pps >= 12 ? 5 : 10;
@@ -494,7 +710,7 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
     const track = h('div', { class: 'vt-track', 'data-track': 'clips' });
     for (const p of placed) {
       const c = p.clip;
-      const thumb = results.find((r) => r.id === c.source)?.thumb;
+      const thumb = video.isHere(ctx, c.source) ? video.thumbOf(ctx, c.source) : undefined;
       const tr = videoTransition(c.transition.kind);
       const block = h(
         'div',
@@ -505,6 +721,12 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
         h('span', { class: 'vt-trim', 'data-edge': 'start', 'aria-hidden': 'true' }),
         h('span', { class: 'vt-trim', 'data-edge': 'end', 'aria-hidden': 'true' }),
       );
+      // N7: its own sound, along its lower edge.
+      if (c.sound && thumb !== undefined) {
+        const s = bank.peek(c.source);
+        if (s) block.append(waveform(s.peaks, { at: p.start, in: c.in, seconds: p.end - p.start, rate: c.speed, soundStart: startOf.get(c.source) ?? 0 }, plan.get(c.id), (p.end - p.start) * pps, 14));
+        if (!plan.has(c.id)) block.classList.add('is-quiet');
+      }
       block.setAttribute('data-tip', `${c.name} · ${secs(p.end - p.start)}${c.speed !== 1 ? ` · ${formatNumber(c.speed, getLang(), 2)} ×` : ''}${c.reverse ? ` · ${t('say.reversed')}` : ''}`);
       // The transition that brings it in: over the seconds it shares with the clip before, or a mark at the cut.
       if (c.transition.kind !== 'CUT' && tr) {
@@ -573,30 +795,121 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
     titles.addEventListener('pointerdown', (ev) => {
       if (ev.target === titles) video.selectTitle(ctx, null);
     });
-    lanes.replaceChildren(ruler, track, titles, playhead);
+    // N7: the sound tracks: those with something on them, and an empty one to drag to.
+    const total = editSeconds(v);
+    const shown = shownTracks(v.audio);
+    const sounds = Array.from({ length: shown }, (_, i) => h('div', { class: `vt-track vt-sounds${v.mutedTracks.includes(i) ? ' is-muted' : ''}`, 'data-track': 'sound', 'data-index': i }));
+    for (const a of v.audio) {
+      const here = video.isHere(ctx, a.source);
+      const len = audioSeconds(a);
+      const item = plan.get(a.id);
+      const block = h(
+        'div',
+        { class: `vt-sound${e.audio === a.id ? ' is-selected' : ''}${here ? '' : ' is-missing'}${item ? '' : ' is-quiet'}`, 'data-sound': a.id, 'data-start': a.start.toFixed(3), 'data-end': (a.start + len).toFixed(3), style: `left:${a.start * pps}px;width:${Math.max(4, len * pps)}px`, 'data-tip': `${a.name} · ${secs(len)} · ${formatNumber(a.volume * 100, getLang(), 0)} %${a.muted ? ` · ${t('video.muted')}` : ''}` },
+        h('span', { class: 'vt-name' }, a.name),
+        h('span', { class: 'vt-trim', 'data-edge': 'start', 'aria-hidden': 'true' }),
+        h('span', { class: 'vt-trim', 'data-edge': 'end', 'aria-hidden': 'true' }),
+      );
+      const s = here ? bank.peek(a.source) : null;
+      if (s) block.append(waveform(s.peaks, { at: a.start, in: a.in, seconds: len, rate: 1, soundStart: startOf.get(a.source) ?? 0 }, item, len * pps, 30));
+      // What is past the end of the video is not heard.
+      const heard = audibleEnd(a, total);
+      if (heard < a.start + len - 1e-6) block.append(h('span', { class: 'vt-past', 'aria-hidden': 'true', style: `left:${Math.max(0, heard - a.start) * pps}px` }));
+      block.addEventListener('pointerdown', (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        scroll.focus({ preventScroll: true });
+        video.selectAudio(ctx, a.id);
+        const edge = (ev.target as HTMLElement).closest<HTMLElement>('.vt-trim')?.dataset.edge as 'start' | 'end' | undefined;
+        const from = structuredClone(a);
+        const gesture = `video:sound:${a.id}:${edge ?? 'move'}:${ev.timeStamp}`;
+        const k = pps;
+        dragOnWindow(ev, (dx, mv) => {
+          if (edge) video.trimAudio(ctx, from, edge, dx / k, gesture);
+          else video.setAudio(ctx, a.id, { start: Math.max(0, from.start + dx / k), track: trackAt(mv.clientY) ?? from.track }, gesture);
+        });
+      });
+      sounds[Math.min(a.track, shown - 1)].append(block);
+    }
+    for (const lane of sounds)
+      lane.addEventListener('pointerdown', (ev) => {
+        if (ev.target === lane) video.selectAudio(ctx, null);
+      });
+    lanes.replaceChildren(ruler, track, titles, ...sounds, playhead);
+    labels.replaceChildren(
+      h('span', { class: 'vt-label vt-label-ruler' }),
+      h('span', { class: 'vt-label' }, t('video.laneClips')),
+      h('span', { class: 'vt-label vt-label-titles' }, t('video.laneTitles')),
+      ...sounds.map((_, i) => {
+        const off = v.mutedTracks.includes(i);
+        const label = t(off ? 'video.unmuteTrack' : 'video.muteTrack');
+        return h('span', { class: 'vt-label vt-label-sound' }, h('span', { 'aria-hidden': 'true' }, t('video.laneSound', { n: i + 1 })), h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${label}: ${t('video.laneSound', { n: i + 1 })}`, 'aria-pressed': off ? 'true' : 'false', 'data-tip': label, 'data-action': 'video.muteTrack', onclick: () => video.muteTrack(ctx, i, !off) }, icon(off ? 'soundOff' : 'sound', 14)));
+      }),
+    );
     placeHead();
   };
-  scope.watch((s, u) => [s.video, u.videoEdit.selected, u.videoEdit.title, u.videoEdit.zoom, u.results] as const, rebuild, shallowEq);
+  /** The sound track under a height of the window, or null. */
+  const trackAt = (clientY: number): number | null => {
+    for (const lane of lanes.querySelectorAll<HTMLElement>('.vt-sounds')) {
+      const r = lane.getBoundingClientRect();
+      if (clientY >= r.top && clientY < r.bottom) return Number(lane.dataset.index);
+    }
+    return null;
+  };
+  // N7: the labels of the lanes go with them (the sound tracks come and go).
+  const labels = h('div', { class: 'vt-labels' });
+  scope.watch((s, u) => [s.video, u.videoEdit.selected, u.videoEdit.title, u.videoEdit.zoom, u.results, u.videoEdit.audio, u.videoEdit.mediaRev] as const, rebuild, shallowEq);
+  const heard = () => rebuild();
+  bank.listeners.add(heard);
+  scope.onDispose(() => bank.listeners.delete(heard));
   scope.watch((_s, u) => u.videoEdit.playhead, placeHead);
   const ro = new ResizeObserver(() => rebuild());
   ro.observe(scroll);
   scope.onDispose(() => ro.disconnect());
 
-  const labels = h('div', { class: 'vt-labels', 'aria-hidden': 'true' }, h('span', { class: 'vt-label vt-label-ruler' }), h('span', { class: 'vt-label' }, t('video.laneClips')), h('span', { class: 'vt-label' }, t('video.laneTitles')));
-  return h(
+  // N7: files dropped on the track go there: the pictures where they fall between clips, a sound where it falls in time.
+  const body = h(
     'section',
     { class: 'vt', 'aria-label': t('video.track') },
     h('div', { class: 'vt-bar', 'data-tip-keys': t('video.keys') }, split, dup, del, h('span', { class: 'ov-sep' }), title, h('span', { class: 'ov-sep' }), zb('minus', t('anim.zoomOut'), 0.5), zb('frame', t('anim.zoomFit'), 0), zb('plus', t('anim.zoomIn'), 2), h('span', { style: 'flex:1' }), total, exportBtn),
     h('div', { class: 'vt-body' }, labels, scroll),
   );
+  body.addEventListener('drop', (ev) => {
+    const files = ctx.services.media ? droppedMedia(ev) : null;
+    if (!files) return;
+    const time = Math.max(0, timeAt(ev.clientX));
+    const index = layout(store.get().video).filter((x) => time > (x.start + x.end) / 2).length;
+    const inside = (ev.target as HTMLElement).closest('.vt-scroll') !== null;
+    void video.importMedia(ctx, files, inside ? { index, time, track: trackAt(ev.clientY) ?? undefined } : {});
+  });
+  return body;
+}
+
+/** N7: the files of a drop that are for the Video workspace (a project dropped anywhere opens); the event is taken. */
+function droppedMedia(e: DragEvent): File[] | null {
+  if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return null;
+  const { files } = cmd.readDrop(e.dataTransfer);
+  if (files.length === 0 || files.some(cmd.isProjectFile)) return null;
+  e.preventDefault();
+  return files;
 }
 
 export function videoWorkspace(ctx: Ctx, scope: Scope): HTMLElement {
-  const stage = new VideoStage((id) => ctx.services.results.get(id));
+  const stage = new VideoStage((id) => video.sourceFile(ctx, id));
   scope.onDispose(() => stage.dispose());
   // A playhead or a selection left from another project is put where this edit has them.
   video.seek(ctx, ctx.ui.get().videoEdit.playhead);
   const root = h('div', { class: 'video', 'data-video': '' }, bin(ctx, scope), monitor(ctx, scope, stage), inspector(ctx, scope), timeline(ctx, scope));
+  // N7: a file dropped anywhere else in the workspace goes to the footage.
+  if (ctx.services.media) {
+    root.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    });
+    root.addEventListener('drop', (e) => {
+      const files = droppedMedia(e);
+      if (files) void video.importMedia(ctx, files);
+    });
+  }
   root.addEventListener('keydown', (e) => {
     const el = e.target as HTMLElement;
     // A button takes its own Space, a field and a select their arrows.

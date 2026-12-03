@@ -2103,6 +2103,12 @@ other result, within the same limits.
 
 ### 3.8 · Render
 
+Every image it writes says its colour space: an ICC profile made by Repackshot
+in PNG, JPEG and TIFF, the primaries in an EXR, the colour matrix in a DNG (C3;
+`ARCHITECTURE.md` §5.4 sexies). A file in a wide space shows the same colours
+as on the screen, for programs that read profiles; it has no colour sRGB lacks.
+CMYK is not written, and profiles inside imported images are not read.
+
 It is configured in the **render window** (`UI.md` §2.7), in the style of
 KeyShot's, and not in the bottom bar. A **render job**
 (`RenderJob`) stores: mode (*image* or *animation*), name as
@@ -2110,7 +2116,10 @@ template, destination folder (in the browser, *Downloads* or a
 folder chosen with file-system access where it exists),
 format (PNG 8/16 bit, JPEG with quality, linear EXR, TIFF 8/16 bit
 sRGB or 32-bit linear, linear RAW DNG), transparent
-background (not in JPEG or DNG), **passes** (N2: alpha, depth, normals, part
+background (not in JPEG or DNG), **colour space** (C3: sRGB by default,
+Display P3, compatible with Adobe RGB (1998), and linear sRGB for 16-bit PNG
+and TIFF; in EXR and the 32-bit TIFF, the primaries; a DNG has no choice and
+a video is sRGB), **passes** (N2: alpha, depth, normals, part
 id, one per file next to the image, in 16-bit PNG or EXR), camera (one or all),
 **studio** (N2: the scene as it is, one of the saved ones or all), whether the files of what is
 sent to the queue go in a single **ZIP** (N2), size in pixels with its print
@@ -2219,6 +2228,32 @@ command line takes `--variant <name|id|all>`. A job whose
 variant was deleted fails with the reason; it never renders another look
 in its name.
 
+**Output templates** (R1, `core/outputs.ts`, `data/output-templates.ts`). A
+render's **outputs** (`render.outputs`: the keys chosen, *Frame the product*,
+*Keep the contact shadow*) are none (the window's own size and format) or any
+number of templates: a size in pixels, a background (pure white, transparent
+or the scene's), the share of the frame the product fills, PNG or JPEG with
+its quality, a size limit and, where the page says it, a resolution. Images
+only. A batch is then cameras × studios × variants × outputs, the output
+last. Each job keeps its template whole (`output`) and renders a **copy** of
+the project whose camera is framed on the product (`core/output-frame.ts`):
+same orientation and lens, the outline's box centred and the larger of its
+width and its height, each over the image's, equal to the share asked. The
+project and its camera do not change. A white output is the render without
+its background over pure white; in a white or a transparent one the set's
+pieces, the flats and the backdrops are hidden to the camera and the contact
+shadow is left out unless it is kept. A JPEG is written at the best quality,
+50 at the least, that fits in the limit.
+
+`checkOutput` says what an image does not meet: what the shop's page requires,
+what the template itself set and what the page recommends, and nothing the
+page does not say. The result keeps it (`output.issues`). A person's **own
+templates** (32 at most) are saved with the project (`render.templates`,
+`render/addTemplate`, `render/setTemplate`, `render/removeTemplate`), with the
+catalogue entry whose rules they are checked against. A project of before has
+none of it and renders as it did. The name token `{output}` is the template's
+name and, without one, the size (`1920x1080`).
+
 **The studio travels with the project** (N2b). When creating a job with a saved studio,
 the project stores a **copy** of that studio (what *Restore* sets: lights, environment,
 image, camera, per-part materials and visibility), one per studio and content
@@ -2234,6 +2269,22 @@ those of the project, once per image. A studio that arrived in the project and i
 the library can be **added to the library** from the queue. A job from a
 project earlier than N2b has no copy: it looks for its studio in the library, as before,
 and without it fails with the reason and the queue goes on.
+
+**360° viewer** (R2). A third kind of output beside the image and the
+animation: the product from 4 to 180 views round it (36 by default), at one
+to five heights (the camera's own and above it, 5° to 45° apart, never over
+85°), packed as a ZIP with a web page that turns it and, when it is asked for
+and takes 20 MB at most, as one HTML file too. **What turns**: the product
+(a turntable: lights, floor, background and camera stay) or the camera (the
+lights stay with the product). It shows the pose of the playhead; the
+project's clips and cameras are not changed. One package per camera, studio
+and variant. The pictures are JPEG or PNG (with or without background), all
+with the first view's focus and, with the automatic exposure, its exposure;
+no passes, AI or plugins. The page is turned by dragging, touch, wheel, keys
+and buttons, zooms, goes full screen, can turn by itself (not for a visitor
+with `prefers-reduced-motion`), reads in English or Spanish, works with a
+screen reader, and asks nothing of any other address. Every text of the
+project in it is escaped. A stopped viewer writes nothing.
 
 With **ZIP**, the files of the jobs that a *Render* or *+ Add to queue* command
 put in the queue (images, passes, legends) are not saved one by one: they are accumulated and, when
@@ -2326,7 +2377,8 @@ are.
 
 ### 3.11 · Video: the edit of the project's results
 
-Phase WS3 (`core/video-edit.ts`, `data/video.ts`). The project keeps **one
+Phases WS3 (`core/video-edit.ts`, `data/video.ts`) and N7 (media from outside
+and sound, at the end). The project keeps **one
 edit** (`state.video`), undoable and saved with it: a track of **clips** cut
 from the project's results, a lane of **titles**, how it **ends**, and the
 **picture** it exports (`width`, `height`, even; `fps`; `background`, black
@@ -2378,6 +2430,31 @@ What is read from a file is checked (`sanitizeVideo`): a clip without a
 source or a video without a length is dropped, a part is kept inside its
 source, every number within its limits; a project of before WS3 has an empty
 edit.
+
+**Media from outside** (N7, `core/media.ts`). The edit also keeps a list of
+files brought in (`video.media`): videos, still images and sounds, each with
+its content id, size, length, rate (as measured), whether it has sound and
+when that begins. A clip's `source` is a result's id or one of these
+(`media:…`), and everything above holds for both. A first clip from outside
+gives the edit its shape with a longest side of 3840 pixels. A file leaves
+the footage together with what was cut from it, in one undo step.
+
+**Sound** (N7, `core/video-sound.ts`). A clip whose source has sound carries
+`sound` (`muted`, `volume` 0 to 2, as amplitude). `video.audio` are the
+sounds under the picture: each on one of four tracks (`track`; muted ones in
+`mutedTracks`), from `start` seconds of the edit, the part `in`–`out` of its
+source, with `volume`, `fadeIn`, `fadeOut` (up to 60 s, straight lines) and
+`muted`. The rules:
+
+- **The edit lasts what its clips last.** A sound past the end is cut there,
+  and its fade out ends where it is heard last.
+- **A clip's sound goes with its picture**: over a transition that overlaps
+  one goes down as the other comes up; a dip and the ending take it down and
+  back with the colour; a cut cuts it. It plays at the clip's speed (higher
+  when faster); played backwards it is silent.
+- **The sounds under the picture** do not follow its transitions.
+- Fades that do not leave a middle meet where they cross. Past full scale the
+  sound is cut there, and an export says by how many decibels it went over.
 
 ## 4 · The Doctor
 

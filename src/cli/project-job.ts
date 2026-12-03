@@ -7,6 +7,7 @@
 // decoder outside the browser yet, so a JPEG texture renders without its image and the result says so.
 
 import { activeCamera, type CameraId, type CameraState } from '../core/camera';
+import type { ColourSpace } from '../core/colour-space';
 import { finishOf } from '../core/image-finish';
 import { allParts } from '../core/scene';
 import type { ProjectState } from '../core/store';
@@ -115,7 +116,7 @@ export interface ProjectInfo {
   cameras: { id: CameraId; name: string; active: boolean; focalMm: number }[];
   parts: number;
   materials: string[];
-  render: { width: number; height: number; maxSamples: number; maxSeconds: number; format: string; transparent: boolean };
+  render: { width: number; height: number; maxSamples: number; maxSeconds: number; format: string; colourSpace: ColourSpace; transparent: boolean };
 }
 
 /** What a project holds, for `info` and the MCP tool. */
@@ -129,7 +130,7 @@ export function projectInfo(state: ProjectState): ProjectInfo {
     parts: allParts(state).length,
     // A material without a name of its own shows its catalogue key (the interface shows that preset's label).
     materials: [...new Set(Object.values(state.materials).map((m) => m.name ?? m.origin ?? m.preset ?? m.id))].sort(),
-    render: { width: r.width, height: r.height, maxSamples: r.maxSamples, maxSeconds: r.maxSeconds, format: r.format, transparent: r.transparent },
+    render: { width: r.width, height: r.height, maxSamples: r.maxSamples, maxSeconds: r.maxSeconds, format: r.format, colourSpace: r.colourSpace, transparent: r.transparent },
   };
 }
 
@@ -176,6 +177,8 @@ export interface RenderRequest {
   denoise?: boolean;
   /** E5b-2b: the project's image adjustments, which `rt` makes as the interface does (`finishArgument`). */
   finish?: string;
+  /** C3: the bits of the TIFF `rt` writes, for the conversion to another colour space (io/rt-output.ts). */
+  bits?: 16;
 }
 
 /** E5b-2b: the project's image adjustments as `rt --finish` takes them; undefined without any on. */
@@ -193,7 +196,18 @@ export function rtArguments(scenePath: string, req: RenderRequest): string[] {
   if (req.threads !== undefined) args.push('--threads', String(req.threads));
   if (req.denoise) args.push('--denoise');
   if (req.finish) args.push('--finish', req.finish);
+  if (req.bits) args.push('--bits', String(req.bits));
   return args;
+}
+
+/** C3: how the command line names the colour spaces. */
+export const SPACE_NAMES: Readonly<Record<string, ColourSpace>> = { srgb: 'SRGB', 'display-p3': 'DISPLAY_P3', 'adobe-rgb': 'ADOBE_RGB', linear: 'LINEAR' };
+
+/** A colour space by its name on the command line (case aside), or throws with the names there are. */
+export function parseSpace(text: string): ColourSpace {
+  const space = Object.hasOwn(SPACE_NAMES, text.toLowerCase()) ? SPACE_NAMES[text.toLowerCase()] : undefined;
+  if (!space) throw new Error(`a colour space is ${Object.keys(SPACE_NAMES).join(', ')} (got "${text}")`);
+  return space;
 }
 
 /** `WxH` to a size, or throws. */

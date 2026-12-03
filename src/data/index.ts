@@ -13,3 +13,4 @@ export * from './animation';
 export * from './doctor';
 export * from './environment';
 export * from './scene-types';
+export * from './output-templates';
