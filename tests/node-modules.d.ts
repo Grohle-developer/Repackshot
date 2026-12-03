@@ -81,7 +81,7 @@ declare module 'node:zlib' {
   export function inflateSync(data: Uint8Array): Uint8Array;
 }
 declare module 'node:crypto' {
-  export function createHash(algorithm: 'sha256'): { update(data: Uint8Array | string): { digest(encoding: 'hex'): string } };
+  export function createHash(algorithm: 'sha256' | 'md5'): { update(data: Uint8Array | string): { digest(encoding: 'hex'): string } };
 }
 // X7: tests/ai-remote.test.ts serves a fake image-to-image API on 127.0.0.1.
 declare module 'node:http' {

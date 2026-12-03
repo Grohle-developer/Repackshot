@@ -4,6 +4,7 @@
 // where the user acted (UI.md §4.3).
 
 import { materialPreset } from '../data/materials';
+import { hdriLibrary } from '../data/hdris';
 import { STUDIO_PRESETS, studioPreset } from '../data/studios';
 import type { DoctorCheckKey, IesRef, Label, Lang, SceneType, StudioPreset } from '../data/types';
 import { sceneTypeEntry } from '../data/scene-types';
@@ -117,7 +118,7 @@ import { cameraLabel, cameraName, dyn, lightName, materialLabel, materialName, p
 import type { Ctx } from './reactive';
 import { isRendering, pauseQueue, queueMode, runOnly, startQueue, stopJob, studiosForJobs } from './render-queue';
 import { effectiveMode, type CadReadState, type PendingImport, type Tool, type ViewportMode } from './ui-state';
-import { L, formatClock, formatNumber, getLang, t, type StringKey } from './strings';
+import { L, formatClock, formatNumber, getLang, t, tIn, type StringKey } from './strings';
 import { freeName, VARIANT_LIMITS, variantById } from '../core/variants';
 
 export type { ConfirmSpec };
@@ -942,6 +943,27 @@ export async function loadEnvironmentHdri(ctx: Ctx, file?: File): Promise<boolea
     return true;
   } catch (err) {
     ctx.ui.toast(imageErrorText(f.name, err, false));
+    return false;
+  }
+}
+
+/**
+ * Environment ▸ HDRI ▸ the library: a panorama that ships with the app
+ * (public/hdris/, Poly Haven, CC0). It goes through the same reader as a picked
+ * file, so the state, the undo and the project file are the same.
+ */
+export async function loadLibraryHdri(ctx: Ctx, key: string): Promise<boolean> {
+  const entry = hdriLibrary(key);
+  if (!entry) return false;
+  try {
+    const ref = await ctx.services.images.loadLibraryHdri(key);
+    // The undo entry names the panorama in each language (the history is relabelled when the language changes).
+    const label = { en: tIn('en', 'undo.envHdri', { name: entry.label.en }), es: tIn('es', 'undo.envHdri', { name: entry.label.es }) };
+    ctx.store.dispatch({ type: 'env/set', patch: { kind: 'HDRI', hdri: ref }, label });
+    return true;
+  } catch (err) {
+    console.warn(`library HDRI ${key}:`, err);
+    ctx.ui.toast(t('env.libraryFailed'));
     return false;
   }
 }

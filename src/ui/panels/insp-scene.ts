@@ -2,6 +2,7 @@
 // Environment, Ambient (S4a, insp-ambient.ts), Section (Q1, insp-section.ts), Camera and Image sections.
 
 import { LENS_PRESETS } from '../../data/lenses';
+import { HDRI_LIBRARY } from '../../data/hdris';
 import { LIGHT_STYLES, lightSetup } from '../../data/light-setups';
 import { SCENE_TYPES } from '../../data/scene-types';
 import { STUDIO_PRESETS } from '../../data/studios';
@@ -470,11 +471,30 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
   const rotation = slider({ value: e0.rotationDeg, min: -180, max: 180, step: 1, unit: '°', ariaLabel: t('env.rotation'), onChange: (v, g) => set({ rotationDeg: v }, 'env.rotation', g) });
   const rotationRow = field(t('env.rotation'), rotation.el);
 
-  // HDRI: the file and its button.
+  // HDRI: the file, the library that ships (Poly Haven, CC0) and its button.
+  const libraryThumbs = HDRI_LIBRARY.map((entry) => ({
+    entry,
+    el: thumb({
+      src: `${import.meta.env.BASE_URL}hdris/${entry.thumb}`,
+      caption: lbl(entry.label),
+      active: false,
+      panorama: true,
+      title: `${lbl(entry.label)} · ${Object.keys(entry.authors).join(', ')} · ${entry.licence}`,
+      onClick: () => void cmd.loadLibraryHdri(ctx, entry.key),
+    }),
+  }));
+  const library = h(
+    'div',
+    { class: 'stack' },
+    h('div', { class: 'field-label' }, t('env.library')),
+    h('div', { class: 'thumbs cols-3' }, ...libraryThumbs.map((x) => x.el)),
+    h('p', { class: 'note', style: 'margin:0' }, t('env.libraryNote')),
+  );
   const hdriInfo = h('p', { class: 'note', style: 'margin:0;overflow-wrap:anywhere' });
   const hdriRow = h(
     'div',
     { class: 'stack' },
+    library,
     h('button', { type: 'button', class: 'btn btn-block', onclick: () => void cmd.loadEnvironmentHdri(ctx) }, icon('plus', 14), t('env.loadHdri')),
     hdriInfo,
   );
@@ -538,6 +558,11 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
       // The sky is placed by its sun, not turned.
       show(rotationRow, e.kind !== 'SKY');
       show(hdriRow, e.kind === 'HDRI');
+      for (const { entry, el } of libraryThumbs) {
+        const on = e.hdri?.name === entry.file;
+        el.classList.toggle('is-active', on);
+        el.setAttribute('aria-pressed', String(on));
+      }
       hdriInfo.textContent = imageInfo(e.hdri, 'env.noHdri');
       hdriInfo.title = e.hdri?.name ?? '';
       show(skyBox, e.kind === 'SKY');

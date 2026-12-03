@@ -1447,6 +1447,14 @@ const services: AppServices = {
       const { loadBackplate } = await import('./io/hdri');
       return loadBackplate(file.name, new Uint8Array(await file.arrayBuffer()));
     },
+    async loadLibraryHdri(key) {
+      const { hdriLibrary } = await import('./data/hdris');
+      const { fetchHdriBytes } = await import('./io/hdri-library');
+      const { loadHdri } = await import('./io/hdri');
+      const entry = hdriLibrary(key);
+      if (!entry) throw new Error(`no library HDRI called ${key}`);
+      return loadHdri(entry.file, await fetchHdriBytes(entry));
+    },
   },
   // N7: media from outside for the Video workspace (it loads with the first file).
   media: {
