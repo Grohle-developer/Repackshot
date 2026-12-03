@@ -1,12 +1,14 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 250) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 251) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 251.
+**The checklists of v0.1.2 to v0.1.33 still apply in full** (points 1 to 250). In addition:
+
+251. [ ] **An effect's animation from Physics.** In the *Physics* workspace, with a new project: add a *Box* (application menu ▸ *Add*), raise it with the Move tool and press *Drop*. When it stops, the **Recording** row under the physics bar says how long it is and *1 body*. Press its play button: the box falls again in the viewport; drag the slider: it follows. Press **Render animation…**: the render window opens in *Animation* mode with *From–to* set to the recording; choose *Video*, a small size and few samples, and *Render*. The video appears in *Animation ▸ Project results* and plays the fall. *Reset* in *Physics* takes the recording away (*Nothing recorded yet…*).
 
 ## v0.1.33
 

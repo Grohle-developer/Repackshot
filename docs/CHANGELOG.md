@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Physics
+
+- **An effect's animation, from Physics.** After a simulation, the *Physics* workspace has a **Recording** row: play what was simulated, drag through it, and press **Render animation…** to render exactly that span as a video. It lands in the project's results, ready for the *Video* workspace (WS5).
+
 ## v0.1.33 — 2026-12-02
 
 ### Physics

@@ -7695,6 +7695,7 @@ whole):
 | **WS2** | Animation: the product animator (hinge, slide, unscrew), its panel, and the project's results box |
 | **WS3** | Video: a workspace that assembles and edits the project's results (cuts, transitions, export) |
 | **WS4** | Physics: the workspace widened (world, bodies, runs) |
+| **WS5** | Physics: an effect's animation from the workspace (owner's request, 2026-12-03) |
 
 ### WS1 · The workspaces of the top bar — **Fable** — done
 
@@ -7945,6 +7946,52 @@ follow the change above. Captures `docs/ui/physics-workspace.png` and
 *Stop after* from 1 to 120 s; *Everything falls* taking the product's parts
 one by one (not as one body); the material's switch no longer changing the
 workspace.
+
+### WS5 · An effect's animation, from the Physics workspace — **Fable** — done
+
+**What.** Owner's request (2026-12-03): let an animation of an effect be
+generated in Physics. Every run already recorded itself as `PHYSICS` clips;
+to see them play or to render them one had to go to the Animation workspace,
+find their span and type it into the render window.
+
+**Done.**
+
+- **The Recording row** of the Physics dock (`recordingRow`,
+  `panels/physics-panel.ts`): *Play the recording*, a slider through it, what
+  it holds, and **Render animation…**.
+- **What is recorded, from the project alone** (`core/physics-recording.ts`):
+  the span of the `PHYSICS` clips, their kinds (bodies, cloth, liquids, the
+  weather on the parts, the front glass) and the frames that show them, the
+  last one being the instant the recording ends.
+- **Render animation…** (`ui/physics-recording.ts`) sets the render to
+  *Animation* with the range of the recording, counted at the render's own
+  rate, as one undo step, and opens the render window; the video goes where
+  every render goes, and so to the project's results and the Video
+  workspace's footage.
+
+Tests: `tests/ws5-physics-recording.test.ts` (6; mutation checked: the
+frames counted at the animation's rate instead of the render's).
+`tools/physics-workspace-check.mjs` ▸ `run`: the row before and after a run,
+Play, the render window with the recording's range, **a video of the
+recording rendered by the engine and found in the project's results with the
+recording's frames**, and Reset taking the recording away. Capture
+`docs/ui/physics-recording.png`.
+
+**What did not fit the plan.**
+
+- **One recording**: every `PHYSICS` clip of the project is part of it. Two
+  runs made at different places of the timeline render as one span, with
+  whatever is between them.
+- **The camera does not move by itself**: the recording is rendered through
+  the camera track as it is (the active camera when there are no shots). A
+  camera move is added in the Animation workspace.
+- The capture shows the example bottle's parts thrown apart: its parts
+  overlap, and the simulator pushes overlapping bodies away from each other.
+  That is how bodies behave since S2, not this phase's.
+
+**For the verdict** (rule 11, ◆): the last frame being the recording's end
+(25 frames for a second at 24 fps, not 24); one row instead of a timeline in
+this workspace.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 

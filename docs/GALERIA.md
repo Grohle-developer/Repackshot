@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 199 files: 197 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 200 files: 198 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 76 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 77 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.33).
+An effect's animation from the Physics workspace (WS5).
+
+#### WS5 · An effect's animation, from the Physics workspace
+
+<a id="c-physics-recording"></a><img src="ui/physics-recording.png" width="480" alt="The Physics workspace after a run of the example bottle's five parts, stopped after 1 s of simulated time. Under the physics bar, the Recording row: a play button, a slider at 0.08 s, 1 s · 25 frames · 5 bodies, and Render animation… at its right. Below it the actions for the selection and the table with the five bodies; in the scene tree every part has falls as simulated · 1 s under it."><br>
+`physics-recording.png` · `080fb59` · The simulation of the bottle's parts as the run left it recorded (`tools/physics-workspace-check.mjs`): the *Recording* row plays it, moves through it and renders it as an animation. The parts are thrown apart because they overlap in the example, and the simulator pushes overlapping bodies away.
 
 ### v0.1.33 · 2026-12-02
 
@@ -53,7 +58,7 @@ The workspaces of the top bar (WS1), the product animator (WS2), the Video works
 #### WS4 · The Physics workspace
 
 <a id="c-physics-workspace"></a><img src="ui/physics-workspace.png" width="480" alt="The Physics workspace with the example bottle and its Cap selected. Right, in place of the inspector: Behaves like, eight presets with Rubber pressed, From the material, and the Physics section with the role Dynamic, Density 1,100 kg/m³, Friction 0.9, Bounciness 0.8 and Drop. Below the viewport: Start, Pause, Stop, Reset and Stopped; Start simulates: 1 dynamic part; the selection Cap with Drop, Drape over the part, Simulate as cloth, Convert to liquid and Convert to liquid source; and the table: Bodies 1, Cap · Rubber, 1,100 kg/m³, 0.9, 0.8; Cloth 0; Liquids 0; 6 parts stay still, and the floor."><br>
-`physics-workspace.png` · `abdc83c` · The Cap made a dynamic body that behaves like rubber (`tools/physics-workspace-check.mjs`): the preset pressed in the panel, its three numbers in the Physics section under it, and its row in the table of what takes part in the simulation.
+`physics-workspace.png` · `abdc83c` · The Cap made a dynamic body that behaves like rubber (`tools/physics-workspace-check.mjs`): the preset pressed in the panel, its three numbers in the Physics section under it, and its row in the table of what takes part in the simulation. Re-recorded in WS5 (unreleased): the dock now has the *Recording* row, here saying that nothing is recorded yet.
 
 ### v0.1.32 · 2026-12-02
 
@@ -1097,6 +1102,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
+- [`physics-recording.png`](#c-physics-recording) · Unreleased · WS5
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
