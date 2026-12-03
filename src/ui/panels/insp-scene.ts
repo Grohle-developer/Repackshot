@@ -446,7 +446,9 @@ function lightSection(ctx: Ctx, scope: Scope): HTMLElement {
     t('light.saveSetup'),
   ) as HTMLButtonElement;
   scope.watch((s) => s.studio.lights.some((l) => l.enabled), (on) => (saveSetup.disabled = !on));
-  const body = h('div', { class: 'stack' }, group.el, filtersEl, countLine, confirmHost, grid, mineConfirm, mineFoot, intent, nav, setBlock(ctx, scope), saveSetup, saveHost, tuneHead, tuneBody);
+  // K8: the light mixer.
+  const mixBtn = h('button', { type: 'button', class: 'btn btn-block', 'data-tip': t('mix.openTip'), onclick: () => cmd.openLightMix(ctx) }, t('mix.open'));
+  const body = h('div', { class: 'stack' }, group.el, filtersEl, countLine, confirmHost, grid, mineConfirm, mineFoot, intent, nav, setBlock(ctx, scope), saveSetup, saveHost, mixBtn, tuneHead, tuneBody);
   return section(ctx, 'light', t('section.light'), body, sizeBtn);
 }
 

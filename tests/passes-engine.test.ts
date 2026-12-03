@@ -313,15 +313,15 @@ describe.skipIf(!RT_WASM)('the alpha pass of the real rt.wasm, rendered the pool
 
 describe('the shadow and the reflection (K8): summed with the image’s samples', () => {
   it('are bits 7 and 8, neither sampled nor exact, and the shadow comes with its weight', () => {
-    expect(PASS_KEYS.slice(7)).toEqual(['shadow', 'reflection']);
-    expect([SHADOW_BIT, PATH_BITS]).toEqual([128, 384]);
+    expect(PASS_KEYS.slice(7)).toEqual(['shadow', 'reflection', 'light1', 'light2', 'light3', 'light4', 'light5', 'light6', 'light7', 'light8']);
+    expect([SHADOW_BIT, PATH_BITS]).toEqual([128, 0x1ff80]);
     expect([SAMPLED_BITS & PATH_BITS, EXACT_BITS & PATH_BITS]).toEqual([0, 0]);
-    expect([pathFloats(PATH_BITS), pathFloats(SHADOW_BIT), pathFloats(256), pathFloats(ALL)]).toEqual([5, 2, 3, 0]);
-    expect(wordsPerPixel(PATH_BITS)).toBe(4);
+    expect([pathFloats(PATH_BITS), pathFloats(384), pathFloats(SHADOW_BIT), pathFloats(256), pathFloats(ALL)]).toEqual([29, 5, 2, 3, 0]);
+    expect(wordsPerPixel(PATH_BITS)).toBe(28);
   });
 
   it('add tiles and blocks per pixel in sample order, divide the shadow by its own weight and refuse what does not continue', () => {
-    const acc = new PassAccumulator(40, 10, PATH_BITS, tileGrid(40, 10, 32));
+    const acc = new PassAccumulator(40, 10, 384, tileGrid(40, 10, 32));
     const sample = (n: number, s: number) => {
       const out = new Float32Array(n * 5);
       for (let i = 0; i < n; i++) {

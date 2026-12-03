@@ -32,7 +32,8 @@ import { fabricMeanColor, type MaterialInstance } from '../core/materials';
 import { mat4Compose, mat4Multiply, type Mat4 } from '../core/math';
 import { getMesh, type MeshData } from '../core/meshes';
 import type { PassIds, PassInstance } from '../core/pass-ids';
-import { passMask, type PassKey } from '../core/passes';
+import { groupIndexes, lightGroupsOf } from '../core/light-mix';
+import { LIGHT_PASS_KEYS, passMask, type PassKey } from '../core/passes';
 import { autoCaustics, causticsFields, isCaster, type CausticsMode, type CausticsQuality } from '../core/caustics';
 import { areaLightFlux, EMIT_RADIANCE_PER_WATT, pointLightFlux, SUN_IRRADIANCE_PER_POWER } from '../core/photometry';
 import { getImage, gradientPixels, GRADIENT_COLUMNS, GRADIENT_ROWS } from '../core/images';
@@ -87,6 +88,7 @@ export const TAG_SECT = 'SECT';
  * when one is above 0, for an engine with bit 14: render/engine.ts `readsNested`).
  */
 export const TAG_NEST = 'NEST';
+const TAG_LGRP = 'LGRP';
 /** `INST.flags` bit 1: the section view does not cut this instance (the studio, not the model). Written only with a section. */
 export const INSTANCE_NO_SECTION = 2;
 /** `INST.flags` bit 2 (K3): the camera does not see this instance; everything else does (rt-core `INSTANCE_NO_CAMERA`). */
@@ -621,6 +623,16 @@ export interface RsbScene {
   wetFloor?: RsbWetFloor;
   /** S7: each material's nested-dielectric priority (NEST), in MATL order; written only when one is above 0. */
   priorities?: number[];
+  /** K8: the light groups (LGRP, after NEST): the plane of every light, of every material's emission, of the environment and of the background. */
+  lightGroups?: RsbLightGroups;
+}
+
+/** K8: the payload of an LGRP section (rt-core `scene::LightGroups`): groups below 8, the lights in the order of the LGHT sections. */
+export interface RsbLightGroups {
+  environment: number;
+  backdrop: number;
+  lights: number[];
+  materials: number[];
 }
 
 /** S3e: the payload of a WETG section (rt-core `weather::FloorWeather`). */
@@ -1035,6 +1047,10 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   // S7: the priorities, only when one is above 0 (a scene without is the bytes of before).
   const priorities = (scene.priorities ?? []).some((p) => p > 0) ? scene.priorities! : null;
   if (priorities) size += 8 + 4 + 4 * priorities.length;
+  // K8: the light groups; a light whose LGHT is not written (an IES one without its profile) takes its group with it.
+  const groups = scene.lightGroups ?? null;
+  const groupLights = groups ? scene.lights.flatMap((l, i) => (written.includes(l) ? [groups.lights[i] ?? 0] : [])) : [];
+  if (groups) size += 8 + 16 + 4 * (groupLights.length + groups.materials.length);
 
   const w = new ByteWriter(size);
   w.tag(RSB_MAGIC);
@@ -1275,6 +1291,11 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
     w.section(TAG_NEST, 4 + 4 * priorities.length, () => {
       w.u32(priorities.length);
       for (const p of priorities) w.u32(Math.max(0, Math.round(p)));
+    });
+  }
+  if (groups) {
+    w.section(TAG_LGRP, 16 + 4 * (groupLights.length + groups.materials.length), () => {
+      for (const v of [groups.environment, groups.backdrop, groupLights.length, groups.materials.length, ...groupLights, ...groups.materials]) w.u32(v);
     });
   }
   if (withMeshes && images.length > 0) {
@@ -2433,6 +2454,9 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   const lights: RsbLight[] = [];
   // The sky's sun is the rig's (first) sun light: SPEC §3.4, "sky and sun from the sun light".
   let toSun: RsbVec | null = null;
+  // K8: the light groups, when their passes are asked for.
+  const groupIds = (view.passes ?? []).some((k) => (LIGHT_PASS_KEYS as readonly PassKey[]).includes(k)) ? groupIndexes(lightGroupsOf(state)) : null;
+  const lightGroupList: number[] = [];
   for (const l0 of state.studio.lights) {
     const lp = pose?.lights[l0.id];
     const l = lp ? { ...l0, power: lp.power, color: lp.color, az: lp.az, el: lp.el, enabled: lp.enabled } : l0;
@@ -2440,6 +2464,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
     const light = lightToRsb(state, l, { ies: view.ies === true });
     if (l.type === 'SUN' && !toSun) toSun = [-light.direction[0], -light.direction[1], -light.direction[2]];
     lights.push(light);
+    if (groupIds) lightGroupList.push(groupIds.light(l.id));
   }
 
   // S4a: the ambient effects, each with a material of its own after the parts' (its passes' materialId).
@@ -2600,8 +2625,10 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   // S7: the nested-dielectric priority of every material, for an engine that reads them (none above 0: no NEST).
   const priorities = view.nested ? materialOrder.map((key) => renderedPriority(state, key)) : [];
 
+  const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
+
   return {
-    scene: { camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
     meshKey: meshKeys.join(';') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),

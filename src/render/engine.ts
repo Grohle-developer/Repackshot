@@ -195,6 +195,17 @@ export function readsPathPasses(features: number | undefined): boolean {
   return ((features ?? 0) & ENGINE_FEATURE_PATH_PASSES) !== 0;
 }
 
+/**
+ * K8: bit 16 of the engine's features (rt_core::FEATURE_LIGHT_GROUPS): it reads the light groups (LGRP) and renders the
+ * light of each (`light1` … `light8`). Without it the light mixer says so and renders nothing.
+ */
+export const ENGINE_FEATURE_LIGHT_GROUPS = 65536;
+
+/** True when an engine of `features` renders the light groups (K8). */
+export function readsLightGroups(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_LIGHT_GROUPS) !== 0;
+}
+
 /** The scene view's program switches for an engine of `features` (M3b programs, M3c their pattern nodes). */
 export function programsView(features: number | undefined): { programs?: true; patternNodes?: false } {
   if (!readsPrograms(features)) return {};

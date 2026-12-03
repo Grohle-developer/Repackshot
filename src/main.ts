@@ -28,6 +28,7 @@ import { notBuiltService } from './ai/not-built';
 import { buildPrompt, guardMaterials, materialName as promptMaterialName } from './ai/prompt';
 import type { AiPostService, LinearImage } from './core/ai';
 import { AI_GUARD_PASSES, pipelineOf, withGuardTolerances } from './core/ai-post';
+import { lightGroupsOf, lightPassKeys, mixPlanes, type LightMix } from './core/light-mix';
 import { enginePasses, needsPathPasses, type LegendPart } from './core/pass-files';
 import { linearToRgba8, linearToSrgb, rgba8ToLinear } from './core/ai-image';
 import { evaluate, playheadPose, totalDuration } from './core/animation';
@@ -45,7 +46,7 @@ import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
 import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, needsLinearSums, videoLabel } from './core/render';
-import { encodeDng, encodeExr, encodeImage, encodePixels, encodePng16, encodeTiff } from './io/image';
+import { encodeDng, encodeExr, encodeExrPlanes, encodeImage, encodePixels, encodePng16, encodeTiff } from './io/image';
 import { exportLibrary, importLibrary } from './io/library';
 import { connectHost, downloadsFor } from './io/host';
 import { AiRuntimeClient } from './io/ai-runtime';
@@ -88,12 +89,12 @@ import { PhysicsClient } from './render/physics';
 import { writePhysicsScene } from './io/phys';
 import { wetBytes } from './core/wet';
 import { engineGlassPane, hasGlassExports } from './render/glass-pane';
-import { readsGlassLayout, readsNested, readsPathPasses, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
+import { readsGlassLayout, readsLightGroups, readsNested, readsPathPasses, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
 import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
 import { bakeLaneCount, GraphWorkers } from './render/graph-client';
 import { ThumbnailRenderer } from './render/thumbs';
-import { exactWords16 as exactWords16Of, linearRgba, poolSize, rgbWords16, straightBytes, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
+import { exactBytes, exactWords16 as exactWords16Of, linearRgba, poolSize, rgbWords16, straightBytes, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
 import { exposureGain } from './render/tonemap';
 import { fadeDisplay, fadeLinear } from './core/fade';
 import { finishLinear, finishOf } from './core/image-finish';
@@ -563,6 +564,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
       wetMotes: readsWetMotes(i.features),
       nested: readsNested(i.features),
       pathPasses: readsPathPasses(i.features),
+      lightGroups: readsLightGroups(i.features),
       native: { threads: i.threads, isa: i.isa, simd: i.simd, os: i.os, arch: i.arch, engineVersion: i.engineVersion },
     });
     return;
@@ -585,7 +587,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
     const t = new PathTracerEngine(pool, sceneSource, loaded.simd);
     poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd, gpu: false };
     void applyDevice(t, cfg.device);
-    useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), pathPasses: readsPathPasses(t.features) });
+    useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), pathPasses: readsPathPasses(t.features), lightGroups: readsLightGroups(t.features) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.warn(`path tracer: ${reason}`);
@@ -1155,6 +1157,54 @@ const services: AppServices = {
       ...(px.denoised ? { denoised: true } : {}),
       ...(noisyFile ? { noisyFile } : {}),
       ...(extras ? { extras } : {}),
+    };
+  },
+  // K8: the light groups of the open project, for the mixer: one render whose paths tell which group each light is of.
+  async lightMix(req) {
+    if (!tracer) throw new Error(t('render.noEngine'));
+    const project = store.get();
+    await decodeTexturePixels(project);
+    const groups = lightGroupsOf(project);
+    const px = await tracer.renderPixels({
+      width: req.width,
+      height: req.height,
+      finishBy: 'SAMPLES',
+      maxSamples: req.samples,
+      maxSeconds: 0,
+      transparent: false,
+      state: project,
+      advanced: { ...project.render.advanced, denoise: 'OFF' },
+      passes: lightPassKeys(groups),
+      ...(req.signal ? { signal: req.signal } : {}),
+      onProgress: (p) => req.onProgress?.(p.progress),
+    });
+    const planes = lightPassKeys(groups).map((k) => {
+      const plane = px.passes?.[k];
+      if (!plane) throw new Error(t('render.noPasses'));
+      return plane;
+    });
+    const { width, height, exposureEv, tonemap } = px;
+    const picture = (mix: LightMix) => exactBytes(mixPlanes(groups, planes, mix), 1, exposureEv, tonemap);
+    const lit = planes.map((p) => p.some((v) => v > 0));
+    const name = project.meta.name || 'light-mix';
+    return {
+      width,
+      height,
+      samples: px.samples,
+      groups,
+      lit,
+      lights: project.studio.lights,
+      environment: project.environment,
+      materials: project.materials,
+      picture,
+      png: async (mix) => ({ name: `${name}_mix.png`, blob: await encodePixels({ ...px, data: picture(mix) }, 'PNG', 1) }),
+      groupFiles: () =>
+        groups.flatMap((g, i) => {
+          if (!lit[i]) return [];
+          const gain = exposureGain(exposureEv);
+          const channels = (['R', 'G', 'B'] as const).map((channel, c) => ({ name: channel, data: Float32Array.from({ length: width * height }, (_, p) => planes[i][p * 3 + c] * gain) }));
+          return [{ name: `${name}_light${i + 1}_${g.key.replace(/[^A-Za-z0-9]+/g, '-')}.exr`, blob: blobOf(encodeExrPlanes(width, height, channels), 'image/x-exr') }];
+        }),
     };
   },
   // N2: the ZIP of a batch, written by our own store-method writer.
