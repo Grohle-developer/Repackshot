@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { VERSION } from '../core/version';
 import { createMcpServer, objectSchema, type Tool, type ToolContent } from './mcp';
-import { cameraLabel, cameraOutput, openProject, parseSize, projectInfo, resolveCameras, rtArguments, sceneBytes, type RenderRequest, type SceneRequest } from './project-job';
+import { cameraLabel, cameraOutput, freeOutput, openProject, parseSize, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, type RenderRequest, type SceneRequest } from './project-job';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -23,16 +23,17 @@ USAGE:
 
 COMMANDS:
     render   renders a project with its own settings (camera, size, samples) to an image; PNG, or TIFF or DNG by the
-             output's extension. Several projects, or --camera all, write one image each: into the folder -o names,
-             as <project>-<camera>.png
+             output's extension. Several projects, --camera all or --variant all write one image each: into the
+             folder -o names, as <project>-<camera>.png (<project>-<camera>-<variant>.png with --variant)
     scene    writes the engine's scene (.rsb) of a camera, as Export scene does, for rt
-    info     the project's cameras, parts, materials and render settings
+    info     the project's cameras, variants, parts, materials and render settings
     mcp      a Model Context Protocol server on stdio, with the tools project_info, render_project, export_scene and
              render_scene, for an assistant (Claude Desktop, Claude Code...) to render with
 
 OPTIONS:
     -o, --output <path>     the image, scene or folder to write
     --camera <name|id|all>  the camera to render (default: the project's active camera)
+    --variant <name|id|all> the variant of the product to render (default: the look the project was saved with)
     --size <WxH>            image size in pixels (default: the project's)
     --samples <N>           samples per pixel (default: the project's)
     --max-seconds <S>       stop after S seconds (default: the project's)
@@ -51,6 +52,7 @@ class UsageError extends Error {}
 interface Options {
   output?: string;
   camera?: string;
+  variant?: string;
   size?: { width: number; height: number };
   samples?: number;
   seconds?: number;
@@ -83,6 +85,9 @@ function parse(argv: string[]): Options {
         break;
       case '--camera':
         o.camera = value(i++, a);
+        break;
+      case '--variant':
+        o.variant = value(i++, a);
         break;
       case '--size':
         o.size = parseSize(value(i++, a));
@@ -170,6 +175,7 @@ interface RenderJob extends SceneRequest, Omit<RenderRequest, 'output'> {
   projects: string[];
   output: string;
   cameraSelection?: string;
+  variantSelection?: string;
   rt?: string;
 }
 
@@ -179,14 +185,16 @@ async function render(job: RenderJob, log: (line: string) => void): Promise<stri
   const work = mkdtempSync(join(tmpdir(), 'repackshot-cli-'));
   const written: string[] = [];
   try {
-    const several = job.projects.length > 1 || job.cameraSelection?.toLowerCase() === 'all';
+    const several = job.projects.length > 1 || job.cameraSelection?.toLowerCase() === 'all' || job.variantSelection?.toLowerCase() === 'all';
     if (several) mkdirSync(job.output, { recursive: true });
     for (const path of job.projects) {
-      const state = await open(path, log);
-      const cams = resolveCameras(state, job.cameraSelection);
-      for (const cam of cams) {
-        const name = cameraLabel(state, cam);
-        const output = several ? cameraOutput(join(job.output, `${stem(path)}.png`), name) : job.output;
+      const saved = await open(path, log);
+      const cams = resolveCameras(saved, job.cameraSelection);
+      const looks = resolveVariants(saved, job.variantSelection);
+      for (const { cam, look } of cams.flatMap((c) => looks.map((l) => ({ cam: c, look: l })))) {
+        const state = look.state;
+        const name = look.name === null ? cameraLabel(state, cam) : `${cameraLabel(state, cam)} ${look.name}`;
+        const output = several ? freeOutput(cameraOutput(join(job.output, `${stem(path)}.png`), name), written) : job.output;
         if (!several) mkdirSync(dirname(resolve(output)), { recursive: true });
         const scene = join(work, `${written.length}.rsb`);
         // Size, samples and time go into the scene (the camera's frame follows the size); rt then just renders it.
@@ -227,7 +235,7 @@ function tools(rtPath?: string): Tool[] {
     {
       name: 'project_info',
       title: 'Project info',
-      description: 'Cameras, parts, materials and render settings of a Repackshot project (.repack).',
+      description: 'Cameras, product variants, parts, materials and render settings of a Repackshot project (.repack).',
       inputSchema: objectSchema({ project: { type: 'string', description: 'Path of the .repack file' } }, ['project']),
       async call(a) {
         const info = projectInfo(await open(str(a.project, 'project'), () => undefined));
@@ -237,12 +245,13 @@ function tools(rtPath?: string): Tool[] {
     {
       name: 'render_project',
       title: 'Render project',
-      description: 'Renders a Repackshot project with its path tracer to an image file (PNG; TIFF or DNG by extension). camera "all" renders every camera into the output folder.',
+      description: 'Renders a Repackshot project with its path tracer to an image file (PNG; TIFF or DNG by extension). camera "all" renders every camera, and variant "all" every variant of the product, into the output folder.',
       inputSchema: objectSchema(
         {
           project: { type: 'string', description: 'Path of the .repack file' },
-          output: { type: 'string', description: 'Image file to write (a folder when camera is "all")' },
+          output: { type: 'string', description: 'Image file to write (a folder when camera or variant is "all")' },
           camera: { type: 'string', description: 'Camera name or id, or "all" (default: the active camera)' },
+          variant: { type: 'string', description: 'Variant of the product by name or id, or "all" (default: the look the project was saved with)' },
           ...sizeProps,
           denoise: { type: 'boolean', description: 'Denoise the image' },
           transparent: { type: 'boolean', description: 'Transparent background (PNG)' },
@@ -256,6 +265,7 @@ function tools(rtPath?: string): Tool[] {
             projects: [str(a.project, 'project')],
             output: str(a.output, 'output'),
             cameraSelection: typeof a.camera === 'string' ? a.camera : undefined,
+            variantSelection: typeof a.variant === 'string' ? a.variant : undefined,
             width: num(a.width, 'width'),
             height: num(a.height, 'height'),
             samples: num(a.samples, 'samples'),
@@ -283,12 +293,13 @@ function tools(rtPath?: string): Tool[] {
           project: { type: 'string', description: 'Path of the .repack file' },
           output: { type: 'string', description: 'The .rsb file to write' },
           camera: { type: 'string', description: 'Camera name or id (default: the active camera)' },
+          variant: { type: 'string', description: 'Variant of the product by name or id (default: the look the project was saved with)' },
           ...sizeProps,
         },
         ['project', 'output'],
       ),
       async call(a) {
-        const state = await open(str(a.project, 'project'), () => undefined);
+        const state = resolveLook(await open(str(a.project, 'project'), () => undefined), typeof a.variant === 'string' ? a.variant : undefined);
         const [cam] = resolveCameras(state, typeof a.camera === 'string' ? a.camera : undefined);
         const out = str(a.output, 'output');
         writeFileSync(out, sceneBytes(state, { camera: cam.id, width: num(a.width, 'width'), height: num(a.height, 'height'), samples: num(a.samples, 'samples'), seconds: num(a.max_seconds, 'max_seconds') }));
@@ -358,14 +369,15 @@ async function main(argv: string[]): Promise<number> {
         process.stdout.write(
           `${info.name || stem(o.files[0])}: ${info.parts} parts, ${info.materials.length} materials\n` +
             `render: ${r.width}×${r.height}, ${r.maxSamples} samples, ${r.maxSeconds} s, ${r.format}${r.transparent ? ', transparent' : ''}\n` +
-            `cameras:\n${info.cameras.map((c) => `  ${c.active ? '*' : ' '} ${c.name}  (${c.id}, ${c.focalMm} mm)`).join('\n')}\n`,
+            `cameras:\n${info.cameras.map((c) => `  ${c.active ? '*' : ' '} ${c.name}  (${c.id}, ${c.focalMm} mm)`).join('\n')}\n` +
+            (info.variants.length > 0 ? `variants:\n${info.variants.map((v) => `  ${v.shown ? '*' : ' '} ${v.name}  (${v.id})`).join('\n')}\n` : ''),
         );
       }
       return 0;
     }
     case 'scene': {
       if (o.files.length !== 1 || !o.output) throw new UsageError('scene takes one project and -o <scene.rsb>');
-      const state = await open(o.files[0], log);
+      const state = resolveLook(await open(o.files[0], log), o.variant);
       const [cam] = resolveCameras(state, o.camera);
       writeFileSync(o.output, sceneBytes(state, { camera: cam.id, ...o.size, samples: o.samples, seconds: o.seconds, ...(o.transparent ? { transparent: true } : {}) }));
       log(`wrote ${o.output} (camera ${cameraLabel(state, cam)})`);
@@ -373,7 +385,7 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'render': {
       if (o.files.length === 0 || !o.output) throw new UsageError('render takes one or more projects and -o <image|folder>');
-      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), rt: o.rt }, log);
+      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), rt: o.rt }, log);
       return 0;
     }
     case 'mcp':

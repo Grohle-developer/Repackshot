@@ -7,7 +7,7 @@
 // Without --url it serves dist/ with `vite preview` on port 4205 and stops it at the end.
 //
 //   tab     the left panel has a Variants tab: empty, it says what a variant is. Save this look as a variant asks for
-//           a name (Variant 1 offered) and lists it as on the scene. With the Body in another material the row says
+//           a name (Variant 1 offered) and lists it as on the scene, with a picture of it (V1b). With the Body in another material the row says
 //           what it would change, and a second variant is saved. A click on a row puts that variant on the scene (the
 //           picture changes, one undo step, the other row now says what it would change); undo takes it back. Update,
 //           Rename and Delete do what they say.
@@ -191,7 +191,7 @@ const frameClip = (page) =>
 
 const rows = (page) =>
   page.evaluate(() =>
-    [...document.querySelectorAll('[data-variants] [data-variant]')].map((r) => ({ id: r.dataset.variant, name: r.querySelector('.list-main > div')?.textContent ?? '', aux: r.querySelector('.aux')?.textContent ?? '', shown: r.dataset.shown === 'true' })),
+    [...document.querySelectorAll('[data-variants] [data-variant]')].map((r) => ({ id: r.dataset.variant, name: r.querySelector('.list-main > div')?.textContent ?? '', aux: r.querySelector('.aux')?.textContent ?? '', shown: r.dataset.shown === 'true', picture: r.querySelector('img.mine-pic')?.naturalWidth ?? 0 })),
   );
 
 const openTab = (page, name = 'Variants') => page.locator('.side-left .tab', { hasText: new RegExp(`^${name}$`) }).click();
@@ -203,7 +203,10 @@ async function saveVariant(page, name) {
   await input.waitFor();
   const offered = await input.inputValue();
   await input.fill(name);
+  const before = await page.locator('[data-variants] [data-variant]').count();
   await input.press('Enter');
+  // V1b: the picture of the look is made first.
+  await page.waitForFunction((n) => document.querySelectorAll('[data-variants] [data-variant]').length > n, before, { timeout: 20000 });
   await settle(page, 200);
   return offered;
 }
@@ -277,6 +280,7 @@ async function tabCheck(browser) {
   ok(log.apart.cells >= 10, `the copper bottle against the blue one: ${JSON.stringify(log.apart)}`, f);
   await page.screenshot({ path: join(SHOTS, 'variants.png') });
   log.shot = 'variants.png';
+  ok(log.two.every((r) => r.picture > 0), `the rows' pictures: ${JSON.stringify(log.two)}`, f);
   // A click puts the other variant on the scene, in one step.
   await page.locator('[data-variants] [data-variant]').first().click();
   await settle(page, 800);
@@ -291,7 +295,7 @@ async function tabCheck(browser) {
   const updateOff = await page.evaluate(() => [...document.querySelectorAll('[data-variants] [data-variant]')].map((r) => r.querySelector('[data-action="variants.update"]').disabled));
   ok(updateOff[0] === false && updateOff[1] === true, `Update enabled: ${JSON.stringify(updateOff)}`, f);
   await page.locator('[data-variants] [data-variant]').first().locator('[data-action="variants.update"]').click();
-  await settle(page, 300);
+  await settle(page, 1500);
   log.updated = await rows(page);
   ok(log.updated[0].shown && log.updated[1].shown, `Blue took the copper look: ${JSON.stringify(log.updated)}`, f);
   await page.keyboard.press('Control+z');
@@ -400,7 +404,7 @@ async function chromeCheck(browser) {
     await input.waitFor();
     log[theme] = { offered: await input.inputValue(), label: await page.locator('[data-action="variants.save"]').textContent() };
     await input.press('Enter');
-    await settle(page, 300);
+    await page.waitForSelector('[data-variants] [data-variant]', { timeout: 20000 });
     log[theme].row = (await rows(page))[0];
     // The five tabs fit the panel: none is cut, in Spanish (the longer words) and in English.
     const fit = () => page.evaluate(() => {

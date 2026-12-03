@@ -495,10 +495,10 @@ function variantsTab(ctx: Ctx, scope: Scope): HTMLElement {
           const el = h(
             'div',
             { class: `list-row${active ? ' is-selected' : ''}`, role: 'button', tabindex: 0, 'data-variant': v.id, 'data-shown': String(active), 'data-tip': t('variants.apply') },
-            icon('variants', 14),
+            v.thumb ? h('img', { class: 'mine-pic', src: v.thumb, alt: '', draggable: false }) : h('span', { class: 'mine-pic mine-pic-icon' }, icon('variants', 16)),
             h('span', { class: 'list-main' }, h('div', null, v.name), h('div', { class: 'aux' }, active ? t('variants.shown') : t('variants.changes', { n: changes }))),
             // Taking the look again is for a variant the scene does not show as it is.
-            button('variants.update', 'refresh', () => cmd.updateVariant(ctx, v.id), active),
+            button('variants.update', 'refresh', () => void cmd.updateVariant(ctx, v.id), active),
             button('common.rename', 'edit', () => namePrompt(renameHost, { label: t('variants.renamePrompt'), initial: v.name, onSave: (name) => cmd.renameVariant(ctx, v.id, name) })),
             button('common.delete', 'trash', () => cmd.deleteVariant(ctx, v.id)),
           );
@@ -512,7 +512,7 @@ function variantsTab(ctx: Ctx, scope: Scope): HTMLElement {
   );
   const save = h(
     'button',
-    { type: 'button', class: 'btn btn-block', 'data-action': 'variants.save', onclick: () => namePrompt(promptHost, { label: t('variants.savePrompt'), initial: cmd.suggestVariantName(ctx), onSave: (name) => cmd.saveVariant(ctx, name) }) },
+    { type: 'button', class: 'btn btn-block', 'data-action': 'variants.save', onclick: () => namePrompt(promptHost, { label: t('variants.savePrompt'), initial: cmd.suggestVariantName(ctx), onSave: (name) => void cmd.saveVariant(ctx, name) }) },
     icon('plus', 14),
     t('variants.save'),
   );

@@ -233,6 +233,8 @@ export async function aiStep(
   done: AiVariantDone[] = [],
   measure: (seconds: number) => void = () => undefined,
   save: (name: string, blob: Blob) => Promise<unknown> = (n, b) => ctx.services.files.save(s.destination, n, b),
+  /** V1b: the project the image shows, when it is not the open one (a job with a variant). */
+  shown: ProjectState | null = null,
 ): Promise<AiVariantDone[] | null> {
   const port = ctx.services.ai;
   if (!port) return null;
@@ -244,13 +246,15 @@ export async function aiStep(
   try {
     const status = await port.service.status();
     if (!status.available) return skipped(t(dyn(`rw.aiWhy.${status.reason ?? 'NOT_BUILT'}`)));
-    const st = ctx.store.get();
+    const st = shown ?? ctx.store.get();
     const pipeline = pipelineOf(s.ai);
     // Settings' system prompt, the scene's and the job's own (when the model takes one), fitted to the model.
     const pc = promptContext(ctx.ui.get(), status);
     const text = port.scenePrompt(st, pipeline, { system: pc.system, caps: pc.caps });
     const materials = port.materials(st, cam);
     const kept = out.renderId !== undefined && (await port.renderSource());
+    // V1b: the passes of the page are drawn from the open project: without the launcher's own, a variant is not posted.
+    if (shown && !kept) return skipped(t('render.aiVariantPasses'));
     let source: AiPostRequest['source'];
     if (kept) source = { kind: 'RENDER', renderId: out.renderId! };
     else {
@@ -626,16 +630,6 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     const saved: string[] = [];
     let extras = 0;
     let lastTick = 0;
-    // AI post-processing: single images only (animations arrive later), after the engine's image is safe.
-    // A studio of a batch is not posted to the AI: the passes it works from are drawn from the open project (N2).
-    const withAi = s.ai.enabled && !anim && !!ctx.services.ai && !look && !own;
-    if (s.ai.enabled && !anim && look && ctx.services.ai) ctx.ui.toast(t('render.aiNoStudio', { name: look.name }));
-    // V1: nor on a variant of the product: the AI step reads the open project.
-    else if (s.ai.enabled && !anim && own && ctx.services.ai) ctx.ui.toast(t('render.aiNoVariant', { name: jobVariant(job)?.name ?? '' }));
-    // N2: the pass files of an image (not of an animation), named from the image.
-    const passes = !anim && s.passes.keys.length > 0 ? s.passes : null;
-    // Plugins switched on for render jobs (decision 9): every image, a frame's seed its own (a video's frames: not yet).
-    const plugins = video ? [] : jobPlugins(ctx, s);
     const renderSource = async () => {
       try {
         return (await ctx.services.ai?.renderSource()) ?? false;
@@ -643,6 +637,17 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         return false;
       }
     };
+    // AI post-processing: single images only (animations arrive later), after the engine's image is safe.
+    // A studio of a batch is not posted to the AI: the passes it works from are drawn from the open project (N2).
+    const aiWanted = s.ai.enabled && !anim && !!ctx.services.ai;
+    // V1b: a variant is posted where the launcher keeps the render with its own passes (desktop).
+    const withAi = aiWanted && !look && (!own || (await renderSource()));
+    if (s.ai.enabled && !anim && look && ctx.services.ai) ctx.ui.toast(t('render.aiNoStudio', { name: look.name }));
+    else if (aiWanted && own && !withAi) ctx.ui.toast(t('render.aiNoVariant', { name: jobVariant(job)?.name ?? '' }));
+    // N2: the pass files of an image (not of an animation), named from the image.
+    const passes = !anim && s.passes.keys.length > 0 ? s.passes : null;
+    // Plugins switched on for render jobs (decision 9): every image, a frame's seed its own (a video's frames: not yet).
+    const plugins = video ? [] : jobPlugins(ctx, s);
     // U14: the live view's pictures of this job (the results viewer in progress): only while it shows this job and
     // the page is visible, at most every LIVE_FRAME_MS (the first one at once, also when the view opens again). While
     // it asks for none the engine makes none (FrameRequest.frameBox).
@@ -777,7 +782,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         const measure = (seconds: number) => seconds > 0 && ctx.ui.set({ aiThroughput: (out.width * out.height) / seconds });
         if (withAi) {
           try {
-            await aiStep(ctx, s, out, cam, names[k], signal, aiTick, variants, measure, save);
+            await aiStep(ctx, s, out, cam, names[k], signal, aiTick, variants, measure, save, own ? project : null);
           } catch (err) {
             interrupted = err;
           }
