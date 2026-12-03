@@ -39,6 +39,11 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### G4 · The environment and the emitting parts on the GPU
+
+<a id="c-gpu-environment"></a><img src="ui/gpu-environment.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. An HDRI with a window behind the parts, a sky with a low sun, a checked background image that fills the picture with a shadow on it, the same image whole with the background colour on its sides, and parts that glow. The first two columns look the same; the third is noise.">
+`gpu-environment.png` · `70f0da3` · The five scenes of G4, the GPU against the engine (`tools/gpu-check.mjs --only hdri,sky,plate,fit,emitters --sheet`).
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1078,6 +1083,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-setting.png`](#c-gpu-setting) · unreleased · G2
 - [`gpu-meter.png`](#c-gpu-meter) · unreleased · G2
 - [`gpu-cpu.png`](#c-gpu-cpu) · unreleased · G1
+- [`gpu-environment.png`](#c-gpu-environment) · unreleased · G4
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10

@@ -8431,6 +8431,59 @@ re-recorded.
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
 
+## G4 · The environment and the emitting parts on the GPU — **Opus** — done
+
+**What.** What lights a product shot beside the lights: the HDRI, the sky,
+the background image and the parts that emit, which kept their scenes on the
+CPU.
+
+**Done.** `render/gpu/environment.ts` ports `environment.rs` `Map` and
+`bitmap.rs` `Distribution2D`: the image is a texture of floats on the card,
+its distribution goes after the engine's tables. The HDRI is read by the
+app's own readers in a worker (`io/hdri-worker.ts`), at the engine's size
+(4096 wide at most), once while it is the same; the sky is `core/sky.ts`'s
+image, the engine's bit by bit. The background image (and the gradient,
+which is one) is placed as `Backplate::lookup` does. An emitting part is a
+light more, chosen by its flux and distance and sampled by its triangles,
+with the same multiple importance sampling on what hits it.
+
+**Specialised shaders.** What only some scenes need is behind an `override`
+constant of the shader (`ENV_MAP`, `PLATE`, `EMIT`). Each set of them that a
+scene asks for is a pipeline, compiled the first time (1 to 1.4 s here; the
+browser keeps it for later starts) and kept: the scenes without them pay
+nothing.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, five new
+scenes): means within 0.03 %, blocks of 8 × 8 pixels within 0.12–0.40 % RMS
+(0.20–0.84 % with 1024: noise). The twelve of before, as they were. Control
+(`tools/gpu-check.mjs --controls`): without each constant its scene fails
+(blocks 21 %, 58 % and 290 %). Speed of the example at 1920 × 1080: 1,059
+million samples a second before and 1,077 after. In the built app
+(`tools/gpu-project-check.mjs`: projects opened by hand, as a person does):
+an HDRI with a background image, the sky and a cap that glows, the worst of
+the view's 1,728 cells within 0.8 levels of 255 of the CPU's.
+
+Tests: `tests/g1-gpu.test.ts` (the distribution, the emitters' records, the
+gaps), `plate` in `tests/g1-gpu-browser.test.ts`, and there two sessions at
+once: while one read its HDRI the other took its parts off the card, and it
+rendered the other's (fails with the first version of this phase back).
+Capture `docs/ui/gpu-environment.png`.
+
+**What did not fit the plan.**
+
+- **Caustics** stay the CPU's, and *Automatic* turns them on with a part
+  that emits (or a small light, such as a sun) beside glass or polished
+  metal: those scenes are still the CPU's, and the meter says so.
+- What is left of each gap is what no scene of the app has: an HDRI that is
+  not a file, a background image over 8192 pixels (the size every card
+  takes). A glow on a material that is not an emitter was a gap and is not:
+  the engine does not draw it either.
+- A scene that asks for a new set of features shows the last picture while
+  its shader compiles.
+
+◆ The HDRI on the card is in full floats (128 MB for 4096 × 2048), exact,
+rather than a packed format of a quarter of it.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
