@@ -30,7 +30,7 @@ Nothing yet: every screenshot in `docs/ui/` is already in a published version (t
 
 ### v0.2.0 · 2026-12-03
 
-The GPU engine (G1 to G6), the 360° viewer (R2), output templates (R1), colour spaces (C3), shadow and reflection passes and the light mixer (K8), focus stacking (O5), footage and sound in Video (N7) and wear everywhere (E7b).
+The GPU engine (G1 to G6), the 360° viewer (R2), output templates (R1), colour spaces (C3), the preloaded HDRI library, shadow and reflection passes and the light mixer (K8), focus stacking (O5), footage and sound in Video (N7) and wear everywhere (E7b).
 
 #### G1 · The GPU tracer
 
@@ -1114,7 +1114,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`lights-spot-full.png`](#c-lights-spot-full) · v0.1.5 · L4
 - [`library-setups.png`](#c-library-setups) · v0.1.0 · U4
 - [`library-studios.png`](#c-library-studios) · v0.1.0 · U4
-- [`env-hdri-library.png`](#c-env-hdri-library) · Unreleased · no phase
+- [`env-hdri-library.png`](#c-env-hdri-library) · v0.2.0 · no phase
 
 ### Camera and lens
 
