@@ -8484,6 +8484,49 @@ Capture `docs/ui/gpu-environment.png`.
 ◆ The HDRI on the card is in full floats (128 MB for 4096 × 2048), exact,
 rather than a packed format of a quarter of it.
 
+## G5 · Images, labels and opacity on the GPU — **Opus** — done
+
+**What.** The image textures and labels of M2 and the opacity of E5 and N1:
+what a packaged product has.
+
+**Done.** `render/gpu/textures.ts` makes the engine's pyramids
+(`texture/image.rs`, byte by byte) in the worker, kept on the card while the
+images are the same, and a block of numbers for each material that needs them
+at a point. In the shader: the five projections with their gradients, the
+footprint of the camera's rays and the path's cone after, the trilinear
+reads, the six slots (normal and height maps included), the labels with
+their finish and their paper edge, and the principled surface worked out at
+the point (the energy tables' means, the joint norm). A surface that is not
+all there lets a ray by with its chance, keeping the density and the distance
+of the last vertex, and shadow rays cross up to 32 of them. The lights moved
+to the buffer of the surfaces: the eighth place is the texels'.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, five new
+scenes): means within 0.01 %, blocks of 8 × 8 pixels within 0.10–0.38 % RMS
+(0.19–0.83 % with 1024). Controls: without `TEXTURES` `images` is 83 % away,
+without `PASSABLE` `cutouts` 35 %. Speed of the example at 1920 × 1080, eight
+runs each on a busy machine: about 1,000 million samples a second with this
+phase and with G3's shader, the runs 5 % apart from each other. In the built
+app (`tools/gpu-project-check.mjs`): an image and a height map on the paper
+with a label on the body, and a cut-out on the paper under a cap of 40 % opacity, within
+1.1 levels of 255 of the CPU's in the worst cell.
+
+Tests: `tests/g5-gpu-textures.test.ts` (7), `labels` in
+`tests/g1-gpu-browser.test.ts`. Captures `docs/ui/gpu-textures.png`,
+`docs/ui/gpu-images.png`.
+
+**What did not fit the plan.**
+
+- **The shader's compilation.** The first version called the image read in
+  fifteen places, which the driver's compiler writes out whole: 25 s. With
+  one place in loops it is 3 to 6 s here (2 s the plain one), the first time
+  a kind of scene is shown after an update of the app or of the driver; the
+  browser keeps it after. The view shows the last picture meanwhile.
+- The images are in a buffer, 4 bytes a texel with the pyramid: one of
+  8192 × 8192 takes 340 MB of the card.
+- A metal with transmission under an image or a label stays the CPU's: what
+  the image uncovers is glass.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

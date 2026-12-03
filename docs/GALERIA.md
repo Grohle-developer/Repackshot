@@ -44,6 +44,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-environment"></a><img src="ui/gpu-environment.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. An HDRI with a window behind the parts, a sky with a low sun, a checked background image that fills the picture with a shadow on it, the same image whole with the background colour on its sides, and parts that glow. The first two columns look the same; the third is noise.">
 `gpu-environment.png` · `70f0da3` · The five scenes of G4, the GPU against the engine (`tools/gpu-check.mjs --only hdri,sky,plate,fit,emitters --sheet`).
 
+#### G5 · Images, labels and opacity on the GPU
+
+<a id="c-gpu-textures"></a><img src="ui/gpu-textures.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. Parts with images in every projection and bumps, lines finer than a pixel beside a mirror, labels on a box, a cylinder and a ball, parts that are half there with their shadows, and images that glow. The first two columns look the same; the third is noise.">
+`gpu-textures.png` · `9c1a857` · The five scenes of G5, the GPU against the engine (`tools/gpu-check.mjs --only images,mipmaps,labels,cutouts,glowing --sheet`).
+
+<a id="c-gpu-images"></a><img src="ui/gpu-images.png" width="480" alt="The app in Full mode: the example bottle with a checked image around its paper and an oval label on the body. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised.">
+`gpu-images.png` · `9c1a857` · A project with an image, a height map and a label, in Full mode on the GPU (`tools/gpu-project-check.mjs`).
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1084,6 +1092,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-meter.png`](#c-gpu-meter) · unreleased · G2
 - [`gpu-cpu.png`](#c-gpu-cpu) · unreleased · G1
 - [`gpu-environment.png`](#c-gpu-environment) · unreleased · G4
+- [`gpu-textures.png`](#c-gpu-textures) · unreleased · G5
+- [`gpu-images.png`](#c-gpu-images) · unreleased · G5
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10
