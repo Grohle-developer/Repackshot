@@ -115,8 +115,9 @@ To touch the engine (`engine/`), also run, from `engine/`:
   engine has no dependencies. `rustup target add wasm32-unknown-unknown`
   does work.
 - With several agents working at once the machine is heavily loaded and a
-  slow test (`io-rhino`) may exceed the time limit: repeat with
-  `npx vitest run --maxWorkers=2` before assuming anything is broken. And
+  slow test (`io-rhino`) may exceed the time limit (30 s): repeat with
+  `npx vitest run --maxWorkers=2` before assuming anything is broken.
+  `npm run ci` runs one at a time: a second one waits. And
   `pgrep -f` also finds your own shell if the pattern appears in the
   command: use `pgrep -x`.
 - `rt.wasm` is not committed to the repository: `npm run engine:build`
