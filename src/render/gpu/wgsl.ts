@@ -1,0 +1,550 @@
+// The GPU tracer (phase G1): the engine's path tracer for the scenes of render/gpu/scene.ts, in WGSL. Ported from our own
+// Rust, function by function: rt-core's integrator/mod.rs (`radiance_weighted`, `shadow_catcher`), bsdf.rs, bsdf/energy.rs,
+// light.rs, environment.rs, warp.rs and scene/mod.rs (`generate_ray`). What differs is the noise (random numbers by PCG
+// instead of Sobol) and the last bits: on average it is the same image.
+
+import { LIGHT_VEC4, SURFACE_VEC4 } from './scene';
+
+/** The traversal's stack. */
+export const STACK = 64;
+/** Pixels a side of a workgroup. */
+export const GROUP = 8;
+
+export const WGSL = /* wgsl */ `
+struct Node { lo: vec3f, next: u32, hi: vec3f, count: u32 }
+struct Tri { p0: vec4f, p1: vec4f, p2: vec4f, n0: vec4f, n1: vec4f, n2: vec4f }
+struct Scene {
+  eye: vec4f,      // position, lens radius
+  forward: vec4f,  // w: orthographic
+  right: vec4f,    // w: sensor (or image) width
+  up: vec4f,       // w: its height
+  optics: vec4f,   // focal length, focus distance, exterior factor, pixel filter
+  env: vec4f,      // radiance below, at the horizon, above; their mass
+  back: vec4f,     // background colour, mode (0 environment, 1 colour, 2 transparent)
+  floor: vec4f,    // mode (0 none, 1 visible, 2 catcher), z, depth, indirect clamp
+  size: vec4f,     // lights, the environment's share of the flux, width, height
+}
+struct Step { sample: u32, count: u32, seed: u32, row: u32 }
+
+@group(0) @binding(0) var<storage, read> nodes: array<Node>;
+@group(0) @binding(1) var<storage, read> tris: array<Tri>;
+@group(0) @binding(2) var<storage, read> surfaces: array<vec4f>;
+@group(0) @binding(3) var<storage, read> lights: array<vec4f>;
+@group(0) @binding(4) var<storage, read> tables: array<f32>;
+@group(0) @binding(5) var<storage, read_write> sums: array<vec4f>;
+@group(0) @binding(6) var<uniform> sc: Scene;
+@group(0) @binding(7) var<uniform> job: Step;
+
+const PI = 3.14159265358979;
+const TAU = 6.28318530717959;
+const FAR = 1e30;
+const EPS = 1e-3;
+
+// ---------------------------------------------------------------- random numbers (PCG RXS-M-XS, M. E. O'Neill 2014)
+var<private> rng: u32;
+fn mix32(x: u32) -> u32 {
+  let s = x * 747796405u + 2891336453u;
+  let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+fn rnd() -> f32 {
+  rng = rng * 747796405u + 2891336453u;
+  let w = ((rng >> ((rng >> 28u) + 4u)) ^ rng) * 277803737u;
+  return f32(((w >> 22u) ^ w) >> 8u) * 5.9604645e-8;
+}
+fn rnd2() -> vec2f { let a = rnd(); return vec2f(a, rnd()); }
+
+// ---------------------------------------------------------------- warps
+fn disk(u: vec2f) -> vec2f {
+  let a = 2.0 * u - 1.0;
+  if (a.x == 0.0 && a.y == 0.0) { return vec2f(0.0); }
+  var r = a.x; var phi = 0.25 * PI * (a.y / a.x);
+  if (abs(a.x) <= abs(a.y)) { r = a.y; phi = 0.5 * PI - 0.25 * PI * (a.x / a.y); }
+  return r * vec2f(cos(phi), sin(phi));
+}
+fn cosine(u: vec2f) -> vec3f { let d = disk(u); return vec3f(d, sqrt(max(0.0, 1.0 - dot(d, d)))); }
+fn cone(u: vec2f, omc: f32) -> vec3f {
+  let o = u.x * omc;
+  let s = sqrt(max(0.0, o * (2.0 - o)));
+  return vec3f(s * cos(TAU * u.y), s * sin(TAU * u.y), 1.0 - o);
+}
+fn basis(n: vec3f) -> mat3x3f {
+  let s = select(1.0, -1.0, n.z < 0.0);
+  let a = -1.0 / (s + n.z);
+  let b = n.x * n.y * a;
+  return mat3x3f(vec3f(1.0 + s * n.x * n.x * a, s * b, -s * n.x), vec3f(b, s + n.y * n.y * a, -n.y), n);
+}
+fn peak(c: vec3f) -> f32 { return max(c.r, max(c.g, c.b)); }
+fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
+fn heuristic(a: f32, b: f32) -> f32 { if (!(a > 0.0)) { return 0.0; } let r = b / a; return 1.0 / (1.0 + r * r); }
+
+// ---------------------------------------------------------------- rays
+struct Hit { t: f32, tri: u32, b: vec2f }
+fn slab(n: Node, o: vec3f, inv: vec3f, t: f32) -> f32 {
+  let a = (n.lo - o) * inv; let b = (n.hi - o) * inv;
+  let near = min(a, b); let far = max(a, b);
+  let e = max(max(near.x, near.y), max(near.z, 0.0));
+  let x = min(min(far.x, far.y), min(far.z, t)) * 1.0000004;
+  return select(FAR, e, e <= x);
+}
+fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit {
+  var h = Hit(tmax, 0xffffffffu, vec2f(0.0));
+  // A zero component would make a NaN of 0 × infinity on a box's plane.
+  let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
+  var stack: array<u32, ${STACK}>;
+  var sp = 0u;
+  var at = 0u;
+  if (slab(nodes[0], o, inv, tmax) >= FAR) { return h; }
+  loop {
+    let n = nodes[at];
+    if (n.count > 0u) {
+      for (var k = n.next; k < n.next + n.count; k++) {
+        let a = tris[k].p0.xyz; let e1 = tris[k].p1.xyz - a; let e2 = tris[k].p2.xyz - a;
+        let p = cross(d, e2); let det = dot(e1, p);
+        if (det == 0.0) { continue; }
+        let i = 1.0 / det; let s = o - a; let u = dot(s, p) * i; let q = cross(s, e1); let v = dot(d, q) * i; let t = dot(e2, q) * i;
+        if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > EPS && t < h.t) {
+          h = Hit(t, k, vec2f(u, v));
+          if (any) { return h; }
+        }
+      }
+    } else {
+      let l = at + 1u; let r = n.next;
+      let a = slab(nodes[l], o, inv, h.t); let b = slab(nodes[r], o, inv, h.t);
+      if (a < FAR || b < FAR) {
+        if (a <= b) { if (b < FAR && sp < ${STACK}u) { stack[sp] = r; sp++; } at = l; }
+        else { if (a < FAR && sp < ${STACK}u) { stack[sp] = l; sp++; } at = r; }
+        continue;
+      }
+    }
+    if (sp == 0u) { break; }
+    sp--; at = stack[sp];
+  }
+  return h;
+}
+fn blocked(o: vec3f, d: vec3f, distance: f32) -> bool {
+  let tmax = select(FAR, distance * 0.9999, distance < FAR);
+  // The visible floor is in the way too (light from under it).
+  if (sc.floor.x == 1.0 && d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS && t < tmax) { return true; } }
+  return trace(o, d, tmax, true).tri != 0xffffffffu;
+}
+// offset_origin (math.rs; C. Wächter and N. Binder, "A Fast and Robust Method for Avoiding Self-Intersection", 2019).
+fn lift(p: vec3f, n: vec3f) -> vec3f {
+  let ulps = vec3i(256.0 * n);
+  let moved = bitcast<vec3f>(bitcast<vec3i>(p) + select(ulps, -ulps, p < vec3f(0.0)));
+  return select(moved, p + n / 65536.0, abs(p) < vec3f(0.03125));
+}
+
+// ---------------------------------------------------------------- energy of the rough lobes (bsdf/energy.rs)
+fn look(base: u32, mu: f32, alpha: f32) -> f32 {
+  let t = clamp(sqrt(max(vec2f(mu, alpha), vec2f(0.0))), vec2f(0.0), vec2f(1.0)) * 31.0;
+  let i = min(vec2u(t), vec2u(30u)); let f = t - vec2f(i);
+  let a = base + i.y * 32u + i.x;
+  return mix(mix(tables[a], tables[a + 1u], f.x), mix(tables[a + 32u], tables[a + 33u], f.x), f.y);
+}
+fn fifth(mu: f32) -> f32 { let m = clamp(1.0 - mu, 0.0, 1.0); let m2 = m * m; return m2 * m2 * m; }
+fn passes(f0: f32, f90: f32, strength: f32, alpha: f32, ms: f32, mu: f32) -> f32 {
+  if (strength <= 0.0) { return 1.0; }
+  var e = f0 + (f90 - f0) * fifth(mu);
+  if (alpha >= 0.0) { let a = look(0u, mu, alpha); e = f0 * a + (f90 - f0) * look(1024u, mu, alpha) + ms * (1.0 - a); }
+  return 1.0 - clamp(e * strength, 0.0, 1.0);
+}
+
+// ---------------------------------------------------------------- the surface (bsdf.rs, opaque)
+struct Surface {
+  diffuse: vec3f, metallic: f32, f0m: vec3f, dielectric: f32, f90m: vec3f, f0: f32,
+  f90: f32, ax: f32, ay: f32, a2: f32, iso: f32, coat: f32, coatA: f32, specular: f32,
+  ms: vec3f, msNorm: f32, coatMs: f32, coatNorm: f32, mean: f32, tangent: f32,
+  base: vec4f, baseMs: f32, coatLA: f32, coatLMs: f32, coatLS: f32, centre: vec3f, norm: f32, axis: vec3f, xAxis: vec3f,
+}
+fn load(i: u32) -> Surface {
+  let b = i * ${SURFACE_VEC4}u;
+  let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v4 = surfaces[b + 4u]; let v5 = surfaces[b + 5u];
+  let v6 = surfaces[b + 6u]; let v7 = surfaces[b + 7u]; let v8 = surfaces[b + 8u]; let v9 = surfaces[b + 9u];
+  return Surface(v0.xyz, v0.w, v1.xyz, v1.w, v2.xyz, v2.w, v3.x, v3.y, v3.z, v3.w, v4.x, v4.y, v4.z, v4.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w,
+    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz);
+}
+fn basePasses(s: Surface, mu: f32) -> f32 { return passes(s.base.x, s.base.y, s.base.z, s.base.w, s.baseMs, mu); }
+fn coatPasses(s: Surface, mu: f32) -> f32 { return passes(0.04, 1.0, s.coatLS, s.coatLA, s.coatLMs, mu); }
+fn ggxD(h: vec3f, ax: f32, ay: f32, a2: f32, iso: bool) -> f32 {
+  if (iso) { let t = a2 * h.z * h.z + dot(h.xy, h.xy); return select(0.0, a2 / (PI * t * t), t > 0.0); }
+  let e = h.xy / vec2f(ax, ay); let t = dot(e, e) + h.z * h.z;
+  return select(0.0, 1.0 / (PI * ax * ay * t * t), t > 0.0);
+}
+fn lambda(w: vec3f, ax: f32, ay: f32, a2: f32, iso: bool) -> f32 {
+  let c2 = w.z * w.z;
+  if (c2 <= 0.0) { return FAR; }
+  let e = vec2f(ax, ay) * w.xy;
+  return (sqrt(1.0 + select(dot(e, e), a2 * dot(w.xy, w.xy), iso) / c2) - 1.0) * 0.5;
+}
+fn vndf(wo: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
+  let v = normalize(vec3f(ax * wo.x, ay * wo.y, wo.z));
+  let l2 = dot(v.xy, v.xy);
+  var t1 = vec3f(1.0, 0.0, 0.0);
+  if (l2 > 0.0) { t1 = vec3f(-v.y, v.x, 0.0) / sqrt(l2); }
+  let t2 = cross(v, t1);
+  let r = sqrt(u.x); let p1 = r * cos(TAU * u.y); let s = 0.5 * (1.0 + v.z);
+  let p2 = (1.0 - s) * sqrt(max(0.0, 1.0 - p1 * p1)) + s * r * sin(TAU * u.y);
+  let n = t1 * p1 + t2 * p2 + v * sqrt(max(0.0, 1.0 - p1 * p1 - p2 * p2));
+  return normalize(vec3f(ax * n.x, ay * n.y, max(n.z, 1e-7)));
+}
+fn fresnel(s: Surface, c: f32) -> vec3f {
+  let m = fifth(c);
+  let d = vec3f(s.f0 + (s.f90 - s.f0) * m);
+  if (s.metallic <= 0.0) { return d; }
+  return d * s.dielectric + mix(s.f0m, s.f90m, m) * s.metallic;
+}
+fn coatFresnel(s: Surface, c: f32) -> f32 { return s.coat * (0.04 + 0.96 * fifth(c)); }
+fn lost(alpha: f32, mu: f32) -> f32 { return max(0.0, 1.0 - look(0u, mu, alpha)); }
+
+/// Chances of the coat, the specular lobe and the cosine (diffuse and multiple scattering).
+fn chances(s: Surface, wo: vec3f) -> vec3f {
+  let coat = coatFresnel(s, wo.z);
+  let below = 1.0 - coat;
+  var w = vec3f(coat, 0.0, below * lum(s.diffuse) * basePasses(s, wo.z));
+  if (s.specular > 0.0) { w.y = below * lum(fresnel(s, wo.z)); }
+  if (s.msNorm > 0.0) { w.z += below * lum(s.ms) * lost(s.mean, wo.z); }
+  if (s.coatNorm > 0.0) { w.z += s.coatMs * lost(s.coatA, wo.z); }
+  let total = w.x + w.y + w.z;
+  return select(vec3f(0.0), w / total, total > 0.0);
+}
+struct Eval { f: vec3f, pdf: f32 }
+fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec3f, diffuseOnly: bool) -> Eval {
+  if (wo.z <= 0.0 || wi.z <= 0.0) { return Eval(vec3f(0.0), 0.0); }
+  let under = coatPasses(s, wo.z) * coatPasses(s, wi.z);
+  let diffuse = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI);
+  var below = diffuse;
+  var top = 0.0;
+  var pdf = w.z * wi.z / PI;
+  let h = normalize(wo + wi);
+  let c = max(0.0, dot(wo, h));
+  let iso = s.iso > 0.5;
+  if (s.specular > 0.0) {
+    let d = ggxD(h, s.ax, s.ay, s.a2, iso); let lo = lambda(wo, s.ax, s.ay, s.a2, iso); let li = lambda(wi, s.ax, s.ay, s.a2, iso);
+    below += fresnel(s, c) * (d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z));
+    pdf += w.y * d / ((1.0 + lo) * 4.0 * wo.z);
+  }
+  if (s.msNorm > 0.0) { below += s.ms * (lost(s.mean, wo.z) * lost(s.mean, wi.z) * s.msNorm); }
+  if (s.coat > 0.0) {
+    let a2 = s.coatA * s.coatA;
+    let d = ggxD(h, s.coatA, s.coatA, a2, true); let lo = lambda(wo, s.coatA, s.coatA, a2, true); let li = lambda(wi, s.coatA, s.coatA, a2, true);
+    top = coatFresnel(s, c) * d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z);
+    pdf += w.x * d / ((1.0 + lo) * 4.0 * wo.z);
+  }
+  if (s.coatNorm > 0.0) { top += s.coatMs * lost(s.coatA, wo.z) * lost(s.coatA, wi.z) * s.coatNorm; }
+  if (diffuseOnly) { return Eval(diffuse * under, pdf); }
+  return Eval(below * under + top, pdf);
+}
+/// The next direction in the local frame (z ≤ 0: none).
+fn scatter(s: Surface, wo: vec3f, w: vec3f, u: vec2f) -> vec3f {
+  if (u.x < w.x) { let h = vndf(wo, s.coatA, s.coatA, vec2f(u.x / w.x, u.y)); return h * (2.0 * dot(wo, h)) - wo; }
+  if (u.x < w.x + w.y) { let h = vndf(wo, s.ax, s.ay, vec2f((u.x - w.x) / w.y, u.y)); return h * (2.0 * dot(wo, h)) - wo; }
+  if (w.z > 0.0) { return cosine(vec2f(clamp((u.x - w.x - w.y) / w.z, 0.0, 0.99999994), u.y)); }
+  return vec3f(0.0);
+}
+
+// ---------------------------------------------------------------- the environment (environment.rs, the ramp)
+fn sky(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
+fn skyPdf(z: f32) -> f32 { return select(0.0, sky(z) / (TAU * sc.env.w), sc.env.w > 0.0); }
+fn invert(a: f32, b: f32, u: f32) -> f32 {
+  let c = u * 0.5 * (a + b); let d = a + sqrt(max(0.0, a * a + 2.0 * (b - a) * c));
+  return select(0.0, clamp(2.0 * c / d, 0.0, 1.0), d > 0.0);
+}
+fn skySample(u: vec2f) -> vec3f {
+  let lower = 0.5 * (sc.env.x + sc.env.y); let t = u.x * sc.env.w;
+  var z = 0.0;
+  if (t < lower) { z = invert(sc.env.x, sc.env.y, t / lower) - 1.0; } else { z = invert(sc.env.y, sc.env.z, clamp((t - lower) / (sc.env.w - lower), 0.0, 1.0)); }
+  z = clamp(z, -1.0, 1.0);
+  return vec3f(sqrt(max(0.0, (1.0 - z) * (1.0 + z))) * vec2f(cos(TAU * u.y), sin(TAU * u.y)), z);
+}
+
+// ---------------------------------------------------------------- lights (light.rs)
+fn L(i: u32, k: u32) -> vec4f { return lights[i * ${LIGHT_VEC4}u + k]; }
+fn lightCount() -> u32 { return u32(sc.size.x); }
+fn spotMask(i: u32, x: vec3f) -> f32 {
+  let edge = L(i, 7u).xy;
+  if (edge.x < -1.0) { return 1.0; }
+  let d = x - L(i, 1u).xyz; let l2 = dot(d, d);
+  if (!(l2 > 0.0)) { return 0.0; }
+  let c = dot(d, L(i, 4u).xyz) / sqrt(l2);
+  if (c <= edge.x) { return 0.0; }
+  if (c >= edge.y) { return 1.0; }
+  let t = (c - edge.x) / (edge.y - edge.x);
+  return t * t * (3.0 - 2.0 * t);
+}
+fn facing(v: vec3f, d2: f32, axis: vec3f, bound: f32) -> f32 {
+  if (d2 <= bound * bound) { return 1.0; }
+  let i = 1.0 / sqrt(d2); let su = bound * i; let cu = sqrt(max(0.0, 1.0 - su * su)); let ct = dot(v, axis) * i;
+  if (ct >= cu) { return 1.0; }
+  return max(0.0, ct * cu + sqrt(max(0.0, 1.0 - ct * ct)) * su);
+}
+/// What light i can send to x (the last one is the environment).
+fn reach(i: u32, x: vec3f) -> f32 {
+  if (i == lightCount()) { return PI * 0.5 * sc.env.w; }
+  let kind = L(i, 0u).x; let base = L(i, 5u).w;
+  if (kind == 2.0) { return base; }
+  let v = x - L(i, 1u).xyz; let d2 = dot(v, v);
+  if (kind < 2.0) { return base * facing(v, d2, L(i, 4u).xyz, L(i, 6u).w) / (max(d2, L(i, 3u).w) * 1e-6); }
+  return base * spotMask(i, x) / max(d2 * 1e-6, L(i, 6u).w);
+}
+/// Where a light was chosen from: the point and the sum of the weights there (below 0: by flux).
+struct Chosen { x: vec3f, total: f32 }
+fn choose(x: vec3f) -> Chosen {
+  let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
+  if (n < 2u) { return Chosen(x, -1.0); }
+  var total = 0.0;
+  for (var i = 0u; i < n; i++) { total += reach(i, x); }
+  return Chosen(x, total);
+}
+fn chance(i: u32, c: Chosen) -> f32 {
+  if (c.total < 0.0) { if (i == lightCount()) { return sc.size.y; } return L(i, 8u).x; }
+  return select(0.0, reach(i, c.x) / c.total, c.total > 0.0);
+}
+struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool }
+fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
+  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true);
+  let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
+  if (n == 0u || c.total == 0.0) { return r; }
+  var i = 0u; var acc = 0.0; var pmf = 0.0;
+  for (; i < n; i++) { pmf = chance(i, c); acc += pmf; if (acc > us || i == n - 1u) { break; } }
+  if (!(pmf > 0.0)) { return r; }
+  if (i == lightCount()) { r.wi = skySample(u); r.radiance = vec3f(sky(r.wi.z)); r.pdf = pmf * skyPdf(r.wi.z); return r; }
+  let flags = L(i, 0u);
+  r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5;
+  if (flags.x == 2.0) {
+    let sun = L(i, 7u);
+    r.delta = sun.w > 0.5; r.radiance = L(i, 5u).xyz;
+    if (r.delta) { r.wi = L(i, 4u).xyz; r.pdf = pmf; return r; }
+    r.wi = normalize(mat3x3f(L(i, 2u).xyz, L(i, 3u).xyz, L(i, 4u).xyz) * cone(u, sun.y)); r.pdf = pmf / sun.z;
+    return r;
+  }
+  let centre = L(i, 1u);
+  if (flags.x < 2.0) {
+    let hy = L(i, 2u).w;
+    var p = (2.0 * u - 1.0) * vec2f(centre.w, hy);
+    if (flags.x == 1.0) { p = disk(u) * centre.w; }
+    let d = centre.xyz + L(i, 2u).xyz * p.x + L(i, 3u).xyz * p.y - c.x;
+    let d2 = dot(d, d); r.distance = sqrt(d2); r.wi = d / r.distance;
+    let cs = -dot(r.wi, L(i, 4u).xyz);
+    if (!(cs > 0.0 && d2 > 0.0)) { return r; }
+    r.radiance = L(i, 5u).xyz * spread(cs, L(i, 4u).w); r.pdf = pmf * d2 / (L(i, 3u).w * cs);
+    return r;
+  }
+  let mask = spotMask(i, c.x); let d = centre.xyz - c.x; let d2 = dot(d, d);
+  if (!(mask > 0.0 && d2 > 0.0)) { return r; }
+  let dist = sqrt(d2); let to = d / dist; let r2 = centre.w * centre.w;
+  if (centre.w > 0.0 && !(d2 - r2 > 0.0)) { return r; }
+  let omc = sphereCone(centre.w, d2);
+  if (omc <= 0.0) { r.wi = to; r.distance = dist; r.radiance = L(i, 6u).xyz * (mask / (d2 * 1e-6)); r.pdf = pmf; r.delta = true; return r; }
+  r.wi = normalize(basis(to) * cone(u, omc));
+  let b = dot(r.wi, d); let e = d - r.wi * b;
+  r.distance = max(0.0, b - sqrt(max(0.0, r2 - dot(e, e)))); r.radiance = L(i, 5u).xyz * mask; r.pdf = pmf / (TAU * omc);
+  return r;
+}
+fn spread(c: f32, e: f32) -> f32 { if (e == 0.0) { return 1.0; } return pow(c, e); }
+fn sphereCone(radius: f32, d2: f32) -> f32 {
+  let r2 = radius * radius;
+  if (!(radius > 0.0) || !(d2 - r2 > 0.0)) { return 0.0; }
+  let s2 = r2 / d2; let o = s2 / (1.0 + sqrt(max(0.0, 1.0 - s2)));
+  return select(o, 0.0, o < 1e-7);
+}
+/// The light of the area, point and spot lights a ray crosses before tmax. pdf < 0: the camera's ray.
+fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen) -> vec3f {
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < lightCount(); i++) {
+    let flags = L(i, 0u);
+    if (flags.x == 2.0 || select(flags.y, flags.z, pdf < 0.0) < 0.5) { continue; }
+    let centre = L(i, 1u);
+    if (flags.x < 2.0) {
+      let n = L(i, 4u); let den = dot(d, n.xyz);
+      if (den >= 0.0) { continue; }
+      let t = dot(centre.xyz - o, n.xyz) / den;
+      if (!(t > EPS && t < tmax)) { continue; }
+      let q = o + d * t - centre.xyz; let xy = vec2f(dot(q, L(i, 2u).xyz), dot(q, L(i, 3u).xyz));
+      if (flags.x == 0.0) { if (abs(xy.x) > centre.w || abs(xy.y) > L(i, 2u).w) { continue; } } else if (dot(xy, xy) > centre.w * centre.w) { continue; }
+      var w = 1.0;
+      if (pdf >= 0.0) { w = heuristic(pdf, chance(i, c) * t * t / (L(i, 3u).w * -den)); }
+      sum += L(i, 5u).xyz * (spread(-den, n.w) * w);
+    } else if (centre.w > 0.0) {
+      let oc = o - centre.xyz; let r2 = centre.w * centre.w;
+      if (dot(oc, oc) <= r2) { continue; }
+      let b = dot(oc, d); let e = oc - d * b; let disc = r2 - dot(e, e);
+      if (disc < 0.0) { continue; }
+      let t = -b - sqrt(disc);
+      if (!(t > EPS && t < tmax)) { continue; }
+      var w = spotMask(i, o);
+      if (pdf >= 0.0) { let omc = sphereCone(centre.w, dot(oc, oc)); if (omc <= 0.0) { continue; } w *= heuristic(pdf, chance(i, c) / (TAU * omc)); }
+      sum += L(i, 5u).xyz * w;
+    }
+  }
+  return sum;
+}
+/// The environment and the suns in a direction.
+fn escaped(d: vec3f, pdf: f32, c: Chosen) -> vec3f {
+  var sum = vec3f(sky(d.z));
+  if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * skyPdf(d.z)); }
+  for (var i = 0u; i < lightCount(); i++) {
+    let flags = L(i, 0u); let sun = L(i, 7u);
+    if (flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
+    var w = 1.0;
+    if (pdf >= 0.0) { w = heuristic(pdf, chance(i, c) / sun.z); }
+    sum += L(i, 5u).xyz * w;
+  }
+  return sum;
+}
+
+// ---------------------------------------------------------------- the paths (integrator/mod.rs)
+fn finite(c: vec3f) -> bool { return all(c < vec3f(1e30)) && all(c > vec3f(-1e30)); }
+fn capped(c: vec3f, indirect: bool) -> vec3f {
+  if (!finite(c)) { return vec3f(0.0); }
+  let p = peak(c);
+  if (indirect && sc.floor.w > 0.0 && p > sc.floor.w) { return c * (sc.floor.w / p); }
+  return c;
+}
+fn behind(d: vec3f) -> vec3f {
+  if (sc.back.w == 0.0) { return escaped(d, -1.0, Chosen(vec3f(0.0), -1.0)) * sc.optics.z; }
+  return sc.back.xyz;
+}
+fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
+  var x = o + d * t; x.z = sc.floor.y;
+  let n = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0));
+  let prior = lift(x, n); let f = basis(n); let by = Chosen(x, -1.0);
+  var lit = 0.0; var open = 0.0;
+  let us = rnd(); let ls = lightSample(by, us, rnd2());
+  if (ls.pdf > 0.0 && lum(ls.radiance) > 0.0 && dot(ls.wi, n) > 0.0) {
+    let z = dot(ls.wi, n);
+    var w = 1.0;
+    if (!ls.delta && ls.glossy) { w = heuristic(ls.pdf, z / PI); }
+    let c = lum(ls.radiance) / PI * z * w / ls.pdf;
+    if (c < 1e30) { open += c; if (!ls.shadow || !blocked(prior, ls.wi, ls.distance)) { lit += c; } }
+  }
+  let l = cosine(rnd2());
+  if (l.z > 0.0) {
+    let wi = normalize(f * l); let pdf = l.z / PI;
+    let h = trace(prior, wi, FAR, false);
+    let all = crossed(prior, wi, FAR, pdf, by) + escaped(wi, pdf, by);
+    var got = all;
+    if (h.tri != 0xffffffffu) { got = crossed(prior, wi, h.t, pdf, by); }
+    let a = lum(all); let r = lum(got);
+    if (a < 1e30 && r < 1e30) { open += a; lit += r; }
+  }
+  let keep = select(1.0, clamp(lit / open, 0.0, 1.0), open > 0.0);
+  if (sc.back.w == 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0 - keep); }
+  return vec4f(behind(d) * keep, 1.0);
+}
+fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
+  var o = o0; var d = d0;
+  var sum = vec3f(0.0); var through = vec3f(1.0); var alpha = 1.0;
+  var pdf = -1.0; var prior = Chosen(o, -1.0);
+  let depth = u32(sc.floor.z);
+  for (var bounce = 0u; bounce <= depth; bounce++) {
+    let h = trace(o, d, FAR, false);
+    var tf = FAR;
+    if (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0)) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
+    let near = min(h.t, tf);
+    let on = crossed(o, d, near, pdf, prior);
+    sum += capped(through * on, bounce >= 2u);
+    if (near >= FAR) {
+      if (pdf < 0.0) { if (sc.back.w == 2.0) { alpha = select(0.0, 1.0, peak(on) > 0.0); } else { sum += through * behind(d); } }
+      else { sum += capped(through * escaped(d, pdf, prior), bounce >= 2u); }
+      break;
+    }
+    var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u;
+    if (tf < h.t) {
+      if (sc.floor.x == 2.0) { let c = catcher(o, d, tf); return vec4f(sum + through * c.xyz, c.w); }
+      x = o + d * tf; x.z = sc.floor.y;
+      ng = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); ns = ng;
+    } else {
+      let t = tris[h.tri]; id = u32(t.p0.w);
+      let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
+      let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
+      ng = normalize(cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz));
+      if (dot(ng, d) > 0.0) { ng = -ng; }
+      ns = ng; x = hit;
+      if (t.n0.w > 0.5) {
+        let n = t.n0.xyz * b.x + t.n1.xyz * b.y + t.n2.xyz * b.z;
+        if (dot(n, n) > 1e-12) {
+          ns = normalize(n); if (dot(ns, ng) < 0.0) { ns = -ns; } if (dot(ns, d) >= -1e-4) { ns = ng; }
+          // Geometry::terminator_point: the hit lifted onto the smooth surface.
+          let side = select(1.0, -1.0, dot(n, ng) < 0.0);
+          let n0 = t.n0.xyz * side; let n1 = t.n1.xyz * side; let n2 = t.n2.xyz * side;
+          x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
+        }
+      }
+    }
+    if (bounce >= depth) { break; }
+    let s = load(id);
+    var f = basis(ns);
+    if (s.tangent > 0.5) {
+      var g = cross(s.axis, x - s.centre); g -= ns * dot(ns, g);
+      if (dot(g, g) <= 1e-12) { g = s.xAxis - ns * dot(ns, s.xAxis); }
+      if (dot(g, g) > 1e-12) { g = normalize(g); f = mat3x3f(g, cross(ns, g), ns); }
+    }
+    let wo = -d * f; // the transpose: into the frame
+    if (wo.z <= 0.0) { break; }
+    let w = chances(s, wo);
+    let start = lift(x, ng);
+    let here = choose(x);
+    let us = rnd(); let ls = lightSample(here, us, rnd2());
+    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0) {
+      let wi = ls.wi * f;
+      let e = respond(s, wo, wi, w, !ls.glossy);
+      if (peak(e.f) > 0.0 && (!ls.shadow || !blocked(start, ls.wi, ls.distance))) {
+        var m = 1.0;
+        if (!ls.delta && ls.glossy) { m = heuristic(ls.pdf, e.pdf); }
+        sum += capped(through * e.f * ls.radiance * (wi.z * m / ls.pdf), bounce >= 1u);
+      }
+    }
+    let l = scatter(s, wo, w, rnd2());
+    if (l.z <= 0.0) { break; }
+    let e = respond(s, wo, l, w, false);
+    if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
+    let wi = normalize(f * l);
+    if (dot(wi, ng) <= 0.0) { break; }
+    through *= e.f * (l.z / e.pdf);
+    if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+    if (!(peak(through) > 0.0 && finite(through))) { break; }
+    pdf = e.pdf; prior = here; o = start; d = wi;
+  }
+  return vec4f(sum, alpha);
+}
+
+fn pixel(u: f32) -> f32 {
+  let k = sc.optics.w;
+  if (k == 1.0) { return 0.5; }
+  if (k == 2.0) { return 0.5 + select(1.0 - sqrt(2.0 - 2.0 * u), sqrt(2.0 * u) - 1.0, u < 0.5); }
+  if (k == 3.0) {
+    let last = f32(arrayLength(&tables) - 2049u);
+    let s = clamp(select(1.0 - sqrt(max(0.0, 0.5 - 0.5 * u)), sqrt(0.5 * u), u < 0.5) * last, 0.0, last);
+    let i = min(u32(s), u32(last) - 1u);
+    return 0.5 + mix(tables[2048u + i], tables[2049u + i], s - f32(i));
+  }
+  return u;
+}
+
+@compute @workgroup_size(${GROUP}, ${GROUP})
+fn main(@builtin(global_invocation_id) g: vec3u) {
+  let size = vec2u(sc.size.zw);
+  let at = vec2u(g.x, g.y + job.row);
+  if (at.x >= size.x || at.y >= size.y) { return; }
+  let i = at.y * size.x + at.x;
+  var total = vec4f(0.0);
+  for (var k = 0u; k < job.count; k++) {
+    rng = mix32(i ^ mix32((job.sample + k) ^ mix32(job.seed)));
+    let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
+    let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
+    var o = sc.eye.xyz; var d = sc.forward.xyz;
+    if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
+    else {
+      d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y);
+      if (sc.eye.w > 0.0) {
+        let focus = o + d * (sc.optics.y / dot(d, sc.forward.xyz)); let l = disk(rnd2()) * sc.eye.w;
+        o += sc.right.xyz * l.x + sc.up.xyz * l.y; d = normalize(focus - o);
+      }
+    }
+    let c = radiance(o, d);
+    if (finite(c.xyz)) { total += c; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
+  }
+  sums[i] += total;
+}
+`;
