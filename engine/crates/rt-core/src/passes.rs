@@ -13,6 +13,8 @@
 //! | `materialId` | u32 | RSB material index + 1 of that instance (of that effect for a particle); the floor [`FLOOR_ID`] | 0 |
 //! | `coc` | f32 | Circle-of-confusion diameter in output pixels, of the thin lens ([`coc_diameter`]) | 0 (also without depth of field) |
 //! | `alpha` | f32 | N2: coverage of the scene's objects, 0 to 1: the share of the pixel's samples whose camera ray meets a surface of an instance, averaged like the albedo (so the edges are anti-aliased). The studio floor, the environment, the background and the light panels the camera sees are not coverage | 0 |
+//! | `shadow` | f32 | K8: how much of the light reaching the studio floor the scene blocks there, 0 (open) to 1 (dark), as the shadow catcher shows it: the mean over the pixel's samples that do **not** meet an object, so it is the opacity of a black layer that goes under the cut-out of the objects | 0 (also without a floor) |
+//! | `reflection` | 3 × f32 | K8: the part of the image's light that the first surface reflected by its specular lobes (coat, mirror, gloss, the outside of glass), apart from its diffuse light, what it transmits and what it emits | 0 |
 //!
 //! `normal`, `depth`, the ids and `coc` come from **one ray through the centre of the pixel,
 //! without jitter, through the centre of the lens** ([`crate::render::centre_ray`]): they are
@@ -21,6 +23,11 @@
 //! in sample order in `f32` and divided like [`crate::image::Film::resolve`], so every host gets
 //! the same bits.
 //!
+//! `shadow` and `reflection` ([`PASS_PATHS`]) come with **the image's own samples**: the same paths,
+//! the same photons and, with adaptive sampling (E10), every sample of every block, so the
+//! reflection is exactly what the image's pixels hold of it ([`crate::render::render_tile_paths`]
+//! and [`crate::render::render_block_paths`]). They are as noisy as the image is before its denoise.
+//!
 //! The background (0) is what the guard never changes: the environment, the background colour
 //! or image, transparency, and the light panels the camera sees ([`crate::integrator::FirstHit`]).
 //! The studio floor is not background: its contact shadows and bounced light are what the AI may
@@ -28,8 +35,8 @@
 //! whose material index is outside the scene's materials (it renders with the default material)
 //! has `materialId` 0.
 //!
-//! Computing passes never touches the image: they come from rays of their own, after the image's
-//! samples, through [`crate::render::render_tile_exact`] and
+//! Computing passes never touches the image: the others come from rays of their own, after the
+//! image's samples, through [`crate::render::render_tile_exact`] and
 //! [`crate::render::render_tile_albedo`].
 
 use crate::color::Rgb;
@@ -51,20 +58,26 @@ pub const PASS_MATERIAL_ID: u32 = 1 << 4;
 pub const PASS_COC: u32 = 1 << 5;
 /// Bit of the alpha pass (N2).
 pub const PASS_ALPHA: u32 = 1 << 6;
+/// Bit of the shadow pass (K8).
+pub const PASS_SHADOW: u32 = 1 << 7;
+/// Bit of the reflection pass (K8).
+pub const PASS_REFLECTION: u32 = 1 << 8;
 /// Every pass this engine knows.
 pub const PASS_ALL: u32 = (1 << PASS_KEYS.len()) - 1;
 /// The six passes of phase X2, the AI guard's contract (`AI-POST.md` §7.4): `PASS_ALL` before N2
 /// appended the alpha. Their pinned hashes are over these.
-pub const PASS_X2: u32 = PASS_ALL & !PASS_ALPHA;
+pub const PASS_X2: u32 = PASS_ALPHA - 1;
 /// The passes that follow the samples of the image (the albedo and the alpha): a camera ray per
 /// sample, summed and divided like the film.
 pub const PASS_SAMPLED: u32 = PASS_ALBEDO | PASS_ALPHA;
-/// The passes of the centre ray (all but the sampled ones).
-pub const PASS_EXACT: u32 = PASS_ALL & !PASS_SAMPLED;
+/// The passes that come with the image's own paths (K8): the shadow and the reflection.
+pub const PASS_PATHS: u32 = PASS_SHADOW | PASS_REFLECTION;
+/// The passes of the centre ray (all but the sampled ones and those of the image's paths).
+pub const PASS_EXACT: u32 = PASS_ALL & !(PASS_SAMPLED | PASS_PATHS);
 
 /// The pass names, in the order of their bits (`PASS_KEYS` of `src/core/passes.ts`). Stable:
 /// passes are added at the end.
-pub const PASS_KEYS: [&str; 7] = [
+pub const PASS_KEYS: [&str; 9] = [
     "albedo",
     "normal",
     "depth",
@@ -72,10 +85,12 @@ pub const PASS_KEYS: [&str; 7] = [
     "materialId",
     "coc",
     "alpha",
+    "shadow",
+    "reflection",
 ];
 
 /// Words (an `f32` or a `u32`) per pixel of each pass, in the order of [`PASS_KEYS`].
-pub const PASS_CHANNELS: [usize; 7] = [3, 3, 1, 1, 1, 1, 1];
+pub const PASS_CHANNELS: [usize; 9] = [3, 3, 1, 1, 1, 1, 1, 1, 3];
 
 /// `partId` and `materialId` of the studio floor (the `FLOR` plane, not an instance).
 pub const FLOOR_ID: u32 = u32::MAX;
@@ -225,6 +240,43 @@ pub fn coverage_of(hit: FirstHit) -> f32 {
     }
 }
 
+/// What one sample of the image says for the passes of its own paths ([`PASS_PATHS`], K8); an edge
+/// pixel's (E11) is the mean of its sub-samples'.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PathSample {
+    /// The floor's shadow where the camera ray meets the floor.
+    pub shadow: f32,
+    /// 1 when the camera ray meets no object (the samples the shadow is the mean of), else 0.
+    pub open: f32,
+    /// The light of the sample its first surface reflected by a specular lobe.
+    pub reflection: Rgb,
+}
+
+impl PathSample {
+    /// Nothing.
+    pub const ZERO: PathSample = PathSample {
+        shadow: 0.0,
+        open: 0.0,
+        reflection: Rgb::BLACK,
+    };
+
+    /// Adds another sample.
+    pub fn add(&mut self, o: &PathSample) {
+        self.shadow += o.shadow;
+        self.open += o.open;
+        self.reflection += o.reflection;
+    }
+
+    /// Every value times `k`.
+    pub fn scaled(&self, k: f32) -> PathSample {
+        PathSample {
+            shadow: self.shadow * k,
+            open: self.open * k,
+            reflection: self.reflection * k,
+        }
+    }
+}
+
 /// The passes of (a region of) the image as they are being rendered: the exact planes as they
 /// are written, the albedo as sums with their sample counts, like [`crate::image::Film`].
 /// Coordinates given to it are in image space; pixels outside the region are ignored. Planes not
@@ -259,6 +311,14 @@ pub struct PassFilm {
     pub alpha: Vec<f32>,
     /// Samples summed into each pixel's alpha.
     pub alpha_weight: Vec<f32>,
+    /// Summed shadow, per pixel (K8).
+    pub shadow: Vec<f32>,
+    /// Samples off the objects, per pixel: what the shadow is divided by.
+    pub shadow_weight: Vec<f32>,
+    /// Summed reflected light, 3 per pixel (K8).
+    pub reflection: Vec<f32>,
+    /// Image samples summed into each pixel's reflection.
+    pub path_weight: Vec<f32>,
 }
 
 /// `n` values of `v` when `on`, else none.
@@ -297,6 +357,10 @@ impl PassFilm {
             coc: plane(has(PASS_COC), n, 0.0),
             alpha: plane(has(PASS_ALPHA), n, 0.0),
             alpha_weight: plane(has(PASS_ALPHA), n, 0.0),
+            shadow: plane(has(PASS_SHADOW), n, 0.0),
+            shadow_weight: plane(has(PASS_SHADOW), n, 0.0),
+            reflection: plane(has(PASS_REFLECTION), n * 3, 0.0),
+            path_weight: plane(has(PASS_REFLECTION), n, 0.0),
         }
     }
 
@@ -332,6 +396,59 @@ impl PassFilm {
         if let Some(i) = self.index(x, y) {
             self.alpha[i] += a;
             self.alpha_weight[i] += 1.0;
+        }
+    }
+
+    /// Adds one image sample's passes of its own paths to pixel `(x, y)` (those in the mask, K8).
+    #[inline]
+    pub fn add_paths(&mut self, x: u32, y: u32, s: &PathSample) {
+        let Some(i) = self.index(x, y) else {
+            return;
+        };
+        if self.mask & PASS_SHADOW != 0 {
+            self.shadow[i] += s.shadow;
+            self.shadow_weight[i] += s.open;
+        }
+        if self.mask & PASS_REFLECTION != 0 {
+            self.reflection[i * 3] += s.reflection.r;
+            self.reflection[i * 3 + 1] += s.reflection.g;
+            self.reflection[i * 3 + 2] += s.reflection.b;
+            self.path_weight[i] += 1.0;
+        }
+    }
+
+    /// The sums of the passes of the image's paths over the rectangle `width × height` from
+    /// `(x, y)`, as [`crate::image::Film::cut`] cuts the image's: a host adds a block's samples to
+    /// it and puts it back with [`PassFilm::paste_paths`], the same bits as adding them here.
+    pub fn cut_paths(&self, x: u32, y: u32, width: u32, height: u32) -> PassFilm {
+        let mut out = PassFilm::region(x, y, width, height, self.mask & PASS_PATHS);
+        out.copy_paths(self);
+        out
+    }
+
+    /// Puts back what [`PassFilm::cut_paths`] cut.
+    pub fn paste_paths(&mut self, part: &PassFilm) {
+        self.copy_paths(part);
+    }
+
+    /// Copies the path passes' sums of the pixels both films hold from `from`.
+    fn copy_paths(&mut self, from: &PassFilm) {
+        for y in self.origin_y..self.origin_y + self.height {
+            for x in self.origin_x..self.origin_x + self.width {
+                let (Some(i), Some(j)) = (self.index(x, y), from.index(x, y)) else {
+                    continue;
+                };
+                for (to, src, c) in [
+                    (&mut self.shadow, &from.shadow, 1),
+                    (&mut self.shadow_weight, &from.shadow_weight, 1),
+                    (&mut self.reflection, &from.reflection, 3),
+                    (&mut self.path_weight, &from.path_weight, 1),
+                ] {
+                    if !to.is_empty() && !src.is_empty() {
+                        to[i * c..i * c + c].copy_from_slice(&src[j * c..j * c + c]);
+                    }
+                }
+            }
         }
     }
 
@@ -378,10 +495,25 @@ impl PassFilm {
                 alpha[i] = self.alpha[i] * (1.0 / w);
             }
         }
+        // The shadow by its samples off the objects, the reflection by the image's samples.
+        let mean = |sum: &[f32], weight: &[f32], c: usize| {
+            let mut out = vec![0.0; sum.len()];
+            for (i, &w) in weight.iter().enumerate() {
+                if w > 0.0 {
+                    let inv = 1.0 / w;
+                    for k in 0..c {
+                        out[i * c + k] = sum[i * c + k] * inv;
+                    }
+                }
+            }
+            out
+        };
         Passes {
             width: self.width,
             height: self.height,
             mask: self.mask,
+            shadow: mean(&self.shadow, &self.shadow_weight, 1),
+            reflection: mean(&self.reflection, &self.path_weight, 3),
             albedo,
             normal: self.normal.clone(),
             depth: self.depth.clone(),
@@ -417,6 +549,10 @@ pub struct Passes {
     pub coc: Vec<f32>,
     /// Coverage per pixel (N2).
     pub alpha: Vec<f32>,
+    /// Shadow on the floor per pixel (K8).
+    pub shadow: Vec<f32>,
+    /// Reflected light, 3 per pixel (K8).
+    pub reflection: Vec<f32>,
 }
 
 impl Passes {
@@ -454,6 +590,8 @@ impl Passes {
         copy(&mut self.depth, &region.depth, 1);
         copy(&mut self.coc, &region.coc, 1);
         copy(&mut self.alpha, &region.alpha, 1);
+        copy(&mut self.shadow, &region.shadow, 1);
+        copy(&mut self.reflection, &region.reflection, 3);
         let copy_ids = |dst: &mut Vec<u32>, src: &[u32]| {
             if dst.is_empty() || src.is_empty() {
                 return;
@@ -481,6 +619,8 @@ impl Passes {
             Plane::U32(&self.material_id),
             Plane::F32(&self.coc),
             Plane::F32(&self.alpha),
+            Plane::F32(&self.shadow),
+            Plane::F32(&self.reflection),
         ];
         all.into_iter()
             .enumerate()
@@ -506,7 +646,7 @@ impl Passes {
 /// One pass plane, borrowed.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Plane<'a> {
-    /// Floats (albedo, normal, depth, coc, alpha).
+    /// Floats (everything but the ids).
     F32(&'a [f32]),
     /// Ids.
     U32(&'a [u32]),
@@ -547,10 +687,11 @@ mod tests {
 
     #[test]
     fn masks_follow_the_order_of_the_keys() {
-        assert_eq!(PASS_ALL, 0b111_1111);
+        assert_eq!(PASS_ALL, 0b1_1111_1111);
         assert_eq!(PASS_X2, 0b11_1111, "the six of X2 stay the six");
         assert_eq!(PASS_SAMPLED, 0b100_0001);
         assert_eq!(PASS_EXACT, 0b11_1110);
+        assert_eq!(PASS_PATHS, 0b1_1000_0000);
         assert_eq!(mask_of_keys(""), Ok(0));
         assert_eq!(mask_of_keys("albedo"), Ok(PASS_ALBEDO));
         assert_eq!(
@@ -562,23 +703,25 @@ mod tests {
             Ok(PASS_ALL),
             "every key"
         );
-        assert_eq!(mask_of_keys("albedo,shadow"), Err("shadow".into()));
+        assert_eq!(mask_of_keys("albedo,shadows"), Err("shadows".into()));
         assert_eq!(mask_of_keys("PartId"), Err("PartId".into()), "case matters");
         assert_eq!(
-            keys_of_mask(PASS_NORMAL | PASS_COC | 1 << 9),
+            keys_of_mask(PASS_NORMAL | PASS_COC | 1 << 25),
             ["normal", "coc"]
         );
-        assert_eq!(words_per_pixel(PASS_ALL), 11);
+        assert_eq!(words_per_pixel(PASS_ALL), 15);
         assert_eq!(words_per_pixel(PASS_X2), 10);
         assert_eq!(mask_of_keys("alpha"), Ok(PASS_ALPHA));
         assert_eq!(PASS_KEYS[6], "alpha", "appended at the end");
+        assert_eq!(mask_of_keys("shadow"), Ok(PASS_SHADOW));
+        assert_eq!(mask_of_keys("reflection"), Ok(PASS_REFLECTION));
         assert_eq!(words_per_pixel(PASS_ALBEDO | PASS_PART_ID), 4);
-        assert_eq!(words_per_pixel(1 << 20), 0, "unknown bits hold nothing");
+        assert_eq!(words_per_pixel(1 << 25), 0, "unknown bits hold nothing");
     }
 
     #[test]
     fn a_pass_film_starts_as_background_and_resolves_like_the_film() {
-        let mut f = PassFilm::region(10, 20, 2, 2, PASS_ALL | 1 << 12);
+        let mut f = PassFilm::region(10, 20, 2, 2, PASS_ALL | 1 << 25);
         assert_eq!(f.mask, PASS_ALL, "unknown bits are dropped");
         let r = f.resolve();
         assert!(r.depth.iter().all(|d| *d == f32::INFINITY));
@@ -659,13 +802,51 @@ mod tests {
         let mut bytes = Vec::new();
         whole.write_planes(&mut bytes);
         assert_eq!(bytes.len(), whole.byte_len());
-        assert_eq!(bytes.len(), 6 * 11 * 4);
+        assert_eq!(bytes.len(), 6 * 15 * 4);
         // The part ids come after albedo (18 words), normal (18) and depth (6).
         let at = |w: usize| u32::from_le_bytes(bytes[w * 4..w * 4 + 4].try_into().unwrap());
         assert_eq!(at(18 + 18 + 6 + 5), 7);
         assert_eq!(f32::from_bits(at(18 + 18 + 5)), 4.0);
-        assert_eq!(whole.planes().len(), 7);
+        assert_eq!(whole.planes().len(), 9);
         assert_ne!(whole.planes()[3].fnv1a(), Plane::U32(&[0; 6]).fnv1a());
+    }
+
+    #[test]
+    fn the_passes_of_the_paths_divide_by_their_own_samples_and_cut_like_the_film() {
+        let sample = |shadow, open, r: f32| PathSample {
+            shadow,
+            open,
+            reflection: Rgb::new(r, 0.5 * r, 0.0),
+        };
+        let mut f = PassFilm::region(4, 4, 2, 1, PASS_PATHS);
+        // Three samples off the objects of four: the shadow is their mean, the reflection the
+        // mean of the four.
+        for s in [
+            sample(0.5, 1.0, 1.0),
+            sample(0.25, 1.0, 0.0),
+            sample(0.0, 0.0, 4.0),
+            sample(0.0, 1.0, 1.0),
+        ] {
+            f.add_paths(5, 4, &s);
+            f.add_paths(6, 4, &s); // outside: ignored
+        }
+        let r = f.resolve();
+        assert_eq!(r.shadow, [0.0, 0.75 * (1.0 / 3.0)]);
+        assert_eq!(r.reflection, [0.0, 0.0, 0.0, 1.5, 0.75, 0.0]);
+        // A pixel wholly on an object has no floor to shade.
+        f.add_paths(4, 4, &sample(0.0, 0.0, 0.0));
+        assert_eq!(f.resolve().shadow[0], 0.0);
+        // Cut, added to and put back: the same sums as adding here.
+        let mut whole = f.clone();
+        whole.add_paths(5, 4, &sample(0.1, 1.0, 0.3));
+        let mut part = f.cut_paths(5, 4, 1, 1);
+        part.add_paths(5, 4, &sample(0.1, 1.0, 0.3));
+        assert_ne!(f, whole);
+        f.paste_paths(&part);
+        assert_eq!(f, whole);
+        // The other passes are not in the part.
+        let all = PassFilm::new(2, 2, PASS_ALL);
+        assert_eq!(all.cut_paths(0, 0, 2, 2).mask, PASS_PATHS);
     }
 
     #[test]

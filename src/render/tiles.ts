@@ -141,6 +141,8 @@ export interface TileResult {
   exact?: Uint32Array;
   /** E10: the samples are of a block of an adaptive round (`index` is the block's): its pixels. */
   block?: { x: number; y: number; w: number; h: number };
+  /** K8: `count` samples of the passes of the image's paths (`PassAccumulator.addPaths`). */
+  paths?: Float32Array;
 }
 
 /** Opaque coverage, give or take the rounding of `n * (1 / n)`. */
@@ -490,6 +492,22 @@ export function exactWords16(sum: Float32Array, samples: number, ev: number, ton
     out[i + 1] = toWord(tmp[1]);
     out[i + 2] = toWord(tmp[2]);
     out[i + 3] = alphaWord(a);
+  }
+  return out;
+}
+
+/** K8: the 16-bit picture of an opaque linear RGB plane (a pass of light): the exposure, curve and encoding of `exactWords16`. RGB words out. */
+export function rgbWords16(rgb: Float32Array, ev: number, tonemap: number): Uint16Array {
+  const gain = exposureGain(ev);
+  const curve = toneCurve(tonemap);
+  const out = new Uint16Array(rgb.length);
+  const tmp = [0, 0, 0];
+  const f = Math.fround;
+  for (let i = 0; i < rgb.length; i += 3) {
+    applyCurve(curve, f(rgb[i] * gain), f(rgb[i + 1] * gain), f(rgb[i + 2] * gain), tmp);
+    out[i] = toWord(tmp[0]);
+    out[i + 1] = toWord(tmp[1]);
+    out[i + 2] = toWord(tmp[2]);
   }
   return out;
 }

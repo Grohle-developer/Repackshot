@@ -4,9 +4,11 @@
 //
 //   PNG16   alpha, depth and partId: one grey channel; normal: RGB. The density (pHYs) is the render's DPI, and the
 //           depth carries its range in a tEXt chunk ("Depth range") so the picture can be turned back into distances.
-//   EXR     alpha: A; depth: Z; normal: R G B; partId: Y (all 32-bit floats, values as they are).
+//           K8: shadow: black RGBA, its opacity in the alpha; reflection: RGB as the render shows it alone.
+//   EXR     K8: shadow: R G B 0 and A; reflection: R G B, linear, times the render's exposure.
+//           alpha: A; depth: Z; normal: R G B; partId: Y (all 32-bit floats, values as they are).
 
-import { alphaWords, depthNote, depthRange, depthWords, idFloats, idWords, legendFileName, normalWords, partLegend, passFileName, type LegendPart, type PassFormat, type PassOutputKey, type PassesOutput } from '../core/pass-files';
+import { alphaWords, depthNote, depthRange, depthWords, idFloats, idWords, legendFileName, normalWords, partLegend, passFileName, shadowWords, type LegendPart, type PassFormat, type PassOutputKey, type PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
 import { encodeExrPlanes, encodePngWords } from './image';
 
@@ -26,6 +28,11 @@ export interface PassFileContext {
   dpi: number;
   /** The part-id legend (who each id is); absent: no legend file. */
   legend?: readonly LegendPart[];
+  /**
+   * K8: how the render shows linear light, for the reflection: the gain of its exposure (what its EXR is multiplied by)
+   * and its 16-bit picture of an RGB plane (exposure, tone curve and encoding). Needed when the reflection is asked for.
+   */
+  light?: { gain: number; words: (rgb: Float32Array) => Uint16Array };
 }
 
 const PNG = 'image/png';
@@ -39,10 +46,13 @@ function planeOf<K extends PassOutputKey>(passes: RenderPasses, key: K): NonNull
 }
 
 /** One pass as a PNG of 16-bit words, or an EXR of floats. */
-export async function encodePassFile(passes: RenderPasses, key: PassOutputKey, format: PassFormat, ctx: Pick<PassFileContext, 'imageName' | 'dpi'>): Promise<PassFile> {
+export async function encodePassFile(passes: RenderPasses, key: PassOutputKey, format: PassFormat, ctx: Pick<PassFileContext, 'imageName' | 'dpi' | 'light'>): Promise<PassFile> {
   const { width, height } = passes;
   const name = passFileName(ctx.imageName, key, format);
   const bytes = (b: Uint8Array) => b as Uint8Array<ArrayBuffer>;
+  const rgb = (data: Float32Array, gain = 1) =>
+    (['R', 'G', 'B'] as const).map((channel, c) => ({ name: channel, data: Float32Array.from({ length: width * height }, (_, i) => data[i * 3 + c] * gain) }));
+  if (key === 'reflection' && !ctx.light) throw new Error('the reflection needs the render’s exposure');
   if (format === 'EXR') {
     const plane =
       key === 'alpha'
@@ -51,18 +61,14 @@ export async function encodePassFile(passes: RenderPasses, key: PassOutputKey, f
           ? [{ name: 'Z', data: planeOf(passes, 'depth') }]
           : key === 'partId'
             ? [{ name: 'Y', data: idFloats(planeOf(passes, 'partId')) }]
-            : (() => {
-                const n = planeOf(passes, 'normal');
-                const channel = (c: number) => Float32Array.from({ length: width * height }, (_, i) => n[i * 3 + c]);
-                return [
-                  { name: 'R', data: channel(0) },
-                  { name: 'G', data: channel(1) },
-                  { name: 'B', data: channel(2) },
-                ];
-              })();
+            : key === 'shadow'
+              ? [...rgb(new Float32Array(width * height * 3)), { name: 'A', data: planeOf(passes, 'shadow') }]
+              : key === 'reflection'
+                ? rgb(planeOf(passes, 'reflection'), ctx.light!.gain)
+                : rgb(planeOf(passes, 'normal'));
     return { key, name, blob: new Blob([bytes(encodeExrPlanes(width, height, plane))], { type: EXR }) };
   }
-  const png = (channels: 1 | 3, words: Uint16Array, text?: [string, string][]) => encodePngWords(width, height, channels, words, { dpi: ctx.dpi, ...(text ? { text } : {}) });
+  const png = (channels: 1 | 3 | 4, words: Uint16Array, text?: [string, string][]) => encodePngWords(width, height, channels, words, { dpi: ctx.dpi, ...(text ? { text } : {}) });
   let file: Uint8Array;
   switch (key) {
     case 'alpha':
@@ -76,6 +82,12 @@ export async function encodePassFile(passes: RenderPasses, key: PassOutputKey, f
     }
     case 'normal':
       file = await png(3, normalWords(planeOf(passes, 'normal')));
+      break;
+    case 'shadow':
+      file = await png(4, shadowWords(planeOf(passes, 'shadow')));
+      break;
+    case 'reflection':
+      file = await png(3, ctx.light!.words(planeOf(passes, 'reflection')));
       break;
     default:
       file = await png(1, idWords(planeOf(passes, 'partId')).words);

@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync } from 'node:fs';
 import { AI_PASS_KEYS, type RenderPasses } from '../src/core/passes';
-import { ALPHA_BIT, hasPassExports, PassAccumulator, Scratch, tileAlbedo, tileAlpha, tileExact, type RtPassExports } from '../src/render/pass-planes';
+import { ALPHA_BIT, hasPassExports, PassAccumulator, pathFloats, Scratch, tileAlbedo, tileAlpha, tileExact, tilePaths, type RtPassExports } from '../src/render/pass-planes';
 import { Accumulator, tileGrid } from '../src/render/tiles';
 
 const PATHS = [process.env.REPACK_RT_WASM, 'public/engine/rt.wasm', 'engine/target/wasm32-unknown-unknown/release/rt_wasm.wasm'].filter((p): p is string => !!p);
@@ -49,7 +49,16 @@ export function renderWithPasses(rt: Rt, rsb: Uint8Array, width: number, height:
       const rgba = new Float32Array(t.w * t.h * 4 * samples);
       const albedo = new Float32Array(t.w * t.h * 3 * samples);
       const alpha = new Float32Array(t.w * t.h * samples);
+      // K8: the passes of the image's paths come from the same call as the image's sample.
+      const size = t.w * t.h * pathFloats(passes.pathMask);
+      const paths = new Float32Array(size * samples);
       for (let s = 0; s < samples; s++) {
+        if (passes.pathMask) {
+          tilePaths(rt, handle, t, s, null, passes.pathMask, scratch, rgba, s * t.w * t.h * 4, paths, s * size);
+          if (mask & 1) tileAlbedo(rt, handle, t, s, scratch, albedo, s * t.w * t.h * 3);
+          if (mask & ALPHA_BIT) tileAlpha(rt, handle, t, s, scratch, alpha, s * t.w * t.h);
+          continue;
+        }
         const status = rt.rt_render_tile_rgba(handle, t.x, t.y, t.w, t.h, s, out);
         if (status !== 0) throw new Error(`rt_render_tile_rgba returned ${status}`);
         rgba.set(new Float32Array(rt.memory.buffer, out, t.w * t.h * 4), s * t.w * t.h * 4);
@@ -59,6 +68,7 @@ export function renderWithPasses(rt: Rt, rsb: Uint8Array, width: number, height:
       image.add(t.index, 0, samples, rgba);
       if (mask & 1) passes.addAlbedo(t.index, 0, samples, albedo);
       if (mask & ALPHA_BIT) passes.addAlpha(t.index, 0, samples, alpha);
+      if (passes.pathMask && !passes.addPaths(t.x, t.y, t.w, t.h, 0, samples, paths)) throw new Error('addPaths refused a tile');
     }
   } finally {
     rt.rt_free(out, 32 * 32 * 4 * 4);

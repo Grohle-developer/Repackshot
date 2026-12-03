@@ -11,11 +11,12 @@
 // A Render that asks for the exact passes (phase X2) gets, with every tile, the
 // albedo of each sample (N2: and the alpha, the coverage of each sample) and, in
 // its first job, the tile's exact planes (render/pass-planes.ts); the main thread
-// puts them together.
+// puts them together. K8: the shadow and the reflection come with the image's own
+// samples, from the same call (`rt_render_tile_paths`).
 
 import { exactBytes } from './tiles';
 import { denoiseBand, hasDenoiseExport } from './denoise';
-import { ALBEDO_BIT, ALPHA_BIT, EXACT_BITS, hasAlphaExport, hasPassExports, Scratch, tileAlbedo, tileAlpha, tileExact, type RtPassExports } from './pass-planes';
+import { ALBEDO_BIT, ALPHA_BIT, EXACT_BITS, hasAlphaExport, hasPassExports, hasPathExports, PATH_BITS, pathFloats, Scratch, tileAlbedo, tileAlpha, tileExact, tilePaths, type RtPassExports } from './pass-planes';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
 
 interface RtExports {
@@ -40,6 +41,9 @@ interface RtExports {
   rt_render_tile_albedo?: RtPassExports['rt_render_tile_albedo'];
   /** N2 (absent in an older rt.wasm). */
   rt_render_tile_alpha?: RtPassExports['rt_render_tile_alpha'];
+  /** K8 (absent in an older rt.wasm). */
+  rt_render_tile_paths?: RtPassExports['rt_render_tile_paths'];
+  rt_render_block_paths?: RtPassExports['rt_render_block_paths'];
 }
 
 /** The parts of a dedicated worker's global scope used here (the DOM lib has no worker types). */
@@ -115,6 +119,8 @@ tick.port1.onmessage = () => {
   step();
 };
 
+const NO_PATHS = 'this rt.wasm renders no shadow and reflection passes (npm run engine:build)';
+
 /** E10: renders the next blocks of an adaptive round (a few at a time, each all its samples) and sends them. */
 function stepBlocks(j: Job & { blocks: { items: Int32Array; iteration: number } }): void {
   if (!rt) return;
@@ -122,6 +128,13 @@ function stepBlocks(j: Job & { blocks: { items: Int32Array; iteration: number } 
   if (!rt.rt_render_block_rgba) {
     job = null;
     post({ type: 'error', generation: j.generation, reason: 'this rt.wasm samples no blocks (npm run engine:build)' });
+    return;
+  }
+  const pathBits = j.passes & PATH_BITS;
+  const pathRt = pathBits && hasPassExports(rt) && hasPathExports(rt) ? rt : null;
+  if (pathBits && !pathRt) {
+    job = null;
+    post({ type: 'error', generation: j.generation, reason: NO_PATHS });
     return;
   }
   // Blocks are small: several of them between two looks at the messages.
@@ -136,6 +149,20 @@ function stepBlocks(j: Job & { blocks: { items: Int32Array; iteration: number } 
       outPtr = rt.rt_alloc(outLen);
     }
     const data = new Float32Array(stride * count);
+    if (pathRt) {
+      const size = w * h * pathFloats(pathBits);
+      const paths = new Float32Array(size * count);
+      passScratch ??= new Scratch(pathRt);
+      try {
+        for (let s = 0; s < count; s++) tilePaths(pathRt, handle, { x, y, w, h }, first + s, iteration + s, pathBits, passScratch, data, s * stride, paths, s * size);
+      } catch (err) {
+        job = null;
+        post({ type: 'error', generation: j.generation, reason: err instanceof Error ? err.message : String(err) });
+        return;
+      }
+      post({ type: 'tile', generation: j.generation, index: block, first, count, data, paths, block: { x, y, w, h } }, [data.buffer, paths.buffer]);
+      continue;
+    }
     for (let s = 0; s < count; s++) {
       const status = rt.rt_render_block_rgba(handle, x, y, w, h, first + s, iteration + s, outPtr);
       if (status !== 0) {
@@ -190,6 +217,14 @@ function step(): void {
     post({ type: 'error', generation: j.generation, reason: 'this rt.wasm renders no alpha pass (npm run engine:build)' });
     return;
   }
+  const pathBits = j.passes & PATH_BITS;
+  if (pathBits && !hasPathExports(rt)) {
+    job = null;
+    post({ type: 'error', generation: j.generation, reason: NO_PATHS });
+    return;
+  }
+  const pathSize = w * h * pathFloats(pathBits);
+  const paths = pathBits ? new Float32Array(pathSize * j.count) : undefined;
   const albedo = passes && j.passes & ALBEDO_BIT ? new Float32Array(w * h * 3 * j.count) : undefined;
   const alpha = passes && j.passes & ALPHA_BIT ? new Float32Array(w * h * j.count) : undefined;
   let exact: Uint32Array | undefined;
@@ -197,10 +232,13 @@ function step(): void {
     passScratch ??= passes ? new Scratch(passes) : null;
     if (passes && j.first === 0 && j.passes & EXACT_BITS) exact = tileExact(passes, handle, { x, y, w, h }, j.passes, passScratch!);
     for (let s = 0; s < j.count; s++) {
-      const status = rt.rt_render_tile_rgba(handle, x, y, w, h, j.first + s, outPtr);
-      if (status !== 0) throw new Error(`rt_render_tile_rgba returned ${status}`);
-      // A fresh view every time: rendering may grow the memory and detach the old buffer.
-      data.set(new Float32Array(rt.memory.buffer, outPtr, stride), s * stride);
+      if (paths) tilePaths(passes!, handle, { x, y, w, h }, j.first + s, null, pathBits, passScratch!, data, s * stride, paths, s * pathSize);
+      else {
+        const status = rt.rt_render_tile_rgba(handle, x, y, w, h, j.first + s, outPtr);
+        if (status !== 0) throw new Error(`rt_render_tile_rgba returned ${status}`);
+        // A fresh view every time: rendering may grow the memory and detach the old buffer.
+        data.set(new Float32Array(rt.memory.buffer, outPtr, stride), s * stride);
+      }
       if (albedo) tileAlbedo(passes!, handle, { x, y, w, h }, j.first + s, passScratch!, albedo, s * w * h * 3);
       if (alpha) tileAlpha(passes!, handle, { x, y, w, h }, j.first + s, passScratch!, alpha, s * w * h);
     }
@@ -212,8 +250,9 @@ function step(): void {
   const transfer: Transferable[] = [data.buffer];
   if (albedo) transfer.push(albedo.buffer);
   if (alpha) transfer.push(alpha.buffer);
+  if (paths) transfer.push(paths.buffer);
   if (exact) transfer.push(exact.buffer);
-  post({ type: 'tile', generation: j.generation, index, first: j.first, count: j.count, data, ...(albedo ? { albedo } : {}), ...(alpha ? { alpha } : {}), ...(exact ? { exact } : {}) }, transfer);
+  post({ type: 'tile', generation: j.generation, index, first: j.first, count: j.count, data, ...(albedo ? { albedo } : {}), ...(alpha ? { alpha } : {}), ...(paths ? { paths } : {}), ...(exact ? { exact } : {}) }, transfer);
   schedule();
 }
 
@@ -268,7 +307,7 @@ scope.onmessage = async (e: MessageEvent<WorkerRequest>) => {
       schedule();
       return;
     case 'blocks':
-      job = { generation: msg.generation, tiles: new Int32Array(0), first: 0, count: 0, next: 0, passes: 0, blocks: { items: msg.items, iteration: msg.iteration } };
+      job = { generation: msg.generation, tiles: new Int32Array(0), first: 0, count: 0, next: 0, passes: msg.passes ?? 0, blocks: { items: msg.items, iteration: msg.iteration } };
       schedule();
       return;
     case 'cancel':

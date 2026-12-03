@@ -152,6 +152,10 @@ pub const FEATURE_WET_MOTES: u32 = 8192;
 /// so the page writes no priorities for it and says that the liquid's contact with its glass is
 /// drawn as against air.
 pub const FEATURE_NESTED_DIELECTRICS: u32 = 16384;
+/// Bit 15 of [`FEATURES`] (K8): the engine renders the passes that come with the image's own paths,
+/// the shadow and the reflection ([`passes::PASS_PATHS`]). An engine without it ignores their bits
+/// of `RNDR.passes` (the planes would be missing), so the page does not ask it for them and says so.
+pub const FEATURE_PATH_PASSES: u32 = 32768;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -170,7 +174,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_WET_FLOOR
     | FEATURE_WET_FINE
     | FEATURE_WET_MOTES
-    | FEATURE_NESTED_DIELECTRICS;
+    | FEATURE_NESTED_DIELECTRICS
+    | FEATURE_PATH_PASSES;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

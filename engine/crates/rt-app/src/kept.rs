@@ -220,7 +220,9 @@ pub fn read_passes(bytes: &[u8]) -> Option<(u32, u32, Passes)> {
                 1 => passes.normal = floats,
                 2 => passes.depth = floats,
                 5 => passes.coc = floats,
-                _ => passes.alpha = floats,
+                6 => passes.alpha = floats,
+                7 => passes.shadow = floats,
+                _ => passes.reflection = floats,
             }
         }
     }
@@ -416,6 +418,11 @@ mod tests {
         let mut film = PassFilm::new(w, h, mask);
         film.depth.iter_mut().for_each(|d| *d = id as f32);
         film.part_id.iter_mut().for_each(|p| *p = id);
+        // K8: a shadow and a reflection of their own in every pixel.
+        film.shadow.iter_mut().for_each(|s| *s = 0.25);
+        film.shadow_weight.iter_mut().for_each(|s| *s = 0.5);
+        film.reflection.iter_mut().for_each(|r| *r = id as f32);
+        film.path_weight.iter_mut().for_each(|w| *w = 2.0);
         let passes = film.resolve();
         KeptRender {
             id,
@@ -467,16 +474,18 @@ mod tests {
                 word(24),
                 word(28)
             ],
-            [32, 3, 2, 127, 5, 9, 0]
+            [32, 3, 2, 511, 5, 9, 0]
         );
         // Planes in key order: albedo (18 words), normal (18), depth (6), then the part ids; the
-        // alpha (N2) is the last, after the circle of confusion.
+        // alpha (N2) comes after the circle of confusion, then the shadow and the reflection (K8).
         assert_eq!(word(32 + (18 + 18 + 6) * 4), 9);
         assert_eq!(
             word(32 + (18 + 18 + 6 + 6 + 6 + 6) * 4),
             0,
             "alpha starts at 0"
         );
+        assert_eq!(f32::from_bits(word(32 + 66 * 4)), 0.5, "the shadow");
+        assert_eq!(f32::from_bits(word(32 + 72 * 4)), 4.5, "the reflection");
         let (id, samples, back) = read_passes(&bytes).unwrap();
         assert_eq!((id, samples), (9, 5));
         assert_eq!(&back, r.passes.as_ref());
@@ -503,9 +512,10 @@ mod tests {
 
     /// The passes of `tests/fixtures/passes-3x2.rpp`: every plane a formula of the pixel index,
     /// the last pixel background, the one before it the floor (the page's reader checks the same).
-    /// N2 appended the alpha plane: the file's first six planes are the bytes X2 wrote.
+    /// N2 appended the alpha plane: the file's first six planes are the bytes X2 wrote. The passes
+    /// of K8 are not in it.
     fn fixture_passes() -> Passes {
-        let mut p = Passes::new(3, 2, PASS_ALL);
+        let mut p = Passes::new(3, 2, PASS_ALL & !rt_core::passes::PASS_PATHS);
         for i in 0..6usize {
             for c in 0..3 {
                 p.albedo[i * 3 + c] = i as f32 * 0.5 + c as f32 * 0.125;

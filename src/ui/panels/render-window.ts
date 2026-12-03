@@ -15,7 +15,7 @@ import { variantById } from '../../core/variants';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
 import { outputFileName, repeatedNames } from '../../core/name-template';
-import { PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
+import { needsPathPasses, PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
 import { QUALITY_KEYS, QUALITY_PRESETS, RESOLUTION_PRESETS } from '../../data/quality';
 import {
   batchSize,
@@ -731,11 +731,14 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
       chip.setAttribute('aria-pressed', String(s.passes.keys.includes(PASS_OUTPUT_KEYS[i])));
       (chip as HTMLButtonElement).disabled = anim;
     });
+    // K8: an engine without the passes of the image's paths is not asked for them.
+    const noPaths = ctx.ui.get().engineInfo?.pathPasses === false;
+    if (!anim && noPaths) passChips.forEach((chip, i) => ((chip as HTMLButtonElement).disabled = needsPathPasses([PASS_OUTPUT_KEYS[i]]) && !s.passes.keys.includes(PASS_OUTPUT_KEYS[i])));
     passFormat.set(s.passes.format);
     passFormat.el.style.display = s.passes.keys.length > 0 && !anim ? '' : 'none';
     const imageName = outputFileName(s.name, nameValues(st, { seq: st.render.seq + 1, settings: s }, s.camera.kind === 'ONE' ? s.camera.id : st.camera.active), formatExtension(s.format));
     const stem = imageName.lastIndexOf('.') > 0 ? imageName.slice(0, imageName.lastIndexOf('.')) : imageName;
-    passesNote.textContent = anim ? t('rw.passesAnimation') : s.passes.keys.length > 0 ? t('rw.passesNote', { names: passFileNames(imageName, s.passes).map((n) => n.slice(stem.length)).join(', ') }) : '';
+    passesNote.textContent = anim ? t('rw.passesAnimation') : noPaths && needsPathPasses(s.passes.keys) ? t('rw.passesOld') : s.passes.keys.length > 0 ? t('rw.passesNote', { names: passFileNames(imageName, s.passes).map((n) => n.slice(stem.length)).join(', ') }) + (s.passes.keys.includes('shadow') && !(st.studio.floor && st.studio.shadow) ? `. ${t('rw.passesNoShadow')}` : '') : '';
     // ZIP (N2): needs the archive service.
     zipToggle.set(s.zip);
     (zipToggle.el as HTMLButtonElement).disabled = !services.archive;

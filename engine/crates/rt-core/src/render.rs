@@ -13,14 +13,21 @@
 //! The exact passes of [`crate::passes`] are rendered next to the image, by rays of their own:
 //! [`render_tile_exact`] once per tile (one ray through each pixel's centre, [`centre_ray`]) and
 //! [`render_tile_albedo`] for every sample the image gets (the sample's own camera ray). Neither
-//! touches the image's film or its random numbers.
+//! touches the image's film or its random numbers. The passes of the image's own paths (K8,
+//! [`PASS_PATHS`]: the shadow and the reflection) come with the image's samples instead:
+//! [`render_tile_paths`] and [`render_block_paths`] render the same image and add to them.
 
 use crate::caustics::PhotonMap;
 use crate::color::Rgb;
 use crate::image::Film;
-use crate::integrator::{first_hit, radiance_weighted, radiance_with, BvhTracer, Prepared, Tracer};
+use crate::integrator::{
+    first_hit, floor_shadow, radiance_split, BvhTracer, Prepared, Reflected, Split, Tracer,
+};
 use crate::math::Ray;
-use crate::passes::{albedo_of, coverage_of, Exact, PassFilm, PASS_EXACT, PASS_SAMPLED};
+use crate::passes::{
+    albedo_of, coverage_of, Exact, PassFilm, PathSample, PASS_EXACT, PASS_PATHS, PASS_SAMPLED,
+    PASS_SHADOW,
+};
 use crate::pixel_filter::{self, EdgeMask};
 use crate::sampler::{PixelSampler, DIM_CAMERA};
 use crate::scene::Scene;
@@ -299,7 +306,7 @@ pub fn render_tile_photons(
         isa,
     };
     let photons = photons.filter(|m| m.iteration() == sample_index && prepared.has_caustics());
-    render_tile_traced(
+    render_tile_traced::<_, ()>(
         scene,
         prepared,
         tile,
@@ -307,6 +314,7 @@ pub fn render_tile_photons(
         film,
         &tracer,
         photons,
+        None,
         None,
     )
 }
@@ -326,21 +334,87 @@ pub fn render_tile_edges(
     film: &mut Film,
     isa: Isa,
 ) -> u64 {
+    render_tile_paths(
+        scene,
+        prepared,
+        photons,
+        edges,
+        sample_index,
+        film,
+        None,
+        isa,
+    )
+}
+
+/// [`render_tile_edges`] that also adds the sample to the passes of the image's own paths that
+/// `passes` holds ([`PASS_PATHS`], K8; none, or a film without them: exactly
+/// [`render_tile_edges`]). The image is the same, bit for bit.
+#[allow(clippy::too_many_arguments)]
+pub fn render_tile_paths(
+    scene: &Scene,
+    prepared: &Prepared,
+    photons: Option<&PhotonMap>,
+    edges: &EdgeMask,
+    sample_index: u32,
+    film: &mut Film,
+    passes: Option<&mut PassFilm>,
+    isa: Isa,
+) -> u64 {
+    let photons = photons.filter(|m| m.iteration() == sample_index && prepared.has_caustics());
+    render_rect(
+        scene,
+        prepared,
+        photons,
+        edges,
+        edges.tile(),
+        sample_index,
+        film,
+        passes,
+        isa,
+    )
+}
+
+/// The body of [`render_tile_paths`] and [`render_block_paths`].
+#[allow(clippy::too_many_arguments)]
+fn render_rect(
+    scene: &Scene,
+    prepared: &Prepared,
+    photons: Option<&PhotonMap>,
+    edges: &EdgeMask,
+    rect: TileRect,
+    sample_index: u32,
+    film: &mut Film,
+    passes: Option<&mut PassFilm>,
+    isa: Isa,
+) -> u64 {
     let tracer = BvhTracer {
         geometry: &scene.geometry,
         isa,
     };
-    let photons = photons.filter(|m| m.iteration() == sample_index && prepared.has_caustics());
-    render_tile_traced(
-        scene,
-        prepared,
-        edges.tile(),
-        sample_index,
-        film,
-        &tracer,
-        photons,
-        Some(edges),
-    )
+    match passes.filter(|p| p.mask & PASS_PATHS != 0) {
+        Some(passes) => render_tile_traced::<_, Reflected>(
+            scene,
+            prepared,
+            rect,
+            sample_index,
+            film,
+            &tracer,
+            photons,
+            Some(edges),
+            Some(passes),
+        ),
+        None => render_tile_traced::<_, ()>(
+            scene,
+            prepared,
+            rect,
+            sample_index,
+            film,
+            &tracer,
+            photons,
+            Some(edges),
+            None,
+        ),
+    }
 }
 
 /// E10, adaptive sampling ([`crate::adaptive`]): [`render_tile_edges`] of the pixels of `rect`
@@ -359,20 +433,43 @@ pub fn render_block(
     film: &mut Film,
     isa: Isa,
 ) -> u64 {
-    let tracer = BvhTracer {
-        geometry: &scene.geometry,
-        isa,
-    };
-    let photons = photons.filter(|_| prepared.has_caustics());
-    render_tile_traced(
+    render_block_paths(
         scene,
         prepared,
+        photons,
+        edges,
         rect,
         sample_index,
         film,
-        &tracer,
+        None,
+        isa,
+    )
+}
+
+/// [`render_block`] with the passes of the image's own paths, as [`render_tile_paths`] (K8).
+#[allow(clippy::too_many_arguments)]
+pub fn render_block_paths(
+    scene: &Scene,
+    prepared: &Prepared,
+    photons: Option<&PhotonMap>,
+    edges: &EdgeMask,
+    rect: TileRect,
+    sample_index: u32,
+    film: &mut Film,
+    passes: Option<&mut PassFilm>,
+    isa: Isa,
+) -> u64 {
+    let photons = photons.filter(|_| prepared.has_caustics());
+    render_rect(
+        scene,
+        prepared,
         photons,
-        Some(edges),
+        edges,
+        rect,
+        sample_index,
+        film,
+        passes,
+        isa,
     )
 }
 
@@ -383,9 +480,36 @@ fn sub_sample(sample_index: u32, k: u32, j: u32) -> u32 {
     sample_index.wrapping_mul(k).wrapping_add(j)
 }
 
-/// The body of the tile renderers, generic over how rays are traced.
+/// One camera sample as the image and the passes of its paths take it: its light times its weight,
+/// its alpha, and what it says for the passes.
+type Shaded = (Rgb, f32, PathSample);
+
+/// A [`Split`] the tile renderers start for every camera sample and read at its end.
+trait PathLight: Split {
+    /// Before the path.
+    fn start() -> Self;
+    /// What it heard, times the camera sample's `weight`, into the sample of the passes.
+    fn finish(&self, weight: Rgb, into: &mut PathSample);
+}
+
+impl PathLight for () {
+    fn start() {}
+    fn finish(&self, _weight: Rgb, _into: &mut PathSample) {}
+}
+
+impl PathLight for Reflected {
+    fn start() -> Reflected {
+        Reflected::default()
+    }
+    fn finish(&self, weight: Rgb, into: &mut PathSample) {
+        into.reflection = self.0 * weight;
+    }
+}
+
+/// The body of the tile renderers, generic over how rays are traced and over who hears of the light
+/// the paths bring (`()` without the passes of [`PASS_PATHS`], `passes` being `None` then).
 #[allow(clippy::too_many_arguments)]
-fn render_tile_traced<T: Tracer>(
+fn render_tile_traced<T: Tracer, S: PathLight>(
     scene: &Scene,
     prepared: &Prepared,
     tile: TileRect,
@@ -394,7 +518,9 @@ fn render_tile_traced<T: Tracer>(
     tracer: &T,
     photons: Option<&PhotonMap>,
     edges: Option<&EdgeMask>,
+    mut passes: Option<&mut PassFilm>,
 ) -> u64 {
+    let shadows = passes.as_ref().is_some_and(|p| p.mask & PASS_SHADOW != 0);
     let (width, height) = (scene.render.width, scene.render.height);
     let x_end = tile.x.saturating_add(tile.w).min(width);
     let y_end = tile.y.saturating_add(tile.h).min(height);
@@ -419,19 +545,21 @@ fn render_tile_traced<T: Tracer>(
             // One camera sample of index `index`: its radiance times its weight, and its alpha.
             // O3a: with the lens's filters, their scattering and their connections to the lights
             // the camera sees, weighted against each other (multiple importance sampling).
-            let shade = |index: u32, sample: CameraSample, rays: &mut u64| -> (Rgb, f32) {
+            // K8: and what it says for the passes of the image's paths.
+            let shade = |index: u32, sample: CameraSample, rays: &mut u64| -> Shaded {
                 let sampler = PixelSampler::new(scene.render.seed, x, y, index);
                 let (ray, screen, weight, path) = sample;
                 // S3: through the front glass first; what it stops is dark and opaque.
                 let Some((ray, screen, kept)) = through_glass(scene, ray, screen) else {
-                    return (Rgb::BLACK, 1.0);
+                    return (Rgb::BLACK, 1.0, PathSample::ZERO);
                 };
+                let mut split = S::start();
                 let weight = if kept < 1.0 { weight * kept } else { weight };
-                match (&path, scene.camera.lens.as_ref()) {
+                let (c, alpha) = match (&path, scene.camera.lens.as_ref()) {
                     (Some(path), Some(lens)) if lens.connects() => {
                         let lights = prepared.lights().camera_lights();
                         let weight_of = |i: usize| lens.crossed_weight(path, lights, i);
-                        let (c, alpha) = radiance_weighted(
+                        let (c, alpha) = radiance_split(
                             scene,
                             prepared,
                             tracer,
@@ -440,6 +568,7 @@ fn render_tile_traced<T: Tracer>(
                             screen,
                             photons,
                             Some(&weight_of),
+                            &mut split,
                             rays,
                         );
                         let mut sum = c * weight;
@@ -462,35 +591,58 @@ fn render_tile_traced<T: Tracer>(
                         (sum, alpha)
                     }
                     _ => {
-                        let (c, alpha) = radiance_with(
-                            scene, prepared, tracer, &sampler, ray, screen, photons, rays,
+                        let (c, alpha) = radiance_split(
+                            scene, prepared, tracer, &sampler, ray, screen, photons, None,
+                            &mut split, rays,
                         );
                         (c * weight, alpha)
                     }
+                };
+                let mut paths = PathSample::ZERO;
+                if S::ON {
+                    split.finish(weight, &mut paths);
+                    if shadows {
+                        let shadow = floor_shadow(scene, prepared, tracer, &sampler, &ray, rays);
+                        if let Some(s) = shadow {
+                            paths.shadow = s;
+                            paths.open = 1.0;
+                        }
+                    }
                 }
+                (c, alpha, paths)
             };
-            let one = |index: u32, rays: &mut u64| -> (Rgb, f32) {
+            let one = |index: u32, rays: &mut u64| -> Shaded {
                 let sampler = PixelSampler::new(scene.render.seed, x, y, index);
                 shade(index, camera_sample_filtered(scene, &sampler, x, y), rays)
             };
             let k = edges.map_or(1, |e| e.factor_at(x, y));
             if k <= 1 {
-                let (c, alpha) = match batched.then(|| next.next()).flatten() {
+                let (c, alpha, paths) = match batched.then(|| next.next()).flatten() {
                     Some(sample) => shade(sample_index, sample, &mut rays),
                     None => one(sample_index, &mut rays),
                 };
                 film.splat_alpha(x, y, c, alpha);
+                if let Some(passes) = passes.as_deref_mut() {
+                    passes.add_paths(x, y, &paths);
+                }
                 continue;
             }
             // An edge pixel: the mean of its k samples of this index, splatted once.
             let (mut sum, mut coverage) = (Rgb::BLACK, 0.0f32);
+            let mut mean = PathSample::ZERO;
             for j in 0..k {
-                let (c, alpha) = one(sub_sample(sample_index, k, j), &mut rays);
+                let (c, alpha, paths) = one(sub_sample(sample_index, k, j), &mut rays);
                 sum += c;
                 coverage += alpha;
+                if S::ON {
+                    mean.add(&paths);
+                }
             }
             let inv = 1.0 / k as f32;
             film.splat_alpha(x, y, sum * inv, coverage * inv);
+            if let Some(passes) = passes.as_deref_mut() {
+                passes.add_paths(x, y, &mean.scaled(inv));
+            }
         }
     }
     rays
@@ -686,7 +838,7 @@ pub(crate) fn render_tile_brute_force(
     film: &mut Film,
 ) -> u64 {
     let prepared = Prepared::new(scene);
-    render_tile_traced(
+    render_tile_traced::<_, ()>(
         scene,
         &prepared,
         tile,
@@ -695,11 +847,15 @@ pub(crate) fn render_tile_brute_force(
         &BruteForce(&scene.geometry),
         None,
         None,
+        None,
     )
 }
 
 #[cfg(test)]
 mod passes_tests;
+
+#[cfg(test)]
+mod paths_tests;
 
 #[cfg(test)]
 mod ambient_tests;

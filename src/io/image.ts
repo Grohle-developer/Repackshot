@@ -262,11 +262,11 @@ export interface WordsOptions extends EncodeOptions {
 }
 
 /**
- * A PNG of 16-bit words with no alpha (N2: the files of the passes): one channel (grey, colour type 0) or three
- * (RGB, type 2), samples big-endian, filter 0 on every row; `pHYs` with the DPI and a `tEXt` chunk for each note.
+ * A PNG of 16-bit words (N2: the files of the passes): one channel (grey, colour type 0), three (RGB, type 2) or, K8,
+ * four (RGBA with straight alpha, type 6), samples big-endian, filter 0 on every row; `pHYs` with the DPI and a `tEXt` chunk for each note.
  * `words` has `width * height * channels` values, rows from the top.
  */
-export async function encodePngWords(width: number, height: number, channels: 1 | 3, words: Uint16Array, opts: WordsOptions = {}): Promise<Uint8Array> {
+export async function encodePngWords(width: number, height: number, channels: 1 | 3 | 4, words: Uint16Array, opts: WordsOptions = {}): Promise<Uint8Array> {
   if (words.length !== width * height * channels) throw new Error(`a ${width} × ${height} PNG of ${channels} channel(s) needs ${width * height * channels} words, not ${words.length}`);
   const row = width * channels * 2;
   const raw = new Uint8Array((row + 1) * height);
@@ -284,7 +284,7 @@ export async function encodePngWords(width: number, height: number, channels: 1 
   v.setUint32(0, width);
   v.setUint32(4, height);
   head[8] = 16;
-  head[9] = channels === 1 ? 0 : 2;
+  head[9] = channels === 1 ? 0 : channels === 3 ? 2 : 6;
   const chunks: [string, Uint8Array][] = [['IHDR', head]];
   if (opts.dpi !== undefined) chunks.push(['pHYs', physData(opts.dpi)]);
   for (const [key, text] of opts.text ?? []) chunks.push(textChunk(key, text));

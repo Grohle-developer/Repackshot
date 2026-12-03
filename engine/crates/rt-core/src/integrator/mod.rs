@@ -849,18 +849,21 @@ impl Prepared {
         Frame::from_normal(n)
     }
 
-    /// Adds `c` to `sum`, dropping non-finite values and clamping indirect light.
+    /// Adds `c` to `sum`, dropping non-finite values and clamping indirect light. Returns what it
+    /// added (for the [`Split`] of the passes).
     #[inline]
-    fn add(&self, sum: &mut Rgb, c: Rgb, indirect: bool) {
+    fn add(&self, sum: &mut Rgb, c: Rgb, indirect: bool) -> Rgb {
         if !(c.r.is_finite() && c.g.is_finite() && c.b.is_finite()) {
-            return;
+            return Rgb::BLACK;
         }
         let peak = c.r.max(c.g).max(c.b);
-        if indirect && self.clamp_indirect > 0.0 && peak > self.clamp_indirect {
-            *sum += c * (self.clamp_indirect / peak);
+        let added = if indirect && self.clamp_indirect > 0.0 && peak > self.clamp_indirect {
+            c * (self.clamp_indirect / peak)
         } else {
-            *sum += c;
-        }
+            c
+        };
+        *sum += added;
+        added
     }
 
     /// What a camera ray that escapes sees at `screen`: the background colour or image.
@@ -1132,6 +1135,58 @@ pub fn radiance_with<T: Tracer>(
     )
 }
 
+/// Who hears of every piece of light a path brings, for the passes that come with the image's own
+/// paths (K8, [`crate::passes::PASS_PATHS`]). `()` hears nothing: the path tracer is then compiled
+/// without any of it, so an image without those passes costs what it did.
+pub trait Split {
+    /// Whether it listens.
+    const ON: bool;
+    /// `added` was added to the path's light; `reflected` is the share of it, per channel, that the
+    /// first surface reflected by a specular lobe.
+    fn light(&mut self, added: Rgb, reflected: Rgb);
+}
+
+impl Split for () {
+    const ON: bool = false;
+    #[inline(always)]
+    fn light(&mut self, _added: Rgb, _reflected: Rgb) {}
+}
+
+/// The light of a path its first surface reflected by a specular lobe (K8, the reflection pass).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Reflected(pub Rgb);
+
+impl Split for Reflected {
+    const ON: bool = true;
+    #[inline]
+    fn light(&mut self, added: Rgb, reflected: Rgb) {
+        self.0 += added * reflected;
+    }
+}
+
+/// The share, per channel, of what `bsdf` scatters from `wi` to `wo` that its specular lobes
+/// reflect (K8): everything above the surface but the diffuse lobe (and a particle's forward
+/// lobe); nothing through the surface.
+fn specular_share(bsdf: &Bsdf, wo: Vec3, wi: Vec3) -> Rgb {
+    if wi.z <= 0.0 {
+        return Rgb::BLACK;
+    }
+    let all = bsdf.eval(wo, wi, Lobes::All);
+    let diffuse = bsdf.eval(wo, wi, Lobes::Diffuse);
+    let share = |a: f32, d: f32| {
+        if a > 0.0 {
+            (1.0 - d / a).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    Rgb::new(
+        share(all.r, diffuse.r),
+        share(all.g, diffuse.g),
+        share(all.b, diffuse.b),
+    )
+}
+
 /// [`radiance_with`] where the camera lights the camera ray crosses before it meets anything
 /// count `camera_lights(i)` times (O3a: the weight of a sample the lens's filters scattered,
 /// against their connection to light `i` of [`crate::light::Lights::camera_lights`]); `None` is
@@ -1148,7 +1203,40 @@ pub fn radiance_weighted<T: Tracer>(
     camera_lights: Option<&dyn Fn(usize) -> f32>,
     rays: &mut u64,
 ) -> (Rgb, f32) {
+    radiance_split(
+        scene,
+        prepared,
+        tracer,
+        sampler,
+        camera_ray,
+        screen,
+        photons,
+        camera_lights,
+        &mut (),
+        rays,
+    )
+}
+
+/// [`radiance_weighted`] that tells `split` every piece of light it adds (K8): the same path and
+/// the same bits, whoever listens. What the camera sees straight (the background, a light panel,
+/// the catcher) has no first surface, so nothing of it is reflected.
+#[allow(clippy::too_many_arguments)]
+pub fn radiance_split<T: Tracer, S: Split>(
+    scene: &Scene,
+    prepared: &Prepared,
+    tracer: &T,
+    sampler: &PixelSampler,
+    camera_ray: Ray,
+    screen: (f32, f32),
+    photons: Option<&PhotonMap>,
+    camera_lights: Option<&dyn Fn(usize) -> f32>,
+    split: &mut S,
+    rays: &mut u64,
+) -> (Rgb, f32) {
     let lights = &prepared.lights;
+    // K8: the share of the path's light its first surface reflected by a specular lobe (none
+    // before there is one).
+    let mut reflected = Rgb::BLACK;
     // The first segment of the camera ray (until it meets anything), where `camera_lights` applies.
     let mut first = true;
     let caustics = photons.zip(prepared.caustics.as_ref());
@@ -1272,7 +1360,8 @@ pub fn radiance_weighted<T: Tracer>(
             _ => lights.crossed_from(&ray, t_nearest, scattered, offset),
         };
         first = false;
-        prepared.add(&mut sum, throughput * crossed, bounce >= 2);
+        let added = prepared.add(&mut sum, throughput * crossed, bounce >= 2);
+        split.light(added, reflected);
 
         if t_nearest == f32::INFINITY {
             match (primary, prepared.background) {
@@ -1292,7 +1381,8 @@ pub fn radiance_weighted<T: Tracer>(
                         Some(s) if dropped => lights.escaped_environment(ray.dir, s),
                         _ => lights.escaped(ray.dir, scattered),
                     };
-                    prepared.add(&mut sum, throughput * sky, bounce >= 2);
+                    let added = prepared.add(&mut sum, throughput * sky, bounce >= 2);
+                    split.light(added, reflected);
                 }
             }
             break;
@@ -1563,7 +1653,9 @@ pub fn radiance_weighted<T: Tracer>(
                         (None, Some(p)) => p.emission,
                         (None, None) => m.radiance(),
                     };
-                    prepared.add(&mut sum, throughput * radiance * weight, bounce >= 2);
+                    let c = throughput * radiance * weight;
+                    let added = prepared.add(&mut sum, c, bounce >= 2);
+                    split.light(added, reflected);
                 }
                 break;
             }
@@ -1584,7 +1676,8 @@ pub fn radiance_weighted<T: Tracer>(
             // An emission image adds its radiance to the surface's reflection (M2b); found by the
             // rays that hit it, it is not sampled as a light.
             if let Some(t) = surface.textured.as_ref().filter(|t| peak(t.emission) > 0.0) {
-                prepared.add(&mut sum, throughput * t.emission, bounce >= 2);
+                let added = prepared.add(&mut sum, throughput * t.emission, bounce >= 2);
+                split.light(added, reflected);
             }
             // So does a program's emission on a material that is not an emitter (M3b).
             if let Some(p) = surface
@@ -1592,7 +1685,8 @@ pub fn radiance_weighted<T: Tracer>(
                 .as_ref()
                 .filter(|p| peak(p.emission) > 0.0)
             {
-                prepared.add(&mut sum, throughput * p.emission, bounce >= 2);
+                let added = prepared.add(&mut sum, throughput * p.emission, bounce >= 2);
+                split.light(added, reflected);
             }
         }
 
@@ -1687,7 +1781,8 @@ pub fn radiance_weighted<T: Tracer>(
                     surface.geometric
                 };
                 let c = gather_at(map, &bsdf, &frame, wo, surface.hit_point, side, budget);
-                prepared.add(&mut sum, throughput * c, state != CausticState::Eye);
+                let added = prepared.add(&mut sum, throughput * c, state != CausticState::Eye);
+                split.light(added, reflected);
             }
             next_state = state.after(caster);
         }
@@ -1763,7 +1858,17 @@ pub fn radiance_weighted<T: Tracer>(
                     if pass != Rgb::WHITE {
                         c = c * pass;
                     }
-                    prepared.add(&mut sum, c, bounce >= 1);
+                    let added = prepared.add(&mut sum, c, bounce >= 1);
+                    if S::ON {
+                        // At the first surface, the share of this light its specular lobes reflect
+                        // (none of a light that only lights the diffuse lobe).
+                        let share = match (primary, ls.glossy) {
+                            (true, true) => specular_share(&bsdf, wo, wi),
+                            (true, false) => Rgb::BLACK,
+                            (false, _) => reflected,
+                        };
+                        split.light(added, share);
+                    }
                 }
             }
         }
@@ -1786,6 +1891,9 @@ pub fn radiance_weighted<T: Tracer>(
             break; // the shading normal sent it below the actual surface
         }
         throughput = throughput * bs.weight;
+        if S::ON && primary && !bs.straight {
+            reflected = specular_share(&bsdf, wo, bs.wi);
+        }
         if bounce >= 2 {
             let survive = peak(throughput).clamp(0.05, 1.0);
             if sampler.get1(dims + OFFSET_ROULETTE) >= survive {
@@ -1911,9 +2019,88 @@ fn shadow_catcher<T: Tracer>(
     rays: &mut u64,
 ) -> (Rgb, f32) {
     let lights = &prepared.lights;
+    let (lit, open) = floor_light(scene, prepared, tracer, sampler, ray, t, rays);
+    let unshadowed = unshadowed(lit, open);
+    // The caustics on the catcher, relative to the open floor's light.
+    let caustic = photons.filter(|_| open > 0.0).map(|map| {
+        let (x, n) = floor_point(prepared, ray, t);
+        let budget = prepared.max_depth.saturating_sub(1);
+        gather_catcher(map, x, n, budget).map(|c| {
+            let k = c / open;
+            if k.is_finite() {
+                k.clamp(0.0, CATCHER_MAX_CAUSTIC)
+            } else {
+                0.0
+            }
+        })
+    });
+    let shown = |behind: Rgb| match caustic {
+        Some(k) => behind * unshadowed + behind * k,
+        None => behind * unshadowed,
+    };
+    match prepared.background {
+        Background::Transparent => (Rgb::BLACK, 1.0 - unshadowed),
+        Background::Environment => (shown(exterior(scene, lights.escaped(ray.dir, None))), 1.0),
+        Background::Color | Background::Backplate => (shown(prepared.backdrop(screen)), 1.0),
+    }
+}
+
+/// Where `ray` meets the floor plane at `t`, and the plane's normal towards the ray.
+#[inline]
+fn floor_point(prepared: &Prepared, ray: &Ray, t: f32) -> (Vec3, Vec3) {
     let p = ray.at(t);
-    let x = Vec3::new(p.x, p.y, prepared.floor_z);
-    let n = Vec3::new(0.0, 0.0, if ray.dir.z < 0.0 { 1.0 } else { -1.0 });
+    (
+        Vec3::new(p.x, p.y, prepared.floor_z),
+        Vec3::new(0.0, 0.0, if ray.dir.z < 0.0 { 1.0 } else { -1.0 }),
+    )
+}
+
+/// The fraction of the light reaching the floor that the scene does not block (1 where none
+/// reaches it).
+#[inline]
+fn unshadowed(lit: f32, open: f32) -> f32 {
+    if open > 0.0 {
+        (lit / open).clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// The shadow of the scene on the studio floor, for one sample (K8, the shadow pass): `None` when
+/// the camera ray `ray` meets an object first, 0 when it meets neither an object nor the floor, and
+/// where it meets the floor (visible or a shadow catcher) the share of the light the scene blocks
+/// there: for the same sample, the number the shadow catcher shows.
+pub fn floor_shadow<T: Tracer>(
+    scene: &Scene,
+    prepared: &Prepared,
+    tracer: &T,
+    sampler: &PixelSampler,
+    ray: &Ray,
+    rays: &mut u64,
+) -> Option<f32> {
+    *rays += 1;
+    let t_geometry = tracer.trace_camera(ray).map_or(f32::INFINITY, |h| h.t);
+    let t_floor = prepared.floor_t(ray, true);
+    if t_floor < t_geometry {
+        let (lit, open) = floor_light(scene, prepared, tracer, sampler, ray, t_floor, rays);
+        return Some(1.0 - unshadowed(lit, open));
+    }
+    (t_geometry == f32::INFINITY).then_some(0.0)
+}
+
+/// Luminance of the light reaching the floor plane where `ray` meets it at `t`, with the scene in
+/// the way and without it: one light sample and one BSDF sample of a white Lambertian plane.
+fn floor_light<T: Tracer>(
+    scene: &Scene,
+    prepared: &Prepared,
+    tracer: &T,
+    sampler: &PixelSampler,
+    ray: &Ray,
+    t: f32,
+    rays: &mut u64,
+) -> (f32, f32) {
+    let lights = &prepared.lights;
+    let (x, n) = floor_point(prepared, ray, t);
     let frame = Frame::from_normal(n);
     let origin = offset_origin(x, n);
     let lambert = Bsdf::lambert(Rgb::WHITE);
@@ -1999,32 +2186,7 @@ fn shadow_catcher<T: Tracer>(
         }
     }
 
-    let unshadowed = if open > 0.0 {
-        (lit / open).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    // The caustics on the catcher, relative to the open floor's light.
-    let caustic = photons.filter(|_| open > 0.0).map(|map| {
-        let budget = prepared.max_depth.saturating_sub(1);
-        gather_catcher(map, x, n, budget).map(|c| {
-            let k = c / open;
-            if k.is_finite() {
-                k.clamp(0.0, CATCHER_MAX_CAUSTIC)
-            } else {
-                0.0
-            }
-        })
-    });
-    let shown = |behind: Rgb| match caustic {
-        Some(k) => behind * unshadowed + behind * k,
-        None => behind * unshadowed,
-    };
-    match prepared.background {
-        Background::Transparent => (Rgb::BLACK, 1.0 - unshadowed),
-        Background::Environment => (shown(exterior(scene, lights.escaped(ray.dir, None))), 1.0),
-        Background::Color | Background::Backplate => (shown(prepared.backdrop(screen)), 1.0),
-    }
+    (lit, open)
 }
 
 /// K3: what a camera ray sees of the environment, `seen`, times the camera's exterior factor

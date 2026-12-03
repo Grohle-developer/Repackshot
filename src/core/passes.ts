@@ -6,7 +6,7 @@
 // passes at the end; they do not change these.
 
 /** Pass keys, in the order of their bits in the RNDR pass mask (bit i is PASS_KEYS[i]). Stable: add at the end. */
-export const PASS_KEYS = ['albedo', 'normal', 'depth', 'partId', 'materialId', 'coc', 'alpha'] as const;
+export const PASS_KEYS = ['albedo', 'normal', 'depth', 'partId', 'materialId', 'coc', 'alpha', 'shadow', 'reflection'] as const;
 export type PassKey = (typeof PASS_KEYS)[number];
 
 /**
@@ -16,6 +16,13 @@ export type PassKey = (typeof PASS_KEYS)[number];
 export const AI_PASS_KEYS: readonly PassKey[] = ['albedo', 'normal', 'depth', 'partId', 'materialId', 'coc'];
 
 /**
+ * K8: the passes that come with the image's own paths (`rt_core::passes::PASS_PATHS`), so with every sample of it, the
+ * blocks of adaptive sampling included. An engine without bit 15 of its features (render/engine.ts `readsPathPasses`)
+ * does not render them.
+ */
+export const PATH_PASS_KEYS = ['shadow', 'reflection'] as const satisfies readonly PassKey[];
+
+/**
  * `partId` and `materialId` of the studio floor (the RSB floor, not an instance). The floor is a surface
  * the AI may relight (its contact shadows are what Light and Bounce improve), unlike the background (0:
  * environment, backplate, transparency, light panels), which never changes.
@@ -23,7 +30,7 @@ export const AI_PASS_KEYS: readonly PassKey[] = ['albedo', 'normal', 'depth', 'p
 export const FLOOR_ID = 0xffff_ffff;
 
 /** Floats (or u32 for the ids) per pixel of each pass. */
-export const PASS_CHANNELS: Readonly<Record<PassKey, 1 | 3>> = { albedo: 3, normal: 3, depth: 1, partId: 1, materialId: 1, coc: 1, alpha: 1 };
+export const PASS_CHANNELS: Readonly<Record<PassKey, 1 | 3>> = { albedo: 3, normal: 3, depth: 1, partId: 1, materialId: 1, coc: 1, alpha: 1, shadow: 1, reflection: 3 };
 
 /** Bit of a pass in the RNDR pass mask. */
 export function passBit(key: PassKey): number {
@@ -65,4 +72,15 @@ export interface RenderPasses {
    * surfaces, as for every pass ray.
    */
   alpha?: Float32Array;
+  /**
+   * K8: how much of the light that reaches the studio floor the scene blocks there, 0 (open) to 1 (dark), as the shadow
+   * catcher shows it: the mean over the pixel's samples that do not meet an object. So it is the opacity of a black layer
+   * that goes under the cut-out of the objects (`alpha`). 0 without a floor.
+   */
+  shadow?: Float32Array;
+  /**
+   * K8: linear RGB, 3 floats a pixel: the part of the image's light that the first surface reflected by its specular lobes
+   * (coat, mirror, gloss, the outside of glass), apart from its diffuse light, what it transmits and what it emits.
+   */
+  reflection?: Float32Array;
 }

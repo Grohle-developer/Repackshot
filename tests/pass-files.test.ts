@@ -20,7 +20,9 @@ import {
   partLegend,
   passFileName,
   passFileNames,
+  needsPathPasses,
   PASS_OUTPUT_KEYS,
+  shadowWords,
   type PassesOutput,
 } from '../src/core/pass-files';
 import { FLOOR_ID, PASS_KEYS, type RenderPasses } from '../src/core/passes';
@@ -28,8 +30,8 @@ import { crc32, encodeExrPlanes, encodePngWords } from '../src/io/image';
 import { encodePassFile, encodePassFiles } from '../src/io/passes';
 
 describe('what the window offers and how it is kept', () => {
-  it('offers the four passes of the brief, each an engine pass, in this order', () => {
-    expect(PASS_OUTPUT_KEYS).toEqual(['alpha', 'depth', 'normal', 'partId']);
+  it('offers the four passes of the brief, then the shadow and the reflection (K8), each an engine pass, in this order', () => {
+    expect(PASS_OUTPUT_KEYS).toEqual(['alpha', 'depth', 'normal', 'partId', 'shadow', 'reflection']);
     for (const k of PASS_OUTPUT_KEYS) expect(PASS_KEYS as readonly string[]).toContain(k);
     expect(NO_PASSES).toEqual({ keys: [], format: 'EXR' });
   });
@@ -38,7 +40,7 @@ describe('what the window offers and how it is kept', () => {
     expect(normalisePasses(undefined)).toBe(NO_PASSES);
     expect(normalisePasses('x')).toBe(NO_PASSES);
     expect(normalisePasses({})).toBe(NO_PASSES);
-    const a = normalisePasses({ keys: ['partId', 'alpha', 'alpha', 'shadow', 7], format: 'PNG16' });
+    const a = normalisePasses({ keys: ['partId', 'alpha', 'alpha', 'shadows', 7], format: 'PNG16' });
     expect(a).toEqual({ keys: ['alpha', 'partId'], format: 'PNG16' });
     expect(normalisePasses(a, a)).toBe(a);
     expect(normalisePasses({ keys: ['alpha', 'partId'], format: 'PNG16' }, a)).toBe(a);
@@ -106,7 +108,7 @@ describe('the numbers of a pass', () => {
   });
 });
 
-/** Reads back the PNGs encodePngWords writes: 16-bit grey or RGB, filter 0. */
+/** Reads back the PNGs encodePngWords writes: 16-bit grey, RGB or RGBA, filter 0. */
 function readPng(png: Uint8Array) {
   const v = new DataView(png.buffer, png.byteOffset, png.byteLength);
   expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -123,7 +125,7 @@ function readPng(png: Uint8Array) {
   }
   const ihdr = new DataView(chunks[0].data.buffer, chunks[0].data.byteOffset, 13);
   const [width, height, depth, colour] = [ihdr.getUint32(0), ihdr.getUint32(4), chunks[0].data[8], chunks[0].data[9]];
-  const channels = colour === 0 ? 1 : 3;
+  const channels = colour === 0 ? 1 : colour === 2 ? 3 : 4;
   const idat = chunks.filter((c) => c.type === 'IDAT');
   const all = new Uint8Array(idat.reduce((n, c) => n + c.data.length, 0));
   idat.reduce((p, c) => (all.set(c.data, p), p + c.data.length), 0);
@@ -137,6 +139,38 @@ function readPng(png: Uint8Array) {
   const text = chunks.filter((c) => c.type === 'tEXt').map((c) => new TextDecoder('latin1').decode(c.data).split('\0') as [string, string]);
   return { width, height, depth, colour, channels, words, crcOk, chunks: chunks.map((c) => c.type), text, phys: chunks.find((c) => c.type === 'pHYs')?.data };
 }
+
+describe('the shadow and the reflection (K8)', () => {
+  const passes: RenderPasses = { width: 3, height: 1, shadow: Float32Array.from([0, 0.5, 1]), reflection: Float32Array.from([0, 0.5, 1, 2, 3, 4, 5, 6, 7]) };
+  const light = { gain: 2, words: (rgb: Float32Array) => Uint16Array.from(rgb, (v) => v * 1000) };
+  const ctx = { imageName: 'A_0001.png', dpi: 72, light };
+  const exr = async (blob: Blob) => new EXRLoader().setDataType(1015 as never).parse(await blob.arrayBuffer());
+
+  it('tell an engine that renders them from one that does not need to', () => {
+    expect([needsPathPasses([]), needsPathPasses(['alpha', 'depth']), needsPathPasses(['alpha', 'shadow']), needsPathPasses(['reflection'])]).toEqual([false, false, true, true]);
+  });
+
+  it('the shadow is a black layer whose alpha is its opacity, in a PNG and in an EXR', async () => {
+    expect([...shadowWords(passes.shadow!)]).toEqual([0, 0, 0, 0, 0, 0, 0, 32768, 0, 0, 0, 65535]);
+    const png = await encodePassFile(passes, 'shadow', 'PNG16', ctx);
+    expect(png.name).toBe('A_0001_shadow.png');
+    const read = readPng(new Uint8Array(await png.blob.arrayBuffer()));
+    expect([read.colour, read.channels, read.crcOk, [...read.words]]).toEqual([6, 4, true, [0, 0, 0, 0, 0, 0, 0, 32768, 0, 0, 0, 65535]]);
+    const file = await encodePassFile(passes, 'shadow', 'EXR', ctx);
+    expect(file.name).toBe('A_0001_shadow.exr');
+    const tex = await exr(file.blob);
+    expect([...(tex.data as Float32Array)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0.5, 0, 0, 0, 1]);
+  });
+
+  it('the reflection is linear light at the render’s exposure in an EXR, and its own picture of it in a PNG', async () => {
+    const tex = await exr((await encodePassFile(passes, 'reflection', 'EXR', ctx)).blob);
+    const data = tex.data as Float32Array;
+    expect(Array.from({ length: 3 }, (_, i) => [...data.subarray(i * 4, i * 4 + 3)])).toEqual([[0, 1, 2], [4, 6, 8], [10, 12, 14]]);
+    const read = readPng(new Uint8Array(await (await encodePassFile(passes, 'reflection', 'PNG16', ctx)).blob.arrayBuffer()));
+    expect([read.colour, [...read.words]]).toEqual([2, [0, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000]]);
+    await expect(encodePassFile(passes, 'reflection', 'EXR', { imageName: 'A.png', dpi: 72 })).rejects.toThrow('exposure');
+  });
+});
 
 describe('encodePngWords', () => {
   it('writes 16-bit grey with the words exactly, a valid CRC on every chunk, the density and the notes in order', async () => {

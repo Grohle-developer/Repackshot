@@ -183,6 +183,18 @@ export function readsNested(features: number | undefined): boolean {
   return ((features ?? 0) & ENGINE_FEATURE_NESTED_DIELECTRICS) !== 0;
 }
 
+/**
+ * K8: bit 15 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
+ * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
+ * render says so.
+ */
+export const ENGINE_FEATURE_PATH_PASSES = 32768;
+
+/** True when an engine of `features` renders the shadow and reflection passes (K8). */
+export function readsPathPasses(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_PATH_PASSES) !== 0;
+}
+
 /** The scene view's program switches for an engine of `features` (M3b programs, M3c their pattern nodes). */
 export function programsView(features: number | undefined): { programs?: true; patternNodes?: false } {
   if (!readsPrograms(features)) return {};
