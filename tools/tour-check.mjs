@@ -192,7 +192,7 @@ async function walk(page, { lang = 'en' } = {}) {
 
 const SUGGESTED = ['welcome', 'menu', 'parts', 'levels', 'tools', 'mode', 'product', 'light', 'environment', 'camera', 'material', 'nodes', 'lights', 'cameras', 'studios', 'add', 'render', 'render-window', 'render-queue', 'render-ai', 'results'];
 
-const chromium = (await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'))).chromium;
+const chromium = (await import('playwright-core')).chromium;
 let browser = null;
 let server = null;
 try {

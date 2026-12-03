@@ -45,17 +45,7 @@ export async function openProject(bytes: Uint8Array, name: string): Promise<Open
     return img && !img.rgba8;
   });
   if (undecoded.length > 0) warnings.push(`${undecoded.length} texture image(s) render without their picture (${undecoded.map(([, ref]) => ref.name).join(', ')}): only PNG is decoded on the command line yet`);
-  const adjustments = adjustmentsWarning(r.state);
-  if (adjustments) warnings.push(adjustments);
   return { state: r.state, warnings };
-}
-
-/**
- * E5b-2a: glow, sharpen, saturation, contrast and vignette are made by the application on the render's linear image
- * (core/image-finish.ts); `rt` converts its own image and does not make them. A project that has any on is told so.
- */
-export function adjustmentsWarning(state: ProjectState): string | null {
-  return finishOf(state.image) ? 'the image adjustments (glow, sharpen, saturation, contrast, vignette) are not applied on the command line yet: the image is written without them' : null;
 }
 
 function warningText(w: ProjectWarning): string {
@@ -184,6 +174,14 @@ export interface RenderRequest {
   height?: number;
   threads?: number;
   denoise?: boolean;
+  /** E5b-2b: the project's image adjustments, which `rt` makes as the interface does (`finishArgument`). */
+  finish?: string;
+}
+
+/** E5b-2b: the project's image adjustments as `rt --finish` takes them; undefined without any on. */
+export function finishArgument(state: ProjectState): string | undefined {
+  const f = finishOf(state.image);
+  return f ? [f.bloom, f.sharpen, f.saturation, f.contrast, f.vignette].join(',') : undefined;
 }
 
 /** The arguments of `rt` for a scene file and a request (only what the request sets: the scene carries the rest). */
@@ -194,6 +192,7 @@ export function rtArguments(scenePath: string, req: RenderRequest): string[] {
   if (req.width !== undefined && req.height !== undefined) args.push('--size', `${req.width}x${req.height}`);
   if (req.threads !== undefined) args.push('--threads', String(req.threads));
   if (req.denoise) args.push('--denoise');
+  if (req.finish) args.push('--finish', req.finish);
   return args;
 }
 

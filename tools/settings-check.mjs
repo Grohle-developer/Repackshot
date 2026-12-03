@@ -232,8 +232,8 @@ try {
   stopPort(MODEL_PORT);
   await new Promise((r) => modelServer.listen(MODEL_PORT, r));
   await preview(null);
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
   {
     const { page, errors } = await newPage(browser);

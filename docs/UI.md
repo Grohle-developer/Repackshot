@@ -1259,9 +1259,11 @@ except the two that build things: *Create studio* and *Render*.
    slider answers within a moment and never starts the image over; each is
    one undo step (*Image: Vignette*). In the viewport the picture is the
    camera's frame: the vignette's corners are the frame's, not the
-   viewport's. The note under them: *Glow, sharpen, saturation, contrast
-   and vignette are drawn in Full mode and written into every render. Fast
-   mode does not show them.*
+   viewport's. E5b-2b: *Fast* mode draws them too, on its own approximate
+   picture (not on a panorama). The note under them: *Glow, sharpen,
+   saturation, contrast and vignette are drawn as you move them and written
+   into every render. Fast mode draws them on its own approximate picture,
+   and not on a panorama.*
    ![the image adjustments in Full](ui/image-adjustments.png)
    K3: **Exposure mode**, segmented *By hand · Automatic*; in
    automatic the field is renamed **Brightness (EV)** (the compensation

@@ -298,8 +298,8 @@ try {
     BASE_URL = `http://localhost:${PORT}`;
   }
   await waitFor(BASE_URL);
-  const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
-  browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const { chromium } = await import('playwright-core');
+  browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 
   const { page, errors } = await open(browser, START);
   page.on('download', async (d) => downloads.push({ name: d.suggestedFilename(), bytes: readFileSync(await d.path()) }));
@@ -529,7 +529,9 @@ try {
   await page.locator('.queue-row').nth(1).locator('button[aria-label="Stop this job"]').click();
   await page.waitForFunction(() => document.querySelectorAll('.queue-row')[2]?.dataset.status === 'DONE', null, { timeout: 300000 });
   const finalRows = await page.locator('.queue-row').evaluateAll((els) => els.map((e) => e.dataset.status));
-  check('e_cancel_the_second_leaves_the_third', finalRows.join() === 'DONE,CANCELLED,DONE' && downloads.map((d) => d.name).join() === 'cancel_0006.png,cancel_0008.png', { finalRows, downloads: downloads.map((d) => d.name) });
+  // The stopped job saves its image so far (`-partial`); a row is DONE a moment before its download arrives.
+  for (let i = 0; i < 40 && downloads.length < 3; i++) await page.waitForTimeout(250);
+  check('e_cancel_the_second_leaves_the_third', finalRows.join() === 'DONE,CANCELLED,DONE' && downloads.map((d) => d.name).join() === 'cancel_0006.png,cancel_0007-partial.png,cancel_0008.png', { finalRows, downloads: downloads.map((d) => d.name) });
 
   // (f) The page raised nothing.
   results.errors = errors;

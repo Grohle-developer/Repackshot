@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Image
+
+- **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).
+- **Fixed:** in *Fast* mode a lens filter, a traced lens or a front glass no longer darkens a plain background.
+
 ### Product variants
 
 - **Animations of each variant.** In *Animation* mode the *Variant* row works too: *All variants* renders one animation per variant (V1b).

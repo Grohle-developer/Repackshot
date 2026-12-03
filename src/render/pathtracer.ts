@@ -64,6 +64,7 @@ import { Accumulator, assignTiles, chooseScale, Generations, LIVE_ALBEDO_SAMPLES
 import { AdaptiveState, BLOCK, rescaledPlane, rescaledSums, rescaledSumsTiles, type BlockWork } from './adaptive';
 import type { ViewportLimit } from '../core/settings';
 import { DisplayCurve } from './tonemap';
+import { finishOf } from '../core/image-finish';
 import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
 import { ScanCache, scanFrame } from './frame-scan';
@@ -1513,7 +1514,7 @@ export class PathTracerEngine implements RenderEngine {
         if (!liveCurve || liveCurve.ev !== ev) liveCurve = new DisplayCurve(ev, tone.tonemap);
         const k = fitFactor(acc.width, acc.height, box);
         // E10: an adaptive accumulation counts its samples per block.
-        if (livePic?.k !== k) livePic = new LivePicture(acc.width, acc.height, k, acc.adaptive ? BLOCK : TILE);
+        if (livePic?.k !== k) livePic = new LivePicture(acc.width, acc.height, k, acc.adaptive ? BLOCK : TILE, finishOf(state.image));
         livePic.update(acc.sum, acc.adaptive ? acc.blockSamples : acc.samples, liveCurve);
         const seconds = (performance.now() - t0) / 1000;
         opts.onFrame({ width: livePic.width, height: livePic.height, rgba: livePic.rgba.slice(), renderWidth: opts.width, renderHeight: opts.height, samples: acc.adaptive ? acc.sampleRange.max : acc.minSamples, seconds, ...(acc.adaptive ? { minSamples: acc.sampleRange.min } : {}) });

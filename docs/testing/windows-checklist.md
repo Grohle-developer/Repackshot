@@ -1,6 +1,6 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 255) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 256) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
@@ -9,6 +9,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 **The checklists of v0.1.2 to v0.1.34 still apply in full** (points 1 to 254). In addition:
 
 255. [ ] **Variants everywhere.** With the two variants of point 254: each row of the tab has a picture of its look. *Render…* ▸ *Animation*, output *Video*, *Variant* ▸ *All variants*, a short range and few samples: two videos, one per variant. Save the project and, from its folder, run `repackshot-cli.cmd info <project>.repack` (it lists the variants) and `repackshot-cli.cmd render <project>.repack -o out --variant all --samples 16`: two images in `out`. With an AI model installed, render one variant with AI post-processing on: the AI image shows that variant.
+256. [ ] **The image adjustments everywhere.** Open the example in *Fast* mode: each slider of *Scene ▸ Image* changes the picture as you move it, and the background does not jump when the first one leaves 0. *Camera ▸ Filters ▸ Add filter*: the background keeps its tone. With *Vignette* 1 and *Saturation* −1, *Render…* and open the job's live view: it is grey with dark corners while it renders. Save the project and render it with `repackshot-cli.cmd render`: the same.
 
 ## v0.1.34
 

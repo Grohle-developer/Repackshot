@@ -148,7 +148,7 @@ const launcherState = (page) =>
   });
 
 async function openPage(engine, chromium, server, log) {
-  const browser = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM ?? '/opt/pw-browsers/chromium', headless: true, args: ['--no-sandbox', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const context = await browser.newContext({ viewport: { width: Number(opt('width', '1280')), height: Number(opt('height', '800')) }, deviceScaleFactor: 1, acceptDownloads: true });
   const page = await context.newPage();
   const cdp = await context.newCDPSession(page);
@@ -783,7 +783,7 @@ async function runEngine(engine, chromium) {
   }
 }
 
-const { chromium } = await import(join(ROOT, 'node_modules', 'playwright-core', 'index.mjs'));
+const { chromium } = await import('playwright-core');
 if (!existsSync(join(ROOT, 'dist', 'index.html'))) fail('dist/ is missing: npm run build first');
 if (!existsSync(join(ROOT, 'dist', 'engine', 'rt.wasm'))) fail('dist/engine/rt.wasm is missing: npm run engine:build && npm run build');
 const summary = [];

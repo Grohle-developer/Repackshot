@@ -11,8 +11,9 @@
 
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import { fitFactor } from '../core/live-frame';
+import { finishLinear, type FinishSettings } from '../core/image-finish';
 import { alphaByte, scaledSize, TILE } from './tiles';
-import type { DisplayCurve } from './tonemap';
+import { exposureGain, type DisplayCurve } from './tonemap';
 
 /** Opaque coverage, give or take the rounding of `n * (1 / n)` (tiles.ts). */
 const OPAQUE = 1 - 1e-6;
@@ -69,12 +70,15 @@ export class LivePicture {
   /** The samples of each tile at the last update (null: none yet). */
   private seen: Int32Array | null = null;
   private readonly dirty: Uint8Array;
+  /** E5b-2b: the picture as straight linear RGBA, for the image adjustments (a glow crosses boxes: they are made on all of it). */
+  private readonly lin: Float32Array | null;
 
   constructor(
     readonly renderWidth: number,
     readonly renderHeight: number,
     readonly k: number,
     readonly tile = TILE,
+    readonly finish: FinishSettings | null = null,
   ) {
     const s = Math.max(1, Math.floor(k));
     const out = scaledSize(renderWidth, renderHeight, s);
@@ -82,6 +86,7 @@ export class LivePicture {
     this.height = out.height;
     this.rgba = new Uint8ClampedArray(out.width * out.height * 4);
     this.dirty = new Uint8Array(out.width * out.height);
+    this.lin = finish ? new Float32Array(out.width * out.height * 4) : null;
     this.xs = picks(renderWidth, s);
     this.ys = picks(renderHeight, s);
     const t = Math.max(1, tile);
@@ -124,6 +129,7 @@ export class LivePicture {
       }
     }
     const rgba = this.rgba;
+    const lin = this.lin;
     const width = this.renderWidth;
     let done = 0;
     for (let oy = 0; oy < this.height; oy++) {
@@ -158,6 +164,7 @@ export class LivePicture {
         const o = b * 4;
         if (n === 0) {
           rgba[o] = rgba[o + 1] = rgba[o + 2] = rgba[o + 3] = 0;
+          if (lin) lin[o] = lin[o + 1] = lin[o + 2] = lin[o + 3] = 0;
           continue;
         }
         r /= n;
@@ -172,8 +179,22 @@ export class LivePicture {
             bl /= a;
           } else r = g = bl = 0;
         }
+        if (lin) {
+          lin[o] = r;
+          lin[o + 1] = g;
+          lin[o + 2] = bl;
+          lin[o + 3] = a;
+          continue;
+        }
         curve.pixel(r, g, bl, rgba, o);
         rgba[o + 3] = alphaByte(a);
+      }
+    }
+    if (lin && done > 0) {
+      const fine = finishLinear(lin, this.width, this.height, exposureGain(curve.ev), this.finish);
+      for (let o = 0; o < fine.length; o += 4) {
+        curve.pixel(fine[o], fine[o + 1], fine[o + 2], rgba, o);
+        rgba[o + 3] = alphaByte(fine[o + 3]);
       }
     }
     return done;
@@ -184,8 +205,8 @@ export class LivePicture {
  * The picture of `src` scaled down by `k` (≥ 1, a whole number) and converted with `curve`: 8-bit straight RGBA,
  * `ceil(width / k) × ceil(height / k)`, each pixel the mean of its box (of a 2 × 2 grid of it, in boxes larger than 2).
  */
-export function liveImage(src: LiveSums, k: number, curve: DisplayCurve): { width: number; height: number; rgba: Uint8ClampedArray } {
-  const pic = new LivePicture(src.width, src.height, k, src.tile ?? TILE);
+export function liveImage(src: LiveSums, k: number, curve: DisplayCurve, finish: FinishSettings | null = null): { width: number; height: number; rgba: Uint8ClampedArray } {
+  const pic = new LivePicture(src.width, src.height, k, src.tile ?? TILE, finish);
   pic.update(src.sum, src.samples, curve);
   return { width: pic.width, height: pic.height, rgba: pic.rgba };
 }
@@ -194,7 +215,7 @@ export function liveImage(src: LiveSums, k: number, curve: DisplayCurve): { widt
  * The live view's picture of a render: `src` fitted in `box` (a whole factor; a launcher frame already scaled comes
  * in at its size and is fitted again only if it is still too big), with the engine's numbers.
  */
-export function liveFrameOf(src: LiveSums, box: FrameBox, curve: DisplayCurve, numbers: { renderWidth: number; renderHeight: number; samples: number; seconds: number }): LiveFrame {
-  const img = liveImage(src, fitFactor(src.width, src.height, box), curve);
+export function liveFrameOf(src: LiveSums, box: FrameBox, curve: DisplayCurve, numbers: { renderWidth: number; renderHeight: number; samples: number; seconds: number }, finish: FinishSettings | null = null): LiveFrame {
+  const img = liveImage(src, fitFactor(src.width, src.height, box), curve, finish);
   return { ...img, ...numbers };
 }
