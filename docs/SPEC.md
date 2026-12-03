@@ -1711,6 +1711,39 @@ glow (threshold, size, mix), sharpening, saturation, contrast, vignette.
 They are applied in this fixed order on the linear image: glow → sharpening →
 colour → vignette → transform. With everything at zero, the image does not change.
 
+**The adjustments as passes (E5b-2a).** `core/image-finish.ts` makes them
+on the render's image as straight linear RGBA, between the exposure and
+the transform; alpha is never changed, and what they call white or middle
+grey is said of the *exposed* image. Deterministic (sums, products, square
+roots and the engine's own `f32` power through a table).
+
+- **Glow** (`bloom`, 0…1). The part of each pixel over 1.0 (with a soft
+  knee of ±0.25) is blurred at two sizes, standard deviations of 0.8 % and
+  4 % of the picture's height, mixed 60 / 40, and added times 0.9 × the
+  slider. An image with nothing over the knee is not touched.
+- **Sharpening** (`sharpen`, 0…1). An unsharp mask of 3 × 3 pixels, amount
+  1.6 × the slider, on the values compressed as `x / (1 + x)`; an edge
+  never goes under black nor over `1 + 2x`, so a light against black gets
+  an edge and not a halo.
+- **Colour.** Saturation (−1…1) about the Rec. 709 luminance:
+  `Y + (x − Y)(1 + s)`. Contrast (−1…1) about middle grey (0.18): a power
+  of the value over grey, `0.18 · (x / 0.18)^k`, `k` from ½ (−1) to 2 (1).
+- **Vignette** (`vignette`, 0…1). A pixel keeps `1 − 0.85 · v · r³`, `r`
+  its distance to the centre, 1 at the corners of the picture whatever its
+  shape.
+
+**Where they are made.** A render: every format is written from the
+adjusted image (8 and 16 bits with the transform; EXR, the 32-bit TIFF and
+DNG in linear light), also the frames of an animation, the image saved
+without denoise and an AI image written from the render's own light. The
+Full viewport: a view with any adjustment on is drawn whole at a cadence
+instead of tile by tile, and its picture is the camera's output frame
+inside the viewport (sizes and corners are the frame's), so the frame on
+screen is the file. No adjustment restarts an image. **Not made:** Fast
+mode (the interface says so), the render queue's live view and its
+thumbnails while a job runs, and the command line (`rt` converts its own
+image; `repackshot-cli` warns of a project that has any on).
+
 **Exposure as a pass (K3).** `image.exposureMode` is `MANUAL` (the usual,
 the exposure is `exposureEv` stops) or `AUTO`: the exposure pass
 measures the linear image on the page (`core/image-passes.ts`,
@@ -1725,8 +1758,8 @@ The **exterior multiplier** (`environment.exterior`, 0.05 … 1, 1 by
 default and not written) multiplies the environment that the camera ray sees
 (also through thin glass and cutouts) and the shadow catcher's background, and not the light
 that environment gives the room. The passes
-that the page applies are `exposure` and `curve` (the transform); the rest
-stays the same.
+that the page applies are all six (`exposure`, the four adjustments above
+and `curve`, the transform).
 
 ### 3.7 · Animation, KeyShot style
 
