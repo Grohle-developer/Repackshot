@@ -13,7 +13,7 @@ export interface EbmlElement {
 }
 
 /** Element ids whose data is more elements. */
-const MASTERS = new Set([0x1a45dfa3, 0x18538067, 0x1549a966, 0x1654ae6b, 0xae, 0xe0, 0x1c53bb6b, 0xbb, 0xb7, 0x1f43b675]);
+const MASTERS = new Set([0x1a45dfa3, 0x18538067, 0x1549a966, 0x1654ae6b, 0xae, 0xe0, 0xe1, 0x1c53bb6b, 0xbb, 0xb7, 0x1f43b675]);
 
 function readId(b: Uint8Array, at: number): { id: number; len: number } {
   const first = b[at];
@@ -65,7 +65,7 @@ export interface Mp4Box {
 }
 
 /** Boxes whose payload is more boxes (after a fixed header for some). */
-const CONTAINERS: Record<string, number> = { moov: 0, trak: 0, mdia: 0, minf: 0, dinf: 0, stbl: 0, stsd: 8, avc1: 78, dref: 8 };
+const CONTAINERS: Record<string, number> = { moov: 0, trak: 0, mdia: 0, minf: 0, dinf: 0, stbl: 0, stsd: 8, avc1: 78, dref: 8, edts: 0, mp4a: 28 };
 
 export function readMp4(b: Uint8Array, from = 0, to = b.length): Mp4Box[] {
   const out: Mp4Box[] = [];

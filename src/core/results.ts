@@ -51,7 +51,7 @@ export interface ResultMeta {
    * result's file is the video itself (its `fps` and `frames` say how long it is) and its picture the first frame;
    * without it (every result of before WS2, and a video still rendering) the file is the first frame alone.
    */
-  video?: { name: string; codec: string; fps?: number; frames?: number; kept?: boolean };
+  video?: { name: string; codec: string; fps?: number; frames?: number; kept?: boolean; /** N7: the video has sound, in this codec. */ sound?: string };
   /** WS2: the project it was rendered from (`meta.id`): the project's results box and the Video workspace list by it. */
   project?: string;
   /** A small JPEG (data URL) for the queue and the history. */

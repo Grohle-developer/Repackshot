@@ -2,15 +2,22 @@
 // the same writer the render queue's videos use (WebCodecs behind `services.video`), saved where the renders go, and
 // recorded as a result of the project: a video the history keeps, so it plays in the project's results and can be cut
 // again. One export at a time; it goes on when the workspace changes, and Cancel stops it.
+//
+// N7: with its sound, mixed from the same pieces the monitor plays (ui/video-sound.ts) and as long as the frames to the
+// sample. A container whose sound this system does not encode is not written when the other one's is: it says so and
+// offers it. Where neither is, the video goes without sound, said beforehand.
 
 import { videoExtension, videoLabel, type VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import { editFrames } from '../core/video-edit';
+import { soundPlan } from '../core/video-sound';
 import type { FrameResult } from './ports';
 import type { Ctx } from './reactive';
 import { ensureProjectId, recordResult, resultId, thumbnailOf } from './render-queue';
-import { t } from './strings';
+import { formatNumber, getLang, t } from './strings';
+import { missingNames, soundBank, sourceFile } from './video';
 import { VideoStage, drawEdit } from './video-player';
+import { mixEdit, soundsOf } from './video-sound';
 
 let running: AbortController | null = null;
 
@@ -25,6 +32,24 @@ export function exportContainer(ctx: Ctx): VideoCodec | null {
   const all = exportContainers(ctx);
   const want = ctx.ui.get().videoEdit.container;
   return all.includes(want) ? want : (all[0] ?? null);
+}
+
+/**
+ * N7: what an export does with the edit's sound in `container`: NONE, it has none; the codec it is written with; OTHER, this
+ * system encodes the other container's sound and not this one's; SILENT, it encodes neither.
+ */
+export function exportSound(ctx: Ctx, container: VideoCodec): 'NONE' | 'AAC' | 'OPUS' | 'OTHER' | 'SILENT' {
+  if (soundPlan(ctx.store.get().video).length === 0) return 'NONE';
+  const s = ctx.ui.get().videoSound;
+  const own = s?.[container];
+  if (own) return own;
+  const other: VideoCodec = container === 'MP4' ? 'WEBM' : 'MP4';
+  return s?.[other] && exportContainers(ctx).includes(other) ? 'OTHER' : 'SILENT';
+}
+
+/** The sentence for a container whose sound is not encoded here while the other one's is. */
+export function soundOtherText(container: VideoCodec): string {
+  return t('video.soundOther', container === 'MP4' ? { video: 'MP4', codec: 'AAC', other: 'WebM' } : { video: 'WebM', codec: 'Opus', other: 'MP4' });
 }
 
 /** The file name of an export: the project's name and `_video`, numbered when the project already has one so named. */
@@ -62,7 +87,13 @@ export async function exportVideo(ctx: Ctx): Promise<string | null> {
     ui.toast(t('video.exportCannot'));
     return null;
   }
-  const stage = new VideoStage((id) => ctx.services.results.get(id));
+  const sound = exportSound(ctx, container);
+  if (sound === 'OTHER') {
+    ui.toast(soundOtherText(container));
+    return null;
+  }
+  if (sound === 'SILENT') ui.toast(t('video.soundNone'));
+  const stage = new VideoStage((id) => sourceFile(ctx, id));
   const abort = new AbortController();
   running = abort;
   const name = exportName(ctx, container);
@@ -70,9 +101,17 @@ export async function exportVideo(ctx: Ctx): Promise<string | null> {
   const started = Date.now();
   let writer: Awaited<ReturnType<typeof port.open>> | null = null;
   try {
-    const missing = await stage.missing(video);
+    const missing = [...new Set([...missingNames(ctx), ...(await stage.missing(video))])];
     if (missing.length > 0) {
       ui.toast(t('video.exportMissing', { names: missing.join(', ') }));
+      return null;
+    }
+    // The sound first: what cannot be read is said before the frames are drawn, not after.
+    const plan = sound === 'NONE' || sound === 'SILENT' ? [] : soundPlan(video);
+    const { sounds, silent } = await soundsOf(soundBank(ctx), plan);
+    if (silent.length > 0) {
+      const names = [...new Set([...video.clips, ...video.audio].filter((c) => silent.includes(c.source)).map((c) => c.name))];
+      ui.toast(t('video.soundUnread', { names: names.join(', ') }));
       return null;
     }
     writer = await port.open({ container, width: video.width, height: video.height, fps: video.fps });
@@ -91,6 +130,12 @@ export async function exportVideo(ctx: Ctx): Promise<string | null> {
       },
       abort.signal,
     );
+    let clipped = 0;
+    if (plan.length > 0 && writer.addSound) {
+      const mix = await mixEdit(plan, sounds, frames / video.fps);
+      await writer.addSound(mix, abort.signal);
+      clipped = mix.peak;
+    }
     const file = await writer.finish();
     if (abort.signal.aborted) throw new DOMException('aborted', 'AbortError');
     const dest = store.get().render.destination;
@@ -114,12 +159,13 @@ export async function exportVideo(ctx: Ctx): Promise<string | null> {
       savedTo: where === 'FOLDER' && dest.kind === 'FOLDER' ? dest : { kind: 'DOWNLOADS' },
       frame: 1,
       frames,
-      video: { name, codec: writer.track, fps: video.fps, frames, kept: true },
+      video: { name, codec: writer.track, fps: video.fps, frames, kept: true, ...(plan.length > 0 ? { sound } : {}) },
       thumb: await thumbnailOf(first),
       bytes: file.size + first.size,
     };
     await recordResult(ctx, meta, { file, display: first } as FrameResult);
     ui.toast(where === 'FOLDER' && dest.kind === 'FOLDER' ? t('video.exportedFolder', { name, folder: dest.name, video: videoLabel(container, writer.track) }) : t('video.exported', { name, video: videoLabel(container, writer.track) }));
+    if (clipped > 1.0001) ui.toast(t('video.soundClipped', { db: formatNumber(20 * Math.log10(clipped), getLang(), 1) }));
     return meta.id;
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') ui.toast(t('video.exportCancelled'));

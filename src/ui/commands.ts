@@ -72,6 +72,7 @@ import { focusCameraOf, focusModeAction, focusObjectAction, lookThroughCamera, o
 import { boxCenter, isEmptyBox } from '../core/math';
 import { actionParts, assignAction, inventoryFor, partMaterials, type MaterialId } from '../core/materials';
 import { imageIdsInUse, retainImages } from '../core/images';
+import { retainMedia } from '../core/media';
 import { embeddedImageIds, studiosToAdopt } from '../core/job-studios';
 import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } from '../core/material-drop';
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
@@ -606,7 +607,7 @@ export function cancelImport(ctx: Ctx): void {
 }
 
 /** "All files" in the system's dialogs. */
-const allFiles = () => ({ name: t('dialog.allFiles'), extensions: ['*'] });
+export const allFiles = () => ({ name: t('dialog.allFiles'), extensions: ['*'] });
 
 export async function importDialog(ctx: Ctx): Promise<void> {
   // The desktop: the system's open dialog through the launcher; the browser: its file input.
@@ -648,6 +649,8 @@ function replaceProject(ctx: Ctx, state: ProjectState): void {
   retainMeshes(meshIdsInUse(state));
   // N2b: the images of the studios its jobs keep a copy of, too.
   retainImages([...imageIdsInUse(state.environment), ...textureImages(state).keys(), ...embeddedImageIds(state.render.studios)]);
+  // N7: and the media of the Video workspace.
+  retainMedia(state.video.media.map((m) => m.id));
   ctx.ui.set({ labelTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, selectedClip: null, selectedClips: [] });
 }
 
@@ -818,7 +821,7 @@ export async function openProjectFile(ctx: Ctx, file: File, handle?: Promise<unk
     // Language and theme are the person's, not the project's.
     replaceProject(ctx, { ...state, meta: { ...state.meta, lang: cur.meta.lang, theme: cur.meta.theme } });
     ctx.ui.toast(t('project.opened', { name: file.name }));
-    for (const w of warnings) ctx.ui.toast(t(w.code === 'MISSING_IMAGES' ? 'project.warn.missingImages' : 'project.warn.missingMeshes', { n: w.count }));
+    for (const w of warnings) ctx.ui.toast(t(w.code === 'MISSING_IMAGES' ? 'project.warn.missingImages' : w.code === 'MISSING_MEDIA' ? 'project.warn.missingMedia' : 'project.warn.missingMeshes', { n: w.count }));
     void place.then((h) => ctx.services.projectFiles.adopt(h ?? null));
   });
 }

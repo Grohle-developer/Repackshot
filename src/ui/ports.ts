@@ -36,7 +36,8 @@ import type { DisplayPrefs, NavigationPrefs, ViewportLimit } from '../core/setti
 import type { InstallerPort, UpdateOutcome, UpdateTarget } from '../core/updates';
 import type { InstallOutcome, PluginImageRequest, PluginPresets, PluginRunRequest, PluginRunResult, PluginsSnapshot, ThumbsOutcome } from '../core/plugins';
 import type { PluginRegistryEntry } from '../data/plugins';
-import type { PerfResult, Tool, VideoSupportUi } from './ui-state';
+import type { PerfResult, SoundSupportUi, Tool, VideoSupportUi } from './ui-state';
+import type { MediaItem } from '../core/media';
 import type { PhysicsRunHandle, PhysicsRunOptions, PhysicsSpec, PhysicsUpdate } from '../core/physics';
 import type { EnginePane, PaneAxes, WetPaneSpec } from '../core/wet';
 import type { PartsShown } from '../core/wet-parts';
@@ -394,6 +395,8 @@ export interface VideoPort {
   support(): Promise<VideoSupportUi>;
   /** A writer for one video of this size and rate in this container; rejects when the system cannot encode it. */
   open(opts: { container: VideoCodec; width: number; height: number; fps: number }): Promise<VideoWriterPort>;
+  /** N7: the sound codec each container is written with here (null: this system does not encode it). */
+  sound?(): Promise<SoundSupportUi>;
 }
 
 export interface VideoWriterPort {
@@ -401,6 +404,8 @@ export interface VideoWriterPort {
   readonly track: string;
   /** Frame `index` of the video (0 for the first), a picture the browser decodes; resolves once it is taken. */
   add(picture: Blob, index: number): Promise<void>;
+  /** N7: the sound of the video (one array of samples per channel), encoded and put beside the frames; before `finish`. */
+  addSound?(sound: { sampleRate: number; channels: readonly Float32Array[] }, signal?: AbortSignal): Promise<void>;
   /** The file, once every frame is encoded and muxed. */
   finish(): Promise<Blob>;
   /** Stops and lets the encoder go. */
@@ -576,7 +581,7 @@ export interface ProjectFault {
 /** Something a load noticed that the person should hear about. */
 export interface ProjectWarning {
   /** This many parts have no geometry in the file (a project from before meshes were embedded). */
-  code: 'MISSING_MESHES' | 'MISSING_IMAGES';
+  code: 'MISSING_MESHES' | 'MISSING_IMAGES' | 'MISSING_MEDIA';
   count: number;
 }
 
@@ -644,6 +649,22 @@ export interface ImagesPort {
   loadHdri(file: File): Promise<ImageRef>;
   /** Reads a background image (.png, .jpg, .webp) into the image registry; rejects like `loadHdri`. */
   loadBackplate(file: File): Promise<ImageRef>;
+}
+
+/** N7: why a file was not taken for the Video workspace. */
+export type MediaFault = 'FORMAT' | 'EMPTY' | 'TOO_LONG';
+
+/** N7: files from outside for the Video workspace (io/media.ts): what the browser decodes, and nothing else. */
+export interface MediaPort {
+  /**
+   * Reads a video, an image or a sound, and registers it (core/media.ts). `room`: the bytes the project file still has
+   * for media; a larger file is linked. Rejects with an error whose `code` is a `MediaFault`.
+   */
+  read(file: File, room: number): Promise<{ item: MediaItem; sound: AudioBuffer | null }>;
+  /** The sound of a file as samples at 48 kHz, or null when it has none this browser decodes. */
+  decode(file: Blob): Promise<AudioBuffer | null>;
+  /** The file of an item whose content is not here: registered when it is the same one; false when it is another. */
+  locate(item: MediaItem, file: File): Promise<boolean>;
 }
 
 /**
@@ -756,6 +777,8 @@ export interface AppServices {
   renderFrame(req: FrameRequest): Promise<FrameResult>;
   /** N1: encoded video (WebCodecs); absent, a video job cannot run and the window offers frames. */
   video?: VideoPort;
+  /** N7: media from outside for the Video workspace; absent, it offers the project's results only. */
+  media?: MediaPort;
   /** The results history. */
   results: ResultsPort;
   /** Saving outputs. */

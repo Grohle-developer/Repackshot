@@ -49,6 +49,12 @@ export interface VideoEditUi {
   selected: string | null;
   /** The title the inspector edits, or null (a clip and a title are not selected at once). */
   title: string | null;
+  /** N7: the sound the inspector edits, or null. */
+  audio: string | null;
+  /** N7: goes up when a file from outside comes in or is located again: what shows it looks again. */
+  mediaRev: number;
+  /** N7: the name of the file being read, or null. */
+  reading: string | null;
   /** 1: the whole edit fits the track; more scrolls. */
   zoom: number;
   /** The container an export is encoded in (when this system encodes it). */
@@ -135,6 +141,8 @@ export interface WizardState {
 
 /** N1: the track codec of each container on this system (null: it cannot be encoded here). */
 export type VideoSupportUi = { MP4: 'H264' | null; WEBM: 'VP9' | 'VP8' | null };
+/** N7: the sound codec of each container where the browser encodes it. */
+export type SoundSupportUi = { MP4: 'AAC' | null; WEBM: 'OPUS' | null };
 
 /**
  * Where the read of a CAD file (STEP, IGES) is. The sheet opens at once for them and says it: the reader
@@ -505,6 +513,8 @@ export interface UiState {
    * `H264`), null for one it cannot encode; the whole field null until the browser has answered.
    */
   video: VideoSupportUi | null;
+  /** N7: the sound codec each container is written with on this system, asked once at start; null until it answers. */
+  videoSound: SoundSupportUi | null;
   /**
    * E10: what the Full view sampling adaptively to a noise target (a fraction) said: the seconds it takes to reach it
    * (those rendered and those it expects from its last pass) on `pixels` pixels; null until it said so.
@@ -627,7 +637,7 @@ export function defaultUiState(): UiState {
     tool: 'select',
     workspace: 'render',
     dockHeight: 340,
-    videoEdit: { playhead: 0, playing: false, selected: null, title: null, zoom: 1, container: 'MP4' },
+    videoEdit: { playhead: 0, playing: false, selected: null, title: null, audio: null, mediaRev: 0, reading: null, zoom: 1, container: 'MP4' },
     videoExport: null,
     leftCollapsed: false,
     rightCollapsed: false,
@@ -692,6 +702,7 @@ export function defaultUiState(): UiState {
     resultsStorage: 'LOADING',
     throughput: null,
     video: null,
+    videoSound: null,
     noiseEstimate: null,
     aiThroughput: null,
     aiApiKeys: 0,

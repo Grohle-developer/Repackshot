@@ -6,6 +6,10 @@
 // The browser draws the recipe of a frame (ui/video-player.ts) for the monitor and for the export, so both show the
 // same thing.
 //
+// N7: a clip may also be cut from media brought in from outside (`media`, core/media.ts), a source with sound plays it
+// (`sound`), and sound goes on tracks of its own under the picture (`audio`). What sounds and when is
+// core/video-sound.ts; the sound never makes the edit longer: it lasts what its clips last.
+//
 // Time. A clip shows its source from `in` to `out` (seconds of the source) at `speed`: it lasts (out − in) / speed on
 // screen; an image has no instants (`in` is 0 and `out` the seconds it stays). The track is magnetic: clips follow one
 // another with no gap. A transition that overlaps (a dissolve, a wipe, a push, a slide) starts its clip that much
@@ -15,6 +19,7 @@
 import { VIDEO_LIMITS, videoTransition, type EndingKey, type FitKey, type TitlePlace, type TransitionDirection, type TransitionKey, type VideoTone } from '../data/video';
 import { nextId } from './ids';
 import { clamp } from './math';
+import { isMediaId, sanitizeAudioClip, sanitizeMedia, splitAudioClip, type AudioClip, type MediaItem } from './media';
 import type { ActionBase, ProjectState } from './store';
 
 export interface VideoTransition {
@@ -48,6 +53,14 @@ export interface VideoClip {
   fit: FitKey;
   /** How it comes in after the clip before it (for the first clip: from the background). */
   transition: VideoTransition;
+  /** N7: the sound of its source, kept (with its volume) or muted; absent: the source has none. */
+  sound?: ClipSound;
+}
+
+export interface ClipSound {
+  muted: boolean;
+  /** 1: as it is; 2: twice the amplitude. */
+  volume: number;
 }
 
 export interface VideoTitle {
@@ -74,10 +87,16 @@ export interface VideoState {
   clips: VideoClip[];
   titles: VideoTitle[];
   ending: { kind: EndingKey; duration: number };
+  /** N7: the files brought in from outside: the footage next to the project's results. */
+  media: MediaItem[];
+  /** N7: the sounds under the picture, each on one of the sound tracks. */
+  audio: AudioClip[];
+  /** N7: the sound tracks that are muted, in order. */
+  mutedTracks: number[];
 }
 
 export function defaultVideo(): VideoState {
-  return { width: 1920, height: 1080, fps: VIDEO_LIMITS.fps.default, background: 'BLACK', clips: [], titles: [], ending: { kind: 'CUT', duration: VIDEO_LIMITS.transition.default } };
+  return { width: 1920, height: 1080, fps: VIDEO_LIMITS.fps.default, background: 'BLACK', clips: [], titles: [], ending: { kind: 'CUT', duration: VIDEO_LIMITS.transition.default }, media: [], audio: [], mutedTracks: [] };
 }
 
 export const CUT: Readonly<VideoTransition> = Object.freeze({ kind: 'CUT', duration: VIDEO_LIMITS.transition.default });
@@ -324,6 +343,7 @@ export function sanitizeClip(raw: unknown): VideoClip | null {
     reverse: kind === 'VIDEO' && r.reverse === true,
     fit: oneOf(r.fit, ['FIT', 'FILL'] as const, 'FIT'),
     transition: sanitizeTransition(r.transition),
+    ...(kind === 'VIDEO' && r.sound && typeof r.sound === 'object' ? { sound: { muted: r.sound.muted === true, volume: clamp(num(r.sound.volume, 1), VIDEO_LIMITS.volume.min, VIDEO_LIMITS.volume.max) } } : {}),
   };
 }
 
@@ -369,6 +389,17 @@ export function sanitizeVideo(raw: unknown): VideoState {
       titles.push(title);
     }
   }
+  const media: MediaItem[] = [];
+  for (const x of Array.isArray(r.media) ? r.media.slice(0, VIDEO_LIMITS.maxMedia) : []) {
+    const item = sanitizeMedia(x);
+    if (item && !media.some((m) => m.id === item.id)) media.push(item);
+  }
+  const audio: AudioClip[] = [];
+  for (const x of Array.isArray(r.audio) ? r.audio.slice(0, VIDEO_LIMITS.maxAudio) : []) {
+    const c = sanitizeAudioClip(x);
+    if (c && !audio.some((a) => a.id === c.id)) audio.push(c);
+  }
+  const muted = (Array.isArray(r.mutedTracks) ? r.mutedTracks : []).filter((n) => Number.isInteger(n) && n >= 0 && n < VIDEO_LIMITS.audioTracks);
   const e = (r.ending && typeof r.ending === 'object' ? r.ending : {}) as Partial<VideoState['ending']>;
   return {
     width: size(r.width, d.width),
@@ -378,16 +409,19 @@ export function sanitizeVideo(raw: unknown): VideoState {
     clips,
     titles,
     ending: { kind: oneOf(e.kind, ['CUT', 'DIP_BLACK', 'DIP_WHITE'] as const, 'CUT'), duration: clamp(num(e.duration, VIDEO_LIMITS.transition.default), VIDEO_LIMITS.transition.min, VIDEO_LIMITS.transition.max) },
+    media,
+    audio,
+    mutedTracks: [...new Set(muted)].sort((a, b) => a - b),
   };
 }
 
 // --- the edits -------------------------------------------------------------------------------------------------
 
-/** What a new clip is made from: a result of the project (ui/video.ts reads it from the history). */
+/** What a new clip is made from: a result of the project or a file from outside (ui/video.ts). */
 export type NewClip = Omit<VideoClip, 'id'>;
 
 /** A clip of a whole source, as it is added to the track. */
-export function clipFromSource(s: { id: string; name: string; width: number; height: number; seconds: number; fps: number }): NewClip {
+export function clipFromSource(s: { id: string; name: string; width: number; height: number; seconds: number; fps: number; sound?: boolean }): NewClip {
   const video = s.seconds > 0;
   return {
     source: s.id,
@@ -403,6 +437,7 @@ export function clipFromSource(s: { id: string; name: string; width: number; hei
     reverse: false,
     fit: 'FIT',
     transition: { ...CUT },
+    ...(video && s.sound ? { sound: { muted: false, volume: 1 } } : {}),
   };
 }
 
@@ -437,6 +472,16 @@ export type VideoAction =
   | ({ type: 'video/addTitle'; title: Omit<VideoTitle, 'id'> } & ActionBase)
   | ({ type: 'video/setTitle'; id: string; patch: Partial<Omit<VideoTitle, 'id'>> } & ActionBase)
   | ({ type: 'video/removeTitle'; id: string } & ActionBase)
+  /** N7: a file from outside into the footage (one already there is left as it is). */
+  | ({ type: 'video/addMedia'; media: MediaItem } & ActionBase)
+  /** N7: a file out of the footage, with the clips and the sounds cut from it. */
+  | ({ type: 'video/removeMedia'; id: string } & ActionBase)
+  | ({ type: 'video/addAudio'; clip: Omit<AudioClip, 'id'> } & ActionBase)
+  | ({ type: 'video/setAudio'; id: string; patch: Partial<Omit<AudioClip, 'id' | 'source'>> } & ActionBase)
+  | ({ type: 'video/removeAudio'; id: string } & ActionBase)
+  /** N7: cuts a sound in two at `at` seconds of the edit. */
+  | ({ type: 'video/splitAudio'; id: string; at: number } & ActionBase)
+  | ({ type: 'video/muteTrack'; track: number; muted: boolean } & ActionBase)
   | ({ type: 'video/clear' } & ActionBase);
 
 export function reduceVideo(state: ProjectState, action: VideoAction): ProjectState {
@@ -451,7 +496,9 @@ export function reduceVideo(state: ProjectState, action: VideoAction): ProjectSt
       // The first clip of an edit gives it its picture: its size (even numbers, as the encoders want) and its rate.
       const first = v.clips.length === 0;
       const even = (n: number) => Math.max(VIDEO_LIMITS.size.min, Math.round(n / 2) * 2);
-      const output = first ? { width: even(clip.width), height: even(clip.height), ...(clip.sourceFps > 0 ? { fps: clamp(Math.round(clip.sourceFps), VIDEO_LIMITS.fps.min, VIDEO_LIMITS.fps.max) } : {}) } : {};
+      // N7: a photograph or a film from outside may be larger than an encoder takes: its shape, 3840 pixels at most.
+      const k = isMediaId(clip.source) ? Math.min(1, VIDEO_LIMITS.mediaSide / Math.max(clip.width, clip.height)) : 1;
+      const output = first ? { width: even(clip.width * k), height: even(clip.height * k), ...(clip.sourceFps > 0 ? { fps: clamp(Math.round(clip.sourceFps), VIDEO_LIMITS.fps.min, VIDEO_LIMITS.fps.max) } : {}) } : {};
       return set({ clips: [...v.clips.slice(0, at), clip, ...v.clips.slice(at)], ...output });
     }
     case 'video/remove': {
@@ -505,7 +552,40 @@ export function reduceVideo(state: ProjectState, action: VideoAction): ProjectSt
     case 'video/removeTitle':
       return v.titles.some((t) => t.id === action.id) ? set({ titles: v.titles.filter((t) => t.id !== action.id) }) : state;
     case 'video/clear':
-      return v.clips.length === 0 && v.titles.length === 0 ? state : set({ clips: [], titles: [] });
+      return v.clips.length === 0 && v.titles.length === 0 && v.audio.length === 0 ? state : set({ clips: [], titles: [], audio: [] });
+    case 'video/addMedia': {
+      const item = sanitizeMedia(action.media);
+      if (!item || v.media.length >= VIDEO_LIMITS.maxMedia || v.media.some((m) => m.id === item.id)) return state;
+      return set({ media: [...v.media, item] });
+    }
+    case 'video/removeMedia':
+      if (!v.media.some((m) => m.id === action.id)) return state;
+      return set({ media: v.media.filter((m) => m.id !== action.id), clips: v.clips.filter((c) => c.source !== action.id), audio: v.audio.filter((c) => c.source !== action.id) });
+    case 'video/addAudio': {
+      if (v.audio.length >= VIDEO_LIMITS.maxAudio) return state;
+      const clip = sanitizeAudioClip({ ...action.clip, id: nextId('s', v.audio.map((c) => c.id)) });
+      return clip ? set({ audio: [...v.audio, clip] }) : state;
+    }
+    case 'video/setAudio': {
+      const i = v.audio.findIndex((c) => c.id === action.id);
+      if (i < 0) return state;
+      const next = sanitizeAudioClip({ ...v.audio[i], ...action.patch, id: v.audio[i].id, source: v.audio[i].source });
+      return next ? set({ audio: v.audio.map((c, k) => (k === i ? next : c)) }) : state;
+    }
+    case 'video/removeAudio':
+      return v.audio.some((c) => c.id === action.id) ? set({ audio: v.audio.filter((c) => c.id !== action.id) }) : state;
+    case 'video/splitAudio': {
+      const i = v.audio.findIndex((c) => c.id === action.id);
+      const halves = i < 0 ? null : splitAudioClip(v.audio[i], action.at - v.audio[i].start);
+      if (!halves || v.audio.length >= VIDEO_LIMITS.maxAudio) return state;
+      const second = { ...halves[1], id: nextId('s', v.audio.map((c) => c.id)) };
+      return set({ audio: [...v.audio.slice(0, i), { ...halves[0], id: v.audio[i].id }, second, ...v.audio.slice(i + 1)] });
+    }
+    case 'video/muteTrack': {
+      if (!Number.isInteger(action.track) || action.track < 0 || action.track >= VIDEO_LIMITS.audioTracks) return state;
+      if (v.mutedTracks.includes(action.track) === action.muted) return state;
+      return set({ mutedTracks: action.muted ? [...v.mutedTracks, action.track].sort((a, b) => a - b) : v.mutedTracks.filter((t) => t !== action.track) });
+    }
     default:
       return state;
   }
