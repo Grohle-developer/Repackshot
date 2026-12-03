@@ -710,15 +710,14 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     }
     vsel.value = studioValue(s.variant);
     if (vsel.value === '') vsel.value = 'CURRENT';
-    vsel.disabled = anim;
-    variantNote.textContent = anim ? t('rw.studioAnimation') : variants.length === 0 ? t('rw.variantNone') : s.variant.kind === 'ALL' ? t('rw.variantAllNote') : '';
+    variantNote.textContent = variants.length === 0 ? t('rw.variantNone') : s.variant.kind === 'ALL' ? t(anim ? 'rw.variantAllAnimation' : 'rw.variantAllNote') : '';
     // The batch: cameras × studios × variants, and any names it would give twice.
     const cameraCount = anim ? 1 : s.camera.kind === 'ALL' ? cams.length : 1;
     const studioCount = anim ? 1 : s.studio.kind === 'ALL' ? Math.max(1, refs.length) : 1;
-    const variantCount = anim ? 1 : s.variant.kind === 'ALL' ? Math.max(1, variants.length) : 1;
+    const variantCount = s.variant.kind === 'ALL' ? Math.max(1, variants.length) : 1;
     const images = batchSize(st, s, refs);
     batchNote.style.display = images > 1 ? '' : 'none';
-    batchNote.textContent = images > 1 ? (variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
+    batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
     let again = '';
     if (images > 1 && !editing) {
       const names = expandJobs(st, s, 0, refs).flatMap((j) => jobFileNames(st, j));

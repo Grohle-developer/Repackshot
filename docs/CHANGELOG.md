@@ -5,6 +5,13 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Product variants
+
+- **Animations of each variant.** In *Animation* mode the *Variant* row works too: *All variants* renders one animation per variant (V1b).
+- **Pictures in the Variants tab**: each variant shows how the product looked when it was saved (V1b).
+- **The command line takes variants**: `repackshot-cli render bottle.repack -o out/ --variant all`; `info` and the MCP tools know them too (V1b).
+- **AI post-processing on a variant**, in the desktop app (V1b).
+
 ## v0.1.34 — 2026-12-03
 
 ### Product variants

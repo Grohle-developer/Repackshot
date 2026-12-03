@@ -234,8 +234,8 @@ export interface RenderSettings {
    */
   studio: StudioChoice;
   /**
-   * V1: the variant of the product each image shows: the scene as it is, one variant, or each of them. Images only: an
-   * animation renders the scene as it is.
+   * V1: the variant of the product each image shows: the scene as it is, one variant, or each of them. V1b: an
+   * animation too (one animation per variant).
    */
   variant: VariantChoice;
   /**
@@ -660,8 +660,10 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
  */
 function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioRef | null = null, variant: VariantRef | null = null): RenderSettings {
   const base = { ...s, camera: camera ? { kind: 'ONE' as const, id: camera } : { kind: 'ACTIVE' as const } };
-  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: DEFAULT_VARIANT, passes: NO_PASSES };
-  return { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: variant ? { kind: 'ONE', id: variant.id, name: variant.name } : DEFAULT_VARIANT };
+  // V1b: an animation has a variant as an image has; a studio it has not.
+  const dressed: VariantChoice = variant ? { kind: 'ONE', id: variant.id, name: variant.name } : DEFAULT_VARIANT;
+  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES };
+  return { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: dressed };
 }
 
 /** V1: a variant of the product as a job names it: its id in the project and its name when the job was made. */
@@ -670,19 +672,18 @@ export interface VariantRef {
   name: string;
 }
 
-/** V1: the variant a job renders; null for the scene as it is (and always for an animation). */
+/** V1: the variant a job renders; null for the scene as it is. */
 export function jobVariant(job: Pick<RenderJob, 'settings'>): VariantRef | null {
-  const { variant, mode } = job.settings;
-  if (mode === 'ANIMATION' || variant?.kind !== 'ONE') return null;
-  return { id: variant.id, name: variant.name };
+  const { variant } = job.settings;
+  return variant?.kind === 'ONE' ? { id: variant.id, name: variant.name } : null;
 }
 
 /**
  * V1: the variants a choice stands for, in the project's order: the scene as it is (null), the one named (with its
  * name of now when the project still has it), or each of them (the scene as it is when the project has none).
  */
-export function variantsOf(state: Pick<ProjectState, 'variants'>, choice: VariantChoice | undefined, animation = false): (VariantRef | null)[] {
-  if (animation || !choice || choice.kind === 'CURRENT') return [null];
+export function variantsOf(state: Pick<ProjectState, 'variants'>, choice: VariantChoice | undefined): (VariantRef | null)[] {
+  if (!choice || choice.kind === 'CURRENT') return [null];
   const all = state.variants?.list ?? [];
   if (choice.kind === 'ONE') return [{ id: choice.id, name: all.find((v) => v.id === choice.id)?.name ?? choice.name }];
   return all.length > 0 ? all.map((v) => ({ id: v.id, name: v.name })) : [null];
@@ -780,7 +781,7 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
   const zip = s.zip ? `z${r.seq + 1}` : null;
   const jobs: RenderJob[] = [];
   // V1, × variants: every camera in each studio shows each variant.
-  const variants = variantsOf(state, s.variant, animation);
+  const variants = variantsOf(state, s.variant);
   for (const cam of cams) {
     for (const look of looks) {
       for (const variant of variants) {
@@ -795,10 +796,10 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
   return jobs;
 }
 
-/** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) (an animation is one). */
+/** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) (an animation is one per variant). */
 export function batchSize(state: ProjectState, settings: RenderSettings, studios: readonly StudioRef[] = []): number {
   const animation = settings.mode === 'ANIMATION';
-  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant, animation).length;
+  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant).length;
 }
 
 export type RenderAction =
@@ -907,7 +908,7 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const looks = hashed(action.studios ?? []);
       const look = s.studio.kind === 'ALL' ? own : studiosOf(s.studio, looks, s.mode === 'ANIMATION')[0];
       // V1: one job is one variant: "All variants" in an edit keeps the job's own.
-      const variant = s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant, s.mode === 'ANIMATION')[0];
+      const variant = s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant)[0];
       const settings = jobSettings(s, cam, look, variant);
       // N2b: the same studio keeps the job's copy (the copy wins: an edit does not swap it for the library's); another
       // one, or a job of before N2b without a copy, takes a copy of the studio the window brings, if it brings it.

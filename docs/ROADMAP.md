@@ -8224,6 +8224,35 @@ achromatic and in Spanish with its five tabs fitting. Capture
 (the tabs are narrower: 10.5 px, less padding); a variant holding the
 visibility as well as the materials; the limit of 64.
 
+### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
+
+**What.** What V1 left out (owner's request, 2026-12-03: finish it for the
+next version).
+
+**Done.** One animation per variant (`variantsOf` no longer asks for the
+mode); a picture of each look in the tab (`ProductVariant.thumb`, made by
+`captureThumb` before the look is taken, left out if the scene changed
+meanwhile); `repackshot-cli render|scene --variant`, `info` and the MCP
+tools with the variants (`resolveVariants`, `resolveLook`; two names that
+read the same as files do not overwrite each other, `freeOutput`); the AI
+step on a variant in the desktop app, from the passes the launcher keeps
+of that render.
+
+Tests: `tests/v1-variants.test.ts` (18), `tests/cli.test.ts` (16); mutation
+checked: the AI posted without the kept render, an animation without its
+variant. `tools/variants-check.mjs`: the rows' pictures. The real command
+line with the real `rt` wrote the two variants of the example, two
+different images. Capture `docs/ui/variants.png` re-recorded.
+
+**What did not fit the plan.**
+
+- **The AI in the browser** still does not run on a variant, and the
+  desktop path was tested with fakes, not in the desktop window.
+- A picture is the look when it was taken: editing a shared material does
+  not make it again (*Take the look of the scene…* does, once the look
+  differs).
+- A variant still holds materials and visibility only.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

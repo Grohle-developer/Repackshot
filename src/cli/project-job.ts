@@ -10,6 +10,7 @@ import { activeCamera, type CameraId, type CameraState } from '../core/camera';
 import { finishOf } from '../core/image-finish';
 import { allParts } from '../core/scene';
 import type { ProjectState } from '../core/store';
+import { applyVariant, showsVariant, type ProductVariant } from '../core/variants';
 import { ImageFileError, type PixelDecoder } from '../io/hdri';
 import { decodePngRgba } from '../io/png-rgb';
 import { readProjectFile, type ProjectWarning } from '../io/project';
@@ -81,8 +82,46 @@ export function resolveCameras(state: ProjectState, selection?: string): CameraS
   return [hit];
 }
 
+/**
+ * V1b: the looks a selection names: none for the product as the project was saved (one look, null), `all` for every
+ * variant, else a variant's name or id (case aside). Each with the project in that look. Throws with the variants there
+ * are when none matches.
+ */
+export function resolveVariants(state: ProjectState, selection?: string): { name: string | null; state: ProjectState }[] {
+  if (!selection) return [{ name: null, state }];
+  const list = state.variants.list;
+  const dressed = (v: ProductVariant) => ({ name: v.name, state: applyVariant(state, v) });
+  if (selection.toLowerCase() === 'all') {
+    if (list.length === 0) throw new Error('the project has no variants');
+    return list.map(dressed);
+  }
+  const want = selection.toLowerCase();
+  const hit = list.find((v) => v.id.toLowerCase() === want) ?? list.find((v) => v.name.toLowerCase() === want);
+  if (!hit) throw new Error(list.length === 0 ? `no variant "${selection}": the project has none` : `no variant "${selection}"; the project has: ${list.map((v) => v.name).join(', ')}`);
+  return [dressed(hit)];
+}
+
+/** V1b: the one look a scene file is written for (`all` is several files, which only `render` writes). */
+export function resolveLook(state: ProjectState, selection?: string): ProjectState {
+  if (selection?.toLowerCase() === 'all') throw new Error('a scene is of one variant: name it (only render takes "all")');
+  return resolveVariants(state, selection)[0].state;
+}
+
+/** `path`, or `name-2.ext`, `name-3.ext`… when one of `taken` is that file (two names may read the same once made safe). */
+export function freeOutput(path: string, taken: readonly string[]): string {
+  const used = new Set(taken.map((p) => p.toLowerCase()));
+  if (!used.has(path.toLowerCase())) return path;
+  const [, base, ext] = /^(.*?)(\.[A-Za-z0-9]+)?$/.exec(path)!;
+  for (let i = 2; ; i++) {
+    const next = `${base}-${i}${ext ?? ''}`;
+    if (!used.has(next.toLowerCase())) return next;
+  }
+}
+
 export interface ProjectInfo {
   name: string;
+  /** V1b: the product's variants, and whether the project was saved showing each. */
+  variants: { id: string; name: string; shown: boolean }[];
   cameras: { id: CameraId; name: string; active: boolean; focalMm: number }[];
   parts: number;
   materials: string[];
@@ -95,6 +134,7 @@ export function projectInfo(state: ProjectState): ProjectInfo {
   const r = state.render;
   return {
     name: state.meta.name,
+    variants: state.variants.list.map((v) => ({ id: v.id, name: v.name, shown: showsVariant(state, v) })),
     cameras: Object.values(state.camera.cameras).map((c) => ({ id: c.id, name: cameraLabel(state, c), active: c.id === active.id, focalMm: c.focalMm })),
     parts: allParts(state).length,
     // A material without a name of its own shows its catalogue key (the interface shows that preset's label).

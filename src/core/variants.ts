@@ -32,6 +32,8 @@ export interface ProductVariant {
   id: string;
   name: string;
   nodes: Record<NodeId, VariantNode>;
+  /** V1b: a small picture of the product in this look, as it was when the look was taken (a data URL). */
+  thumb?: string;
 }
 
 export interface VariantsState {
@@ -43,6 +45,8 @@ export const VARIANT_LIMITS = {
   max: 64,
   /** The longest name. */
   name: 60,
+  /** The longest thumbnail, in characters of its data URL. */
+  thumb: 60000,
 } as const;
 
 export function defaultVariants(): VariantsState {
@@ -141,6 +145,9 @@ export function variantChanges(state: Pick<ProjectState, 'scene' | 'materials'>,
   return n;
 }
 
+/** A thumbnail as a project may hold it: a picture's data URL of a sane size, else nothing. */
+const cleanThumb = (v: unknown): { thumb?: string } => (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= VARIANT_LIMITS.thumb ? { thumb: v } : {});
+
 const cleanName = (name: unknown): string => (typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, VARIANT_LIMITS.name) : '');
 
 /** A name no other variant has: `name`, or `name 2`, `name 3`… */
@@ -176,16 +183,16 @@ export function sanitizeVariants(raw: unknown): VariantsState {
       nodes[id] = node;
     }
     seen.add(v.id);
-    list.push({ id: v.id, name: freeName(list, name), nodes });
+    list.push({ id: v.id, name: freeName(list, name), nodes, ...cleanThumb(v.thumb) });
   }
   return { list };
 }
 
 export type VariantAction =
   /** Takes the look of the scene as a new variant (`name`: its name, made unique). */
-  | ({ type: 'variant/add'; name: string } & ActionBase)
+  | ({ type: 'variant/add'; name: string; thumb?: string } & ActionBase)
   /** Takes the look of the scene again into a variant there is. */
-  | ({ type: 'variant/update'; id: string } & ActionBase)
+  | ({ type: 'variant/update'; id: string; thumb?: string } & ActionBase)
   /** Puts a variant on the scene. */
   | ({ type: 'variant/apply'; id: string } & ActionBase)
   | ({ type: 'variant/rename'; id: string; name: string } & ActionBase)
@@ -202,7 +209,7 @@ export function reduceVariants(state: ProjectState, action: VariantAction): Proj
       if (!name || list.length >= VARIANT_LIMITS.max) return state;
       const nodes = captureLook(state);
       if (Object.keys(nodes).length === 0) return state;
-      return withList([...list, { id: nextId('v', list.map((v) => v.id)), name: freeName(list, name), nodes }]);
+      return withList([...list, { id: nextId('v', list.map((v) => v.id)), name: freeName(list, name), nodes, ...cleanThumb(action.thumb) }]);
     }
     case 'variant/update': {
       const v = variantById(state, action.id);
@@ -210,7 +217,8 @@ export function reduceVariants(state: ProjectState, action: VariantAction): Proj
         // The same look, but the scene may have nodes the variant did not hold yet.
         if (!v || Object.keys(captureLook(state)).every((id) => v.nodes[id])) return state;
       }
-      return withList(list.map((x) => (x.id === action.id ? { ...x, nodes: captureLook(state) } : x)));
+      // The picture is the new look's; without one, the old look's goes.
+      return withList(list.map((x) => (x.id === action.id ? { id: x.id, name: x.name, nodes: captureLook(state), ...cleanThumb(action.thumb) } : x)));
     }
     case 'variant/apply': {
       const v = variantById(state, action.id);

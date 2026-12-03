@@ -148,7 +148,7 @@ describe('putting a variant on the scene', () => {
 });
 
 describe('editing the list', () => {
-  it('takes the look again, renames, deletes and reorders, each undoable and none when nothing changes', () => {
+  it('takes the look again, renames, deletes and reorders, each undoable and none when nothing changes', async () => {
     const { state, ids } = twoVariants();
     // Update: the scene shows Copper with the label hidden; show the label and take the look again.
     let s = apply(state, { type: 'scene/setVisible', ids: [ids.label], visible: true });
@@ -169,8 +169,8 @@ describe('editing the list', () => {
     expect(apply(s, { type: 'variant/remove', id: 'nope' })).toBe(s);
     // Through the store: one entry each, with its name.
     const store = createStore(s);
-    const ctx = { store, ui: createUiStore() } as unknown as Ctx;
-    cmd.saveVariant(ctx, 'Third');
+    const ctx = { store, ui: createUiStore(), services: { viewport: null } } as unknown as Ctx;
+    await cmd.saveVariant(ctx, 'Third');
     cmd.renameVariant(ctx, 'v3', 'Black');
     cmd.deleteVariant(ctx, 'v1');
     expect(store.history().undo.slice(0, 3)).toEqual(['Delete variant Blue', 'Rename variant Third', 'Save variant Third']);
@@ -179,6 +179,40 @@ describe('editing the list', () => {
     store.undo();
     store.undo();
     expect(store.get().variants).toEqual(s.variants);
+  });
+});
+
+describe('V1b: the picture of a variant', () => {
+  const PIC = 'data:image/jpeg;base64,AAAA';
+
+  it('is kept with the look it was taken from, and only a picture of a sane size', async () => {
+    const { state, ids } = twoVariants();
+    let s = apply(state, { type: 'variant/add', name: 'Third', thumb: PIC });
+    expect(s.variants.list[2].thumb).toBe(PIC);
+    expect(apply(s, { type: 'variant/rename', id: 'v3', name: 'Other' }).variants.list[2].thumb).toBe(PIC);
+    expect(parseProject(await serializeProject(s).text()).variants.list[2].thumb).toBe(PIC);
+    // Another look taken without a picture does not keep the old one's.
+    s = apply(s, { type: 'scene/setVisible', ids: [ids.cap], visible: false }, { type: 'variant/update', id: 'v3' });
+    expect(s.variants.list[2].thumb).toBeUndefined();
+    for (const bad of ['https://example.com/a.png', 'data:text/html;base64,AAAA', `data:image/png;base64,${'A'.repeat(VARIANT_LIMITS.thumb)}`]) {
+      expect(apply(state, { type: 'variant/add', name: 'x', thumb: bad }).variants.list[2].thumb, bad.slice(0, 30)).toBeUndefined();
+      expect(sanitizeVariants({ list: [{ id: 'a', name: 'A', nodes: {}, thumb: bad }] }).list[0].thumb).toBeUndefined();
+    }
+  });
+
+  it('is made when the look is saved, and left out when the look changed meanwhile', async () => {
+    const { state, ids } = twoVariants();
+    const store = createStore(state);
+    let during = () => undefined as void;
+    const services = { viewport: {}, renderImage: async () => (during(), new Blob(['x'], { type: 'image/jpeg' })) };
+    const ctx = { store, ui: createUiStore(), services } as unknown as Ctx;
+    await cmd.saveVariant(ctx, 'With');
+    const made = store.get().variants.list[2].thumb;
+    during = () => store.dispatch({ type: 'scene/setVisible', ids: [ids.cap], visible: false });
+    await cmd.saveVariant(ctx, 'Changed');
+    expect(store.get().variants.list[3].thumb).toBeUndefined();
+    expect(store.get().variants.list[3].nodes[ids.cap].visible).toBe(false);
+    expect(made).toMatch(/^data:image\/jpeg;base64,/);
   });
 });
 
@@ -260,8 +294,7 @@ describe('rendering the variants', () => {
     // One: with its name of now; one that is gone keeps the name the choice had.
     expect(variantsOf(state, { kind: 'ONE', id: 'v2', name: 'Old name' })).toEqual([{ id: 'v2', name: 'Copper' }]);
     expect(variantsOf(state, { kind: 'ONE', id: 'gone', name: 'Gone' })).toEqual([{ id: 'gone', name: 'Gone' }]);
-    // An animation renders the scene as it is; a project without variants too.
-    expect(variantsOf(state, { kind: 'ALL' }, true)).toEqual([null]);
+    // A project without variants renders the scene as it is.
     expect(variantsOf(exampleState(), { kind: 'ALL' })).toEqual([null]);
   });
 
@@ -285,10 +318,10 @@ describe('rendering the variants', () => {
     const none = apply(state, { type: 'scene/setVisible', ids: [Object.keys(state.scene.nodes)[0]], visible: false });
     expect(activeVariant(none)).toBeNull();
     expect(expandTemplate('{variant}', nameValues(none, one[0], null))).toBe('Current');
-    // An animation is one job, of the scene as it is.
+    // V1b: an animation is one job per variant, whatever the cameras.
     const anim = expandJobs(state, patchSettings(settings, { mode: 'ANIMATION' }), 0);
-    expect(anim).toHaveLength(1);
-    expect(anim[0].settings.variant).toEqual({ kind: 'CURRENT' });
+    expect(anim.map((j) => jobVariant(j)?.name)).toEqual(['Blue', 'Copper']);
+    expect(batchSize(state, patchSettings(settings, { mode: 'ANIMATION' }))).toBe(2);
   });
 
   it('a job renders its variant on a copy of the project, and the open project is not touched', async () => {
@@ -318,6 +351,66 @@ describe('rendering the variants', () => {
     // And the scene still shows Copper.
     expect(wears(ctx.store.get(), ids.body)).toBe('COPPER');
     expect(activeVariant(ctx.store.get())).toBe('v2');
+  });
+
+  it('V1b: an animation gives every frame its variant', async () => {
+    const { state, ids } = project();
+    const f = makeCtx(state);
+    const s = settingsOf(state.render);
+    f.ctx.store.dispatch({ type: 'render/set', patch: { mode: 'ANIMATION', variant: { kind: 'ALL' }, name: '{variant}_{n}', animation: { ...s.animation, output: 'FRAMES', range: 'RANGE', from: 1, to: 2 } } });
+    cmd.enqueue(f.ctx);
+    startQueue(f.ctx);
+    await queueSettled(f.ctx);
+    expect(f.ctx.store.get().render.queue.map((j) => j.status)).toEqual(['DONE', 'DONE']);
+    expect(f.saved).toEqual(['Blue_0001.png', 'Blue_0002.png', 'Copper_0001.png', 'Copper_0002.png']);
+    expect(f.requests.map((r) => wears(r.state!, ids.body) === 'COPPER')).toEqual([false, false, true, true]);
+    expect(f.requests.every((r) => r.time !== undefined)).toBe(true);
+  });
+
+  it('V1b: the AI step runs on a variant only from the passes of that very render', async () => {
+    const { state, ids } = project();
+    const run = async (desktop: boolean, keeps: boolean) => {
+      const f = makeCtx(state);
+      const prompted: ProjectState[] = [];
+      const posted: unknown[] = [];
+      const services = f.ctx.services as unknown as Record<string, unknown>;
+      services.renderFrame = async (req: FrameRequest): Promise<FrameResult> => {
+        f.requests.push(req);
+        return { file: new Blob(['image']), display: null, width: req.width, height: req.height, samples: 4, seconds: 0.25, ...(keeps ? { renderId: 'r1' } : {}) };
+      };
+      services.ai = {
+        service: {
+          status: async () => ({ available: true, activeModel: 'm' }),
+          post: async (req: { source: unknown }) => {
+            posted.push(req.source);
+            return { image: { width: 1, height: 1, rgba: new Float32Array(4) }, report: { verdict: 'REJECTED' } };
+          },
+        },
+        renderSource: async () => desktop,
+        scenePrompt: (s: ProjectState) => {
+          prompted.push(s);
+          return { prompt: '', negative: '' };
+        },
+        materials: () => [],
+        decode: async () => ({ width: 1, height: 1, rgba: new Float32Array(4) }),
+        passes: async () => ({}),
+        encode: async () => new Blob(),
+      };
+      f.ctx.store.dispatch({ type: 'render/set', patch: { variant: { kind: 'ONE', id: 'v1', name: 'Blue' }, ai: { ...state.render.ai, enabled: true } } });
+      cmd.enqueue(f.ctx);
+      startQueue(f.ctx);
+      await queueSettled(f.ctx);
+      expect(f.ctx.store.get().render.queue[0].status).toBe('DONE');
+      return { f, prompted, posted };
+    };
+    const desktop = await run(true, true);
+    expect(desktop.f.requests[0].aiPasses).toBe(true);
+    expect(desktop.posted).toEqual([{ kind: 'RENDER', renderId: 'r1' }]);
+    // The prompt speaks of the variant, not of the scene (which shows Copper).
+    expect(wears(desktop.prompted[0], ids.body)).not.toBe('COPPER');
+    // In the browser, or when the launcher did not keep the render: the engine's image alone, never other passes.
+    expect((await run(false, false)).posted).toEqual([]);
+    expect((await run(true, false)).posted).toEqual([]);
   });
 
   it('a job whose variant was deleted says so, and renders nothing in its name', async () => {

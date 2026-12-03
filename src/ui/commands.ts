@@ -2405,13 +2405,21 @@ export function suggestVariantName(ctx: Ctx): string {
 }
 
 /** Takes the look of the scene as a new variant. One undo entry. */
-export function saveVariant(ctx: Ctx, name: string): void {
-  const s = ctx.store.get();
-  if (s.variants.list.length >= VARIANT_LIMITS.max) {
+export async function saveVariant(ctx: Ctx, name: string): Promise<void> {
+  if (ctx.store.get().variants.list.length >= VARIANT_LIMITS.max) {
     ctx.ui.toast(t('variants.full', { n: VARIANT_LIMITS.max }));
     return;
   }
-  ctx.store.dispatch({ type: 'variant/add', name, label: L('undo.variant.add', { name: name.trim() }) });
+  const thumb = await variantThumb(ctx);
+  ctx.store.dispatch({ type: 'variant/add', name, ...thumb, label: L('undo.variant.add', { name: name.trim() }) });
+}
+
+/** V1b: the picture of the look on the scene; none when it changed while the picture was made, or none can be made. */
+async function variantThumb(ctx: Ctx): Promise<{ thumb?: string }> {
+  const before = ctx.store.get();
+  const thumb = await captureThumb(ctx);
+  const now = ctx.store.get();
+  return thumb && now.scene.nodes === before.scene.nodes && now.materials === before.materials ? { thumb } : {};
 }
 
 /** Puts a variant on the scene: the material and the visibility of every node it holds. One undo entry. */
@@ -2421,9 +2429,11 @@ export function applyVariant(ctx: Ctx, id: string): void {
 }
 
 /** Takes the look of the scene again into a variant. One undo entry. */
-export function updateVariant(ctx: Ctx, id: string): void {
+export async function updateVariant(ctx: Ctx, id: string): Promise<void> {
+  if (!variantById(ctx.store.get(), id)) return;
+  const thumb = await variantThumb(ctx);
   const v = variantById(ctx.store.get(), id);
-  if (v) ctx.store.dispatch({ type: 'variant/update', id, label: L('undo.variant.update', { name: v.name }) });
+  if (v) ctx.store.dispatch({ type: 'variant/update', id, ...thumb, label: L('undo.variant.update', { name: v.name }) });
 }
 
 export function renameVariant(ctx: Ctx, id: string, name: string): void {
