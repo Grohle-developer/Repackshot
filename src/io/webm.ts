@@ -1,4 +1,4 @@
-// A minimal WebM (Matroska) writer for one video track (phase N1), from the public Matroska and WebM specifications
+// A minimal WebM (Matroska) writer for one video track (phase N1) and, N7, one Opus sound track, from the public Matroska and WebM specifications
 // (EBML, RFC 8794; the Matroska element table, RFC 9559; the WebM container guidelines). Own code, no library.
 //
 // The file is written in one go from the encoded frames, so every size is known:
@@ -6,15 +6,18 @@
 //   EBML header (DocType "webm")
 //   Segment
 //     Info      TimestampScale 1 ms, Duration, the muxing and writing app
-//     Tracks    one TrackEntry: number 1, video, V_VP9 or V_VP8, DefaultDuration, the pixel size
+//     Tracks    one TrackEntry: number 1, video, V_VP9 or V_VP8, DefaultDuration, the pixel size; with sound, another:
+//               number 2, audio, A_OPUS, its OpusHead, CodecDelay (the samples the encoder put before the first one,
+//               which a player leaves out and by which it brings every block forward), SeekPreRoll (80 ms, as Opus asks)
 //     Cues      one CuePoint per cluster (its first frame is a key frame), so a player can seek
 //     Cluster…  a cluster at every key frame (and before a block's time would leave a signed 16-bit offset),
-//               its Timestamp, and a SimpleBlock per frame (track 1, the offset in ms, the key-frame flag)
+//               its Timestamp, and a SimpleBlock per frame (track 1, the offset in ms, the key-frame flag); the
+//               packets of the sound (track 2) among them, all in the order of their time
 //
 // Cues come before the clusters and their positions are written as 8-byte unsigned integers, so the size of Cues
 // does not depend on the positions it holds. Pure: the same frames give the same bytes.
 
-import type { EncodedVideoFrame, VideoTrackInfo } from './video-track';
+import type { EncodedVideoFrame, SoundTrack, VideoTrackInfo } from './video-track';
 
 /** Element ids of the Matroska table (the ones written here). */
 export const EBML_ID = {
@@ -44,6 +47,11 @@ export const EBML_ID = {
   Video: 0xe0,
   PixelWidth: 0xb0,
   PixelHeight: 0xba,
+  Audio: 0xe1,
+  SamplingFrequency: 0xb5,
+  Channels: 0x9f,
+  CodecDelay: 0x56aa,
+  SeekPreRoll: 0x56bb,
   Cues: 0x1c53bb6b,
   CuePoint: 0xbb,
   CueTime: 0xb3,
@@ -133,10 +141,11 @@ const ms = (us: number): number => Math.round(us / 1000);
 
 /**
  * One WebM file of a video track: its frames in decoding order, each with its timestamp and duration in µs and
- * whether it is a key frame (the first must be). The duration is the last frame's end.
+ * whether it is a key frame (the first must be). The duration is the last frame's end. N7: `sound`, its Opus track.
  */
-export function muxWebm(track: VideoTrackInfo, frames: readonly EncodedVideoFrame[]): Uint8Array {
+export function muxWebm(track: VideoTrackInfo, frames: readonly EncodedVideoFrame[], sound?: SoundTrack): Uint8Array {
   if (track.codec !== 'VP9' && track.codec !== 'VP8') throw new Error(`WebM carries VP9 or VP8, not ${track.codec}`);
+  if (sound && sound.codec !== 'OPUS') throw new Error(`this WebM writer carries Opus sound, not ${sound.codec}`);
   if (frames.length === 0) throw new Error('a video needs at least one frame');
   if (!frames[0].key) throw new Error('the first frame of a video must be a key frame');
   const frameNs = Math.round(1e9 / track.fps);
@@ -144,13 +153,23 @@ export function muxWebm(track: VideoTrackInfo, frames: readonly EncodedVideoFram
 
   // Clusters: a new one at each key frame, or when a block would be too far from the cluster's start.
   const clusters: { time: number; blocks: Node[] }[] = [];
-  for (const f of frames) {
-    const t = ms(f.timestampUs);
+  // The frames, and the sound's packets between them, by their time (a frame first when both are at once).
+  const blocks = frames.map((f) => ({ track: 1, t: ms(f.timestampUs), key: f.key, data: f.data }));
+  if (sound) {
+    let at = 0;
+    for (const p of sound.packets) {
+      blocks.push({ track: 2, t: Math.round((at * 1000) / sound.sampleRate), key: true, data: p.data });
+      at += p.samples;
+    }
+    blocks.sort((a, b) => a.t - b.t || a.track - b.track);
+  }
+  for (const f of blocks) {
+    const t = f.t;
     const cur = clusters[clusters.length - 1];
-    if (!cur || f.key || t - cur.time > MAX_BLOCK_OFFSET_MS) clusters.push({ time: t, blocks: [] });
+    if (!cur || (f.track === 1 && f.key) || t - cur.time > MAX_BLOCK_OFFSET_MS) clusters.push({ time: t, blocks: [] });
     const c = clusters[clusters.length - 1];
     const rel = t - c.time;
-    const head = [0x81, (rel >> 8) & 0xff, rel & 0xff, f.key ? 0x80 : 0x00];
+    const head = [0x80 | f.track, (rel >> 8) & 0xff, rel & 0xff, f.key ? 0x80 : 0x00];
     const data = new Uint8Array(head.length + f.data.length);
     data.set(head, 0);
     data.set(f.data, head.length);
@@ -184,6 +203,21 @@ export function muxWebm(track: VideoTrackInfo, frames: readonly EncodedVideoFram
       uint(EBML_ID.DefaultDuration, frameNs),
       master(EBML_ID.Video, [uint(EBML_ID.PixelWidth, track.width), uint(EBML_ID.PixelHeight, track.height)]),
     ]),
+    ...(sound
+      ? [
+          master(EBML_ID.TrackEntry, [
+            uint(EBML_ID.TrackNumber, 2),
+            uint(EBML_ID.TrackUID, 2),
+            uint(EBML_ID.TrackType, 2),
+            uint(EBML_ID.FlagLacing, 0),
+            str(EBML_ID.CodecID, 'A_OPUS'),
+            { id: EBML_ID.CodecPrivate, data: sound.description },
+            uint(EBML_ID.CodecDelay, Math.round((sound.delay * 1e9) / sound.sampleRate)),
+            uint(EBML_ID.SeekPreRoll, 80_000_000),
+            master(EBML_ID.Audio, [float64(EBML_ID.SamplingFrequency, sound.sampleRate), uint(EBML_ID.Channels, sound.channels)]),
+          ]),
+        ]
+      : []),
   ]);
   // Cues with 8-byte positions (filled in below): their size is known before the positions are.
   const cuePoints = (positions: number[]): Node =>

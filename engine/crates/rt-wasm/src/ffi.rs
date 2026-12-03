@@ -234,6 +234,87 @@ pub unsafe extern "C" fn rt_render_block_rgba(
     }
 }
 
+/// K8: like [`rt_render_tile_rgba`], with the passes that come with the image's own paths of `mask`
+/// (the shadow, bit 128, the reflection, bit 256, and the light groups, bits 512 to 65536; other bits
+/// are ignored) after the pixels: the
+/// layout is `crate::render_tile_with_paths`'s. Same status codes.
+///
+/// # Safety
+///
+/// `out_ptr` must be null or point to at least `w * h * crate::path_floats(mask) * 4` writable bytes
+/// (alignment is not required): 4 floats a pixel, 2 more with the shadow, 3 more with the
+/// reflection and with each light group.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn rt_render_tile_paths(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    sample_index: u32,
+    mask: u32,
+    out_ptr: *mut f32,
+) -> u32 {
+    if out_ptr.is_null() {
+        return STATUS_NULL_POINTER;
+    }
+    match crate::render_tile_with_paths(handle, x, y, w, h, sample_index, mask) {
+        Ok(floats) => {
+            // SAFETY: the caller promises as many writable bytes as the layout has, and `floats`
+            // holds exactly those; byte-wise copy needs no alignment, and `floats` is a fresh
+            // allocation so the regions do not overlap.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    floats.as_ptr().cast::<u8>(),
+                    out_ptr.cast::<u8>(),
+                    floats.len() * std::mem::size_of::<f32>(),
+                );
+            }
+            STATUS_OK
+        }
+        Err(status) => status,
+    }
+}
+
+/// K8: [`rt_render_block_rgba`] with the passes of the image's own paths, laid out as
+/// [`rt_render_tile_paths`] does. Same status codes.
+///
+/// # Safety
+///
+/// As [`rt_render_tile_paths`].
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn rt_render_block_paths(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    sample_index: u32,
+    iteration: u32,
+    mask: u32,
+    out_ptr: *mut f32,
+) -> u32 {
+    if out_ptr.is_null() {
+        return STATUS_NULL_POINTER;
+    }
+    match crate::render_block_with_paths(handle, x, y, w, h, sample_index, iteration, mask) {
+        Ok(floats) => {
+            // SAFETY: as in `rt_render_tile_paths`.
+            unsafe {
+                std::ptr::copy_nonoverlapping(
+                    floats.as_ptr().cast::<u8>(),
+                    out_ptr.cast::<u8>(),
+                    floats.len() * std::mem::size_of::<f32>(),
+                );
+            }
+            STATUS_OK
+        }
+        Err(status) => status,
+    }
+}
+
 /// E10: the adaptive decision (`crate::adaptive_decide`) of a `width × height` image: `counts_ptr`
 /// the samples of its blocks (`u32`, `ceil(width / 8) × ceil(height / 8)` of them), `sums_ptr` its
 /// RGBA sums (`f32`, 4 per pixel), `lum2_ptr` its squared-luminance sums (`f32`); writes one byte

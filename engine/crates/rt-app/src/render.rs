@@ -25,7 +25,8 @@
 //!
 //! **Passes** (X2, `rt_core::passes`): a final job may ask for the exact passes (`RNDR.passes`
 //! of its RSB, and `passes=` of `/api/render`). They are rendered next to the image, tile by
-//! tile (the exact planes in the first pass, an albedo ray after every sample) by whichever
+//! tile (the exact planes in the first pass, an albedo ray after every sample, and the shadow and
+//! the reflection with the image's own samples, K8) by whichever
 //! threads render the tile, never change a pixel of it, and when the job ends with all its
 //! samples (not cancelled, orphaned or failed) the image and the passes go to the store of
 //! [`crate::kept`] before the job says it is done, so they are there for whoever reads the end.
@@ -53,10 +54,10 @@ use rt_core::adaptive::{gather, rescale, Adaptive, BlockWork};
 use rt_core::caustics::{Photon, PhotonMap};
 use rt_core::image::Film;
 use rt_core::integrator::Prepared;
-use rt_core::passes::{PassFilm, Passes, PASS_ALL};
+use rt_core::passes::{PassFilm, Passes, PASS_ALL, PASS_PATHS};
 use rt_core::pixel_filter::EdgeMask;
 use rt_core::render::{
-    render_block, render_tile_albedo_edges, render_tile_edges, render_tile_exact, tile_grid,
+    render_block_paths, render_tile_albedo_edges, render_tile_exact, render_tile_paths, tile_grid,
 };
 use rt_core::scene::{Scene, DENOISE_IMAGE, DENOISE_KEEP_NOISY};
 use rt_core::simd::Isa;
@@ -1763,8 +1764,13 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
                                 });
                                 let r = block.rect;
                                 let mut part = lock(&films[i]).cut(r.x, r.y, r.w, r.h);
+                                // K8: the passes of the image's own paths follow the blocks.
+                                let path_film =
+                                    pass_tiles.get(i).filter(|_| mask & PASS_PATHS != 0);
+                                let mut paths =
+                                    path_film.map(|f| lock(f).cut_paths(r.x, r.y, r.w, r.h));
                                 for j in 0..block.count {
-                                    rays += render_block(
+                                    rays += render_block_paths(
                                         scene,
                                         prepared,
                                         maps.get(j as usize),
@@ -1772,10 +1778,14 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
                                         r,
                                         block.first + j,
                                         &mut part,
+                                        paths.as_mut(),
                                         isa,
                                     );
                                 }
                                 lock(&films[i]).copy_region(&part);
+                                if let (Some(f), Some(paths)) = (path_film, &paths) {
+                                    lock(f).paste_paths(paths);
+                                }
                                 continue;
                             }
                             let i = k;
@@ -1797,8 +1807,15 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
                             });
                             for sample in first..first + count {
                                 let map = maps.get((sample - first) as usize);
-                                rays += render_tile_edges(
-                                    scene, prepared, map, edges, sample, &mut film, isa,
+                                rays += render_tile_paths(
+                                    scene,
+                                    prepared,
+                                    map,
+                                    edges,
+                                    sample,
+                                    &mut film,
+                                    passes.as_deref_mut(),
+                                    isa,
                                 );
                                 if let Some(passes) = passes.as_deref_mut() {
                                     if live_on || sample < LIVE_ALBEDO_SAMPLES {
@@ -3185,6 +3202,32 @@ mod tests {
     }
 
     #[test]
+    fn the_paths_passes_of_an_adaptive_final_are_rt_s() {
+        // K8: the shadow and the reflection follow the blocks of every round, as `rt` adds them.
+        let _serial = serial();
+        let mut scene = small_example(256, 96, 72);
+        scene.floor = rt_core::scene::Floor {
+            mode: rt_core::scene::FloorMode::Visible,
+            z: 1.0,
+            color: rt_core::color::Rgb::splat(0.5),
+        };
+        scene.render.adaptive = rt_core::adaptive::ADAPTIVE_ON;
+        scene.render.noise_threshold = 0.04;
+        scene.render.passes = PASS_PATHS;
+        let (_, run, out) = rt_adaptive(&scene);
+        assert!(run.max > run.min);
+        let expect = out.passes.expect("passes");
+        assert!(expect.shadow.iter().any(|&s| s > 0.5));
+        let engine = Engine::new(4);
+        let job = engine
+            .submit(Kind::Final, &scene.to_rsb(), "", "", None)
+            .unwrap();
+        wait_done(&job);
+        let kept = engine.kept(job.id).expect("kept");
+        assert!(*kept.passes == expect);
+    }
+
+    #[test]
     fn the_frames_of_an_adaptive_render_fit_the_live_view_pass_by_pass() {
         // U14 with E10: the queue's live view reads the frame of every pass, scaled down; an
         // adaptive pass renders only some blocks, but the sums of every frame are each pixel's
@@ -3442,11 +3485,13 @@ mod tests {
     fn the_pattern_nodes_give_the_pinned_images_with_any_thread_count() {
         // M3c: the WOOD and CLOTH nodes of the M3c examples are rt-core's pinned images
         // (PINNED_M3C_WOOD_4SPP, the E6 pattern scene's, and PINNED_M3C_CLOTH_4SPP) for any
-        // thread count, through the launcher's engine.
+        // thread count, through the launcher's engine. E7b: and the surroundings of its example
+        // (PINNED_E7B_AROUND_4SPP).
         let _serial = serial();
         for (mut scene, pinned) in [
             (rt_core::example::m3c_wood_scene(), 0x5ed1_bf32u32),
             (rt_core::example::m3c_cloth_scene(), 0x1cb5_860d),
+            (rt_core::example::e7b_scene(), 0xdc59_fe7d),
         ] {
             scene.render.max_samples = 4;
             for threads in [1usize, 4, 16] {
@@ -3540,6 +3585,22 @@ mod tests {
             render_tile_exact(&scene, &prepared, tile, &mut pf, engine.isa());
             for s in 0..5 {
                 render_tile_albedo(&scene, &prepared, tile, s, &mut pf, engine.isa());
+                // K8: the shadow and the reflection come with the image's own samples.
+                let (edges, passes) = (
+                    EdgeMask::of(&scene, &prepared, tile, engine.isa()),
+                    Some(&mut pf),
+                );
+                let mut film = Film::region(tile.x, tile.y, tile.w, tile.h);
+                render_tile_paths(
+                    &scene,
+                    &prepared,
+                    None,
+                    &edges,
+                    s,
+                    &mut film,
+                    passes,
+                    engine.isa(),
+                );
             }
             reference.copy_region(tile.x, tile.y, &pf.resolve());
         }

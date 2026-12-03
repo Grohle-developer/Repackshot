@@ -13,8 +13,15 @@
 // reads the right print size: the PNG `pHYs` chunk (pixels per metre, unit 1)
 // and the JPEG JFIF header (units 1: dots per inch). EXR has no standard
 // density attribute; a TIFF carries it as XResolution/YResolution (inches).
+//
+// The colour space (C3): a caller that writes a picture hands its ICC profile (io/icc.ts) in `icc`, and it goes into the
+// PNG `iCCP` chunk, the TIFF tag 34675 or the JPEG APP2 segment; an EXR says its primaries in `chromaticities` and a DNG
+// in its own matrix. Without one the file has none: the passes (data, not colour), and the TIFF that is the same bytes as
+// the engine's. The encoders never convert a pixel: core/colour-space.ts does, before.
 
+import type { Primaries } from '../core/colour-space';
 import { pixelsPerMetre } from '../core/print-size';
+import type { IccProfile } from './icc';
 
 export type ImageFormat = 'PNG' | 'JPEG';
 
@@ -22,6 +29,8 @@ export type ImageFormat = 'PNG' | 'JPEG';
 export interface EncodeOptions {
   /** Dots per inch, written as the file's density. */
   dpi?: number;
+  /** The ICC profile of the pixels, embedded in the file. Absent: none. */
+  icc?: IccProfile;
 }
 
 /** 8-bit pixels, straight (not premultiplied) RGBA, row major from the top. */
@@ -62,8 +71,10 @@ export async function encodePixels(px: Pixels, format: ImageFormat, quality = 0.
   }
   ctx.putImageData(new ImageData(rgba, px.width, px.height), 0, 0);
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('encode'))), 'image/jpeg', quality));
-  if (opts.dpi === undefined) return blob;
-  const bytes = setJpegDpi(new Uint8Array(await blob.arrayBuffer()), opts.dpi);
+  if (opts.dpi === undefined && !opts.icc) return blob;
+  let bytes: Uint8Array = new Uint8Array(await blob.arrayBuffer());
+  if (opts.dpi !== undefined) bytes = setJpegDpi(bytes, opts.dpi);
+  if (opts.icc) bytes = setJpegProfile(bytes, opts.icc);
   return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
 }
 
@@ -173,6 +184,36 @@ function pngFile(chunks: [string, Uint8Array][]): Uint8Array {
   return out;
 }
 
+/** The `iCCP` chunk of a profile: its name, the compression method 0 and the profile deflated. */
+async function iccChunk(icc: IccProfile): Promise<[string, Uint8Array]> {
+  const packed = await zlib(icc.data);
+  const d = new Uint8Array(icc.name.length + 2 + packed.length);
+  for (let i = 0; i < icc.name.length; i++) d[i] = icc.name.charCodeAt(i);
+  d.set(packed, icc.name.length + 2);
+  return ['iCCP', d];
+}
+
+/** Chunks that say a PNG's colour space: a file with a profile has none of the others. */
+const PNG_COLOUR_CHUNKS: ReadonlySet<string> = new Set(['iCCP', 'sRGB', 'gAMA', 'cHRM', 'cICP']);
+
+/** A PNG somebody else wrote (`rt`, a canvas) with this profile, right after IHDR; every other chunk, the pixels too, as it was. */
+export async function withPngProfile(png: Uint8Array, icc: IccProfile): Promise<Uint8Array> {
+  if (png.length < 8 || png[0] !== 0x89 || png[1] !== 0x50 || png[2] !== 0x4e || png[3] !== 0x47) throw new Error('not a PNG');
+  const dv = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  const chunks: [string, Uint8Array][] = [];
+  for (let o = 8; ; ) {
+    const length = o + 12 <= png.length ? dv.getUint32(o) : Infinity;
+    if (o + 12 + length > png.length) throw new Error('a PNG cut short');
+    const type = String.fromCharCode(png[o + 4], png[o + 5], png[o + 6], png[o + 7]);
+    if (type === 'IEND') break;
+    if (!PNG_COLOUR_CHUNKS.has(type)) chunks.push([type, png.subarray(o + 8, o + 8 + length)]);
+    o += 12 + length;
+  }
+  if (chunks[0]?.[0] !== 'IHDR') throw new Error('a PNG without its header');
+  chunks.splice(1, 0, await iccChunk(icc));
+  return pngFile(chunks);
+}
+
 function ihdr(width: number, height: number, depth: 8 | 16, opaque: boolean): Uint8Array {
   const d = new Uint8Array(13);
   const v = new DataView(d.buffer);
@@ -209,6 +250,7 @@ export async function encodePng(px: Pixels, opts: EncodeOptions = {}): Promise<U
     } else raw.set(data.subarray(y * width * 4, (y + 1) * width * 4), o);
   }
   const chunks: [string, Uint8Array][] = [['IHDR', ihdr(width, height, 8, opaque)]];
+  if (opts.icc) chunks.push(await iccChunk(opts.icc));
   if (opts.dpi !== undefined) chunks.push(['pHYs', physData(opts.dpi)]);
   chunks.push(['IDAT', await zlib(raw)]);
   return pngFile(chunks);
@@ -240,6 +282,7 @@ export async function encodePng16(px: Pixels16, opts: EncodeOptions = {}): Promi
     }
   }
   const chunks: [string, Uint8Array][] = [['IHDR', ihdr(width, height, 16, opaque)]];
+  if (opts.icc) chunks.push(await iccChunk(opts.icc));
   if (opts.dpi !== undefined) chunks.push(['pHYs', physData(opts.dpi)]);
   chunks.push(['IDAT', await zlib(raw)]);
   return pngFile(chunks);
@@ -262,11 +305,11 @@ export interface WordsOptions extends EncodeOptions {
 }
 
 /**
- * A PNG of 16-bit words with no alpha (N2: the files of the passes): one channel (grey, colour type 0) or three
- * (RGB, type 2), samples big-endian, filter 0 on every row; `pHYs` with the DPI and a `tEXt` chunk for each note.
+ * A PNG of 16-bit words (N2: the files of the passes): one channel (grey, colour type 0), three (RGB, type 2) or, K8,
+ * four (RGBA with straight alpha, type 6), samples big-endian, filter 0 on every row; `pHYs` with the DPI and a `tEXt` chunk for each note.
  * `words` has `width * height * channels` values, rows from the top.
  */
-export async function encodePngWords(width: number, height: number, channels: 1 | 3, words: Uint16Array, opts: WordsOptions = {}): Promise<Uint8Array> {
+export async function encodePngWords(width: number, height: number, channels: 1 | 3 | 4, words: Uint16Array, opts: WordsOptions = {}): Promise<Uint8Array> {
   if (words.length !== width * height * channels) throw new Error(`a ${width} × ${height} PNG of ${channels} channel(s) needs ${width * height * channels} words, not ${words.length}`);
   const row = width * channels * 2;
   const raw = new Uint8Array((row + 1) * height);
@@ -284,7 +327,7 @@ export async function encodePngWords(width: number, height: number, channels: 1 
   v.setUint32(0, width);
   v.setUint32(4, height);
   head[8] = 16;
-  head[9] = channels === 1 ? 0 : 2;
+  head[9] = channels === 1 ? 0 : channels === 3 ? 2 : 6;
   const chunks: [string, Uint8Array][] = [['IHDR', head]];
   if (opts.dpi !== undefined) chunks.push(['pHYs', physData(opts.dpi)]);
   for (const [key, text] of opts.text ?? []) chunks.push(textChunk(key, text));
@@ -329,6 +372,44 @@ export function jpegDpi(jpeg: Uint8Array): number | null {
   return jpeg[13] === 1 ? x : jpeg[13] === 2 ? Math.round(x * 2.54) : null;
 }
 
+// ------------------------------------------------------------------ JPEG profile
+
+const ICC_ID = Array.from('ICC_PROFILE\0', (c) => c.charCodeAt(0));
+/** Bytes of a profile that fit in one APP2 segment: 65535 less the length field, the identifier and the two counters. */
+const ICC_SEGMENT = 65535 - 2 - 14;
+
+/**
+ * A JPEG with this ICC profile (ICC.1 annex B: APP2 segments "ICC_PROFILE", each with its number and how many there are),
+ * after the JFIF header. A profile it had (a canvas may write one) goes; everything else is copied, the picture's data too.
+ */
+export function setJpegProfile(jpeg: Uint8Array, icc: IccProfile): Uint8Array {
+  if (jpeg.length < 4 || jpeg[0] !== 0xff || jpeg[1] !== 0xd8) throw new Error('not a JPEG');
+  const jfif = jpeg[2] === 0xff && jpeg[3] === 0xe0 && JFIF_ID.every((b, i) => jpeg[6 + i] === b);
+  const at = jfif ? 4 + ((jpeg[4] << 8) | jpeg[5]) : 2;
+  const parts: Uint8Array[] = [jpeg.subarray(0, at)];
+  const count = Math.ceil(icc.data.length / ICC_SEGMENT);
+  for (let k = 0; k < count; k++) {
+    const piece = icc.data.subarray(k * ICC_SEGMENT, (k + 1) * ICC_SEGMENT);
+    const length = 2 + 14 + piece.length;
+    parts.push(Uint8Array.from([0xff, 0xe2, length >>> 8, length & 0xff, ...ICC_ID, k + 1, count]), piece);
+  }
+  // The other segments up to the picture's data (SOS), without a profile that was there.
+  let o = at;
+  while (o + 4 <= jpeg.length && jpeg[o] === 0xff && jpeg[o + 1] !== 0xda) {
+    const end = o + 2 + ((jpeg[o + 2] << 8) | jpeg[o + 3]);
+    if (!(jpeg[o + 1] === 0xe2 && ICC_ID.every((b, i) => jpeg[o + 4 + i] === b))) parts.push(jpeg.subarray(o, end));
+    o = end;
+  }
+  parts.push(jpeg.subarray(o));
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let w = 0;
+  for (const p of parts) {
+    out.set(p, w);
+    w += p.length;
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ EXR
 
 /** Linear float pixels, RGBA (premultiplied), row major from the top. */
@@ -341,9 +422,10 @@ export interface FloatPixels {
 /**
  * A minimal OpenEXR file: single part, scan lines, no compression, 32-bit float channels (A, B,
  * G, R, or B, G, R without alpha: channels go in alphabetical order), one line per block, the
- * required header attributes and the line offset table.
+ * required header attributes and the line offset table. `primaries` are written in the standard `chromaticities`
+ * attribute (C3); without it a reader takes Rec.709's, which are sRGB's.
  */
-export function encodeExr(px: FloatPixels, opts: { alpha: boolean }): Uint8Array {
+export function encodeExr(px: FloatPixels, opts: { alpha: boolean; primaries?: Primaries }): Uint8Array {
   const { width, height, data } = px;
   const names = opts.alpha ? ['A', 'B', 'G', 'R'] : ['B', 'G', 'R'];
   const offsetOf: Record<string, number> = { R: 0, G: 1, B: 2, A: 3 };
@@ -395,6 +477,8 @@ export function encodeExr(px: FloatPixels, opts: { alpha: boolean }): Uint8Array
   attr('pixelAspectRatio', 'float', bytesOf(() => f32(1)));
   attr('screenWindowCenter', 'v2f', bytesOf(() => (f32(0), f32(0))));
   attr('screenWindowWidth', 'float', bytesOf(() => f32(1)));
+  const p = opts.primaries;
+  if (p) attr('chromaticities', 'chromaticities', bytesOf(() => [p.red, p.green, p.blue, p.white].forEach(([x, y]) => (f32(x), f32(y)))));
   push(0); // end of header
   const header = Uint8Array.from(parts);
   const lineBytes = width * names.length * 4;
@@ -529,6 +613,8 @@ export interface TiffOptions {
   alpha: boolean;
   /** Dots per inch written as the resolution in both directions; 72 by default. */
   dpi?: number;
+  /** The ICC profile of the samples (`InterColorProfile`, tag 34675). Absent: none, the bytes of `rt_core::tiff`. */
+  icc?: IccProfile;
 }
 
 /** A directory entry: tag, field type, count and the value already encoded little-endian. */
@@ -544,6 +630,7 @@ const T_ASCII = 2;
 const T_SHORT = 3;
 const T_LONG = 4;
 const T_RATIONAL = 5;
+const T_UNDEFINED = 7;
 const T_SRATIONAL = 10;
 
 /** The tag numbers of TIFF 6.0 §8 and the DNG 1.4 ones the DNG uses. */
@@ -566,6 +653,7 @@ const TAG = {
   resolutionUnit: 296,
   extraSamples: 338,
   sampleFormat: 339,
+  iccProfile: 34675,
   dngVersion: 50706,
   dngBackwardVersion: 50707,
   uniqueCameraModel: 50708,
@@ -734,8 +822,8 @@ function assembleTiff(list: TiffEntry[], r: Raster): Uint8Array {
 /**
  * An uncompressed TIFF 6.0 (baseline, little-endian), written from the public specification: RGB, or
  * RGBA with unassociated alpha, at 8, 16 or 32 bits per sample (32: IEEE floats, `SampleFormat` 3,
- * linear light), in strips of about 8 KiB, with the resolution in dots per inch and no colour
- * profile. The same bytes as `rt_core::tiff::encode`.
+ * linear light), in strips of about 8 KiB, with the resolution in dots per inch and the colour profile
+ * given (C3). Without one, the same bytes as `rt_core::tiff::encode`, which writes none.
  */
 export function encodeTiff(px: TiffPixels, opts: TiffOptions): Uint8Array {
   const raster = rasterOf(px, opts.bits, opts.alpha);
@@ -748,6 +836,7 @@ export function encodeTiff(px: TiffPixels, opts: TiffOptions): Uint8Array {
     // 2: inches.
     tShort(TAG.resolutionUnit, [2]),
   ];
+  if (opts.icc) entries.push({ tag: TAG.iccProfile, type: T_UNDEFINED, count: opts.icc.data.length, data: opts.icc.data });
   return assembleTiff(entries, raster);
 }
 

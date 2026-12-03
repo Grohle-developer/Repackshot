@@ -260,6 +260,7 @@ fn the_kernel_estimates_irradiance() {
             normal: Vec3::new(0.0, 0.0, 1.0),
             bounces: 1,
             catcher: false,
+            group: 0,
         })
         .collect();
     let map = PhotonMap::build(&prepared, 0, photons, 0);

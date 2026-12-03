@@ -632,10 +632,12 @@ fn the_programs_are_the_same_bits_with_1_4_or_16_threads() {
 fn the_pattern_nodes_are_the_same_bits_with_1_4_or_16_threads() {
     // M3c: the pattern nodes sample E6's wood and cloth at each hit, placed per part when the
     // scene is prepared; the M3c scenes are rt-core's pinned images (PINNED_M3C_WOOD_4SPP, the E6
-    // pattern scene's, and PINNED_M3C_CLOTH_4SPP) on any number of threads.
+    // pattern scene's, and PINNED_M3C_CLOTH_4SPP) on any number of threads. E7b: and so is what a
+    // program sees around a point (PINNED_E7B_AROUND_4SPP), whose rays take no random number.
     for (scene, pinned) in [
         (rt_core::example::m3c_wood_scene(), 0x5ed1_bf32u32),
         (rt_core::example::m3c_cloth_scene(), 0x1cb5_860d),
+        (rt_core::example::e7b_scene(), 0xdc59_fe7d),
     ] {
         for threads in [1, 4, 16] {
             let out = rt_cli::render(&scene, 4, threads);
@@ -840,6 +842,45 @@ fn an_adaptive_render_is_the_pinned_image_with_1_4_or_16_threads() {
     let out = rt_cli::render(&plain, 4, 4);
     assert!(out.adaptive.is_none());
     assert!(out.film.weight.iter().all(|&w| w == 4.0));
+}
+
+#[test]
+fn the_reflection_of_an_adaptive_render_holds_every_sample_of_every_block() {
+    // K8: a scene of metal alone over a black backdrop: what the image shows is its reflection, so
+    // the pass is the image at every pixel only if it got the samples of the later rounds' blocks
+    // too. The image is the one without the pass, bit for bit.
+    let mut scene = rt_core::example::e10_scene();
+    for m in &mut scene.materials {
+        *m = rt_core::scene::Material {
+            base_color: m.base_color,
+            metallic: 1.0,
+            roughness: 0.3,
+            ..rt_core::scene::Material::default()
+        };
+    }
+    for l in &mut scene.lights {
+        l.flags &= !rt_core::scene::LIGHT_FLAG_CAMERA;
+    }
+    scene.environment.background_mode = rt_core::scene::BACKGROUND_COLOR;
+    scene.environment.background_color = rt_core::color::Rgb::BLACK;
+    scene.render.caustic_photons = 0;
+    (scene.render.width, scene.render.height) = (96, 72);
+    let plain = rt_cli::render(&scene, 48, 4);
+    scene.render.passes = rt_core::passes::PASS_REFLECTION;
+    for threads in [1usize, 4] {
+        let out = rt_cli::render(&scene, 48, threads);
+        let run = out.adaptive.expect("adaptive");
+        assert!(run.max > run.min, "{run:?}");
+        assert!(out.film == plain.film, "the image does not change");
+        let image = out.film.resolve();
+        let reflection = out.passes.expect("passes").reflection;
+        let mut lit = 0;
+        for (i, (r, c)) in reflection.iter().zip(&image).enumerate() {
+            assert!((r - c).abs() <= 1.0e-5 * c.max(1.0), "{i}: {r} and {c}");
+            lit += usize::from(*c > 0.0);
+        }
+        assert!(lit > 1000, "{lit}");
+    }
 }
 
 #[test]

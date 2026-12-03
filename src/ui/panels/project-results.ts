@@ -66,6 +66,8 @@ export function projectResultsBox(ctx: Ctx, scope: Scope): HTMLElement {
     stop();
     url = URL.createObjectURL(blobs.file);
     playing = r.id;
+    // N7: an export with sound is heard (the click that plays it lets the browser); anything else has none.
+    video.muted = !r.video?.sound;
     video.src = url;
     monitor.style.display = '';
     monitor.dataset.result = r.id;

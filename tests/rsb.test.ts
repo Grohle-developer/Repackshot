@@ -621,7 +621,7 @@ describe('project to RSB: environment, floor and render settings', () => {
     expect(projectScene(s, view(s, { passes: [...AI_PASS_KEYS] })).scene.render.passes).toBe(0b111111);
     // N2: the alpha is the seventh, appended after the six (bit 6), and every key is a bit.
     expect(projectScene(s, view(s, { passes: ['alpha'] })).scene.render.passes).toBe(0b1000000);
-    expect(projectScene(s, view(s, { passes: [...PASS_KEYS] })).scene.render.passes).toBe(0b1111111);
+    expect(projectScene(s, view(s, { passes: [...PASS_KEYS] })).scene.render.passes).toBe(0x1ffff);
     const payload = sections(writeRsb(asked)).find((x) => x.tag === 'RNDR')!.payload;
     expect(payload.byteLength).toBe(64);
     expect(payload.getUint32(36, true)).toBe(0b100101);

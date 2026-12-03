@@ -10,6 +10,7 @@ import type { IesRef, LightSpec, RGB, RGBA, StudioPreset, WearProps, WorldKind }
 import { WEAR_PROP_DEFAULTS } from '../data/wear';
 import { normaliseAspect } from '../core/aspect';
 import { normaliseFocus } from '../core/focus';
+import { normaliseFocusStack } from '../core/focus-stack';
 import { CAMERA_PROJECTIONS, type CameraState } from '../core/camera';
 import {
   COLLECTION,
@@ -223,6 +224,8 @@ function wear(v: unknown, path: string): WearProps {
   }
   // E7: a wear a version that draws it wrote says so; one of before is settled when it is used (core/wear.ts).
   if (o.drawn === true) out.drawn = true;
+  // E7b: whether it goes by the scene; a wear of before does not say (core/wear.ts settles it too).
+  if (typeof o.around === 'boolean') out.around = o.around;
   return out as unknown as WearProps;
 }
 
@@ -381,6 +384,8 @@ function camera(v: unknown, path: string): CameraState {
     ...(o.straightVerticals === true ? { straightVerticals: true } : {}),
     // C2: the focal length's switch, when it is on (a studio saved before C2 has none: off).
     ...(o.keepFocusSize === true ? { keepFocusSize: true } : {}),
+    // O5: its focus stacking, when the camera has one that can be read.
+    ...(o.focusStack !== undefined ? ((stack) => (stack ? { focusStack: stack } : {}))(normaliseFocusStack(o.focusStack, { focusDistance: Number(o.focusDistance) })) : {}),
   };
 }
 

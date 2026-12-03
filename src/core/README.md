@@ -2,8 +2,9 @@ Pure domain model: scene, parts, materials, lights, camera, studios, animation, 
 
 Render (U5): `render.ts` (the render window's settings, `RenderJob`, the queue reducer, `carryRuntime` for undo,
 `migrateRender` for U1 projects, animation ranges and estimates), `print-size.ts` (pixels, print size and DPI),
-`name-template.ts` (output names with `{project}`, `{camera}`, `{studio}`, `{date}`, `{n}`), `results.ts` (the
-results history's record and eviction).
+`name-template.ts` (output names with `{project}`, `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`, `{output}`), `results.ts` (the
+results history's record and eviction). Output templates (R1): `outputs.ts` (the choice, the person's own, the check, the
+picture over white) and `output-frame.ts` (the job's camera framed on the product).
 
 Doctor of the engine (D1): `doctor-engine.ts` (the Doctor's checks that read the engine: `rt.wasm` and its workers, SIMD,
 denoise, view transform, fireflies, video output, time budget. What the engine and the system say is not project state:
@@ -80,3 +81,7 @@ flags `PART_DRY` and `PART_NO_DUST` and the family's angles; `start-plan.ts` say
   `passes.ts`), `PassesOutput` (which, and in which format, 16-bit PNG or EXR), the 16-bit words each becomes, the file
   names (`<image>_depth.exr`) and the part-id legend. `render.ts` gains the studio of a job (`StudioChoice`,
   `studiosOf`, `batchSize`: cameras × studios), `passes` and the ZIP group of its settings and jobs.
+
+Focus stacking (O5): `focus-stack.ts` (a camera's stack, its range, the shots evenly spaced in the inverse of the distance,
+the blur coordinate of every pixel) and `stack-merge.ts` (the merge by depth, with the focus held back beside nearer edges,
+and by contrast, a Laplacian pyramid; both a shot at a time, on premultiplied linear RGBA).

@@ -1,9 +1,9 @@
 // Output names from a template with tokens (UI.md §2.7): `{project}`,
-// `{camera}`, `{studio}`, `{variant}` (V1), `{date}`, `{n}`. The token keys are stable (the
+// `{camera}`, `{studio}`, `{variant}` (V1), `{output}` (R1), `{date}`, `{n}`. The token keys are stable (the
 // interface shows them with localised chip labels) and are the same in every
 // language, so a template saved in a project means the same everywhere.
 
-export const NAME_TOKENS = ['project', 'camera', 'studio', 'date', 'n', 'variant'] as const;
+export const NAME_TOKENS = ['project', 'camera', 'studio', 'date', 'n', 'variant', 'output'] as const;
 export type NameToken = (typeof NAME_TOKENS)[number];
 
 /** The template a new project starts with: "Bottle_Camera 1_0001". */
@@ -15,6 +15,8 @@ export interface NameValues {
   studio: string;
   /** V1: the variant of the product the image shows. */
   variant: string;
+  /** R1: the output template the image is for; for none, its size (`1920x1080`). */
+  output: string;
   /** The day the image is written. */
   date: Date;
   /** The render number of an image, or the frame number of a frame of an animation. */
@@ -46,6 +48,8 @@ export function expandTemplate(template: string, v: NameValues): string {
         return v.studio;
       case 'variant':
         return v.variant;
+      case 'output':
+        return v.output;
       case 'date':
         return isoDate(v.date);
       case 'n':
@@ -93,7 +97,7 @@ export function outputFileName(template: string, v: NameValues, ext: string, fra
 }
 
 /**
- * The names that more than one file would have (N2: a batch whose template lacks `{camera}`, `{studio}`, `{variant}` and `{n}` writes
+ * The names that more than one file would have (N2: a batch whose template lacks `{camera}`, `{studio}`, `{variant}`, `{output}` and `{n}` writes
  * the same name for several images), compared as file systems compare them (case-insensitively), in the order they first
  * repeat. Each is given once, spelled as its first occurrence.
  */

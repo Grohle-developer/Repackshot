@@ -16,7 +16,8 @@ import { splitCompare, type SplitCompare, type SplitImage } from '../components/
 import { openMenu } from '../components/widgets';
 import { h, icon, isTyping } from '../dom';
 import type { Ctx, Scope } from '../reactive';
-import { formatClock, formatNumber, getLang, t } from '../strings';
+import { outputIssueText } from '../output-text';
+import { formatClock, formatNumber, getLang, lbl, t } from '../strings';
 
 async function bitmap(blob: Blob | null | undefined): Promise<SplitImage | null> {
   if (!blob) return null;
@@ -55,6 +56,7 @@ async function decode(ctx: Ctx, id: string, variant = 1): Promise<{ render: Spli
 export function resultData(r: ResultMeta): string {
   const lang = getLang();
   const parts = [`${r.width} × ${r.height}`, `${r.dpi} ${t('rw.dpiUnit')}`, t('rw.summarySamples', { n: formatNumber(r.samples, lang, 0) }), formatClock(r.seconds), r.camera];
+  if (r.stack) parts.push(t('rv.stack', { n: r.stack }));
   if (r.partial) parts.push(t('rv.partial'));
   if (r.frames) parts.push(t('rv.frameOf', { i: r.frame ?? 1, n: r.frames }));
   return parts.join(' · ');
@@ -85,6 +87,14 @@ export function resultsViewer(ctx: Ctx, scope: Scope): HTMLElement {
         prov.label?.recipe
           ? t('rv.pluginRecipe', { plugin: prov.label.plugin, version: prov.version, recipe: prov.label.recipe, source: fromName })
           : t('rv.plugin', { plugin: prov.label?.plugin ?? prov.plugin, version: prov.version, source: fromName }),
+      )
+    : null;
+  // R1: what the image does not meet of the output template it was rendered for.
+  const output = meta?.output
+    ? h(
+        'div',
+        { class: `aux rv-output${meta.output.issues.some((x) => x.level !== 'ADVICE') ? ' warn-text' : ''}`, 'data-output': meta.output.key, 'data-issues': meta.output.issues.map((x) => x.code).join(' ') },
+        meta.output.issues.length === 0 ? t('rv.outputOk', { output: lbl(meta.output.label) }) : t('rv.outputIssues', { output: lbl(meta.output.label), list: meta.output.issues.map(outputIssueText).join(' · ') }),
       )
     : null;
   const zoomText = h('span', { class: 'aux tabular rv-zoom' });
@@ -197,7 +207,7 @@ export function resultsViewer(ctx: Ctx, scope: Scope): HTMLElement {
       h(
         'div',
         { class: 'rv-top' },
-        h('div', { class: 'rv-info' }, title, data, provenance, memory),
+        h('div', { class: 'rv-info' }, title, data, output, provenance, memory),
         h('div', { class: 'rv-actions' }, compareBtn, h('span', { class: 'rv-sep' }), fitBtn, actualBtn, zoomText, h('span', { class: 'rv-sep' }), saveBtn, saveAiBtn, saveAllBtn, folderBtn, deleteBtn),
       ),
       reportEl,

@@ -118,7 +118,7 @@ fn pinned_example_hash() -> u32 {
 }
 
 /// The pinned hashes of the example's passes, in the order of `PASS_KEYS`: the six of X2, then the
-/// alpha of N2.
+/// alpha of N2 (the passes of K8 are compared with rt-core's own render).
 fn pinned_pass_hashes() -> Vec<u32> {
     let src = include_str!("../../rt-core/src/render/passes_tests.rs");
     [
@@ -144,6 +144,28 @@ fn job_id(reply: &rt_app::client::Reply) -> u32 {
         .unwrap() as u32
 }
 
+/// K8: the passes of the image's own paths as rt-core renders them, `samples` samples.
+fn rt_core_paths(scene: &rt_core::scene::Scene, samples: u32) -> rt_core::passes::Passes {
+    use rt_core::passes::{PassFilm, Passes, PASS_PATHS};
+    let isa = rt_core::simd::Isa::detect();
+    let prepared = rt_core::integrator::Prepared::new(scene);
+    let (w, h) = (scene.render.width, scene.render.height);
+    let mut film = rt_core::image::Film::new(w, h);
+    let mut out = Passes::new(w, h, PASS_PATHS);
+    for tile in rt_core::render::tile_grid(w, h, 64) {
+        let edges = rt_core::pixel_filter::EdgeMask::of(scene, &prepared, tile, isa);
+        let mut pf = PassFilm::region(tile.x, tile.y, tile.w, tile.h, PASS_PATHS);
+        for s in 0..samples {
+            let passes = Some(&mut pf);
+            rt_core::render::render_tile_paths(
+                scene, &prepared, None, &edges, s, &mut film, passes, isa,
+            );
+        }
+        out.copy_region(tile.x, tile.y, &pf.resolve());
+    }
+    out
+}
+
 #[test]
 fn passes_through_the_api_are_the_pinned_ones_and_leave_the_image_alone() {
     // The example at 4 samples with every pass (X2, and the alpha of N2): the image is still the
@@ -162,7 +184,7 @@ fn passes_through_the_api_are_the_pinned_ones_and_leave_the_image_alone() {
         assert_eq!(reply.status, 200, "{}", reply.text());
         assert!(
             reply.text().contains(
-                r#""passes":["albedo","normal","depth","partId","materialId","coc","alpha"]"#
+                r#""passes":["albedo","normal","depth","partId","materialId","coc","alpha","shadow","reflection","light1","light2","light3","light4","light5","light6","light7","light8"]"#
             ),
             "{}",
             reply.text()
@@ -184,9 +206,17 @@ fn passes_through_the_api_are_the_pinned_ones_and_leave_the_image_alone() {
         );
         let hashes: Vec<u32> = passes.planes().iter().map(|p| p.fnv1a()).collect();
         assert_eq!(
-            hashes,
+            hashes[..7],
             pinned_pass_hashes(),
             "{threads} threads: the passes"
+        );
+        let paths = rt_core_paths(&scene, 4);
+        assert!(paths.reflection.iter().any(|&v| v > 0.0));
+        assert!(passes.reflection == paths.reflection, "the reflection");
+        assert!(passes.shadow == paths.shadow, "the shadow");
+        assert!(passes.lights == paths.lights, "the light groups");
+        assert!(
+            paths.lights[0].iter().any(|&v| v > 0.0) && paths.lights[1].iter().all(|&v| v == 0.0)
         );
         // The page forgets the job once it has the image: the passes stay for the AI.
         assert_eq!(
@@ -278,9 +308,9 @@ fn the_launcher_keeps_a_few_renders_refuses_unknown_ones_and_bad_requests() {
         204
     );
     // A pass nobody knows, or passes for the viewport: refused.
-    let r = t.api("POST", "/api/render?kind=final&passes=depth,shadow", &rsb);
+    let r = t.api("POST", "/api/render?kind=final&passes=depth,shadows", &rsb);
     assert_eq!(r.status, 400);
-    assert!(r.text().contains("shadow"), "{}", r.text());
+    assert!(r.text().contains("shadows"), "{}", r.text());
     let r = t.api(
         "POST",
         "/api/render?kind=viewport&passes=depth&mesh=m&client=w",

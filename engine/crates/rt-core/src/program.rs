@@ -166,6 +166,10 @@ pub mod op {
     pub const CAVITY: u32 = 123;
     pub const NMAP: u32 = 124;
     pub const BUMP: u32 = 125;
+    // E7b: `EDGE` with the part's modelled fillets ([`crate::surroundings::rounded`]), and `CAVITY`
+    // with whatever is near the surface, other parts included ([`crate::surroundings::near`]).
+    pub const ROUND: u32 = 126;
+    pub const NEAR: u32 = 127;
     // M3c: the patterns of E6 as nodes. Each reads a point (`a`, part space, mm) and a normal (`b`)
     // and the 25 constants of its recipe at `k` ([`super::PATTERN_CONSTS`]).
     pub const WOOD: u32 = 130;
@@ -276,7 +280,7 @@ pub(crate) fn shape_of(code: u32) -> Option<Shape> {
         op::STRIPE => shape(F, V, F, F, K::Consts(2)),
         op::RAMP => shape(V, F, No, No, K::Consts(2)),
         op::FRESNEL | op::FACING => shape(F, F, V, V, K::No),
-        op::EDGE | op::CAVITY => shape(F, No, No, No, K::Consts(1)),
+        op::EDGE | op::CAVITY | op::ROUND | op::NEAR => shape(F, No, No, No, K::Consts(1)),
         op::NMAP => shape(V, V, F, V, K::Imm),
         op::BUMP => shape(V, V, F, F, K::No),
         op::WOOD | op::WOODN | op::CLOTH | op::CLOTHN => {

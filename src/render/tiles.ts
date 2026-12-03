@@ -141,6 +141,8 @@ export interface TileResult {
   exact?: Uint32Array;
   /** E10: the samples are of a block of an adaptive round (`index` is the block's): its pixels. */
   block?: { x: number; y: number; w: number; h: number };
+  /** K8: `count` samples of the passes of the image's paths (`PassAccumulator.addPaths`). */
+  paths?: Float32Array;
 }
 
 /** Opaque coverage, give or take the rounding of `n * (1 / n)`. */
@@ -494,6 +496,22 @@ export function exactWords16(sum: Float32Array, samples: number, ev: number, ton
   return out;
 }
 
+/** K8: the 16-bit picture of an opaque linear RGB plane (a pass of light): the exposure, curve and encoding of `exactWords16`. RGB words out. */
+export function rgbWords16(rgb: Float32Array, ev: number, tonemap: number): Uint16Array {
+  const gain = exposureGain(ev);
+  const curve = toneCurve(tonemap);
+  const out = new Uint16Array(rgb.length);
+  const tmp = [0, 0, 0];
+  const f = Math.fround;
+  for (let i = 0; i < rgb.length; i += 3) {
+    applyCurve(curve, f(rgb[i] * gain), f(rgb[i + 1] * gain), f(rgb[i + 2] * gain), tmp);
+    out[i] = toWord(tmp[0]);
+    out[i + 1] = toWord(tmp[1]);
+    out[i + 2] = toWord(tmp[2]);
+  }
+  return out;
+}
+
 /**
  * Scene-linear RGBA for an EXR: the mean of the samples times the exposure gain, no curve, no
  * encoding, alpha premultiplied (the convention of OpenEXR).
@@ -544,6 +562,24 @@ export function straightWords16(rgba: Float32Array, ev: number, tonemap: number,
     out[i + 1] = toWord(tmp[1]);
     out[i + 2] = toWord(tmp[2]);
     out[i + 3] = alphaWord(rgba[i + 3]);
+  }
+  return out;
+}
+
+/**
+ * C3: a straight-alpha linear image as the display picture in linear light, before any transfer curve: exposure and view
+ * transform, between 0 and 1 (Rec.709), alpha as `alphaByte` and `alphaWord` read it. `encodeDisplay` of
+ * core/colour-space.ts turns it into the pixels of a space; with sRGB they are `straightBytes` and `straightWords16`.
+ */
+export function straightDisplay(rgba: Float32Array, ev: number, tonemap: number, out: Float32Array = new Float32Array(rgba.length)): Float32Array {
+  const gain = exposureGain(ev);
+  const curve = toneCurve(tonemap);
+  const tmp = [0, 0, 0];
+  const f = Math.fround;
+  for (let i = 0; i < rgba.length; i += 4) {
+    applyCurve(curve, f(rgba[i] * gain), f(rgba[i + 1] * gain), f(rgba[i + 2] * gain), tmp);
+    for (let c = 0; c < 3; c++) out[i + c] = tmp[c] > 0 ? Math.min(1, tmp[c]) : 0;
+    out[i + 3] = rgba[i + 3] >= OPAQUE ? 1 : rgba[i + 3];
   }
   return out;
 }

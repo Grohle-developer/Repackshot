@@ -8,7 +8,7 @@
 
 import type { VideoCodec } from '../core/render';
 import { muxMp4 } from './mp4';
-import type { EncodedVideoFrame, TrackCodec, VideoTrackInfo } from './video-track';
+import type { EncodedVideoFrame, SoundTrack, TrackCodec, VideoTrackInfo } from './video-track';
 import { muxWebm } from './webm';
 
 /** The WebCodecs API this module uses (the browser's, or a test's fake). */
@@ -140,6 +140,8 @@ export interface VideoWriter {
   readonly track: TrackCodec;
   /** Frame `index` (0 for the first) of the video; resolves once the encoder has taken it. */
   add(picture: Blob, index: number): Promise<void>;
+  /** N7: the sound of the video, already encoded (io/sound-encode.ts), before `finish`. */
+  setSound(sound: SoundTrack): void;
   /** Every frame encoded and muxed: the file. */
   finish(): Promise<Blob>;
   /** Stops and lets the encoder go (a stopped job). */
@@ -163,6 +165,7 @@ export function createVideoWriter(env: VideoEnv, opts: { container: VideoCodec; 
   const frames: EncodedVideoFrame[] = [];
   let description: Uint8Array | undefined;
   let failure: Error | null = null;
+  let sound: SoundTrack | undefined;
   const encoder = new env.VideoEncoder({
     output: (chunk, meta) => {
       const data = new Uint8Array(chunk.byteLength);
@@ -203,13 +206,16 @@ export function createVideoWriter(env: VideoEnv, opts: { container: VideoCodec; 
       await room();
       if (failure) throw failure;
     },
+    setSound(s) {
+      sound = s;
+    },
     async finish() {
       await encoder.flush();
       if (failure) throw failure;
       encoder.close();
       const track: VideoTrackInfo = { codec: opts.choice.track, width, height, fps, ...(description ? { description } : {}) };
       // Decoding order is the order the encoder gave them; with no B-frames it is also the order of their time.
-      const bytes = opts.container === 'MP4' ? muxMp4(track, frames) : muxWebm(track, frames);
+      const bytes = opts.container === 'MP4' ? muxMp4(track, frames, sound) : muxWebm(track, frames, sound);
       return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: opts.container === 'MP4' ? 'video/mp4' : 'video/webm' });
     },
     close() {

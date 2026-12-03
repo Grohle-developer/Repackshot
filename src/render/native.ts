@@ -1100,6 +1100,7 @@ export class NativeEngine {
         transparent: opts.transparent,
         ...(opts.camera ? { camera: opts.camera } : {}),
         ...(opts.time !== undefined ? { time: opts.time } : {}),
+      ...(opts.sensorScale !== undefined ? { sensorScale: opts.sensorScale } : {}),
         ...(opts.advanced ? { advanced: opts.advanced, ...engineFieldsOf(opts.advanced, 'RENDER') } : {}),
         ...(opts.passes?.length ? { passes: opts.passes } : {}),
         ...this.filter,

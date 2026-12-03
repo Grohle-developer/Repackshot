@@ -17,6 +17,7 @@ import { activeCamera, cameraPosition, frameBox, outputAspect, type CameraState 
 import { nextId } from './ids';
 import { add, boxCenter, cross, dot, isEmptyBox, length, normalize, rotateAbout, scale, sub, type Vec3 } from './math';
 import { partMaterials, pruneMaterials, type MaterialId, type MaterialInstance } from './materials';
+import { applyMix, type LightGroup, type LightGroupKey, type LightMix } from './light-mix';
 import { productBounds, type FaceRange, type NodeId } from './scene';
 
 /**
@@ -64,6 +65,8 @@ export interface LightInstance {
   own?: boolean;
   /** L4: the name the person gave it; absent, its role (a setup's light) or its type (an own light), numbered. */
   name?: string;
+  /** K8: the light group it is in with others (core/light-mix.ts LIGHT_GROUP_KEYS); absent, on its own. */
+  group?: LightGroupKey;
   /** SPOT (L4): the soft edge, a fraction of the cone's half-angle (0 a hard edge); `spread` is the cone angle. */
   blend?: number;
   /** L4: casts shadows; absent means it does. */
@@ -655,6 +658,8 @@ export type StudioAction =
   /** L4: Place on surface — the light stands over `point` along `normal`, as far as it was from its aim, and aims there. */
   | ({ type: 'studio/placeOnSurface'; id: string; point: Vec3; normal: Vec3 } & ActionBase)
   | ({ type: 'studio/resetLights' } & ActionBase)
+  /** K8: gives a light mix to the real lights (core/light-mix.ts `applyMix`). */
+  | ({ type: 'studio/applyMix'; groups: readonly LightGroup[]; mix: LightMix } & ActionBase)
   | ({ type: 'studio/set'; patch: Partial<{ floor: boolean; shadow: boolean }> } & ActionBase)
   | ({ type: 'studio/save'; name: string } & ActionBase)
   /** Restores a saved studio of the project (`id`), or the given one (`snapshot`, from the library). */
@@ -792,6 +797,8 @@ export function reduceStudio(state: ProjectState, action: StudioAction): Project
         ...state,
         studio: { ...state.studio, lights: lightsFromRig(presetRefOf(state.studio), setupRefOf(state.studio)), modified: false },
       };
+    case 'studio/applyMix':
+      return applyMix(state, action.groups, action.mix);
     case 'studio/set':
       return { ...state, studio: { ...state.studio, ...action.patch } };
     case 'studio/save': {

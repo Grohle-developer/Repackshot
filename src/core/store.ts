@@ -32,6 +32,7 @@ import { reduceTextures, type TextureAction } from './textures';
 import { reduceGraph, type GraphAction } from './material-graph';
 import { reduceSection, type SectionAction, type SectionPlane } from './section';
 import { syncFocus } from './focus';
+import { syncFocusStack } from './focus-stack';
 
 /** A history label: plain text, or one text per language (shown in the current one). */
 export type ActionLabel = string | Label;
@@ -392,7 +393,7 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
 export function reduce(state: ProjectState, action: Action): ProjectState {
   const reduced = reduceAny(state, action);
   if (reduced === state) return state;
-  const next = syncFocus(syncOutputSize(reduced), state);
+  const next = syncFocusStack(syncFocus(syncOutputSize(reduced), state), state);
   if (
     next.scene !== state.scene ||
     next.materials !== state.materials ||

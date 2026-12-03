@@ -56,6 +56,7 @@ pub mod scene;
 pub mod simd;
 pub mod sky;
 pub mod sky_table;
+pub mod surroundings;
 pub mod texture;
 pub mod tiff;
 pub mod warp;
@@ -152,6 +153,19 @@ pub const FEATURE_WET_MOTES: u32 = 8192;
 /// so the page writes no priorities for it and says that the liquid's contact with its glass is
 /// drawn as against air.
 pub const FEATURE_NESTED_DIELECTRICS: u32 = 16384;
+/// Bit 17 of [`FEATURES`] (K8): the engine renders the passes that come with the image's own paths,
+/// the shadow and the reflection ([`passes::PASS_PATHS`]). An engine without it ignores their bits
+/// of `RNDR.passes` (the planes would be missing), so the page does not ask it for them and says so.
+pub const FEATURE_PATH_PASSES: u32 = 131072;
+/// Bit 16 of [`FEATURES`] (K8): the engine reads the light groups (`LGRP`,
+/// [`scene::LightGroups`]) and renders the light of each ([`passes::PASS_LIGHTS`]). An engine
+/// without it skips the section and the bits, so the page does not ask it for a light mix.
+pub const FEATURE_LIGHT_GROUPS: u32 = 65536;
+/// Bit 15 of [`FEATURES`] (E7b): the engine runs the instructions of a material program that look
+/// around the point ([`program::op::ROUND`], [`program::op::NEAR`]: the part's modelled fillets,
+/// and what is next to the surface, other parts included). An engine without it rejects a program
+/// with them, so the page writes `EDGE` and `CAVITY` in their place for it.
+pub const FEATURE_SURROUNDINGS: u32 = 32768;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -170,7 +184,10 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_WET_FLOOR
     | FEATURE_WET_FINE
     | FEATURE_WET_MOTES
-    | FEATURE_NESTED_DIELECTRICS;
+    | FEATURE_NESTED_DIELECTRICS
+    | FEATURE_SURROUNDINGS
+    | FEATURE_PATH_PASSES
+    | FEATURE_LIGHT_GROUPS;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

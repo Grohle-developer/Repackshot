@@ -16,10 +16,13 @@
 use rt_core::caustics::PhotonMap;
 use rt_core::image::Film;
 use rt_core::integrator::Prepared;
-use rt_core::passes::{PassFilm, PASS_ALBEDO, PASS_ALPHA, PASS_EXACT};
+use rt_core::passes::{
+    words_per_pixel, PassFilm, PASS_ALBEDO, PASS_ALPHA, PASS_EXACT, PASS_PATHS, PASS_SHADOW,
+};
 use rt_core::pixel_filter::EdgeMask;
 use rt_core::render::{
-    render_block, render_tile_albedo_edges, render_tile_edges, render_tile_exact, TileRect,
+    render_block_paths, render_tile_albedo_edges, render_tile_edges, render_tile_exact,
+    render_tile_paths, TileRect,
 };
 use rt_core::scene::Scene;
 use rt_core::simd::Isa;
@@ -602,6 +605,22 @@ pub fn render_block_rgba(
     sample_index: u32,
     iteration: u32,
 ) -> Result<Vec<f32>, u32> {
+    render_block_with_paths(handle, x, y, w, h, sample_index, iteration, 0)
+}
+
+/// K8: [`render_block_rgba`] with the passes of the image's own paths of `mask`, after the RGBA as
+/// [`render_tile_with_paths`] gives them.
+#[allow(clippy::too_many_arguments)]
+pub fn render_block_with_paths(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    sample_index: u32,
+    iteration: u32,
+    mask: u32,
+) -> Result<Vec<f32>, u32> {
     with_tile(handle, w, h, |loaded| {
         let rect = TileRect { x, y, w, h };
         let (width, height) = (loaded.scene.render.width, loaded.scene.render.height);
@@ -619,7 +638,8 @@ pub fn render_block_rgba(
         let edges = loaded.edge_mask(if inside { tile } else { rect });
         let map = loaded.photon_map(iteration);
         let mut film = Film::region(x, y, w, h);
-        render_block(
+        let mut passes = PassFilm::region(x, y, w, h, mask & PASS_PATHS);
+        render_block_paths(
             &loaded.scene,
             &loaded.prepared,
             map.map(|i| &loaded.maps[i]),
@@ -627,16 +647,70 @@ pub fn render_block_rgba(
             rect,
             sample_index,
             &mut film,
+            Some(&mut passes),
             Isa::detect(),
         );
-        let rgb = film.resolve();
-        let alpha = film.resolve_alpha();
-        let mut out = Vec::with_capacity(alpha.len() * 4);
-        for (px, a) in rgb.chunks_exact(3).zip(alpha) {
-            out.extend_from_slice(px);
-            out.push(a);
-        }
-        out
+        sample_floats(&film, &passes)
+    })
+}
+
+/// Floats per pixel [`render_tile_with_paths`] writes for `mask`: RGBA, then the planes of its known
+/// bits of [`PASS_PATHS`], the shadow with its weight.
+pub fn path_floats(mask: u32) -> usize {
+    4 + words_per_pixel(mask & PASS_PATHS) + usize::from(mask & PASS_SHADOW != 0)
+}
+
+/// One sample's film as RGBA floats, then its passes of the image's own paths plane by plane.
+fn sample_floats(film: &Film, passes: &PassFilm) -> Vec<f32> {
+    let rgb = film.resolve();
+    let alpha = film.resolve_alpha();
+    let mut out = Vec::with_capacity(alpha.len() * path_floats(passes.mask));
+    for (px, a) in rgb.chunks_exact(3).zip(alpha) {
+        out.extend_from_slice(px);
+        out.push(a);
+    }
+    out.extend_from_slice(&passes.shadow);
+    out.extend_from_slice(&passes.shadow_weight);
+    out.extend_from_slice(&passes.reflection);
+    for plane in &passes.lights {
+        out.extend_from_slice(plane);
+    }
+    out
+}
+
+/// K8: sample `sample_index` of the pixel rectangle `(x, y, w, h)` with the passes that come with the
+/// image's own paths (`mask`, known bits of [`PASS_PATHS`]; the others are ignored): the RGBA of
+/// [`render_tile_rgba`], bit for bit, then plane by plane and in the order of `PASS_KEYS` the
+/// shadow (`w * h` floats) and the weight it has in the pixel's mean (`w * h`: the sample's share
+/// off the objects), the reflection (`w * h * 3`) and the light groups asked for (`w * h * 3` each).
+/// The host sums every plane in sample order in `f32`; it divides the shadow by its summed weight
+/// and the others by the samples.
+#[allow(clippy::too_many_arguments)]
+pub fn render_tile_with_paths(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    sample_index: u32,
+    mask: u32,
+) -> Result<Vec<f32>, u32> {
+    with_tile(handle, w, h, |loaded| {
+        let mut film = Film::region(x, y, w, h);
+        let mut passes = PassFilm::region(x, y, w, h, mask & PASS_PATHS);
+        let map = loaded.photon_map(sample_index);
+        let edges = loaded.edge_mask(TileRect { x, y, w, h });
+        render_tile_paths(
+            &loaded.scene,
+            &loaded.prepared,
+            map.map(|i| &loaded.maps[i]),
+            &edges,
+            sample_index,
+            &mut film,
+            Some(&mut passes),
+            Isa::detect(),
+        );
+        sample_floats(&film, &passes)
     })
 }
 
@@ -1091,6 +1165,9 @@ mod tests {
                 material_id: ids(n * 5),
                 coc: floats(n * 6, n),
                 alpha: Vec::new(),
+                shadow: Vec::new(),
+                reflection: Vec::new(),
+                lights: Default::default(),
             };
             got.copy_region(tile.x, tile.y, &region);
         }
@@ -1137,6 +1214,90 @@ mod tests {
             );
         }
         scene_free(handle);
+    }
+
+    #[test]
+    fn the_passes_of_the_paths_through_the_c_api_are_the_engines() {
+        let mut scene = rt_core::example::scene();
+        scene.floor = rt_core::scene::Floor {
+            mode: rt_core::scene::FloorMode::Visible,
+            z: 1.0,
+            color: rt_core::color::Rgb::splat(0.5),
+        };
+        (scene.render.width, scene.render.height) = (70, 45);
+        scene.render.edge_supersample = 2;
+        let rsb = scene.to_rsb();
+        let ptr = upload(&rsb);
+        let handle = unsafe { rt_scene_load(ptr, rsb.len() as u32) };
+        unsafe { rt_free(ptr, rsb.len() as u32) };
+        let scene = Scene::from_rsb(&rsb).unwrap();
+        let prepared = Prepared::new(&scene);
+        let (x, y, w, h) = (32u32, 0u32, 32u32, 32u32);
+        let n = (w * h) as usize;
+        for mask in [
+            PASS_PATHS,
+            PASS_SHADOW,
+            PASS_PATHS & !PASS_SHADOW,
+            0,
+            1 << 25,
+        ] {
+            let edges = EdgeMask::of(&scene, &prepared, TileRect { x, y, w, h }, Isa::detect());
+            let mut film = Film::region(x, y, w, h);
+            let mut pf = PassFilm::region(x, y, w, h, mask & PASS_PATHS);
+            render_tile_paths(
+                &scene,
+                &prepared,
+                None,
+                &edges,
+                3,
+                &mut film,
+                Some(&mut pf),
+                Isa::detect(),
+            );
+            let mut out = vec![f32::NAN; n * path_floats(mask)];
+            let status =
+                unsafe { rt_render_tile_paths(handle, x, y, w, h, 3, mask, out.as_mut_ptr()) };
+            assert_eq!(status, STATUS_OK);
+            // The image's sample is the plain one's.
+            assert_eq!(
+                out[..n * 4],
+                render_tile_rgba(handle, x, y, w, h, 3).unwrap()
+            );
+            let rest: Vec<f32> = [&pf.shadow, &pf.shadow_weight, &pf.reflection]
+                .into_iter()
+                .chain(&pf.lights)
+                .flatten()
+                .copied()
+                .collect();
+            assert_eq!(out[n * 4..], rest, "mask {mask}");
+            // A block with the tile's own edge mask is the same sample.
+            let mut block = vec![f32::NAN; 64 * path_floats(mask)];
+            let status = unsafe {
+                rt_render_block_paths(handle, 40, 8, 8, 8, 3, 3, mask, block.as_mut_ptr())
+            };
+            assert_eq!(status, STATUS_OK);
+            for by in 0..8usize {
+                for bx in 0..8usize {
+                    let (b, t) = (by * 8 + bx, (by + 8) * 32 + bx + 8);
+                    assert_eq!(block[b * 4..b * 4 + 4], out[t * 4..t * 4 + 4]);
+                    if mask & PASS_SHADOW != 0 {
+                        assert_eq!(block[64 * 4 + b], out[n * 4 + t]);
+                        assert_eq!(block[64 * 5 + b], out[n * 5 + t]);
+                    }
+                }
+            }
+        }
+        assert_eq!(path_floats(PASS_PATHS), 33);
+        let null = std::ptr::null_mut();
+        assert_eq!(
+            unsafe { rt_render_tile_paths(handle, 0, 0, 4, 4, 0, PASS_PATHS, null) },
+            STATUS_NULL_POINTER
+        );
+        assert_eq!(
+            render_tile_with_paths(0, 0, 0, 4, 4, 0, PASS_PATHS),
+            Err(STATUS_BAD_HANDLE)
+        );
+        rt_scene_free(handle);
     }
 
     #[test]

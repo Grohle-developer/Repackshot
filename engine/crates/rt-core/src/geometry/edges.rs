@@ -181,7 +181,7 @@ pub(crate) fn segment_distance2(p: Vec3, a: Vec3, b: Vec3) -> (f32, f32) {
 
 /// Squared distance from `p` to the box `lo hi` (0 inside).
 #[inline]
-fn box_distance2(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
+pub(super) fn box_distance2(p: Vec3, lo: Vec3, hi: Vec3) -> f32 {
     let d = |v: f32, l: f32, h: f32| {
         if v < l {
             l - v

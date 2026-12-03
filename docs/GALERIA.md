@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 82 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 92 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -59,6 +59,65 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 
 <a id="c-gpu-project-glass"></a><img src="ui/gpu-project-glass.png" width="480" alt="The app in Full mode: the example bottle with a tinted glass body that carries an oval label, and a crystal cap. The meter names the graphics card.">
 `gpu-project-glass.png` · `c2f2a5a` · A bottle of tinted glass with a label and a crystal cap, in Full mode on the GPU (`tools/gpu-project-check.mjs`).
+
+#### K8 · Light groups, and the shadow and reflection passes
+
+<a id="c-shadow-reflection-window"></a><img src="ui/shadow-reflection-window.png" width="480" alt="The Render window over the example bottle: format EXR, transparent background on, and in Passes the chips Alpha, Shadow and Reflection pressed, in EXR 32-bit float; the note names the three files.">
+`shadow-reflection-window.png` · `5f4a0f5` · The passes row of the render window with the shadow and the reflection (`tools/shadow-reflection-check.mjs`).
+
+<a id="c-shadow-reflection-layers"></a><img src="ui/shadow-reflection-layers.png" width="480" alt="Five pictures of the example bottle in a row: the transparent render, its cut-out in white on black, the shadow layer on white, the reflection on black, and the bottle with its shadow over a blue page.">
+`shadow-reflection-layers.png` · `5f4a0f5` · What the passes are for, from the files themselves: the render, its cut-out, the shadow layer, the reflection, and the cut-out over the shadow over another page.
+
+<a id="c-light-mix"></a><img src="ui/light-mix.png" width="480" alt="The Light mixer window over the example bottle: the picture on the left and, on the right, a slider each for Environment, Key, Fill and Rim at 1, the last three with a white colour swatch, and the group of each light.">
+`light-mix.png` · `4aad903` · The light mixer just after rendering the groups of the example under a three-point setup (`tools/light-mix-check.mjs`).
+
+<a id="c-light-mix-evening"></a><img src="ui/light-mix-evening.png" width="480" alt="The same window with Environment at 0.3 and Key at 2 in orange: the bottle and its label are lit by a warm light in a darker room.">
+`light-mix-evening.png` · `4aad903` · The same render mixed: the environment at 0.3 and the key light doubled and warm, without rendering again.
+
+#### O5 · Focus stacking
+
+<a id="c-o5-stack-compare"></a><img src="ui/o5-stack-compare.png" width="480" alt="The example bottle three times, cut at its edges. Left, f/1.4 in one render: the cap, the collar and the label's edges are soft, the floor's horizon is a wide blur. Middle, f/1.4 as a focus stack of 16 shots: the bottle is sharp from the cap to the base and the horizon is still a wide blur. Right, f/32 in one render: the bottle is as sharp and the horizon is a hard line.">
+`o5-stack-compare.png` · `9d870a6` · The same camera in one render at f/1.4, as a stack at f/1.4 and at f/32 (`tools/focus-stack-check.mjs --shots docs/ui`): the stack has the product sharp and keeps the background of the open lens.
+
+<a id="c-o5-stack-inspector"></a><img src="ui/o5-stack-inspector.png" width="339" alt="The Focus stacking block of the camera, in the dark theme: the switch on, the note on what it is for, Sharp between with The product pressed, Shots with Automatic pressed, the line 31 shots from 526 mm to 611.7 mm and why, Merge by with Depth pressed, Keep the shots on, and the note that the viewport shows one shot.">
+`o5-stack-inspector.png` · `9d870a6` · *Camera ▸ Focus stacking*: the range, the shots with the reason of their number, the merge and the shots kept.
+
+#### E7b · Wear everywhere
+
+<a id="c-wear-around"></a><img src="ui/wear-around.png" width="480" alt="Two renders of the same three red painted parts side by side: a block with rounded upright edges, a post standing on it and a bar lying in front. Left: only the sharp edges are worn, the joint is clean and the lying bar has dust on none of its sides that face up. Right: the rounded edges are bare metal too, there is dirt round the foot of the post and the lying bar is dusty on top.">
+`wear-around.png` · `2fd76e9` · The same wear as v0.1.34 drew it and with *Follow the scene* (`tests/e7b-wear.test.ts`, the real `rt.wasm`, 256 samples): modelled fillets, the joint between two parts, and dust on a part that was turned.
+
+<a id="c-wear-fast-variants"></a><img src="ui/wear-fast-variants.png" width="480" alt="The example bottle in Fast mode with all its parts in Copper under the basic Weathered: green patina in blotches that differ between the cap, the collar, the body and the base. The Wear section is open at the right.">
+`wear-fast-variants.png` · `2fd76e9` · One worn material on the five parts of the example bottle in *Fast* mode (`tools/wear-check.mjs --only scene`): each part draws its own variant.
+
+#### N7 · Footage and sound from outside
+
+<a id="c-video-media"></a><img src="ui/video-media.png" width="480" alt="The Video workspace in the dark theme. Footage, From outside: voice-over.wav, music-bed.wav, packaging.png and workshop.mp4. The monitor shows a bottle. The inspector edits the music: start, from, to, volume 60 %, fades of 1 and 2 s. On the track a film and a still with a cross dissolve, the music with its waveform, hatched past the end, and a voice on the second sound track.">
+`video-media.png` · `63aa188` · A film with its own sound, a still, music and a voice brought in from outside (`tools/video-media-check.mjs`; the files are made by the check from two pictures of this gallery).
+
+#### R1 · Output templates for shops and marketplaces
+
+<a id="c-output-templates"></a><img src="ui/output-templates.png" width="480" alt="The Render window with the row Output for: chips in General and Shops, with Transparent cut-out, Story 9:16 and Amazon, main image pressed. Under them what each makes, that Amazon’s meets its page and Source: sell.amazon.com, read on 2026-12-03. The foot reads 3 outputs."><br>
+`output-templates.png` · `1bf7a08` · *Output for* with three templates chosen (`tools/output-templates-check.mjs`): one job each, and where the numbers of the shop come from.
+
+<a id="c-output-results"></a><img src="ui/output-results.png" width="480" alt="Three pictures of the example bottle side by side: square on pure white, square and transparent over a checker, and a tall one on the dark background of the scene. In each the bottle is centred and large."><br>
+`output-results.png` · `1bf7a08` · The three files of that choice, rendered at once by the engine: the white of a shop, the cut-out and the story, each framed by itself from the same camera.
+
+#### C3 · Colour management: ICC profiles and the output colour space
+
+<a id="c-render-colour-space"></a><img src="ui/render-colour-space.png" width="480" alt="The render window with TIFF at 16 bits and, under the format, the row Colour space set to Adobe RGB (1998) compatible; its note says that the file has the colours on the screen, that it is opened with a program that reads profiles and that it adds no colour outside sRGB.">
+`render-colour-space.png` · `d66bb36` · *Render… ▸ Colour space* (`tools/colour-check.mjs`): a 16-bit TIFF compatible with Adobe RGB (1998), with its profile in the file.
+
+#### R2 · 360° viewer to export
+
+<a id="c-viewer360-window"></a><img src="ui/viewer360-window.png" width="480" alt="The render window in its third mode, 360° viewer: 12 views per turn, 2 heights 25 degrees apart, the product turns, JPEG pictures, turns by itself, English, also one HTML file; below, the size, and the summary 24 views, 480 by 270.">
+`viewer360-window.png` · `b4f26da` · The render window's *360° viewer* mode (`tools/viewer360-check.mjs`).
+
+<a id="c-viewer360-done"></a><img src="ui/viewer360-done.png" width="480" alt="A small window over the example bottle: 360° viewer saved, the two files in Downloads, how to put it on a web page and the code of the iframe, with Copy and Close.">
+`viewer360-done.png` · `b4f26da` · After the export: the files and the iframe to paste in the shop's page.
+
+<a id="c-viewer360-page"></a><img src="ui/viewer360-page.png" width="480" alt="A plain web page titled Bottle with the viewer in it: the bottle seen from its back, rendered by the engine, and eight white buttons along the bottom: left, play, right, up, down, zoom out, zoom in and full screen.">
+`viewer360-page.png` · `b4f26da` · The exported viewer inside a web page, half a turn round (480 × 270, 24 samples a view).
 
 ### v0.1.34 · 2026-12-03
 
@@ -1028,6 +1087,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`light-mix.png`](#c-light-mix) · unreleased · K8
+- [`light-mix-evening.png`](#c-light-mix-evening) · unreleased · K8
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
 - [`light-lights.png`](#c-light-lights) · v0.1.17 · L7
 - [`light-question.png`](#c-light-question) · v0.1.17 · L7
@@ -1047,6 +1108,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o5-stack-compare.png`](#c-o5-stack-compare) · Unreleased · O5
+- [`o5-stack-inspector.png`](#c-o5-stack-inspector) · Unreleased · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
 - [`lens-glass.png`](#c-lens-glass) · v0.1.20 · S3
 - [`o2c-lens-editor.png`](#c-o2c-lens-editor) · v0.1.19 · O2c
@@ -1078,6 +1141,14 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`shadow-reflection-window.png`](#c-shadow-reflection-window) · unreleased · K8
+- [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · unreleased · K8
+- [`output-templates.png`](#c-output-templates) · unreleased · R1
+- [`output-results.png`](#c-output-results) · unreleased · R1
+- [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3
+- [`viewer360-window.png`](#c-viewer360-window) · unreleased · R2
+- [`viewer360-done.png`](#c-viewer360-done) · unreleased · R2
+- [`viewer360-page.png`](#c-viewer360-page) · unreleased · R2
 - [`batch-window.png`](#c-batch-window) · v0.1.17 · N2
 - [`batch-queue.png`](#c-batch-queue) · v0.1.17 · N2
 - [`batch-queue-adopt.png`](#c-batch-queue-adopt) · v0.1.19 · N2b
@@ -1163,11 +1234,14 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
+- [`video-media.png`](#c-video-media) · unreleased · N7
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
 - [`physics-recording.png`](#c-physics-recording) · v0.1.34 · WS5
 - [`image-adjustments.png`](#c-image-adjustments) · v0.1.34 · E5b-2a
 - [`wear.png`](#c-wear) · v0.1.34 · E7
 - [`wear-sheet.png`](#c-wear-sheet) · v0.1.34 · E7
+- [`wear-around.png`](#c-wear-around) · Unreleased · E7b
+- [`wear-fast-variants.png`](#c-wear-fast-variants) · Unreleased · E7b
 - [`variants.png`](#c-variants) · v0.1.34 · V1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
