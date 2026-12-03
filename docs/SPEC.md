@@ -1477,6 +1477,31 @@ part of the scene there is the ray cast against the viewport geometry
 receives it is the one that is seen (the one looked through, the playhead
 shot's, or the active one).
 
+**Focus stacking** (O5, `core/focus-stack.ts`). A perspective camera may keep
+a stack, `CameraState.focusStack`: `{ on, range, near, far, shots, merge,
+keepShots }` (absent on every camera from before O5, which renders as it
+did). With `on`, each **image** the queue makes of that camera is several
+renders, the camera focused at a distance each, merged in linear light into
+one, written in the job's format. `range` `AUTO` is the product's nearest and
+farthest surface inside the frame (every triangle clipped to it, hidden
+surfaces too, set pieces not); `MANUAL` is `near` and `far`, each a focus
+distance and, when it was clicked, the point it follows in its part's
+coordinates (the part deleted, the last distance). `shots` null is automatic:
+the fewest whose blur disc stays within 1.5 pixels of the picture with a 20 %
+overlap (at most 100), evenly spaced in the inverse of the distance, each in
+the middle of its share; a number is 2 to 100. `merge` `DEPTH` mixes, at each
+pixel, the two shots on either side of the focus its exact depth wants, held
+back beside nearer things so that their disc does not lie over it; `CONTRAST`
+keeps the strongest detail of every shot (a Laplacian pyramid). The job's
+samples, time or noise are each shot's, and each shot has its own seed.
+`keepShots` also saves them (`<name>_shot01`…) in the same format, the first
+one's automatic exposure for all. A tilted lens stacks leaning planes; a
+traced lens's breathing is undone by scaling each shot's sensor. Stopped, the
+job saves the shots done as a partial image. Animations, the viewport, the
+command line and, on the desktop, the AI post-processing do not stack. A
+camera whose projection has no lens, whose lens has no aperture, or with no
+product in the frame renders once and the job says why.
+
 **Focal length and size of what is in focus** (C2, `core/focal.ts`). Each camera carries
 the switch *Keep the size of what is in focus*,
 `CameraState.keepFocusSize` (optional: a camera, a project or a

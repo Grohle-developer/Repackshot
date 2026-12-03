@@ -9,6 +9,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
 
+### Camera
+
+- **Focus stacking.** *Camera ▸ Focus stacking*: the render takes several shots at different focus distances and merges them into one image, sharp from the front of the product to its back, or between two points you click, with the background as blurred as your lens has it. The number of shots is worked out from the aperture, the focal length and the size of the image, and the panel says how many and why; or set it by hand. Merge by depth (clean, no light halos) or by contrast (for glass and reflections), in every output format, and keep the separate shots if you want them (O5).
+- **Not yet:** the viewport shows one shot, and animations, the command line and the AI of the desktop app do not use the stack. If you want everything sharp, the background too, a small aperture is one render and does it.
+
 ### Image
 
 - **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).

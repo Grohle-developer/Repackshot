@@ -27,6 +27,8 @@ never on ui (the RSB writer of `io/` reaches the path tracer through `SceneSourc
   denoise keeps it) and the frame's pixels by the stop of their brightest channel. Both engines hand it out as
   `status().scan`, read again when the samples double (`ScanCache`); the pool's workers say in their first message
   whether their `rt.wasm` can denoise.
+- `focus-stack.ts` (O5): takes a focus stack through the engine it is handed (the guide's exact passes, the shots, the merge
+  of `core/stack-merge.ts`) and gives back what a render gives; `breathingScale` undoes a traced lens's breathing.
 - `tiles.ts`: the pure parts (tiles, passes, generations, accumulation, resolution choice), and the 16-bit and
   linear conversions of the sums (16-bit PNG and TIFF, EXR with premultiplied alpha, 32-bit TIFF and DNG with straight alpha).
 - `schedule.ts`: when a render stops (U5): finish by samples, time, or whichever comes first, at the pass boundary

@@ -115,6 +115,8 @@ src/
     camera.ts               optics, framing, saved cameras; the projections (`CAMERA_PROJECTIONS`: perspective, orthographic, equirectangular, fisheye, K3) and the *Elevation* and *Plan* views
     focal.ts                the focal-length switch (C2): *Keep the size of what is in focus*, per camera (`keepFocusSize`); `camera/focal` and the interior lenses go through it: when on, the camera moves closer or farther along its axis so that the focused plane (that of `focus.ts`) keeps its size (`dollyForFocal`), and `focalBehaviour` says what a focal-length change does (framing, *dolly*, locked, orthographic, panoramic)
     focus.ts                a camera's focus (F1): by distance, by point (anchored to its part) and by object; the distance that brings a point into focus with the engine's rule (`focusDistanceFor`: the depth, the hinge of a tilt), the one each camera resolves at each pose (`resolvedFocusDistance`, `focusDistanceAt`), the engine's exact solver for a traced lens (`setFocusSolver`), the *store* step (`syncFocus`) and the slider's range
+    focus-stack.ts          a camera's focus stacking (O5): its range (the product clipped to the frame, or two ends that follow their points), the shots evenly spaced in the inverse of the distance (`stackPlan`), the blur coordinate of every pixel of a depth pass, tilt included (`blurCoordinates`), the project of a shot (`shotState`)
+    stack-merge.ts          the merge of a stack in linear light (O5), a shot at a time: by depth (`DepthMerge`, with `focusMap`, the hold beside nearer edges) and by contrast (`ContrastMerge`, a Laplacian pyramid)
     interior-camera.ts      the interiors camera (K3): straight verticals (`verticalsOf`, `renderedCamera`: the levelled camera with the *shift* that keeps the framing), eye height and interior lenses (`camera/eyeHeight`, `camera/interiorLens`), the exterior multiplier (`exteriorOf`)
     panorama.ts             the panorama map (K3): equirectangular and equidistant fisheye, direction ↔ image point in TS and in GLSL (`PANORAMA_GLSL`), the output frame fields (`panoramaFov`); the same map as the engine's `Camera::panorama_dir`
     image-passes.ts         the passes of the `image` state (K3): their order, which ones apply (all of them since E5b-2a), deterministic auto-exposure (`meterExposure`, `ExposureMeter`), compensation and the brightness presets
@@ -193,6 +195,7 @@ src/
     lens-filter-pass.ts     the WebGL pass of those kernels in Fast mode (half-float linear target, gaussians at reduced size, streaks at half resolution; each part with its colour); with a traced lens, its distortion and vignetting (O2)
     lens-info.ts            what the engine computes of a traced lens (O2): `rt_scene_lens_info` of rt.wasm on the page thread
     focus-pick.ts           click-to-focus with the engine (F1): `rt_scene_pick` (the primary ray of a view pixel) and `rt_scene_focus_at` (the distance that brings a point into focus; for a traced lens, from its rays) of rt.wasm on the page thread, with export detection; the solver of `core/focus.ts`
+    focus-stack.ts          takes a focus stack (O5): the guide's exact passes, the shots, the merge, the sensor's scale that undoes a traced lens's breathing (`breathingScale`); §5.2 septendecies bis
     lens-profile.ts         the table of the Fast viewer for a traced lens (O2): the image scale, the distortion and the engine's relative illumination; and the map from the screen to the undistorted image, once in TypeScript and once in GLSL with the same numbers: the screen pass, the outline and the overlays draw it, and the pick, the gizmo, the glyphs and the box selection invert it
     graph-preview.ts        node materials in Fast: their maps through M2a's slots, in two passes (M3a); and the family's wood, through its Simple → Nodes graph (M3d), without the knots that are painted on top, and the family's fabric when its threads are read, with its fuzz on top (M3e)
     graph-client.ts  graph-worker.ts  graph-protocol.ts  the graph workers: the editor's spheres and the map bands (M3a)
@@ -243,6 +246,7 @@ src/
     doctor-facts.ts         what the Doctor knows about the engine (D1): `engineFactsFrom` (interface state and the viewer's `status()` to `EngineFacts`) and `installDoctorFacts`, which hands it over when it changes (`doctor/refresh`, also after undo and redo)
     section-commands.ts     the section-view commands (Q1): switch on, flip sides, arm the viewer's next click and what it does
     lens-commands.ts        the commands of the lens model, bokeh and tilt (O4): `setLensModel`, `applyBokeh` (through which all bokeh passes: with a traced lens it warns and does not touch the camera), the plane by two points (`armTiltPick`, `finishTiltPick`: one undo entry) and the text of its warning
+    stack-commands.ts       the commands of focus stacking (O5): the edits of a camera's stack, its two-point pick and the words of its plan; its rows are panels/insp-stack.ts
     lens-edit-commands.ts   the lens editor's commands (O2c): the copy of the camera's lens (`lensDraft`, one undo entry per edit or gesture), applying it only if the engine checked it, discarding it and saving it to the library
     lens-peek.ts            what the lens window decides (O2b), without DOM: which camera the engine is asked about and the cache of answers per lens and per what the numbers depend on (`lensPeekCache`, one per port), when it opens and closes (`createPeekController`, 300 ms of rest) and what each card says (`peekCard`: nothing the engine has not said, rule 10)
     theme.css  layout.css  components.css  …
@@ -2961,6 +2965,43 @@ TypeScript:
   (shift and tilt) and of O2's (traced lens, with its focus
   resolved), `PINNED_FOCUS_PICK_O1` and `PINNED_FOCUS_PICK_O2`, the same bits
   natively and in the real `rt.wasm` (`tools/wasm-parity.mjs --pick`, in CI).
+
+### 5.2 septendecies bis · Focus stacking (O5, `core/focus-stack.ts`, `core/stack-merge.ts`, `render/focus-stack.ts`)
+
+The engine does not change: a stack is several of its renders, put together
+on the page. `FrameRequest.stack` (the queue's, with the plan) makes
+`main.ts` call `renderStack` in place of `renderPixels`; what comes back has
+the shape of a render (linear sums, 8-bit picture, passes), so the encoders,
+the adjustments and the pass files are the same code.
+
+- **The coordinate.** `core/lens-coc.ts` in the inverse of the distance is
+  `coc = K · |1/u − 1/d|`, `K = f² · long side / (N · 36 mm)`. Every pixel and
+  every shot has a *blur coordinate* `X = K · (1/near − 1/d)`, and the disc of
+  a point at `X` in a shot at `X'` is `|X − X'|` pixels. A tilt takes
+  `β sin α / f` off the inverse depth of a pixel (`β`, the tangent of its ray
+  towards the tilt), which is the same for every shot.
+- **The guide.** One sample of the camera as it is, with `depth` and the exact
+  passes asked for. The alpha pass, a mean over the samples, comes with every
+  shot and is merged with the image's shares.
+- **By depth.** `focusMap` is the largest map under the coordinates that grows
+  at most 2 pixels of disc a pixel away from something nearer (1.5 less beside
+  it): a disc of radius `(X' − X) / 2` then never reaches a pixel. Two sweeps
+  with the 3 × 3 chamfer mask and one for the margin, whatever the shots. The
+  shares of a pixel are linear between two shots and add up to 1. A stack
+  stopped gives the shares still to come to its last shot.
+- **By contrast.** The pyramid of every shot (5-tap binomial, down to some 8
+  pixels), the coefficient with the most energy in a 3 × 3 window, the
+  coarsest level averaged; light under 0 is cut.
+- **Breathing.** `SceneView.sensorScale` (and `RenderOptions`') multiplies
+  `CAMR.sensor_mm` and the shift; a traced lens keeps its frame with F1's
+  `frame_sensor_mm`. `breathingScale` finds it from the engine's chief rays
+  (`rt_scene_pick`) at 70 % of the way to the corner. With a thin lens it is
+  not written and the scene's bytes are those of before.
+- **The GPU** (G2) renders the shots it can do whole; the guide and the shots
+  of an alpha pass are the CPU's.
+
+Tests: `tests/focus-stack.test.ts`, `tests/focus-stack-engine.test.ts` (the
+real `rt.wasm`), `tools/focus-stack-check.mjs` (the app).
 
 ### 5.2 octodecies · Drops and the front glass (S3, `rt_core::geometry::particles`, `rt_core::optics::glass`)
 

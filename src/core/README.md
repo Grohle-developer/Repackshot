@@ -80,3 +80,7 @@ flags `PART_DRY` and `PART_NO_DUST` and the family's angles; `start-plan.ts` say
   `passes.ts`), `PassesOutput` (which, and in which format, 16-bit PNG or EXR), the 16-bit words each becomes, the file
   names (`<image>_depth.exr`) and the part-id legend. `render.ts` gains the studio of a job (`StudioChoice`,
   `studiosOf`, `batchSize`: cameras × studios), `passes` and the ZIP group of its settings and jobs.
+
+Focus stacking (O5): `focus-stack.ts` (a camera's stack, its range, the shots evenly spaced in the inverse of the distance,
+the blur coordinate of every pixel) and `stack-merge.ts` (the merge by depth, with the focus held back beside nearer edges,
+and by contrast, a Laplacian pyramid; both a shot at a time, on premultiplied linear RGBA).

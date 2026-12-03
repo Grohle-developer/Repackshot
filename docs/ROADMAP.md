@@ -8431,6 +8431,118 @@ re-recorded.
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
 
+## O5 · Focus stacking — **Opus** — done
+
+**What.** What a product photographer does with a macro lens: several shots at
+different focus distances, merged into one picture that is sharp from front
+to back, or between two chosen depths, and keeps the lens's look outside
+them. (The id was also the lens editor's in the table of *Studio tools*,
+done in O2 and O2c.)
+
+**Done.**
+
+- **The camera keeps its stack** (`CameraState.focusStack`,
+  `core/focus-stack.ts`; absent on every camera of before: one render, the
+  same scene bytes). Under its Focus: the switch, *Sharp between* the
+  product or two distances (typed, or clicked: the points are anchored to
+  their parts and followed, as F1's), *Shots* Automatic or by hand, *Merge
+  by* Depth or Contrast, *Keep the shots*. One line says how many shots, why
+  and how much blur is left. Undoable, saved with the project and the
+  library's studios; *Focus stacking of the camera* in the palette.
+- **The number of shots.** The blur disc of a point is linear in the inverse
+  of the distance, so the shots are evenly spaced there. A shot counts as
+  sharp up to a disc of 1.5 pixels of the picture (so a larger picture takes
+  more), neighbours overlap by 20 %, and each shot sits in the middle of its
+  share: at most 1.2 pixels of disc are left. The automatic range clips
+  every triangle of the product to the frame (a macro shot has no vertex in
+  it).
+- **The queue takes them** (`render/focus-stack.ts`): one sample with the
+  exact depth, then each shot with the job's budget and a seed of its own,
+  merged as it comes; the memory does not grow with the shots. The merged
+  image goes through the same encoders as any render: PNG 8 and 16, JPEG,
+  TIFF, EXR, DNG, with the image adjustments, the denoise, the image before
+  it and the pass files. *Shot 3 of 11* in the queue, *Focus stack of 11* in
+  the result, `<name>_shot01` beside it when the shots are kept. Stopped, it
+  saves what the shots done make.
+- **Two merges** (`core/stack-merge.ts`, our code). *Depth*: every pixel
+  takes the two shots on either side of the focus it wants. Beside something
+  nearer, that focus is held back so that the nearer thing's disc never lies
+  over the pixel: the lower envelope of cones on the depth map, by the
+  chamfer distance of Borgefors (1986). *Contrast*: the Laplacian pyramid
+  (Burt and Adelson 1983; the choice by local energy, Burt and Kolczynski
+  1993).
+- **Breathing.** The thin lens does not breathe here (tilted and shifted
+  too): the shots lie on each other within 0.01 pixels. A traced lens does,
+  and each shot's sensor is scaled instead of the image resampled, so no
+  sharpness is lost.
+
+**Measured** (`tests/focus-stack-engine.test.ts` with
+`REPACK_STACK_MEASURE=1`: three checkered cards at 500, 570 and 660 mm, a
+ramp and a wall at 1400 mm, 100 mm at f/2.8, 480 × 300, 11 shots of 64
+samples, the real `rt.wasm`). Contrast of the checker:
+
+| | front | middle | back | wall (outside) |
+|---|---|---|---|---|
+| one shot, focused in the middle | 0.09 | 0.74 | 0.17 | 0.09 |
+| stack, by depth | 0.71 | 0.72 | 0.75 | 0.09 |
+| stack, by contrast | 0.74 | 0.74 | 0.76 | 0.13 |
+| one render at f/64 | 0.73 | 0.75 | 0.75 | 0.75 |
+
+Halo, a light card 160 mm in front of a dark one (a disc of 23 pixels),
+worst error from the second pixel past the edge, over the step: **1.6 % by
+depth** (the test asks for under 3 %), 36 % by depth without the hold, 17 %
+by contrast; the edge's own two pixels, 6 %. Error against f/64 away from
+the edges: 0.031 by depth, 0.029 by contrast; in the band beside an edge
+0.156 and 0.093: *Depth* pays for its clean edge with a blurred background
+there. Breathing at 480 pixels wide, between 490 and 670 mm: 7.8 pixels
+become 0.07 (double Gauss), 11 become 0.04 (Petzval), 14.1 become 0.40
+(internal focus).
+
+In the app (`tools/focus-stack-check.mjs`, the example at f/1.4 from 526 to
+612 mm, 960 pixels, 16 shots of 48 samples): against an f/32 render of the
+same camera the error over the bottle is 0.009 (0.028 one render), and its
+fine detail 0.027 (0.016 one render, 0.031 at f/32).
+
+Tests: `tests/focus-stack.test.ts` (21), `tests/focus-stack-engine.test.ts`
+(5). Seen failing with the hold taken out and with the breathing's
+correction taken out.
+
+**What did not fit the plan.**
+
+- **A stack costs its shots.** Thirty shots of a wide aperture in a large
+  picture are thirty renders. The automatic range counts the product's back
+  too, which nobody sees; two clicks make it shorter. At most 100 shots.
+- **Depth sees surfaces.** What is seen through glass or in a mirror is
+  focused as the glass or the mirror; that is what *Contrast* is for.
+- **A traced lens** takes the number of its shots from the thin lens of the
+  same focal length and f-number, its field curvature is not followed from
+  pixel to pixel, and what is left of its breathing grows with the picture
+  (0.40 pixels at 480 are 3 at 4000, for the internal-focus lens).
+- **A stop loses the shots' budget**: *Resume* starts the stack again.
+- **Not stacked**: the viewport (it shows one shot), animations, the command
+  line (`repackshot-cli`, MCP, the exported scene: one render at the
+  camera's focus). On the desktop the AI does not run on a stack (its
+  launcher works from the render it keeps) and the job says so.
+- No depth map or plane of the range is drawn in the viewport.
+
+**◆ For the verdict.**
+
+- **Is there an honest difference with closing the aperture?** For the thin
+  lens, only outside the range: this engine has no diffraction, so when the
+  whole picture is inside the range a small aperture gives the same picture
+  in one render, cleaner at the edges. What stacking keeps is what one
+  aperture cannot give: the product sharp and the background blurred, the
+  reflections blurred as the open lens has them, and a traced lens at the
+  aperture its look comes from. The inspector says so in two sentences.
+- **The hold at the edges** (`HALO_SLOPE` 2, `HALO_MARGIN` 1.5): no light
+  halo, a band of blurred background. A slope of 3 would trade some back.
+- **1.5 pixels of the picture**, not the 0.03 mm of tables: what is sharp at
+  640 pixels is not at 4000.
+- **Depth** by default; the stack in the camera, not in the render window
+  (its distances are the camera's; *All cameras* stacks each its own way).
+- A path tracer could focus each ray by the depth it meets and make the
+  picture in one render. It would not be what a lens does; not done.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
