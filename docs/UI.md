@@ -1384,19 +1384,28 @@ except the two that build things: *Create studio* and *Render*.
    basics of `WEAR_PRESETS` in a row of chips, the master control, and
    a slider per type (only those of `WEAR_FAMILY_TYPES` for the current
    family) that unfolds its controls when activated. Scale, seed, *vary
-   per part*, and *Apply to the whole model*.
+   per part*, *follow the scene* (E7b), and *Apply to the whole model*.
    E7: **wear is drawn.** A material comes out clean (*New* pressed,
    *Amount* 0) with the mix of its category under it: *Used* and *Old*,
    a basic or the slider bring it in. *Full* mode and the render draw the
    eight types; a change starts the Full image over, as any change of a
    material does. *Fast* mode shows what it can bake of it (patina,
-   scratches, smudges, dust, roughness, dents) a moment after the change,
-   without the worn edges and the dirt in crevices, which need the part's
-   curvature. The note at the top of the section says so: *Wear is drawn
-   in Full mode and in the render. Fast mode shows an approximation,
-   without the worn edges and the dirt in crevices.* With *Vary per part*
-   on, the parts that share the material do not repeat its pattern.
+   scratches, smudges, roughness, dents) a moment after the change,
+   without the worn edges and the dirt, which need the part's curvature, and
+   the dust, which needs its tops. The note at the top of the section says
+   so: *Wear is drawn in Full mode and in the render. Fast mode shows an
+   approximation, without the worn edges, the dirt and the dust.* With *Vary
+   per part* on, the parts that share the material do not repeat its
+   pattern, in *Fast* mode either (E7b).
    ![wear in Full](ui/wear.png)
+   ![a worn material on five parts, in Fast](ui/wear-fast-variants.png)
+   E7b: ***Follow the scene***, on in a new material. Its tip: *Modelled round
+   edges wear as sharp ones do, dirt gathers where parts meet and dust falls
+   along the scene’s vertical, however the part is turned. Off: sharp edges
+   and the part’s own corners and vertical, as version 0.1.34 drew it.* A
+   wear of a project of that version has it off. The material's sphere, here
+   and in *Mine*, shows the wear.
+   ![off and on](ui/wear-around.png)
 4. **Part** — Name, visible, **visible to camera** (K3: off, the
    camera does not see it and it still gives light, reflections and shadow; *Hide Ceiling from the
    camera*; it is what removes the ceiling from a plan), locked, position / rotation / scale

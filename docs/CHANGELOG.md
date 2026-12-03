@@ -9,6 +9,15 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
 
+### Materials
+
+- **Wear follows the scene.** Edges modelled round wear as sharp ones do, dirt gathers where one part stands on or next to another, and dust falls along the scene's vertical however a part is turned (E7b).
+- **A new switch, *Wear ▸ Follow the scene*.** On for new materials. A wear drawn by v0.1.34 keeps the look it had until you switch it on (E7b).
+- **Fast mode varies the wear per part**, as *Full* mode and the render do (E7b).
+- **Material thumbnails show the wear** (not the worn edges nor the dirt: a sphere has no edges or crevices) (E7b).
+- **In the node editor:** *Curvature* has *Edges and fillets* and *Cavities and contact*, and *Geometry* has *Facing up (scene)* (E7b).
+- **Not yet:** *Fast* mode shows no worn edges, dirt or dust, and the studio floor gathers no dirt. (The notes of v0.1.34 said Fast showed the dust; it did not.)
+
 ### Image
 
 - **The image adjustments in Fast mode, in the live view of a render and on the command line.** Glow, sharpen, saturation, contrast and vignette are drawn in *Fast* mode as you move them (not on a panorama), and renders made with `repackshot-cli` have them; `rt` takes them with `--finish` (E5b-2b).

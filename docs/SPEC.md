@@ -850,8 +850,10 @@ multiply-add, power, minimum, maximum, smooth minimum and maximum,
 smoothstep, absolute value, less than and greater than, integer and
 fractional part, sine), *Fresnel / layer weight* (the dielectric Fresnel of
 an IOR and a *facing* ramp), *Curvature* (edges and cavities, which the
-engine measures), *Geometry* (E7: the surface's normal, and how much it
-faces up along the part's own Z, from 1 to −1), *Value*, *Colour*, *Separate RGB* and *Combine RGB*, *Invert*,
+engine measures; E7b: *Edges and fillets*, with the part's modelled round
+edges, and *Cavities and contact*, with what is near, other parts included),
+*Geometry* (E7: the surface's normal, and how much it faces up along the
+part's own Z, from 1 to −1; E7b: along the scene's vertical), *Value*, *Colour*, *Separate RGB* and *Combine RGB*, *Invert*,
 *Normal map* (tangent or part space) and *Bump*. And (M3c) the
 patterns of the families as nodes: *Wood* (the procedural wood of the
 *Wood* family, E6: rings with their spring and summer colours,
@@ -986,12 +988,12 @@ order they lie on a part:
 | --- | --- | --- |
 | Roughness variation | fine noise, centred | roughness (± 0.3 at 1) |
 | Patina and rust | a large noise broken by a fine one, over a threshold that falls as the amount rises | colour (opaque on a metal, 55 % on the rest), roughness 0.8, no metal, no coat; on glass, less transmission |
-| Worn edges | *Curvature ▸ Edges* within the wear's width, times a noise | the substrate's colour, roughness and metal; no coat |
+| Worn edges | *Curvature ▸ Edges and fillets* within the wear's width, times a noise | the substrate's colour, roughness and metal; no coat |
 | Scratches | the contour lines of three noises stretched in three directions, where a large noise lets them be | the groove's colour, rougher, and relief (a groove of 0.03 mm at depth 0.5) |
 | Dents | low-frequency noise | relief (1.2 % of the part size at 1) |
-| Dirt in crevices | *Curvature ▸ Cavities* within the dirt's distance, times a noise | colour (multiplied), roughness 0.9, less metal, no coat |
+| Dirt in crevices | *Curvature ▸ Cavities and contact* within the dirt's distance, times a noise | colour (multiplied), roughness 0.9, less metal, no coat |
 | Fingerprints and smudges | large soft blotches with a fine texture inside | roughness towards 0.38 (a mirror dulls, a matte part shines), coat roughness towards 0.35 |
-| Dust | *Geometry ▸ Facing up* (0.15 … 0.85), times two noises | the dust's colour (90 %), roughness 0.92, no metal, no coat; on glass, less transmission |
+| Dust | *Geometry ▸ Facing up (scene)* (0.15 … 0.85), times two noises | the dust's colour (90 %), roughness 0.92, no metal, no coat; on glass, less transmission |
 
 Sizes are in part sizes: `wear.refSize` (metres) is the part the numbers
 are written for, so the same pattern lies on a part twice as big, twice as
@@ -999,6 +1001,17 @@ big; `scale` grows everything. `seed` moves every noise. With `perObject`
 the parts that share a material fall in one of 16 variants by their own id
 (the same part, the same wear, always), each with its noises moved: the
 scene carries a copy of the material per variant in use.
+
+**Following the scene (E7b).** With `wear.around` (*Follow the scene*, on in
+a new material) the wear sees what the part is in the scene: its modelled
+fillets wear as its sharp edges do (by their radius against the wear's
+width), dirt gathers next to whatever is near the surface, the part itself
+or another one, and dust falls along the scene's vertical, taken from the
+part as it stands in the project (not as a clip or a simulation holds it).
+Without it (a wear v0.1.34 drew: the field is absent) the three read the
+part's sharp folds (*Edges*, *Cavities*) and its own Z (*Facing up*), and the
+scene written is the one that version wrote. A wear read from a file without
+the field that draws nothing (its master at 0) gets it.
 
 **A new material is clean.** An instance of a library material is made with
 the mix of its category and the master at 0. The catalogue's own master
@@ -1010,13 +1023,15 @@ of *Mine* is read the same way.
 
 **Where it is drawn.** *Full* mode and every render, by an engine that runs
 programs (`view.programs`; one that does not draws the material without
-wear). *Fast* mode bakes the same program into maps: the noises show, the
-curvature reads 0 (no worn edges, no dirt) and *Facing up* is the bake's.
-**Limits:** the curvature is the engine's M3b measure (sharp folds of more
-than 20° and open rims of the part's own mesh): a modelled, smooth fillet
-wears no edge, and the joint between two parts holds no dirt; *up* is the
-part's own Z, not the scene's, for a part that was turned; the material
-thumbnails show the material without its wear.
+wear); for an engine that does not look around a point (bit 15) the sharp
+folds stand for the fillets and for what is near. *Fast* mode bakes the same
+program into maps, one set per variant in use (E7b): the noises show, the
+curvature reads 0 (no worn edges, no dirt) and the maps are a slice through
+the part's front, which faces up nowhere (no dust). The material thumbnails
+show the wear on their sphere (E7b: `bakedSphere`, the program over the
+sphere itself), which has no edges, crevices or neighbours. **Limits:** the
+studio floor is not a part: it gathers no dirt; a rod or a ball of a radius
+near the wear's width wears all over.
 
 **Thumbnails**: a sphere with the material, rendered by the product
 itself and cached; never static images that lie.

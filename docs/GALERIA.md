@@ -39,6 +39,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### E7b · Wear everywhere
+
+<a id="c-wear-around"></a><img src="ui/wear-around.png" width="480" alt="Two renders of the same three red painted parts side by side: a block with rounded upright edges, a post standing on it and a bar lying in front. Left: only the sharp edges are worn, the joint is clean and the lying bar has dust on none of its sides that face up. Right: the rounded edges are bare metal too, there is dirt round the foot of the post and the lying bar is dusty on top.">
+`wear-around.png` · `2fd76e9` · The same wear as v0.1.34 drew it and with *Follow the scene* (`tests/e7b-wear.test.ts`, the real `rt.wasm`, 256 samples): modelled fillets, the joint between two parts, and dust on a part that was turned.
+
+<a id="c-wear-fast-variants"></a><img src="ui/wear-fast-variants.png" width="480" alt="The example bottle in Fast mode with all its parts in Copper under the basic Weathered: green patina in blotches that differ between the cap, the collar, the body and the base. The Wear section is open at the right.">
+`wear-fast-variants.png` · `2fd76e9` · One worn material on the five parts of the example bottle in *Fast* mode (`tools/wear-check.mjs --only scene`): each part draws its own variant.
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1142,6 +1150,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`image-adjustments.png`](#c-image-adjustments) · v0.1.34 · E5b-2a
 - [`wear.png`](#c-wear) · v0.1.34 · E7
 - [`wear-sheet.png`](#c-wear-sheet) · v0.1.34 · E7
+- [`wear-around.png`](#c-wear-around) · Unreleased · E7b
+- [`wear-fast-variants.png`](#c-wear-fast-variants) · Unreleased · E7b
 - [`variants.png`](#c-variants) · v0.1.34 · V1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7

@@ -8431,6 +8431,100 @@ re-recorded.
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
 
+## E7b · Wear everywhere — **Opus** — done
+
+**What.** The five things E7 left out: wear on modelled fillets, dirt
+between parts, dust along the scene's vertical, the per-part variation in
+*Fast* mode, and the wear in the material thumbnails.
+
+**Done.**
+
+- **Modelled fillets wear.** A part whose edges are round in its own mesh had
+  no sharp fold to be measured from. `rt_core::geometry::bends` gives every
+  triangle the convex curvature its three shading normals describe
+  (Rusinkiewicz 2004: it does not depend on how finely the fillet was
+  meshed; a faceted mesh is smoothed first, across folds of up to 20°). The
+  bend at a point within `r` is the largest over the bent triangles of
+  `smoothstep(1 − d/r) · min(tan(r κ), 1)`: the half-angle the surface turns
+  within the radius, the measure a sharp edge has. New instruction `ROUND`.
+- **Dirt between parts.** `rt_core::surroundings::near`: an obscurance of
+  short reach (Zhukov 1998) of thirteen fixed directions, no random number,
+  whatever they meet: the part itself or another one. A wall standing on the
+  surface is full at its foot and fades to the radius; a surface flush with
+  the point's own is not near. New instruction `NEAR`.
+- **Engine bit 15** (`FEATURE_SURROUNDINGS` = 32768; `/api/info` says 65535).
+  For an engine without it the page writes `EDGE` and `CAVITY` in their place
+  (`withoutSurroundings`). **No pinned hash of before moved**; the new scene
+  is pinned (`PINNED_E7B_AROUND_4SPP` = `0xdc59fe7d`, `rt
+  --write-e7b-example`, the step of `engine.yml`).
+- **Dust along the scene's vertical, without the engine.** *Geometry ▸ Facing
+  up (scene)* is the normal against three constants that `io/rsb.ts` writes
+  for each part (`withSceneUp`): a turned part has a copy of the material with
+  the vertical in its own space; upright parts share one. The vertical is of
+  the part **as it stands**, not as a clip or a simulation holds it: the dust
+  it has gathered moves with it.
+- **Per-part variation in Fast mode.** A worn material has a copy for each
+  variant its parts fall in, with that variant's bake (`preview.ts` ▸
+  `wornMaterials`), as the engine's scene has. Up to four variants are baked
+  at 512², more at 256².
+- **Thumbnails.** The sphere of a worn material is baked over the sphere
+  itself (`bakedSphere`, 256², by the graph workers); the part size of the
+  wear is the sphere's. Its key has the wear in it; a clean material keeps
+  its key and its stored picture.
+- **Old projects look as they did.** A new field, `wear.around`, says whether
+  a wear goes by the scene; *Wear ▸ Follow the scene* changes it. A new
+  material has it on. A wear that v0.1.34 drew has no such field and writes
+  **the bytes it wrote** (hashes taken at the starting commit); one that draws
+  nothing has no look to keep and gets it on opening.
+- In the node editor: *Curvature ▸ Edges and fillets* and *Cavities and
+  contact*, *Geometry ▸ Facing up (scene)*.
+
+Tests: `tests/e7b-wear.test.ts` (17, five against the real `rt.wasm`, on the
+albedo pass: the fillets are worn and the flat of the face is not, the foot of
+a post is dirty and clean when it is lifted 14 mm, the dust is on the top of a
+part turned 90°, Fast's bake of a part's variant correlates over 0.9 with the
+engine's picture of that part and under 0.4 with variant 0's, and the
+thumbnail's maps over 0.9 with the engine's picture of the sphere);
+`geometry::bends` (4) and `surroundings` (3) in `rt-core`; the pinned scene on
+every instruction set, on 1, 4 and 16 threads, in the launcher's engine and in
+both `rt.wasm`. `tools/wear-check.mjs --only scene` in the built app. Captures
+`docs/ui/wear-around.png`, `docs/ui/wear-fast-variants.png`.
+
+Cost: the capture (480 × 420, 256 samples, one thread of `rt.wasm`, edges,
+dirt, dust and scratches on every part), with other work on the machine:
+89.8 s as v0.1.34 draws it, 126.3 s now, 1.4 times. A clean material and a
+wear of before cost what they did.
+
+**What did not fit the plan.**
+
+- **Fast mode** still shows no worn edges and no dirt, and **it never showed
+  dust**: its maps are a slice through the part's front, which faces up
+  nowhere. E7's documents said it did; the note in the panel and the documents
+  now say it does not (and a test).
+- **The thumbnail's sphere** has no edge, crevice or neighbour: worn edges and
+  dirt do not show on it.
+- **The studio floor holds no dirt**: it is not a part, and the thirteen rays
+  do not meet it. A floor made of parts (a set's) does.
+- **A thin rod or a small ball** is all bend: with the radius of a big part it
+  wears all over, as by any curvature mask. The radius is the wear's *Width*.
+- **The GPU engine** (G1–G3) draws no node material, so no wear: a worn scene
+  is the CPU's, as before.
+- The example scene's pass hashes are not pinned apart, only the image.
+- Not run in the desktop window nor on Android; `npm run ci` is the lead's.
+
+**For the verdict** (rule 11, ◆):
+
+1. **A wear of v0.1.34 keeps its look** until *Follow the scene* is switched
+   on; one switch for the three things rather than three.
+2. **A fillet wears by its radius** against the wear's *Width*: one of up to
+   about 1.3 times the width wears as a sharp edge, a wider one less. On a
+   strong wear the whole fillet goes bare (the capture).
+3. **Dust lies as the part stands** in the project, not as an animation or a
+   simulation leaves it.
+4. **Nearness reads 1** at the foot of a wall: the same scale as a sharp
+   concave corner, so the dirt's thresholds of E7 were not touched.
+5. **More than four variants** in use share smaller Fast maps (256²).
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
