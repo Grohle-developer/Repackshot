@@ -48,7 +48,7 @@ An effect's animation from the Physics workspace (WS5), the image adjustments ap
 #### E5b-2a · The image adjustments applied
 
 <a id="c-image-adjustments"></a><img src="ui/image-adjustments.png" width="480" alt="The example bottle in Full mode after some 200 samples, with the scene inspector scrolled to the Image section: Glow 0.6, Sharpen 0.3, Saturation 0, Contrast 0.2, Vignette 0.55. The gold cap's highlight has a soft halo, the picture's corners are darker inside the camera's frame, and the note under the sliders says they are drawn in Full mode and written into every render, and that Fast mode does not show them."><br>
-`image-adjustments.png` · `54fd572` · The five adjustments of *Scene ▸ Image* drawn by the Full viewport (`tools/image-finish-check.mjs`): glow around what is brighter than white, a little sharpening and contrast, and a vignette whose corners are the camera frame's.
+`image-adjustments.png` · `54fd572` · The five adjustments of *Scene ▸ Image* drawn by the Full viewport (`tools/image-finish-check.mjs`): glow around what is brighter than white, a little sharpening and contrast, and a vignette whose corners are the camera frame's. Re-recorded in E5b-2b (unreleased): the note under the sliders.
 
 #### WS5 · An effect's animation, from the Physics workspace
 

@@ -1788,10 +1788,18 @@ without denoise and an AI image written from the render's own light. The
 Full viewport: a view with any adjustment on is drawn whole at a cadence
 instead of tile by tile, and its picture is the camera's output frame
 inside the viewport (sizes and corners are the frame's), so the frame on
-screen is the file. No adjustment restarts an image. **Not made:** Fast
-mode (the interface says so), the render queue's live view and its
-thumbnails while a job runs, and the command line (`rt` converts its own
-image; `repackshot-cli` warns of a project that has any on).
+screen is the file. No adjustment restarts an image. E5b-2b: the queue's
+live view makes them on its small picture (the same function). `rt` makes
+them with `--finish glow,sharpen,saturation,contrast,vignette`
+(`engine/crates/rt-cli/src/finish.rs`: the same arithmetic, **the same
+bits**, one hash pinned on both sides), and `repackshot-cli` passes the
+project's; a scene file (`.rsb`) does not carry them. Fast mode draws them
+with shaders that share the numbers (`render/lens-filter-pass.ts`), after
+the lens's filters and before the tone curve, on its own picture: an
+approximation, and none on a panoramic camera. In that chain a background
+three.js shows without the tone curve (a colour, an image, a gradient, the
+dome) keeps its look: it lies under the scene with no coverage, and only
+the covered share of a pixel is tone mapped.
 
 **Exposure as a pass (K3).** `image.exposureMode` is `MANUAL` (the usual,
 the exposure is `exposureEv` stops) or `AUTO`: the exposure pass

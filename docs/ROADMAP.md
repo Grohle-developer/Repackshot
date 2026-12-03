@@ -8224,6 +8224,49 @@ achromatic and in Spanish with its five tabs fitting. Capture
 (the tabs are narrower: 10.5 px, less padding); a variant holding the
 visibility as well as the materials; the limit of 64.
 
+### E5b-2b · The image adjustments everywhere — **Opus** — done
+
+**What.** What E5b-2a left out (owner's request, 2026-12-03): Fast mode, the
+live view of a render and the command line.
+
+**Done.** Fast mode draws the five adjustments with shaders in the chain of
+the lens's filters (`LensFilterPass.adjust`); the queue's live view makes
+them on its picture (`LivePicture`); `rt --finish` makes them with the bits
+of the interface (`rt-cli/src/finish.rs`), and `repackshot-cli` passes the
+project's, instead of its warning.
+
+**Bug fixed on the way.** In Fast mode any effect filter, a traced lens's
+profile or a front glass darkened a flat background: three.js does not tone
+map it on the canvas, and through the chain's targets it was. The
+background now goes through it as it is (`drawBackdrop`). Test:
+`tools/image-finish-check.mjs` ▸ `fast` (a vignette of 0.01 moves no cell by
+4 levels; before the fix the glow check found cells 18 levels darker).
+
+**Tools on Windows.** Thirty-two of them imported `playwright-core` by an
+absolute path and did not start on Windows; they import the package now,
+and the ones with a fixed Chromium take `REPACKSHOT_CHROMIUM`. Run for the
+first time there: `tour-check`, `animation-check`, `lens-check`,
+`lens-filters-check`, `batch-check` (its point (e) expected no partial image
+of a stopped job, saved since the partial images: corrected).
+`video-check` and `queue-live-check` still start or stop their server with
+commands Windows lacks.
+
+Tests: `tests/e5b2a-image-finish.test.ts` (27: the hash shared with `rt`,
+the live view against the file), `tests/cli.test.ts`, three Rust tests;
+`tools/image-finish-check.mjs` ▸ `fast`. The real `rt` through
+`repackshot-cli`: a project at saturation −1 and vignette 1 comes out grey
+with its corners dark.
+
+**What did not fit the plan.**
+
+- **A panoramic camera** in Fast mode shows no adjustments.
+- **Fast mode is its own picture**: with any adjustment on it goes through
+  the chain's 4 × targets (whatever *Anti-aliasing* says, as with a filter),
+  and a shadow on a flat background is up to a few levels apart.
+- The live view's glow and sharpening are made at its small size.
+- **A scene file** exported for `rt` does not carry them: `rt --finish` says
+  them.
+
 ### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
 
 **What.** What V1 left out (owner's request, 2026-12-03: finish it for the
