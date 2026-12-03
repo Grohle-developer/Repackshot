@@ -35,7 +35,7 @@ An effect's animation from the Physics workspace (WS5), the image adjustments ap
 #### V1 · Product variants
 
 <a id="c-variants"></a><img src="ui/variants.png" width="480" alt="The example bottle in Fast mode with its body in copper. The left panel is on its fifth tab, Variants: the button Save this look as a variant, and two rows, Blue (Changes 1 part(s)) and Copper (On the scene, highlighted), each with buttons to take the look of the scene, rename and delete. At the foot: A variant keeps the material of every part and what is hidden. Render one, or all of them, from the render window."><br>
-`variants.png` · `cd24a54` · Two variants of the example bottle (`tools/variants-check.mjs`): the one it comes as and one with the body in copper, which is on the scene. A click on *Blue* would change one part.
+`variants.png` · `cd24a54` · Two variants of the example bottle (`tools/variants-check.mjs`): the one it comes as and one with the body in copper, which is on the scene. A click on *Blue* would change one part. Re-recorded in V1b (unreleased): each row has its picture.
 
 #### E7 · Visible wear
 

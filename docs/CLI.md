@@ -50,6 +50,7 @@ The output's extension chooses the format: `.png` (default), `.tif`/`.tiff`
 | --- | --- |
 | `-o, --output <path>` | the image (or the folder, for several) |
 | `--camera <name\|id\|all>` | the camera; default the project's active one |
+| `--variant <name\|id\|all>` | the variant of the product; default the look the project was saved with. With `all`, `-o` is a folder: `<project>-<camera>-<variant>.png` |
 | `--size <WxH>` | image size in pixels |
 | `--samples <N>` | samples per pixel |
 | `--max-seconds <S>` | stop after S seconds |

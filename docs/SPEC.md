@@ -2185,8 +2185,14 @@ variants, one job each (camera first, variant last). A job with a variant
 renders a **copy** of the project with the variant applied (over its saved
 studio, when it has both): the open project is not touched. The name token
 `{variant}` is the job's variant and, for the product as it is, the variant
-the scene shows. An animation renders the product as it is. A job with a
-variant does not go through the AI, like one with a studio. A job whose
+the scene shows. V1b: an animation takes a variant too (one job per
+variant; the camera track decides the view). A job with a variant goes
+through the AI only where the launcher keeps that very render with its
+own passes (desktop, `RENDER` source), with the prompt and the materials
+of the variant: the page's passes are of the open project. A variant
+holds a small picture of its look (`thumb`, a data URL of 60 000
+characters at most), replaced or dropped when the look is taken again. The
+command line takes `--variant <name|id|all>`. A job whose
 variant was deleted fails with the reason; it never renders another look
 in its name.
 

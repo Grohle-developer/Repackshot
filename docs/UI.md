@@ -383,7 +383,8 @@ colourways of a bottle, a kit with and without its lid. **Save this look
 as a variant** asks for a name in place (*Variant 1* offered; a name taken
 is numbered) and lists it. Each row: the name, and under it *On the scene*
 when the product is dressed that way, or *Changes N part(s)*: what a click
-would change. A click on a row **shows the variant**: one undo step
+would change. V1b: a picture of the look at its left, made when the look
+was taken (a generic icon when none could be made). A click on a row **shows the variant**: one undo step
 (*Show variant Blue*) that puts every material and every visibility back.
 Three buttons per row: *Take the look of the scene into this variant*
 (disabled for a variant already on the scene), *Rename* and *Delete*, each
@@ -2249,8 +2250,9 @@ decides what is going to be rendered. Below, three collapsible sections.
   variants** (*Batch of 2 images: cameras 1 × studios 1 × variants 2*; one
   job each, the variant last), and the warning about repeated names asks
   for `{variant}`. The variant is put on a copy of the project when
-  rendering: the scene keeps the look it had. In *Animation* it is
-  disabled. A job whose variant was deleted fails saying so (*The variant
+  rendering: the scene keeps the look it had. V1b: in *Animation*, *All
+  variants* is one animation per variant (*Batch of 2 animations, one per
+  variant*). A job whose variant was deleted fails saying so (*The variant
   “Blue” is not in the project any more*); the list names a variant that is
   gone *Blue (no longer in the project)*.
 - **ZIP** (N2): switch *Pack the files in one ZIP* with a note (*When the last
