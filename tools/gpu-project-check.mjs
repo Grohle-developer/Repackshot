@@ -15,6 +15,7 @@
 //   glow   G4: the cap of the example emits, over a plastic collar (an emitter and a chrome turn the caustics on, which are the CPU's).
 //   images G5: an image and a height map on the paper, a label on the painted body.
 //   cut    G5: an opacity on the cap and a cut-out on the paper.
+//   glass  G6: a tinted glass body and a crystal cap, a label on the glass.
 //
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
@@ -104,6 +105,10 @@ const PROJECTS = {
     const map = { ...defaultMapping(190), projection: 'CYLINDRICAL', repeat: [6, 3] };
     const s = dressed(example(), 'label', 'PAPER', { textures: { ...defaultTextures(), mapping: map, alpha: { ...newSlot('alpha', CHECK()), channel: 'G', cutout: true, cutoff: 0.7 } } });
     return dressed(s, 'cap', 'ABS_GLOSS', { params: { opacity: 0.4 } });
+  },
+  glass: async () => {
+    const label = { id: 'l1', image: LABEL(), origin: FRONT.map((v, i) => (i === 2 ? 74 : 28 * v)), normal: FRONT, uAxis: [-FRONT[1], FRONT[0], 0], widthMm: 26, rotationDeg: 0, depthMm: 12, roughness: 0.5, coat: 0, relief: 0.3 };
+    return dressed(dressed(example(), 'cap', 'CRYSTAL'), 'body', 'GLASS_TINT', { textures: { ...defaultTextures(), labels: [label] } });
   },
   glow: async () => dressed(dressed(example(), 'cap', 'LED_NEUTRAL'), 'collar', 'ABS_GLOSS'),
 };

@@ -70,7 +70,7 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass' };
 
 /** An image of `channels` bytes a pixel, rows from the top. */
 function image(width: number, height: number, channels: number, colorSpace: number, at: (x: number, y: number) => number[]): RsbImage {
@@ -238,6 +238,42 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
         { ...WHITE, opacity: 0.5 },
       ],
       { floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.4, 0.4, 0.4] } },
+    ),
+  /** G6: clear glass, a tinted block that absorbs, a thin wall around nothing, a frosted ball. */
+  glass: () =>
+    base([
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.52, baseColor: [0.4, 0.75, 0.6], absorptionMm: 40 },
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.5, flags: 2, baseColor: [0.95, 0.7, 0.4] },
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.52, baseColor: [1, 1, 1] },
+      { kind: 1, transmission: 1, roughness: 0.45, ior: 1.5, baseColor: [0.8, 0.9, 1] },
+    ], { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] }),
+  /** G6: the rest of it: half clear plastic with a coat, a crystal that disperses, frosted thin walls, an index that matches the air; a part wound the other way and a mirrored one; cut out over the catcher. */
+  glasses: () => {
+    const s = base(
+      [
+        { baseColor: [0.8, 0.3, 0.2], transmission: 0.6, roughness: 0.2, ior: 1.46, coat: 1, coatRoughness: 0.1 },
+        { kind: 1, transmission: 1, roughness: 0.3, ior: 1.5, flags: 2, coat: 0.5, baseColor: [0.7, 0.8, 0.95] },
+        { kind: 1, transmission: 1, roughness: 0, ior: 1.7, abbe: 25, baseColor: [1, 1, 1] },
+        { kind: 1, transmission: 1, roughness: 0.6, anisotropy: 0.5, ior: 1.5, absorptionMm: 20, baseColor: [0.9, 0.7, 0.5], opacity: 0.8 },
+      ],
+      { lights: [{ ...KEY, sizeX: 500, sizeY: 400 }], floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.3, 0.35, 0.4] } },
+    );
+    const m = s.meshes[2];
+    // The same ball wound inwards, its normals still outwards.
+    s.meshes[2] = { ...m, indices: Array.from(m.indices, (_, i) => m.indices[i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i]) };
+    s.instances![0].transform = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.2];
+    return s;
+  },
+  /** G6: glass with images: a label on a bottle of glass, an alpha that cuts it, a colour on a thin wall and its shadow, a metal whose image uncovers glass; bevels. */
+  bottle: () =>
+    pictured(
+      [
+        { kind: 1, transmission: 1, roughness: 0.02, ior: 1.5, absorptionMm: 60, baseColor: [0.7, 0.85, 0.8], bevelMm: 3, textures: textures({}, { labels: [label({ origin: [0, -45, 20], relief: 1 })] }) },
+        { kind: 1, transmission: 1, roughness: 0, ior: 1.5, flags: 2, baseColor: [1, 1, 1], textures: textures({ 0: { image: 0, projection: 3, sizeMm: 80 } }, { labels: [label({ origin: [0, -30, 40], widthMm: 40, heightMm: 26, depthMm: 40 })] }) },
+        { baseColor: [0.9, 0.8, 0.6], metallic: 1, transmission: 1, roughness: 0.15, ior: 1.5, textures: textures({ 2: { image: 1, projection: 1, sizeMm: 50 } }) },
+        { kind: 1, transmission: 1, roughness: 0.3, ior: 1.5, absorptionMm: 20, baseColor: [0.4, 0.5, 0.9], textures: textures({ 1: { image: 1, projection: 1, sizeMm: 40 }, 3: { image: 3, projection: 1, sizeMm: 30, flags: 4, strength: 0.8 } }) },
+      ],
+      { lights: [{ ...KEY, sizeX: 500, sizeY: 400 }] },
     ),
   /** The app's example as it opens. */
   example: () => {

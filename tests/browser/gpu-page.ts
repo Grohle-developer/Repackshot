@@ -18,7 +18,7 @@ declare global {
   interface Window {
     gpuReady?: boolean;
     gpuOpen?: (software: boolean) => Promise<string | null>;
-    gpuRun?: (name: string, samples: number, size: [number, number] | null, without?: (keyof GpuFeatures)[]) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; begin: number; rsb: string }>;
+    gpuRun?: (name: string, samples: number, size: [number, number] | null, without?: (keyof GpuFeatures)[], everything?: boolean) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; begin: number; rsb: string }>;
     /** G4: the sums of `hdri` begun alone, and begun while another session puts other parts in the place of its own, which were on the card. */
     gpuTogether?: (software: boolean) => Promise<{ alone: string; together: string }>;
     gpuCases?: string[];
@@ -33,8 +33,8 @@ window.gpuOpen = async (software) => {
   tracer = await GpuTracer.open({ software, decode: decodeEnvironment });
   return tracer?.name ?? null;
 };
-window.gpuRun = async (name, samples, size, without = []) => {
-  tracer!.without = without;
+window.gpuRun = async (name, samples, size, without = [], everything = false) => {
+  Object.assign(tracer!, { without, everything });
   const scene = GPU_CASES[name]();
   if (size) [scene.render.width, scene.render.height] = size;
   // The reference writes linear light with the exposure on: none.

@@ -6,7 +6,7 @@
 import type { BvhReply, BvhRequest } from './bvh-worker';
 import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
 import { packImages, type GpuImage } from './textures';
-import { geometryJob, hasEnvMap, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
+import { geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
 import { GROUP, WGSL } from './wgsl';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
@@ -85,13 +85,15 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
   lost = false;
   /** G4, for the checks: features the shader is compiled without, whatever the scene asks (a picture that must then differ). */
   without: readonly (keyof GpuFeatures)[] = [];
+  /** G6, for the checks: the shader with everything, as a scene whose own is being compiled gets it. */
+  everything = false;
   private held: HeldGeometry | null = null;
   private worker: Worker | null = null;
   private jobs = new Map<number, { done(r: BvhReply): void; failed(e: Error): void }>();
@@ -102,6 +104,9 @@ export class GpuTracer {
   private reading: { key: unknown; made: Promise<EnvMap | null> } | null = null;
   /** A pipeline for each set of features the scenes have asked for. */
   private readonly pipelines = new Map<string, Promise<GPUComputePipeline>>();
+  /** G6: those that are compiled. */
+  private readonly ready = new Map<string, { on: readonly (keyof GpuFeatures)[]; pipeline: GPUComputePipeline }>();
+  private warmed = false;
 
   private constructor(
     private readonly device: GPUDevice,
@@ -112,12 +117,13 @@ export class GpuTracer {
     /** Starts render/gpu/bvh-worker.ts; null: the BVH is made in this thread. */
     private readonly spawn: (() => Worker) | null,
     private readonly decode: DecodeHdri | null,
+    private readonly warms: boolean,
   ) {
     void device.lost.then(() => (this.lost = true));
   }
 
   /** A tracer on this computer's graphics card, or null: no WebGPU, no card (a software adapter is the CPU's work, slower), or a shader it refuses. */
-  static async open(opts: { software?: boolean; spawn?: () => Worker; decode?: DecodeHdri } = {}): Promise<GpuTracer | null> {
+  static async open(opts: { software?: boolean; spawn?: () => Worker; decode?: DecodeHdri; warm?: boolean } = {}): Promise<GpuTracer | null> {
     const gpu = typeof navigator === 'undefined' ? undefined : navigator.gpu;
     if (!gpu) return null;
     try {
@@ -132,7 +138,7 @@ export class GpuTracer {
         entries: [...[0, 1, 2, 3, 4, 9].map((b) => buffer(b, 'read-only-storage')), buffer(5, 'storage'), buffer(8, 'storage'), buffer(6, 'uniform'), buffer(7, 'uniform'), image(10), image(11)],
       });
       const i = adapter.info;
-      const tracer = new GpuTracer(device, layout, device.createShaderModule({ code: WGSL }), i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null);
+      const tracer = new GpuTracer(device, layout, device.createShaderModule({ code: WGSL }), i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null, opts.warm ?? false);
       await tracer.pipeline({});
       return tracer;
     } catch (err) {
@@ -143,15 +149,45 @@ export class GpuTracer {
 
   /** The shader for a scene with `features`, compiled the first time one asks for it. */
   private pipeline(features: Partial<GpuFeatures>): Promise<GPUComputePipeline> {
-    const on = FEATURES.filter((f) => features[f] && !this.without.includes(f));
+    const on = this.features(features);
     const key = on.join();
     let p = this.pipelines.get(key);
     if (!p) {
       const constants = Object.fromEntries(on.map((f) => [f, 1]));
       p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint: 'main', constants } });
       this.pipelines.set(key, p);
+      p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
     }
     return p;
+  }
+
+  private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP')) && !this.without.includes(k));
+  }
+
+  /**
+   * G6: the shader of a scene if it is compiled, or one that does more: the same picture, a little slower. (What a scene
+   * does not use it says in its records; only the environment's image has to be there when the shader reads one.)
+   */
+  private compiled(features: Partial<GpuFeatures>): GPUComputePipeline | null {
+    const on = this.features(features);
+    const own = this.ready.get(on.join());
+    if (own || this.without.length > 0) return own?.pipeline ?? null;
+    for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP')) return r.pipeline;
+    return null;
+  }
+
+  /** G6: the shaders with everything, compiled meanwhile once the first scene is on the card, so that a glass or an image put on a part does not wait for its own. */
+  private async warm(): Promise<void> {
+    if (this.warmed || !this.warms) return;
+    this.warmed = true;
+    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true };
+    try {
+      await this.pipeline(all);
+      await this.pipeline({ ...all, ENV_MAP: true });
+    } catch {
+      // A scene that asks for them will say so.
+    }
   }
 
   private texture(width: number, height: number, format: GPUTextureFormat, data: ArrayBufferView<ArrayBuffer> | null, bytesPerPixel: number): GPUTexture {
@@ -278,6 +314,8 @@ export class GpuTracer {
     const pictures = scene.images ?? [];
     const pictureKey = imagesKey(meshKey);
     let texels: Uint32Array<ArrayBuffer> | null = null;
+    // G6: a file of its own, for the scenes with glass only.
+    const clear = hasGlass(scene) ? (await import('./glass-tables')).glassTables() : undefined;
     // What is not on the card is made ready. While it waits for one thing another session may put something else in the
     // place of what was there: it looks again after each, and from the last look on nothing waits.
     for (;;) {
@@ -331,7 +369,7 @@ export class GpuTracer {
       made.splice(0).forEach((b) => b.destroy());
       letGo();
     };
-    const p = packScene(scene, geo.bounds, env?.map);
+    const p = packScene(scene, geo.bounds, env?.map, clear);
     const texture = (...of: Parameters<GpuTracer['texture']>) => {
       const t = this.texture(...of);
       made.push(t);
@@ -369,7 +407,10 @@ export class GpuTracer {
     }
     let pipeline: GPUComputePipeline;
     try {
-      pipeline = await this.pipeline(p.features);
+      const own = this.pipeline(p.features);
+      own.catch(() => {});
+      pipeline = this.compiled(p.features) ?? (await own);
+      void this.warm();
     } catch (err) {
       end();
       throw err;
@@ -379,6 +420,8 @@ export class GpuTracer {
     let done = 0;
     const pass = async (total: number, stopped?: () => boolean): Promise<GpuSums | null> => {
       const last = done + total;
+      // Its own shader may be there by now.
+      pipeline = this.compiled(p.features) ?? pipeline;
       while (done < last) {
         const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
         const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));

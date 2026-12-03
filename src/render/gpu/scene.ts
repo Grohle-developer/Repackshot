@@ -24,7 +24,7 @@ interface GpuLabel {
 
 export interface GpuScene {
   camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown };
-  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
+  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; abbe?: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
   lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number }[];
@@ -64,10 +64,11 @@ const BACKPLATE_FIT = 1;
 const BACKPLATE_STRETCH = 2;
 const BITMAP_RGBA8 = 1;
 const MATERIAL_FLAG_LIGHT = 1;
+const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'GLASS' | 'PROGRAMS' | 'PATTERNS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
+export type GpuGap = 'MEDIA' | 'PROGRAMS' | 'PATTERNS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
 
 /** The most lights a point chooses among by what each sends to it (light.rs `MAX_LOCAL_LIGHTS`, the environment counted). */
 const MAX_LIGHTS = 64;
@@ -84,6 +85,11 @@ const imagesOf = (s: GpuScene): GpuImage[] => s.images ?? NO_IMAGES;
 
 /** An emitter sampled as a light (light.rs: not one whose images change what it emits). */
 const isLight = (m: GpuScene['materials'][number], images: GpuImage[]): boolean => m.kind === MATERIAL_EMISSIVE && (m.flags & MATERIAL_FLAG_LIGHT) !== 0 && lum(radianceOf(m)) > 0 && !changesEmission(m.textures, images);
+/** G6: a material with a clear part, or with one an image may uncover. */
+const isClear = (m: GpuScene['materials'][number], images: GpuImage[]): boolean => m.kind !== MATERIAL_EMISSIVE && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1 || usesImages(m.textures, images));
+const isThin = (m: GpuScene['materials'][number]): boolean => (m.flags & MATERIAL_FLAG_THIN) !== 0;
+/** Whether the scene has a clear material: its shader reads `glassTables`. */
+export const hasGlass = (s: GpuScene): boolean => instancesOf(s).some((i) => isClear(s.materials[i.materialId], imagesOf(s)));
 const radianceOf = (m: GpuScene['materials'][number]): V3 => v3(m.emission).map((v) => Math.max(0, v * m.emissionPower)) as V3;
 
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
@@ -93,7 +99,7 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   const used = new Set((s.instances ?? s.meshes).map((i) => i.materialId));
   s.materials.forEach((m, i) => {
     if (!used.has(i)) return;
-    if (m.kind !== MATERIAL_EMISSIVE && (m.kind === MATERIAL_GLASS || (m.transmission > 0 && (m.metallic < 1 || usesImages(m.textures, imagesOf(s)))))) out.add('GLASS');
+    if (isClear(m, imagesOf(s)) && !isThin(m) && (m.scatterMm ?? 0) > 0) out.add('MEDIA');
 
   });
   if (some(s.programs)) out.add('PROGRAMS');
@@ -514,6 +520,24 @@ export interface GpuFeatures {
   EMIT: boolean;
   TEXTURES: boolean;
   PASSABLE: boolean;
+  GLASS: boolean;
+}
+
+/** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
+const insideOutKept = new WeakMap<object, boolean>();
+function insideOut(m: GpuScene['meshes'][number]): boolean {
+  if (m.normals.length === 0) return false;
+  const kept = insideOutKept.get(m.positions);
+  if (kept !== undefined) return kept;
+  let agreement = 0;
+  const at = (v: ArrayLike<number>, i: number): V3 => [v[i * 3], v[i * 3 + 1], v[i * 3 + 2]];
+  for (let i = 0; i + 2 < m.indices.length; i += 3) {
+    const [a, b, c] = [m.indices[i], m.indices[i + 1], m.indices[i + 2]];
+    const p = at(m.positions, a);
+    agreement += dot(unit(cross(add(at(m.positions, b), p, -1), add(at(m.positions, c), p, -1))), add(add(at(m.normals, a), at(m.normals, b)), at(m.normals, c)));
+  }
+  insideOutKept.set(m.positions, agreement < 0);
+  return agreement < 0;
 }
 
 /** The surface records before the instances': the visible floor's and the shadow catcher's. */
@@ -666,20 +690,32 @@ function platePlacing(s: GpuScene, plate: { width: number; height: number }): nu
   return [ku / (x1 - x0), 0.5 - ku * (x0 / (x1 - x0) + 0.5), kv / (y1 - y0), 0.5 - kv * (y0 / (y1 - y0) + 0.5)];
 }
 
-/** The rest of a scene without gaps, over its parts; `map`: its environment's image when it has one (`hasEnvMap`), null when that is black. */
-export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf'>, map?: EnvMap | null): PackedScene {
+/** The rest of a scene without gaps, over its parts; `map`: its environment's image when it has one (`hasEnvMap`), null when that is black; `clearTables`: the clear lobe's energy when it has glass (`hasGlass`). */
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
   const { lo, hi, edgesOf, uvsOf } = geometry;
   const images = imagesOf(s);
   const lightsAt = (FIRST_RECORD + instancesOf(s).length) * SURFACE_VEC4;
   const l = lightsOf(s, lo, hi, map, lightsAt);
-  // G5: a block for each material whose numbers are needed at a point: one with images or an opacity.
+  // G5: a block for each material whose numbers are needed at a point: one with images, an opacity or (G6) a clear part.
   const blocks: number[] = [];
   const blockOf = s.materials.map((m) => {
-    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1)) return 0;
+    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images)) return 0;
     const own = lightsAt + l.records.length / 4 + blocks.length / 4;
-    blocks.push(...materialBlock(m, m.kind === MATERIAL_EMISSIVE, radianceOf(m), images));
+    const absorption = m.absorptionMm ?? 0;
+    const solid = isClear(m, images) && m.metallic < 1 && !isThin(m) && absorption > 0;
+    const abbe = m.abbe ?? 0;
+    blocks.push(
+      ...materialBlock(m, m.kind === MATERIAL_EMISSIVE, radianceOf(m), images, {
+        sigma: v3(m.baseColor).map((c) => (solid ? -Math.log(clamp(c, 1e-4, 1)) / absorption : 0)),
+        thin: isThin(m),
+        glass: m.kind === MATERIAL_GLASS,
+        abbe: abbe > 0 && Number.isFinite(abbe) ? abbe : 0,
+        absorbs: absorption > 0,
+      }),
+    );
     return own;
   });
+  let glass = false;
   let passable = false;
   let textures = false;
   const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
@@ -720,12 +756,15 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     }
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
-      const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images));
+      const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images) || (isThin(m) && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1)));
+      glass ||= isClear(m, images);
       passable ||= through;
       textures ||= usesImages(m.textures, images);
       record[43] = through ? 1 : 0;
       record[47] = block;
       record[80] = uvsOf[inst.mesh];
+      const rows = rowsOf(inst.transform);
+      record[81] = dot(rows[0], cross(rows[1], rows[2])) < 0 !== insideOut(s.meshes[inst.mesh]) ? -1 : 1;
     }
     surfaces.push(...record);
   });
@@ -760,18 +799,20 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     s.floor.mode, s.floor.z, depth, s.render.clampIndirect,
     l.count, l.envWeight, width, height,
     placing.scale, Math.sin(placing.rotationDeg * DEG), Math.cos(placing.rotationDeg * DEG), 0,
-    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, 0,
+    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, FIXED_TABLES.length + (map?.table.length ?? 0),
     ...(plate ? platePlacing(s, plate) : [1, 0, 1, 0]),
     plate?.width ?? 0, plate?.height ?? 0, s.environment.backplateFit === BACKPLATE_FIT ? 1 : 0, 0,
     // CameraCone (texture/shade.rs), a quarter of a pixel.
     pixel, c.ortho ? 0 : (FOOTPRINT_SCALE * pixel) / Math.max(1e-3, c.focalMm), c.ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
   ]);
-  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0));
+  if (glass && !clearTables) throw new Error('no tables of the clear lobe');
+  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + (glass ? clearTables!.length : 0));
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
+  if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
     width, height, surfaces: Float32Array.from([surfaces, l.records, blocks].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass },
   };
 }
 

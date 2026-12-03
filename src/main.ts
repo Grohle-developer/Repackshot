@@ -272,6 +272,7 @@ const openGpuCard = async (): Promise<GpuTracer | null> => {
   const held = await gpuCard;
   if (!held || held.lost) {
     gpuCard = GpuTracer.open({
+      warm: true,
       spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
       decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
     });

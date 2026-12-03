@@ -3,7 +3,7 @@
 // `labels`, `cutouts` and `glowing` in tools/gpu-check.mjs, `labels` in tests/g1-gpu-browser.test.ts.
 
 import { describe, expect, it } from 'vitest';
-import { geometryJob, gpuGaps, packGeometry, packScene, SURFACE_VEC4 } from '../src/render/gpu/scene';
+import { geometryJob, hasGlass, packGeometry, packScene, SURFACE_VEC4 } from '../src/render/gpu/scene';
 import { changesEmission, IMAGE_HEADER, packImages, type GpuImage } from '../src/render/gpu/textures';
 import { GPU_CASES } from './browser/gpu-scene';
 
@@ -79,9 +79,12 @@ describe('the material blocks', () => {
     expect(p.uniforms[8 * 4]).toBe(s.lights.length);
     expect(p.surfaces[3 * SURFACE_VEC4 * 4 + 79]).toBe(-1);
   });
-  it('a clear metal whose image or label uncovers the glass under it is the CPU’s', () => {
+  it('a clear metal whose image or label uncovers the glass under it has glass (G6)', () => {
     const s = GPU_CASES.images();
+    expect(hasGlass(s)).toBe(false);
     Object.assign(s.materials[1], { metallic: 1, transmission: 1 });
-    expect(gpuGaps(s)).toEqual(['GLASS']);
+    expect(hasGlass(s)).toBe(true);
+    Object.assign(s.materials[1], { textures: undefined });
+    expect(hasGlass(s)).toBe(false);
   });
 });

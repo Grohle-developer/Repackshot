@@ -264,7 +264,7 @@ const TABLE = {
   'viewport.gpuFailed': ['The graphics card failed: the CPU renders', 'La tarjeta gráfica ha fallado: renderiza la CPU'],
   'viewport.gpuNone': ['No graphics card to render with here: the CPU renders', 'No hay tarjeta gráfica con la que renderizar: lo hace la CPU'],
   'viewport.gpuCpu': ['The CPU renders this scene. Not on the GPU yet: {list}', 'Esta escena la renderiza la CPU. Aún no en la GPU: {list}'],
-  'viewport.gpuWhy.GLASS': ['glass', 'vidrio'],
+  'viewport.gpuWhy.MEDIA': ['translucent solids (wax, milk, soap)', 'sólidos translúcidos (cera, leche, jabón)'],
 
   'viewport.gpuWhy.PROGRAMS': ['node materials and wear', 'materiales de nodos y desgaste'],
   'viewport.gpuWhy.PATTERNS': ['wood and fabric', 'madera y tela'],

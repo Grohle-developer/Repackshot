@@ -28,7 +28,7 @@ struct Scene {
   floor: vec4f,    // mode (0 none, 1 visible, 2 catcher), z, depth, indirect clamp
   size: vec4f,     // lights, the environment's share of the flux, width, height
   map: vec4f,      // G4, the environment image: its scale, the sine and cosine of its turn
-  grid: vec4f,     // G4: the columns and rows of its distribution, and where it starts in the tables
+  grid: vec4f,     // G4: the columns and rows of its distribution, and where it starts in the tables; G6: where the clear lobe's energy does
   plate: vec4f,    // G4, the background image: from the picture to it, u × x + y, v × z + w
   plateAt: vec4f,  // G4: its width and height, and whether the background colour is around it
   cone: vec4f,     // G5, the camera's pixel for the texture reads: its size on the sensor, the spread, the width a ray starts with; where the lights start
@@ -40,6 +40,8 @@ override EMIT: bool = false;
 // G5: some material has images; light goes through some surface without turning (opacity).
 override TEXTURES: bool = false;
 override PASSABLE: bool = false;
+// G6: some material is clear.
+override GLASS: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -177,13 +179,15 @@ struct Surface {
   f90: f32, ax: f32, ay: f32, a2: f32, iso: f32, coat: f32, coatA: f32, specular: f32,
   ms: vec3f, msNorm: f32, coatMs: f32, coatNorm: f32, mean: f32, tangent: f32,
   base: vec4f, baseMs: f32, coatLA: f32, coatLMs: f32, coatLS: f32, centre: vec3f, norm: f32, axis: vec3f, xAxis: vec3f,
+  // G6, the clear part: its weight, the index across it, the width whose energy is given back (below 0: none), a thin wall; its colour.
+  clear: f32, eta: f32, clearA: f32, thin: f32, tint: vec3f,
 }
 fn load(i: u32) -> Surface {
   let b = i * ${SURFACE_VEC4}u;
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v4 = surfaces[b + 4u]; let v5 = surfaces[b + 5u];
   let v6 = surfaces[b + 6u]; let v7 = surfaces[b + 7u]; let v8 = surfaces[b + 8u]; let v9 = surfaces[b + 9u];
   return Surface(v0.xyz, v0.w, v1.xyz, v1.w, v2.xyz, v2.w, v3.x, v3.y, v3.z, v3.w, v4.x, v4.y, v4.z, v4.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w,
-    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz);
+    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0));
 }
 fn basePasses(s: Surface, mu: f32) -> f32 { return passes(s.base.x, s.base.y, s.base.z, s.base.w, s.baseMs, mu); }
 fn coatPasses(s: Surface, mu: f32) -> f32 { return passes(0.04, 1.0, s.coatLS, s.coatLA, s.coatLMs, mu); }
@@ -212,25 +216,62 @@ fn vndf(wo: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
 fn fresnel(s: Surface, c: f32) -> vec3f {
   let m = fifth(c);
   let d = vec3f(s.f0 + (s.f90 - s.f0) * m);
-  if (s.metallic <= 0.0) { return d; }
+  if (!GLASS && s.metallic <= 0.0) { return d; }
   return d * s.dielectric + mix(s.f0m, s.f90m, m) * s.metallic;
 }
 fn coatFresnel(s: Surface, c: f32) -> f32 { return s.coat * (0.04 + 0.96 * fifth(c)); }
 fn lost(alpha: f32, mu: f32) -> f32 { return max(0.0, 1.0 - look(0u, mu, alpha)); }
 
-/// Chances of the coat, the specular lobe and the cosine (diffuse and multiple scattering).
-fn chances(s: Surface, wo: vec3f) -> vec3f {
+// G6: the clear part (bsdf.rs: \`fresnel_dielectric\`, \`refract\`, \`eval_refraction\`, \`refraction_pdf\`, \`sample_clear\`).
+fn dielectricF(cosine: f32, eta: f32) -> f32 {
+  let c = clamp(cosine, 0.0, 1.0); let s2 = (1.0 - c * c) / (eta * eta);
+  if (s2 >= 1.0) { return 1.0; }
+  let t = sqrt(1.0 - s2); let a = (c - eta * t) / (c + eta * t); let b = (eta * c - t) / (eta * c + t);
+  return 0.5 * (a * a + b * b);
+}
+fn clearFresnel(s: Surface, c: f32) -> f32 { let r = dielectricF(c, s.eta); return select(r, 2.0 * r / (1.0 + r), s.thin > 0.5); }
+fn reflectChance(s: Surface, wo: vec3f, ch: f32) -> f32 { if (s.clearA >= 0.0) { return clearFresnel(s, ch); } return min(clearFresnel(s, wo.z), 0.99); }
+/// energy.rs \`clear_albedo\`, and what the lobe is times for it.
+fn giveBack(s: Surface, mu: f32) -> f32 {
+  if (s.clearA < 0.0) { return 1.0; }
+  let ior = max(s.eta, 1.0 / s.eta);
+  let t = clamp((ior - 1.0) / (ior + 1.0) * 2.0, 0.0, 1.0) * 16.0; let k = min(u32(t), 15u);
+  let base = u32(sc.grid.w) + select(17u, 0u, s.eta >= 1.0) * 1024u + k * 1024u;
+  return 1.0 / max(0.05, mix(look(base, mu, s.clearA), look(base + 1024u, mu, s.clearA), t - f32(k)));
+}
+/// What a straight ray keeps of its light through a thin wall of m (Bsdf::straight_transmittance).
+fn straight(m: Mat, cosine: f32) -> vec3f {
+  if (m.thin < 0.5 && m.ior >= 1.0001) { return vec3f(0.0); }
+  let c = min(abs(cosine), 1.0); let r = dielectricF(c, max(1.0, m.ior));
+  let metallic = select(clamp(m.metallic, 0.0, 1.0), 0.0, m.glass > 0.5);
+  return clamp(m.base, vec3f(0.0), vec3f(1.0)) * ((1.0 - metallic) * clamp(m.transmission, 0.0, 1.0) * (1.0 - clamp(m.coat, 0.0, 1.0) * (0.04 + 0.96 * fifth(c))) * (1.0 - 2.0 * r / (1.0 + r)));
+}
+
+/// Chances of the coat, the specular lobe, the cosine (diffuse and multiple scattering) and the clear part.
+fn chances(s: Surface, wo: vec3f) -> vec4f {
   let coat = coatFresnel(s, wo.z);
   let below = 1.0 - coat;
-  var w = vec3f(coat, 0.0, below * lum(s.diffuse) * basePasses(s, wo.z));
+  var w = vec4f(coat, 0.0, below * lum(s.diffuse) * basePasses(s, wo.z), 0.0);
+  if (GLASS) { w.w = below * s.clear; }
   if (s.specular > 0.0) { w.y = below * lum(fresnel(s, wo.z)); }
   if (s.msNorm > 0.0) { w.z += below * lum(s.ms) * lost(s.mean, wo.z); }
   if (s.coatNorm > 0.0) { w.z += s.coatMs * lost(s.coatA, wo.z); }
-  let total = w.x + w.y + w.z;
-  return select(vec3f(0.0), w / total, total > 0.0);
+  let total = w.x + w.y + w.z + w.w;
+  return select(vec4f(0.0), w / total, total > 0.0);
 }
 struct Eval { f: vec3f, pdf: f32 }
-fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec3f, diffuseOnly: bool) -> Eval {
+fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool) -> Eval {
+  if (GLASS && wo.z > 0.0 && wi.z < 0.0 && s.clear > 0.0 && s.thin < 0.5) {
+    // Refraction, with the 1/η² of radiance.
+    var h = normalize(wo + wi * s.eta); if (h.z < 0.0) { h = -h; }
+    let co = dot(wo, h); let ci = dot(wi, h);
+    if (!(co > 0.0 && ci < 0.0)) { return Eval(vec3f(0.0), 0.0); }
+    let iso = s.iso > 0.5; let d = ggxD(h, s.ax, s.ay, s.a2, iso); let lo = lambda(wo, s.ax, s.ay, s.a2, iso); let li = lambda(wi, s.ax, s.ay, s.a2, iso);
+    let den = co + s.eta * ci;
+    let k = d * -ci * co / (wo.z * den * den);
+    let f = (1.0 - dielectricF(co, s.eta)) * k * giveBack(s, wo.z) / ((1.0 + lo + li) * -wi.z);
+    return Eval(s.tint * select(s.clear * coatPasses(s, wo.z) * f, 0.0, diffuseOnly), w.w * (1.0 - reflectChance(s, wo, co)) * k * s.eta * s.eta / (1.0 + lo));
+  }
   if (wo.z <= 0.0 || wi.z <= 0.0) { return Eval(vec3f(0.0), 0.0); }
   let under = coatPasses(s, wo.z) * coatPasses(s, wi.z);
   let diffuse = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI);
@@ -240,10 +281,16 @@ fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec3f, diffuseOnly: bool) -> Eva
   let h = normalize(wo + wi);
   let c = max(0.0, dot(wo, h));
   let iso = s.iso > 0.5;
-  if (s.specular > 0.0) {
+  if (s.specular > 0.0 || (GLASS && s.clear > 0.0)) {
     let d = ggxD(h, s.ax, s.ay, s.a2, iso); let lo = lambda(wo, s.ax, s.ay, s.a2, iso); let li = lambda(wi, s.ax, s.ay, s.a2, iso);
-    below += fresnel(s, c) * (d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z));
-    pdf += w.y * d / ((1.0 + lo) * 4.0 * wo.z);
+    if (s.specular > 0.0) {
+      below += fresnel(s, c) * (d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z));
+      pdf += w.y * d / ((1.0 + lo) * 4.0 * wo.z);
+    }
+    if (GLASS && s.clear > 0.0) {
+      below += vec3f(s.clear * clearFresnel(s, c) * giveBack(s, wo.z) * d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z));
+      pdf += w.w * reflectChance(s, wo, c) * d / ((1.0 + lo) * 4.0 * wo.z);
+    }
   }
   if (s.msNorm > 0.0) { below += s.ms * (lost(s.mean, wo.z) * lost(s.mean, wi.z) * s.msNorm); }
   if (s.coat > 0.0) {
@@ -256,10 +303,31 @@ fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec3f, diffuseOnly: bool) -> Eva
   if (diffuseOnly) { return Eval(diffuse * under, pdf); }
   return Eval(below * under + top, pdf);
 }
-/// The next direction in the local frame (z ≤ 0: none).
-fn scatter(s: Surface, wo: vec3f, w: vec3f, u: vec2f) -> vec3f {
-  if (u.x < w.x) { let h = vndf(wo, s.coatA, s.coatA, vec2f(u.x / w.x, u.y)); return h * (2.0 * dot(wo, h)) - wo; }
-  if (u.x < w.x + w.y) { let h = vndf(wo, s.ax, s.ay, vec2f((u.x - w.x) / w.y, u.y)); return h * (2.0 * dot(wo, h)) - wo; }
+/// The next direction in the local frame (z 0: none; below: through the surface). A thin wall's straight way is -wo itself.
+fn scatter(s: Surface, wo: vec3f, w: vec4f, u: vec2f) -> vec3f {
+  if (GLASS && w.w > 0.0 && u.x >= w.x + w.y + w.z) {
+    var v = vec2f(clamp((u.x - w.x - w.y - w.z) / w.w, 0.0, 0.99999994), u.y);
+    var reflects = false; var h: vec3f;
+    if (s.clearA >= 0.0) { h = vndf(wo, s.ax, s.ay, v); reflects = rnd() < clearFresnel(s, dot(wo, h)); }
+    else {
+      let r = reflectChance(s, wo, 1.0); reflects = v.x < r;
+      if (!reflects && s.thin > 0.5) { return -wo; }
+      v.x = min(select((v.x - r) / (1.0 - r), v.x / r, reflects), 0.99999994);
+      h = vndf(wo, s.ax, s.ay, v);
+    }
+    let c = dot(wo, h);
+    if (reflects) { let l = h * (2.0 * c) - wo; return select(vec3f(0.0), l, l.z > 0.0); }
+    let s2 = (1.0 - c * c) / (s.eta * s.eta);
+    if (s2 >= 1.0) { return vec3f(0.0); }
+    let l = normalize(h * (c / s.eta - sqrt(1.0 - s2)) - wo / s.eta);
+    return select(vec3f(0.0), l, l.z < 0.0);
+  }
+  if (u.x < w.x + w.y) {
+    var h: vec3f;
+    if (u.x < w.x) { h = vndf(wo, s.coatA, s.coatA, vec2f(u.x / w.x, u.y)); } else { h = vndf(wo, s.ax, s.ay, vec2f((u.x - w.x) / w.y, u.y)); }
+    let l = h * (2.0 * dot(wo, h)) - wo;
+    return select(vec3f(0.0), l, l.z > 0.0);
+  }
   if (w.z > 0.0) { return cosine(vec2f(clamp((u.x - w.x - w.y) / w.z, 0.0, 0.99999994), u.y)); }
   return vec3f(0.0);
 }
@@ -267,10 +335,12 @@ fn scatter(s: Surface, wo: vec3f, w: vec3f, u: vec2f) -> vec3f {
 // ---------------------------------------------------------------- a surface from a material's numbers (G5; Bsdf::surface_at, bsdf/energy.rs)
 struct Mat {
   base: vec3f, roughness: f32, metallic: f32, ior: f32, coat: f32, coatRoughness: f32, anisotropy: f32, opacity: f32, transmission: f32, emitter: f32, emission: vec3f, images: f32,
+  // G6: the absorption of its inside by mm; a thin wall; a glass; the Abbe number (0: no dispersion); it has an absorption distance.
+  sigma: vec3f, thin: f32, glass: f32, abbe: f32, absorbs: f32,
 }
 fn matAt(b: u32) -> Mat {
-  let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u];
-  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w);
+  let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v5 = surfaces[b + 5u]; let v6 = surfaces[b + 6u];
+  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z);
 }
 const MIN_ALPHA = 1e-3;
 const MIN_COMPENSATED = 2e-3;
@@ -289,11 +359,12 @@ fn layerNorm(f0: f32, f90: f32, strength: f32, alpha: f32, ms: f32) -> f32 {
   return 1.0 / (1.0 - min(a * strength, 0.999));
 }
 const GAUSS = array<vec2f, 8>(vec2f(0.019855072, 0.05061427), vec2f(0.10166676, 0.11119052), vec2f(0.2372338, 0.15685332), vec2f(0.40828268, 0.18134189), vec2f(0.5917173, 0.18134189), vec2f(0.7627662, 0.15685332), vec2f(0.8983332, 0.11119052), vec2f(0.9801449, 0.05061427));
-/// What scene.ts \`surfaceRecord\` works out once, at a point; \`was\` keeps the axes of the part.
-fn principled(m: Mat, was: Surface) -> Surface {
+/// What scene.ts \`surfaceRecord\` works out once, at a point, met from outside or from inside (a clear solid tells); \`was\` keeps the axes of the part.
+fn principled(m: Mat, was: Surface, outside: bool) -> Surface {
   var s = was;
   let base = clamp(m.base, vec3f(0.0), vec3f(1.0));
   s.metallic = clamp(m.metallic, 0.0, 1.0);
+  if (GLASS && m.glass > 0.5) { s.metallic = 0.0; }
   let opaque = (1.0 - s.metallic) * (1.0 - clamp(m.transmission, 0.0, 1.0));
   let r = (max(1.0, m.ior) - 1.0) / (max(1.0, m.ior) + 1.0);
   s.f0 = r * r; s.f90 = min(1.0, 50.0 * s.f0);
@@ -305,6 +376,18 @@ fn principled(m: Mat, was: Surface) -> Surface {
   s.coat = clamp(m.coat, 0.0, 1.0); s.coatA = max(MIN_ALPHA, cr * cr);
   s.diffuse = base * opaque; s.f0m = base; s.f90m = min(vec3f(1.0), 50.0 * base);
   s.dielectric = select(1.0, opaque, s.metallic > 0.0);
+  if (GLASS) {
+    let ior = max(1.0, m.ior);
+    s.clear = (1.0 - s.metallic) * clamp(m.transmission, 0.0, 1.0);
+    s.thin = select(0.0, 1.0, m.thin > 0.5 || ior < 1.0001);
+    s.eta = select(1.0 / ior, ior, s.thin > 0.5 || outside);
+    s.tint = base; if (s.thin < 0.5) { s.tint = select(sqrt(base), vec3f(1.0), m.absorbs > 0.5); }
+    if (s.clear > 0.0) {
+      s.dielectric = opaque;
+      if (s.thin < 0.5 && !outside) { s.coat = 0.0; }
+    }
+    s.clearA = select(-1.0, s.mean, s.clear > 0.0 && s.thin < 0.5 && s.mean >= MIN_COMPENSATED);
+  }
   s.specular = select(0.0, 1.0, (s.f90 > 0.0 && opaque > 0.0) || s.metallic > 0.0);
   s.ms = vec3f(0.0); s.msNorm = 0.0;
   var under = 0.0;
@@ -438,7 +521,7 @@ fn evaluate(block: u32, l: ptr<function, Local>, dx: vec3f, dy: vec3f, n0: vec3f
   var m = matAt(block); var n = n0; var bent = false;
   let tint = surfaces[block + 4u];
   for (var k = 0u; k < 6u; k++) {
-    let s = block + 5u + 4u * k;
+    let s = block + 7u + 4u * k;
     let way = surfaces[s];
     if (way.x < 0.0 || (k == 3u && !relief)) { continue; }
     let image = u32(way.x); let read = surfaces[s + 3u]; let wrap = u32(read.x); let code = u32(read.y);
@@ -475,7 +558,7 @@ fn evaluate(block: u32, l: ptr<function, Local>, dx: vec3f, dy: vec3f, n0: vec3f
   if (labels > 0u) {
     var cover = 0.0; var lr = 0.0; var lc = 0.0; var edge = vec3f(0.0); var raised = false;
     for (var i = 0u; i < labels; i++) {
-      let b = block + 29u + 5u * i;
+      let b = block + 31u + 5u * i;
       let v0 = surfaces[b]; let su = surfaces[b + 1u]; let tv = surfaces[b + 2u]; let pn = surfaces[b + 3u]; let more = surfaces[b + 4u];
       let d = (*l).p - v0.xyz;
       if (abs(dot(d, pn.xyz)) > pn.w || dot((*l).n, pn.xyz) <= 0.0) { continue; }
@@ -981,7 +1064,10 @@ fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
     let block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
     var m = matAt(block);
     if (TEXTURES && m.images > 0.5) { var l = localOf(id, t, b, hit, wound); m = evaluate(block, &l, vec3f(0.0), vec3f(0.0), l.n, false).m; }
-    keep *= 1.0 - clamp(m.opacity, 0.0, 1.0);
+    let there = clamp(m.opacity, 0.0, 1.0);
+    var kept = vec3f(1.0 - there);
+    if (GLASS) { kept += straight(m, dot(n, d)) * there; }
+    keep *= kept;
     if (peak(keep) <= 0.0) { return Walk(vec3f(0.0), travelled + h.t); }
     let next = lift(hit, -n);
     travelled += dot(next - o, d); o = next; tmax = select(FAR, limit - travelled, limit < FAR);
@@ -1041,11 +1127,14 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   // Since the last vertex: the distance through what let the ray pass without turning. The cut-outs so far. The width of the path's cone at that vertex (G5).
   var offset = 0.0; var cutouts = 0u; var cone = sc.cone.z;
   var bounce = 0u;
+  // G6: the absorption of the solid the path is in, and the wavelength it carries since its first dispersive glass (0: none yet).
+  var inside = vec3f(0.0); var lambda0 = 0.0;
   loop {
     let h = trace(o, d, FAR, false);
     var tf = FAR;
     if (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0)) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);
+    if (GLASS && near < FAR) { through *= exp(-inside * near); }
     let on = crossed(o, d, near, pdf, prior, offset);
     sum += capped(through * on, bounce >= 2u);
     if (near >= FAR) {
@@ -1053,11 +1142,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       else { sum += capped(through * escaped(d, pdf, prior), bounce >= 2u); }
       break;
     }
-    var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var m: Mat;
+    var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var m: Mat; var from0: vec3f; var outside = true;
     if (tf < h.t) {
       if (sc.floor.x == 2.0) { let c = catcher(o, d, tf); return vec4f(sum + through * c.xyz, c.w); }
       x = o + d * tf; x.z = sc.floor.y;
-      ng = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); ns = ng;
+      ng = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); ns = ng; from0 = x;
     } else {
       let t = tris[h.tri]; id = u32(t.p0.w);
       let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
@@ -1066,7 +1155,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       ng = normalize(wound);
       if (dot(ng, d) > 0.0) { ng = -ng; }
       let facing = ng;
-      ns = ng; x = hit;
+      ns = ng; x = hit; from0 = hit;
+      if (GLASS) { outside = dot(wound, d) * surfaces[id * ${SURFACE_VEC4}u + 20u].y < 0.0; }
       if (t.n0.w > 0.5) {
         let n = t.n0.xyz * b.x + t.n1.xyz * b.y + t.n2.xyz * b.z;
         if (dot(n, n) > 1e-12) {
@@ -1079,7 +1169,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
       let bent = bend(id, t, hit, wound, d, Bent(x, ns, ng));
       x = bent.point; ns = bent.normal; ng = bent.geometric;
-      if (TEXTURES || PASSABLE) {
+      if (TEXTURES || PASSABLE || GLASS) {
         // G5: the material here.
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
         if (block > 0u) {
@@ -1111,7 +1201,20 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     if (bounce >= depth) { break; }
     var s = load(id);
-    if (TEXTURES && block > 0u && m.images > 0.5) { s = principled(m, s); }
+    if ((TEXTURES || GLASS) && block > 0u) {
+      let solid = GLASS && m.transmission > 0.0 && m.thin < 0.5 && m.ior >= 1.0001 && (m.glass > 0.5 || m.metallic < 1.0);
+      if (GLASS && m.abbe > 0.0 && solid) {
+        // The first dispersive glass chooses the path's channel and its wavelength (dispersion.rs).
+        if (lambda0 == 0.0) {
+          let v = min(rnd() * 3.0, 2.9999998); let c = u32(v);
+          let band = select(select(vec2f(400.0, 490.0), vec2f(490.0, 580.0), c == 1u), vec2f(580.0, 700.0), c == 0u);
+          lambda0 = mix(band.x, band.y, v - f32(c)); through *= 3.0 * axisOf(c);
+        }
+        let b = (m.ior - 1.0) / (m.abbe * (1.0 / (486.1 * 486.1) - 1.0 / (656.3 * 656.3)));
+        m.ior = max(1.0, m.ior - b / (587.6 * 587.6) + b / (lambda0 * lambda0));
+      }
+      if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0)) { s = principled(m, s, outside); }
+    }
     var f = basis(ns);
     if (s.tangent > 0.5) {
       var g = cross(s.axis, x - s.centre); g -= ns * dot(ns, g);
@@ -1129,26 +1232,39 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let e = respond(s, wo, wi, w, !ls.glossy);
       if (peak(e.f) > 0.0) {
         var kept = vec3f(1.0);
-        if (ls.shadow) { kept = arrives(start, ls.wi, ls.distance); }
+        if (ls.shadow) {
+          // Light behind a refracting surface: from its other side.
+          var leaves = start; if (GLASS && wi.z < 0.0) { leaves = lift(from0, -ng); }
+          kept = arrives(leaves, ls.wi, ls.distance);
+        }
         if (peak(kept) > 0.0) {
           var k = 1.0;
           if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, e.pdf); }
-          sum += capped(through * e.f * kept * ls.radiance * (wi.z * k / ls.pdf), bounce >= 1u);
+          sum += capped(through * e.f * kept * ls.radiance * (abs(wi.z) * k / ls.pdf), bounce >= 1u);
         }
       }
     }
     let l = scatter(s, wo, w, rnd2());
-    if (l.z <= 0.0) { break; }
-    let e = respond(s, wo, l, w, false);
-    if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
-    let wi = normalize(f * l);
-    if (dot(wi, ng) <= 0.0) { break; }
-    through *= e.f * (l.z / e.pdf);
+    if (select(l.z <= 0.0, l.z == 0.0, GLASS)) { break; }
+    // Straight through a thin wall: not scattering, the path keeps the density and the distance of its last vertex.
+    let passes0 = GLASS && l.z < 0.0 && s.thin > 0.5;
+    var wi = d; var density = 0.0;
+    if (passes0) { through *= straight(m, wo.z) / (w.w * (1.0 - reflectChance(s, wo, 1.0))); if (dot(wi, ng) >= 0.0) { break; } }
+    else {
+      let e = respond(s, wo, l, w, false);
+      density = e.pdf;
+      if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
+      wi = normalize(f * l);
+      if (dot(wi, ng) * l.z <= 0.0) { break; }
+      through *= e.f * (abs(l.z) / e.pdf);
+    }
     if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
     if (!(peak(through) > 0.0 && finite(through))) { break; }
-    cone += sc.cone.y * (offset + near); offset = 0.0;
-    pdf = e.pdf; prior = here; o = start; d = wi;
     bounce++;
+    if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
+    cone += sc.cone.y * (offset + near); offset = 0.0;
+    pdf = density; prior = here; o = start; d = wi;
+    if (GLASS && l.z < 0.0) { o = lift(from0, -ng); inside = select(vec3f(0.0), m.sigma, outside); }
   }
   return vec4f(sum, alpha);
 }

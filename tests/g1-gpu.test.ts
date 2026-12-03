@@ -8,16 +8,17 @@ import { buildBvh, inOrder, MAX_DEPTH } from '../src/render/gpu/bvh';
 import { envMap } from '../src/render/gpu/environment';
 import { geometryJob, gpuGaps, hasEnvMap, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
 import * as tables from '../src/render/gpu/tables';
+import { glassTables } from '../src/render/gpu/glass-tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
 import { rustTable } from '../tools/gpu-tables.mjs';
 import { GPU_CASES } from './browser/gpu-scene';
 
-const packScene = (s: GpuScene) => {
+const packScene = (s: GpuScene, withGlass = true) => {
   const g = packGeometry(geometryJob(s));
   const e = s.environment;
   // G4: the image of the scenes that have one: three colours, one of them strong.
   const map = hasEnvMap(s) ? envMap({ width: 4, height: 2, rgb: Float32Array.from({ length: 24 }, (_, i) => (i === 3 ? 50 : 0.5 + e.strength * (i % 3))) }) : undefined;
-  return { ...g, ...packRest(s, g, map) };
+  return { ...g, ...packRest(s, g, map, withGlass ? glassTables() : undefined) };
 };
 
 describe('the tables', () => {
@@ -31,6 +32,12 @@ describe('the tables', () => {
     const rust = rustTable(readFileSync(`engine/crates/rt-core/src/${file}`, 'utf8'), name) as number[];
     expect(rust).toHaveLength(length);
     expect(tables[name]).toEqual(rust);
+  });
+  it('the clear lobe’s (G6) are the engine’s, entering and then leaving', () => {
+    const source = readFileSync('engine/crates/rt-core/src/bsdf/energy_table.rs', 'utf8');
+    const rust = ['CLEAR_IN', 'CLEAR_OUT'].flatMap((name) => rustTable(source, name) as number[]);
+    expect(rust).toHaveLength(2 * 17 * 32 * 32);
+    expect(Array.from(glassTables(), (v) => Math.round(v * 65535))).toEqual(rust);
   });
 });
 
@@ -103,8 +110,7 @@ describe('what is the GPU’s', () => {
 
   const material = (patch: Partial<RsbScene['materials'][number]>) => (s: RsbScene) => void Object.assign(s.materials[0], patch);
   const cases: [GpuGap, string, (s: RsbScene) => void][] = [
-    ['GLASS', 'a glass', material({ kind: 1, transmission: 1 })],
-    ['GLASS', 'a clear plastic', material({ transmission: 0.3 })],
+    ['MEDIA', 'a wax', material({ kind: 1, transmission: 1, scatterMm: 2 })],
 
 
 
@@ -134,12 +140,23 @@ describe('what is the GPU’s', () => {
     expect(gpuGaps(s)).toEqual([gap]);
   });
 
-  it('does not mind a material no part has, nor a metal’s transmission', () => {
+  it('does not mind a material no part has, a metal’s transmission nor a medium where there is no inside', () => {
     const s = GPU_CASES.plastics();
-    s.materials.push({ ...s.materials[0], kind: 1, transmission: 1 });
+    s.materials.push({ ...s.materials[0], kind: 1, transmission: 1, scatterMm: 2 });
     expect(gpuGaps(s)).toEqual([]);
-    Object.assign(s.materials[0], { metallic: 1, transmission: 1 });
+    Object.assign(s.materials[0], { metallic: 1, transmission: 1, scatterMm: 2 });
     expect(gpuGaps(s)).toEqual([]);
+    expect(packScene(s, false).features.GLASS).toBe(false);
+    Object.assign(s.materials[1], { kind: 1, flags: 2, transmission: 1, scatterMm: 2 });
+    expect(gpuGaps(s)).toEqual([]);
+  });
+
+  it('says which side of a part is its outside: the winding’s, turned by a mirror and by a mesh wound inwards', () => {
+    const s = GPU_CASES.glasses();
+    const side = () => [0, 1, 2, 3].map((k) => packScene(s).surfaces[(2 + k) * SURFACE_VEC4 * 4 + 81]);
+    // Mirrored, as it comes, wound inwards, as it comes.
+    expect(side()).toEqual([-1, 1, -1, 1]);
+    expect(() => packScene(s, false)).toThrow(/clear lobe/);
   });
 
   it('does not mind a glow the engine ignores, an HDRI that is not there (the dome) nor a background image that is not (the colour)', () => {
@@ -148,7 +165,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -215,8 +232,8 @@ describe('the buffers', () => {
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
-      expect(p.tables.length).toBe(2048 + 256 + 64 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0));
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
+      expect(p.tables.length).toBe(2048 + 256 + 64 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
       expect(p.uniforms.length).toBe(14 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);

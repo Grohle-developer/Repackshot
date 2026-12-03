@@ -113,7 +113,7 @@ export function packImages(images: readonly GpuImage[]): Uint32Array<ArrayBuffer
 }
 
 /** vec4s of a material block before its slots (wgsl.ts `matAt`), of a slot and of a label. */
-const BLOCK_HEAD = 5;
+const BLOCK_HEAD = 7;
 const SLOT_VEC4 = 4;
 const SLOTS = 6;
 const SLOT_ALPHA = 4;
@@ -129,8 +129,17 @@ export const changesEmission = (t: Textures | undefined, images: readonly GpuIma
 /** Whether a slot of the material reads the mesh's own coordinates. */
 export const readsUvs = (t: Textures | undefined, images: readonly GpuImage[]): boolean => !!t && t.slots.some((s) => s.projection === 0 && !!images[s.image]);
 
+/** What a clear material is inside and across (G6): the absorption by mm, a thin wall, a glass, its Abbe number, whether it has an absorption distance. */
+export interface ClearNumbers {
+  sigma: readonly number[];
+  thin: boolean;
+  glass: boolean;
+  abbe: number;
+  absorbs: boolean;
+}
+
 /** A material's own numbers, its slots and its labels, for what changes over the surface. `radiance`: an emitter's. */
-export function materialBlock(m: GpuScene['materials'][number], emitter: boolean, radiance: readonly number[], images: readonly GpuImage[]): number[] {
+export function materialBlock(m: GpuScene['materials'][number], emitter: boolean, radiance: readonly number[], images: readonly GpuImage[], clear: ClearNumbers): number[] {
   const t = m.textures;
   const labels = (t?.labels ?? []).filter((l) => !!images[l.image]);
   const out: number[] = [
@@ -139,6 +148,8 @@ export function materialBlock(m: GpuScene['materials'][number], emitter: boolean
     m.anisotropy, m.opacity, m.transmission, emitter ? 1 : 0,
     ...[0, 1, 2].map((c) => (emitter ? radiance[c] : 0)), usesImages(t, images) ? 1 : 0,
     ...[0, 1, 2].map((c) => t?.emissionTint[c] ?? 0), labels.length,
+    ...clear.sigma, clear.thin ? 1 : 0,
+    clear.glass ? 1 : 0, clear.abbe, clear.absorbs ? 1 : 0, 0,
   ];
   for (let k = 0; k < SLOTS; k++) {
     const s = t?.slots[k];
