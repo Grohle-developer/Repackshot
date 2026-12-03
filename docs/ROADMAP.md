@@ -7629,6 +7629,7 @@ permissive; the tests were fixed).
 - *Scale…* in the context menu shows no shortcut (`S` switches the
   tool on, it does not open the panel). The modifiers of the selection box and of the clicks
   are those of *Move*.
+
 ## U10 · Guided tour and AI notices — **Sonnet** — done
 
 **Request (2026-10-13):** warn if the *inference runtime* is not installed;
@@ -8431,6 +8432,117 @@ re-recorded.
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
 
+## R1 · Output templates for shops and marketplaces — **Opus** — done
+
+**What.** Owner's request (2026-12-03): in the render window, an *Output
+for* choice that sets a whole output at once (size, background, how much of
+the frame the product fills, format and size limit), with the camera framed
+by itself and a check of what the image does not meet; general templates
+and those of real marketplaces, with numbers read on their own pages.
+
+**Done.**
+
+- **The catalogue** (`data/output-templates.ts`, stable keys): six general
+  (square on white, transparent cut-out, social 4:5 and square, story 9:16,
+  banner 3:1) and eight shops. What Repackshot makes and what the page asks
+  (`must`, `advice`) are separate fields; each shop carries the page's
+  address and the day it was read, which the window shows as a link.
+- **The choice** (`core/outputs.ts`, `RenderSettings.outputs`): any number
+  of templates, one job each, × cameras × studios × variants
+  (`expandJobs`). The window's own size and the camera are not touched, so
+  taking the choice back is one undo step. The job keeps a whole copy of its
+  template (`RenderJob.output`). Name token `{output}`.
+- **The framing** (`core/output-frame.ts`) is the job's: on its copy of the
+  project, after the studio and the variant, the camera moves along and
+  across its own view until every vertex of the product is inside a centred
+  frame of the template's share, with its orientation, lens, shift and
+  straight verticals; what was in focus stays in focus. Orthographic
+  cameras take a width. The pose of the playhead, recorded cloth and liquids
+  count. The project's camera is never moved.
+- **Pure white** is the render without its background, put over 255, 255,
+  255 in light (`overWhite`): exact whatever the exposure and the curve. In a
+  white or a transparent output the pieces of a set, the flats and the
+  backdrops are hidden to the camera (they go on lighting and being
+  reflected), the lights are not seen, and the contact shadow goes unless it
+  is kept.
+- **The size limit**: a JPEG's quality goes down (binary search, 50 at the
+  least) until the file fits.
+- **The check** (`checkOutput`): before rendering, what is known (size,
+  format, background, shadow, the product with the camera as it is); after,
+  measured on the image: the pixels around the product that are not pure
+  white, the size of the file. In the window, in a notice, and in the
+  results viewer, where each result keeps it (`ResultMeta.output`).
+- **The person's own templates** are the project's (`render.templates`, 32
+  at most): made from any other (and still checked against its page) or from
+  the window, edited in place, deleted; every change undoable.
+
+**Where the numbers come from** (read on 2026-12-03; the text quoted is in
+the catalogue's comments):
+
+| Template | Page |
+| --- | --- |
+| `AMAZON_MAIN` | <https://sell.amazon.com/blog/product-photos> |
+| `EBAY` | <https://www.ebay.com/help/selling/listings/adding-pictures-listings?id=4148> |
+| `GOOGLE_MERCHANT` | <https://support.google.com/merchants/answer/6324350?hl=en> |
+| `ETSY_LISTING` | <https://help.etsy.com/hc/en-us/articles/115015663347> |
+| `SHOPIFY_PRODUCT` | <https://help.shopify.com/en/manual/products/product-media/product-media-types> |
+| `WALMART_CA_SILO` | <https://marketplacelearn.walmart.com/ca/guides/product-content-page-image-guidelines-requirements> |
+| `BOL_MAIN` | <https://partnerplatform.bol.com/en/idp/rules-for-images> |
+| `MERCADO_LIBRE` | <https://developers.mercadolibre.com.ar/trabajar-con-imagenes> |
+
+Tests: `tests/r1-outputs.test.ts` (32: the keys and their sources, every
+template against its own page, the framing of seven cameras in three shapes
+of image measured with the camera as it is written for the engine, the
+jobs, the own templates, the project file and its damage, the check and its
+words, the white, the limit, the queue; mutation checked: the job rendered
+from the open project, the white without its transparency, the templates
+lost on reading, a job's copy not kept, the shift ignored, the product not
+centred, the lights seen, the white not white).
+`tools/output-templates-check.mjs` in the built app, with the real engine:
+the files are measured pixel by pixel (the product fills 0.901 and 0.902 of
+2000 for a 0.9, centred to half a pixel; nothing but 255 around it, also
+under *High key white* with its backdrop and cards), and with the contact
+shadow kept the result says the share that is not white. Captures
+`docs/ui/output-templates.png`, `docs/ui/output-results.png`.
+
+**What did not fit the plan.**
+
+- **Amazon's help page** (Seller Central, G1881) asks to sign in: the
+  numbers are those of Amazon's own selling blog, which has no size limit in
+  MB. **Walmart's** are of its Canadian guide; the United States' page came
+  empty. Shopify's page refuses a plain download and was read through the
+  reading tool only. **Left out** for want of an official page that could be
+  read: Allegro, Instagram and Mercado Libre's seller help (its developers'
+  page is the one used).
+- **Own templates are in the project**, not in the library: another project
+  does not have them. A library kind would be a schema change of its file.
+- **PNG and JPEG only** in a template, at 8 bits, and images only: an
+  animation uses its own size.
+- **The white is measured before the JPEG** is written: its compression can
+  leave a few levels next to the product, as any JPEG does.
+- A **PNG over its limit** is not made smaller: the check says it.
+- **AI post-processing** does not run on a template's job (it says so); a
+  **plugin** for jobs makes its own file, which is not checked.
+- The framing does not count the distortion of a **traced lens**, the part
+  a **section** cuts away nor the displacement of the surface; a
+  **panorama** is not framed, and the check says so.
+- With **the scene's background** the pieces of a set stay where they were
+  fitted to the project's camera: a very different shape of image can show
+  where a backdrop ends. In a room the camera can end up outside it.
+- Caustics on the floor do not show with a white or a transparent output
+  (the engine's shadow catcher has none without a background).
+- The **command line** has no option for a template.
+- Not run in the desktop window nor on Android.
+
+**For the verdict** (rule 11, ◆): the fill measured as the larger of the
+product's width and height over the image's; the fill, size and JPEG 92 of
+each template (the pages give limits, not a choice); the contact shadow off
+in white and transparent outputs; MB read as a million bytes; 50 as the
+lowest quality of the limit; bol's page as an advice but for the limits of
+the file, because bol says it no longer enforces it; the chips on top of the
+Output section, with the size, format and transparency rows hidden while a
+template is chosen.
+
 ## C3 · Colour management: ICC profiles and the output colour space — **Opus** — done
 
 **What.** The images Repackshot writes say what colour space they are in, and
@@ -8838,6 +8950,7 @@ judgement call, who decides whether it changes):
   can only contain its rows, and the playhead already has the keyboard (Home, End,
   ← →) from the tree; it is hidden from assistive technology. If a dedicated control
   for the playhead is wanted, it goes outside the tree (another drawer structure).
+
 ## N2 · Queue, passes and batches — **Sonnet** — done
 
 **What.** Render queue with progress and cancellation on top of the engine's `render()`;
@@ -9106,6 +9219,7 @@ is not touched.
   project opened on another machine.
 - `tools/batch-check.mjs` was run with `--shots` to a separate folder and only the new
   capture was copied: those of N2 (`batch-window.png`, `batch-queue.png`) do not change.
+
 ## D1 · Engine Doctor — **Sonnet** — done
 
 **What.** The checks that depend on the engine: `rt.wasm` loaded and
@@ -9425,6 +9539,7 @@ had a false positive and the achromatic test was reading empty strings instead o
 is *Empty project* by default, as until now, with the standard mode
 already mounted. It found a P2 failure: an empty project is never
 rendered natively (the launcher asks for meshes that are not there).
+
 ## N3 · Camera walk — **Sonnet**
 
 **What.** The `WALK` animation type from `SPEC.md` §3.7: a
@@ -9569,6 +9684,7 @@ is still alive in its share (`share=`, the pool's lanes), and the same bits come
 passes with the render's cancellation signal and before releasing the
 job (`DELETE`, `pagehide`), and `GET /api/render/state` gives the mask of
 each job.
+
 ## X3 · Post-processing pipeline and guard — split into X3a–X3d
 
 The lead's decision (`AI-POST.md` §7): on desktop everything native (the

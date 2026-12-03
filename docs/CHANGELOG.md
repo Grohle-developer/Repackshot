@@ -15,6 +15,9 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Output
 
+- **Output for: a whole output in one click.** The render window starts with templates: square on white, transparent cut-out, social, story and banner, and those of Amazon, eBay, Google Merchant Center, Etsy, Shopify, Walmart Canada, bol and Mercado Libre, with the numbers of their own public pages, the link and the day they were read. Each sets the size, the background, the format and the size limit, and frames the product by itself; your camera does not move. Choose several and they are rendered at once, with every camera, studio and variant you ask for (R1).
+- **It tells you what an image does not meet**: product too small, background not pure white, under the size, file too big; before rendering what can be known, and in the result what was measured (R1).
+- **Your own templates**, saved with the project, made from any other or from the window. `{output}` in the name tells the files apart (R1).
 - **Colour profiles.** Every image Repackshot writes now says what colour space it is in: an ICC profile in PNG, JPEG and TIFF, the primaries in EXR. The pixels of an sRGB image are the ones of before (C3).
 - **Colour space.** *Render… ▸ Colour space*: sRGB, Display P3, compatible with Adobe RGB (1998) and, for 16-bit PNG and TIFF, linear sRGB; in EXR and 32-bit TIFF, the primaries. For queue jobs, frame sequences and the AI image too. A wide space shows the same colours as the screen: it adds none outside sRGB (C3).
 - **The command line**: `repackshot-cli render --colour-space display-p3` (default: the project's), and `colour_space` in the MCP tool (C3).

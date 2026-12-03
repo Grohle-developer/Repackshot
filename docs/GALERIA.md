@@ -39,6 +39,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### R1 · Output templates for shops and marketplaces
+
+<a id="c-output-templates"></a><img src="ui/output-templates.png" width="480" alt="The Render window with the row Output for: chips in General and Shops, with Transparent cut-out, Story 9:16 and Amazon, main image pressed. Under them what each makes, that Amazon’s meets its page and Source: sell.amazon.com, read on 2026-12-03. The foot reads 3 outputs."><br>
+`output-templates.png` · `1bf7a08` · *Output for* with three templates chosen (`tools/output-templates-check.mjs`): one job each, and where the numbers of the shop come from.
+
+<a id="c-output-results"></a><img src="ui/output-results.png" width="480" alt="Three pictures of the example bottle side by side: square on pure white, square and transparent over a checker, and a tall one on the dark background of the scene. In each the bottle is centred and large."><br>
+`output-results.png` · `1bf7a08` · The three files of that choice, rendered at once by the engine: the white of a shop, the cut-out and the story, each framed by itself from the same camera.
+
 #### C3 · Colour management: ICC profiles and the output colour space
 
 <a id="c-render-colour-space"></a><img src="ui/render-colour-space.png" width="480" alt="The render window with TIFF at 16 bits and, under the format, the row Colour space set to Adobe RGB (1998) compatible; its note says that the file has the colours on the screen, that it is opened with a program that reads profiles and that it adds no colour outside sRGB.">
@@ -1079,6 +1087,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`output-templates.png`](#c-output-templates) · unreleased · R1
+- [`output-results.png`](#c-output-results) · unreleased · R1
 - [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3
 - [`viewer360-window.png`](#c-viewer360-window) · unreleased · R2
 - [`viewer360-done.png`](#c-viewer360-done) · unreleased · R2

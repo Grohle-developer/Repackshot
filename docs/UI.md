@@ -2188,14 +2188,36 @@ decides what is going to be rendered. Below, three collapsible sections.
 
 **1 · Output**
 
+- **Output for** (R1): chips, any number pressed. *This window's size and
+  format* (none), **General** (square on white, transparent cut-out, social
+  4:5 and square, story 9:16, banner 3:1), **Shops** (Amazon, eBay, Google
+  Merchant Center, Etsy, Shopify, Walmart Canada, bol, Mercado Libre; names,
+  no logos) and, when there are any, **Mine**. Each chosen template is one job
+  and has its line: what it makes (*2000 × 2000 · JPEG 92 · pure white ·
+  product 90 % of the frame*), what it would not meet as things stand
+  (*product too small: 50 % of the frame, 85 % asked*; what is only advised
+  ends in *(recommended)*) or that it meets what the page asks, and the
+  **source**: the official page, as a link, and the day it was read. *Frame
+  the product* (on: each job frames its own camera; the project's does not
+  move) and, with a white or a transparent output of a scene that has one,
+  *Keep the contact shadow* (off). While a template is chosen the format, the
+  transparency and the *Size* section are hidden: the template decides them,
+  and they come back as they were. **Save as my template…** (with one or none
+  chosen) asks for a name and opens the editor of the new one: name, pixels,
+  background, *Product fills* (slider), format and quality, size limit in MB,
+  *Delete*; each change is an undo step. The batch note counts the outputs
+  (*Batch of 3 images: cameras 1 × studios 1 × variants 1 × outputs 3*), the
+  foot says *3 outputs*, and the results viewer says under the image's data
+  whether it meets its template. In *Animation* the chips are disabled.
+  ![the output templates](ui/output-templates.png)
 - **Name**: template with insertable chips (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`, and `{variant}` since V1) and the preview of the resulting
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}` since V1 and `{output}` since R1) and the preview of the resulting
   name in auxiliary text (*Bottle_Camera 1_0001.png*). `{studio}` is the saved
   studio of the job in a batch (N2) and, in any other, the product type;
   `{variant}` is the job's variant and, for the product as it is, the variant
   the scene shows (*Current* when it shows none);
   the keys of the chips are the same in every language (`{project}`,
-  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`), only what each chip says changes.
+  `{camera}`, `{studio}`, `{date}`, `{n}`, `{variant}`, `{output}`), only what each chip says changes.
 - **Folder when done**: where it is saved. In the browser, *Downloads*
   by default or **Choose folder…** (with the browser's file system
   access where it exists; the permission is remembered and the
