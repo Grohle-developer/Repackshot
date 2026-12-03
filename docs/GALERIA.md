@@ -47,6 +47,12 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-shadow-reflection-layers"></a><img src="ui/shadow-reflection-layers.png" width="480" alt="Five pictures of the example bottle in a row: the transparent render, its cut-out in white on black, the shadow layer on white, the reflection on black, and the bottle with its shadow over a blue page.">
 `shadow-reflection-layers.png` · `5f4a0f5` · What the passes are for, from the files themselves: the render, its cut-out, the shadow layer, the reflection, and the cut-out over the shadow over another page.
 
+<a id="c-light-mix"></a><img src="ui/light-mix.png" width="480" alt="The Light mixer window over the example bottle: the picture on the left and, on the right, a slider each for Environment, Key, Fill and Rim at 1, the last three with a white colour swatch, and the group of each light.">
+`light-mix.png` · `4aad903` · The light mixer just after rendering the groups of the example under a three-point setup (`tools/light-mix-check.mjs`).
+
+<a id="c-light-mix-evening"></a><img src="ui/light-mix-evening.png" width="480" alt="The same window with Environment at 0.3 and Key at 2 in orange: the bottle and its label are lit by a warm light in a darker room.">
+`light-mix-evening.png` · `4aad903` · The same render mixed: the environment at 0.3 and the key light doubled and warm, without rendering again.
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1015,6 +1021,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`light-mix.png`](#c-light-mix) · unreleased · K8
+- [`light-mix-evening.png`](#c-light-mix-evening) · unreleased · K8
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
 - [`light-lights.png`](#c-light-lights) · v0.1.17 · L7
 - [`light-question.png`](#c-light-question) · v0.1.17 · L7

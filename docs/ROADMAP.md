@@ -10709,7 +10709,7 @@ with `rt`.
 if its licence is not on the allowed list; the contact sheet comes out
 in CI.
 
-## K8 · Light groups after the render — **Opus**
+## K8 · Light groups after the render — **Opus** — done
 
 **What.** *LightMix*-style: each light (and the sun, the sky and the
 emitters) belongs to a **group**; the engine emits one pass per group
@@ -10776,6 +10776,67 @@ with the light groups, to composite a packshot).
 matches the picture) and not as the exact ratio of the means, which is a
 little darker in half-shadow. The PNG of the reflection as the render would
 show it alone; only the EXR adds up.
+
+**Done, second part (2026-12-03): the light groups.**
+
+- **Engine.** Eight passes at the end of `PASS_KEYS`, `light1` … `light8`
+  (`PASS_LIGHTS`, bits 9 to 16): the light of each group, told by the same
+  listener (`Grouped`) at every place the path tracer adds light: next-event
+  estimation, the lights a ray crosses, the sky and the sun discs, emitters,
+  textures and programs that emit, the photons of the caustics (each carries its
+  light's group), the connections of the lens filters, the background and the
+  catcher. `LGRP` in the RSB says the group of each light, of each material's
+  emission, of the environment and of the background (an invalid group or more
+  groups than sections refuse the file; an update replaces it; without it,
+  group 0). Bit 16 of the features (`FEATURE_LIGHT_GROUPS`, 65536).
+- **The same path as the shadow and the reflection**: `rt`, the launcher
+  (`passes=light1,…`, `RPP1`), `rt.wasm`, the pool, the blocks of *Finish by
+  Noise*; on the GPU they go to the CPU like every pass.
+- **Groups** (`core/light-mix.ts`): the environment, the emissive parts, each
+  light on its own or with others in group A to D (`LightInstance.group`, kept in
+  the project), and the background when it is a colour, gradient or image. At
+  most eight: the last one is *Other lights*.
+- **The mixer** (*Scene ▸ Light ▸ Light mixer…*, also in the palette): one
+  render of 960 pixels and 128 samples, then an intensity (0 to 4) and a colour
+  per group with the picture following at once. *Apply to the scene* (one undo),
+  *Save as studio* (the mix goes to the Studios tab and the queue renders it as
+  any studio: *day*, *evening*, *night*), *Save PNG*, *Save groups (EXR)*.
+- **Acceptance.** The sum: within 1e-4 at every value in sixteen scenes of
+  `rt-core` (HDRI, sky, caustics, clamp, edge samples, catcher, emitter, room,
+  IES, filters, textures, programs, front glass, particles, media) and on a
+  project through the real `rt.wasm`, the image unchanged bit for bit. The mix:
+  within 2 % in blocks against the re-rendered scene, in `rt-core` and on a
+  project; 0.75 % of the picture's mean in the app
+  (`tools/light-mix-check.mjs`). Captures: `light-mix.png`,
+  `light-mix-evening.png`.
+- **Cost**, on this computer, `rt-simd.wasm`: without passes as before (0.94 and
+  0.97 of the old build's time; noise); with the eight groups, the shadow and the
+  reflection, 1.33 and 1.19. `rt.wasm` is 107 KB larger than before K8.
+
+**What did not fit the plan.**
+
+- The mixer works on a picture of its own, not on a finished render of the queue
+  nor in the viewport; it is not denoised and has none of *Scene ▸ Image*'s
+  adjustments.
+- The render window does not offer the groups as pass files; the EXRs come from
+  the mixer, at its size.
+- The **shadow catcher** shows the background times a ratio of light, which is
+  not linear: a mix scales what is behind it and keeps the ratio, so a catcher's
+  shadow may differ once applied. With *Clamp* on, the render of an applied mix
+  clamps other samples.
+- The **environment has no colour** in the scene, so it takes an intensity only.
+  What textures and graphs emit is in *Emissive parts* but *Apply* does not
+  change it. A light animated by a clip keeps its clip's values.
+- An automatic exposure is metered again once the mix is applied.
+- A mix is not kept when the window closes: it is kept as a studio, or applied.
+- `tools/wasm-parity.mjs` and `engine.yml` do not check these passes; the real
+  `rt.wasm` is checked by `tests/passes-engine.test.ts` and
+  `tests/light-mix.test.ts`.
+
+**◆ for the verdict.** Emissive parts in one group, not one per material.
+Letters A to D for the shared groups, without names. 960 pixels and 128 samples
+for the mixer. Variants of the mix as studios of the library, instead of a list
+of their own.
 
 ## P1 · Releases and public demo — **Haiku** — done (v0.1.0)
 

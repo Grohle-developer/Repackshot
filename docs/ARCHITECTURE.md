@@ -172,6 +172,7 @@ src/
     box-select.ts           box selection: on-screen geometry, window and crossing, which gesture arms it (U7)
     primitives.ts           parametric primitives: pure, deterministic generators (logical faces, UVs, normals), valid measurements, mesh id `prim:<owner>:<SHAPE>:<measurements>` (U9)
     primitive-ops.ts        primitives in the scene: where they are born (base under the product, next to it, under it), add, edit live, convert to mesh; `fitSweep` fits the infinite backdrop to the camera and the rear lights (U9)
+    light-mix.ts            light groups after the render (K8): who is in each group, the mix (intensity and colour), the linear combination of the engine's planes and the scene a mix makes (`applyMix`)
     light-math.ts           kelvin → rgb, irradiance, polar, ease
     rig.ts                  normalised studioRig / setupRig; the distribution of a set's puddle (L6)
     sets.ts                 the sets (L6): apply, replace and remove their decoration (cards, sweep, floor, puddle), their look, Use the set’s camera
@@ -761,8 +762,8 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   of exact passes** that are written next to the image, bit *i* =
   `PASS_KEYS[i]` of `src/core/passes.ts` (1 albedo, 2 normal, 4
   depth, 8 part id, 16 material id, 32 circle of
-  confusion, since N2 64 alpha and, since K8, 128 shadow and 256
-  reflection). 0, or an RSB earlier than X2, requests none; bits that the
+  confusion, since N2 64 alpha and, since K8, 128 shadow, 256
+  reflection and 512 to 65536 the light groups). 0, or an RSB earlier than X2, requests none; bits that the
   engine does not know are kept and ignored. `tonemap`: 0 linear, 1 ACES,
   2 filmic, 3 AgX, 4 standard; unknown = ACES. Exposure 2^ev before
   the curve. Since E5b-1, at the end: `denoise` (u32; bit 0, the host
@@ -1149,6 +1150,17 @@ plane, the shadow with its weight and the reflection (`rt_wasm::path_floats`);
 `FEATURE_PATH_PASSES`); without it the page does not ask (`readsPathPasses`,
 `EngineInfo.pathPasses`). The GPU tracer sends them to the CPU like every pass. Pinned hashes:
 `PINNED_PASS_SHADOW` and `PINNED_PASS_REFLECTION` (`render/paths_tests.rs`).
+
+**The light groups** (K8, `PASS_LIGHTS`, bits 9 to 16, `light1` … `light8`): the image's light by
+the group of who gives it (`scene::LightGroups`). Each `Split` says with `GROUPS` whether it wants
+them; the lights then tell each one's part (`Lights::crossed_telling`, `escaped_telling`,
+`PhotonMap::gather_telling`) and `integrator::Parts` shares out what the clamp left. The background
+the camera sees belongs to the environment's group, or to the backdrop's when it is a colour or an
+image; the catcher's light is shared by what is behind it (`Behind`). `LGRP` (after `NEST`, written
+only when a `light` pass is asked): `u32 environment backdrop lights materials`, then a group
+(below 8) per `LGHT` and per `MATL`. Bit 16 (65536, `FEATURE_LIGHT_GROUPS`; `readsLightGroups`,
+`EngineInfo.lightGroups`). The page's side is `core/light-mix.ts` (groups, `mixPlanes`, `applyMix`,
+action `studio/applyMix`), the port `AppServices.lightMix` and `ui/panels/light-mix.ts`.
 
 ### 5.2 ter · The camera optics (O1, `rt_core::optics`)
 

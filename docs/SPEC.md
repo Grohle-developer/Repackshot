@@ -1048,6 +1048,14 @@ and one undo entry, also when the target is several parts):
 
 ### 3.4 · Light
 
+**Light groups and the mixer** (K8). What gives light belongs to a group: the
+environment, the emissive parts, each light on its own or several together in
+group A to D. The mixer renders the scene once with the light of each group
+apart and then mixes them with an intensity and a colour each (the environment,
+an intensity only), without rendering again; the mix can be applied to the real
+lights (one undo), kept as a studio for the queue, or saved as an image or as
+one EXR per group. A background colour or image is not changed by a mix.
+
 The **active rig** is a list of resolved lights (`LightInstance`:
 role, type, shape, size, azimuth and elevation relative to the camera,
 distance, spread, colour, power, visible in reflections, visible to
@@ -2298,7 +2306,7 @@ glass, outside view on a plane with parallax); **interiors camera**
 automatic exposure, walkthrough; done in K3 except the walkthrough, §3.5 and
 §3.6); interiors Doctor (seven scene checks, K1; the rest, with the
 engine); light groups
-adjustable after the render; furniture deliverables (cut-outs with alpha and
+adjustable after the render (done in K8, for any scene: §3.4); furniture deliverables (cut-outs with alpha and
 dimensions, variants, 360). The decisions, sources and phases are in
 `INTERIORS.md`.
 
