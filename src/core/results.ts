@@ -4,6 +4,8 @@
 // is over its limits (oldest first).
 
 import type { GuardReport } from './ai';
+import type { OutputIssue } from './outputs';
+import type { Label } from '../data/types';
 import type { ResultProvenance } from './plugins';
 import type { BitDepth, OutputFormat } from './render';
 
@@ -76,6 +78,11 @@ export interface ResultMeta {
    * kept of the work it had done.
    */
   partial?: boolean;
+  /**
+   * R1: the output template it was rendered for, and what the finished image does not meet of it (empty: it meets
+   * everything that is checked). Absent: no template.
+   */
+  output?: { key: string; label: Label; issues: OutputIssue[] };
 }
 
 /** Every AI variant of a result, the first one first (a result of before X4b has one at most). */

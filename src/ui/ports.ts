@@ -16,6 +16,7 @@ import type { ImportResult, Library } from '../core/library';
 import type { MaterialInstance } from '../core/materials';
 import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
+import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
@@ -341,6 +342,12 @@ export interface FrameRequest {
    * named from `imageName`.
    */
   passes?: PassesOutput;
+  /**
+   * R1, an output template: `white`, the picture over pure white (it is rendered without its background, `transparent`);
+   * `maxBytes`, the most the file may take (a JPEG's quality goes down until it fits); `box`, where the product is in the
+   * image, so that what is around it can be measured.
+   */
+  output?: { white: boolean; maxBytes: number | null; box: FrameBox01 | null };
   /** N2: the name of the image this request writes: its companions (the pass files) are named from it. */
   imageName?: string;
   /** A frame of an animation: the instant rendered (the camera track's camera). */
@@ -427,6 +434,11 @@ export interface FrameResult {
   denoised?: boolean;
   /** E5b-1, Advanced ▸ Also save without denoise: the same render before denoise, in the same format. */
   noisyFile?: Blob;
+  /**
+   * R1, for a request with `output`: the share of the pixels around the product that are not pure white (null: not a white
+   * output, or nothing around it) and the JPEG quality the file was written with (null: a PNG).
+   */
+  measured?: { offWhite: number | null; quality: number | null };
   /** How its file was converted from the render's light. */
   tone?: FrameTone;
   /** N2: the files beside the image: the pass files and the part-id legend, each with its whole name. */

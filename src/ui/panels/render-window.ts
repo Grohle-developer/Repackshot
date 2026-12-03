@@ -3,7 +3,8 @@
 // or × keeping the settings (they are the project's: `state.render`, every
 // change undoable). Title bar: Render and an Image · Animation segment.
 // Sections: Output (name template with token chips, folder when done,
-// format, camera), Size (pixels with an aspect lock, and the print size with
+// format, camera; R1: Output for, the output templates, which take the place of
+// the size, the format and the background), Size (pixels with an aspect lock, and the print size with
 // its DPI: pixels rule) or, in Animation, the animation output; Quality
 // (finish by samples or time, the estimate from what the engine measured,
 // Advanced); AI post-processing (ui/panels/ai-post.ts). Footer: a
@@ -16,6 +17,7 @@ import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
 import { outputFileName, repeatedNames } from '../../core/name-template';
 import { PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
+import { outputsOf, withTemplate, type OutputTemplate } from '../../core/outputs';
 import { QUALITY_KEYS, QUALITY_PRESETS, RESOLUTION_PRESETS } from '../../data/quality';
 import {
   batchSize,
@@ -51,6 +53,7 @@ import { section } from '../components/section';
 import { h, icon, isTyping, placeAt } from '../dom';
 import { cameraName, dyn } from '../names';
 import { aiPostBody } from './ai-post';
+import { outputTemplatesBlock } from './output-templates';
 import { pluginsBody, renderPlugins } from './plugins';
 import { runtimeBadge } from './ai-runtime-notice';
 import type { Ctx, Scope } from '../reactive';
@@ -88,8 +91,8 @@ function finishText(s: RenderSettings): string {
   return s.finishBy === 'SAMPLES' ? samples : s.finishBy === 'TIME' ? time : t('rw.summaryOr', { a: samples, b: time });
 }
 
-/** The footer's one line: "1920 × 1080 · 300 DPI · 256 samples · PNG 8-bit → Downloads · AI off" (N2: with "4 images · 2 passes · ZIP" before the AI). */
-export function summaryLine(s: RenderSettings, frames: number, video: VideoSupportUi | null = null, images = 1): string {
+/** The footer's one line: "1920 × 1080 · 300 DPI · 256 samples · PNG 8-bit → Downloads · AI off" (N2: with "4 images · 2 passes · ZIP" before the AI; R1: "3 outputs" in place of the size and the format when there are several). */
+export function summaryLine(s: RenderSettings, frames: number, video: VideoSupportUi | null = null, images = 1, outputs = 1): string {
   const dest = s.destination.kind === 'FOLDER' ? s.destination.name : t('rw.downloads');
   // N1: a video is its container and codec, not the frames' format.
   const out = `${s.mode === 'ANIMATION' && s.animation.output === 'VIDEO' ? videoLabel(s.animation.video, video?.WEBM) : formatText(s)} → ${dest}`;
@@ -104,6 +107,7 @@ export function summaryLine(s: RenderSettings, frames: number, video: VideoSuppo
     ...(s.passes.keys.length > 0 ? [s.passes.keys.length === 1 ? t('rw.summaryPass1') : t('rw.summaryPasses', { n: s.passes.keys.length })] : []),
     ...(s.zip ? [t('rw.summaryZip')] : []),
   ];
+  if (outputs > 1) return [t('rw.summaryOutputs', { n: outputs }), finishText(s), `→ ${dest}`, ...extra, ai].join(' · ');
   return [`${s.width} × ${s.height}`, `${s.dpi} ${t('rw.dpiUnit')}`, finishText(s), out, ...extra, ai].join(' · ');
 }
 
@@ -148,6 +152,20 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const get = () => cmd.windowSettings(ctx);
   const set = (patch: Partial<RenderSettings>, gesture?: string) => cmd.setRenderSettings(ctx, patch, gesture);
   const s0 = get();
+  // R1: the output templates chosen (none: [null], the window's own output), and the settings as a job of the first has them.
+  const outputs = (): (OutputTemplate | null)[] => {
+    const s = get();
+    const st = store.get();
+    const w = ui.get().renderWindow;
+    const kept = w?.kind === 'EDIT' ? st.render.queue.find((j) => j.id === w.jobId)?.output : undefined;
+    // A queued job keeps its copy of its template, as it was.
+    if (kept && s.mode !== 'ANIMATION' && s.outputs.keys[0] === kept.key) return [kept];
+    return outputsOf(st.render.templates, s.outputs, s.mode === 'ANIMATION');
+  };
+  const jobView = () => {
+    const output = outputs()[0];
+    return { settings: withTemplate(get(), output), output: output ?? undefined };
+  };
 
   // ------------------------------------------------------------------ title bar
   const mode = segmented(
@@ -168,10 +186,11 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const nameInput = h('input', { type: 'text', class: 'text-input rw-name', value: s0.name, 'aria-label': t('rw.name'), spellcheck: 'false' }) as HTMLInputElement;
   const namePreview = h('div', { class: 'note rw-preview tabular' });
   const showPreview = () => {
-    const s = get();
+    const view = jobView();
+    const s = view.settings;
     const st = store.get();
     const cam = s.mode === 'ANIMATION' ? null : s.camera.kind === 'ONE' ? s.camera.id : st.camera.active;
-    const job = { seq: st.render.seq + 1, settings: s };
+    const job = { seq: st.render.seq + 1, ...view };
     const name = outputFileName(nameInput.value, nameValues(st, job, cam, s.mode === 'ANIMATION' ? frameRange(s.animation, totalDuration(st)).first : job.seq), formatExtension(s.format), s.mode === 'ANIMATION');
     namePreview.textContent = `→ ${name}`;
   };
@@ -306,14 +325,19 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const zipToggle = toggle(s0.zip, (v) => set({ zip: v }), t('rw.zipToggle'));
   const zipNote = h('span', { class: 'note' });
 
+  // R1: with a template, the format and the background are its own.
+  const formatRow = row(t('rw.format'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, format.el, bitsPng.el, bitsTiff.el, bitsFixed, jpegBox), formatNote));
+  const transparentRow = row(t('rw.transparent'), h('div', { class: 'rw-inline' }, transparent.el, transparentNote));
+  const templates = outputTemplatesBlock(ctx, { get, set, editing });
   const outputBody = h(
     'div',
     { class: 'rw-section' },
+    row(t('out.title'), templates.el),
     row(t('rw.name'), h('div', { class: 'rw-stack' }, nameInput, chips, namePreview)),
     row(t('rw.folder'), h('div', { class: 'rw-stack' }, destSeg, destNote)),
     row(t('rw.showWhenDone'), showDone.el),
-    row(t('rw.format'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, format.el, bitsPng.el, bitsTiff.el, bitsFixed, jpegBox), formatNote)),
-    row(t('rw.transparent'), h('div', { class: 'rw-inline' }, transparent.el, transparentNote)),
+    formatRow,
+    transparentRow,
     row(t('rw.passes'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, h('div', { class: 'chips', role: 'group', 'aria-label': t('rw.passes') }, ...passChips), passFormat.el), passesNote)),
     row(t('rw.camera'), h('div', { class: 'rw-stack' }, cameraSel.el, cameraNote)),
     row(t('rw.studio'), h('div', { class: 'rw-stack' }, studioSel.el, studioNote)),
@@ -633,6 +657,13 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     win.dataset.mode = s.mode;
     if (document.activeElement !== nameInput) nameInput.value = s.name;
     showPreview();
+    // R1: the output templates; with any, the window's own format, background and size wait (they are as they were).
+    templates.sync();
+    const outs = outputs();
+    const withOutputs = outs[0] !== null;
+    const first = withTemplate(s, outs[0]);
+    formatRow.style.display = withOutputs ? 'none' : '';
+    transparentRow.style.display = withOutputs ? 'none' : '';
     // Folder.
     const folder = s.destination.kind === 'FOLDER' ? s.destination : null;
     downloadsBtn.setAttribute('aria-pressed', String(!folder));
@@ -717,12 +748,12 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const variantCount = s.variant.kind === 'ALL' ? Math.max(1, variants.length) : 1;
     const images = batchSize(st, s, refs);
     batchNote.style.display = images > 1 ? '' : 'none';
-    batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
+    batchNote.textContent = images > 1 ? (anim ? t('rw.batchNoteAnimations', { n: images }) : outs.length > 1 ? t('rw.batchNoteOutputs', { n: images, c: cameraCount, s: studioCount, v: variantCount, o: outs.length }) : variantCount > 1 ? t('rw.batchNoteVariants', { n: images, c: cameraCount, s: studioCount, v: variantCount }) : t('rw.batchNote', { n: images, c: cameraCount, s: studioCount })) : '';
     let again = '';
     if (images > 1 && !editing) {
       const names = expandJobs(st, s, 0, refs).flatMap((j) => jobFileNames(st, j));
       const dup = repeatedNames(names)[0];
-      if (dup !== undefined) again = t(variantCount > 1 ? 'rw.namesRepeatVariants' : 'rw.namesRepeat', { count: names.filter((n) => n.toLowerCase() === dup.toLowerCase()).length, name: dup });
+      if (dup !== undefined) again = t(outs.length > 1 ? 'rw.namesRepeatOutputs' : variantCount > 1 ? 'rw.namesRepeatVariants' : 'rw.namesRepeat', { count: names.filter((n) => n.toLowerCase() === dup.toLowerCase()).length, name: dup });
     }
     namesNote.textContent = again;
     namesNote.style.display = again ? '' : 'none';
@@ -733,7 +764,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     });
     passFormat.set(s.passes.format);
     passFormat.el.style.display = s.passes.keys.length > 0 && !anim ? '' : 'none';
-    const imageName = outputFileName(s.name, nameValues(st, { seq: st.render.seq + 1, settings: s }, s.camera.kind === 'ONE' ? s.camera.id : st.camera.active), formatExtension(s.format));
+    const imageName = outputFileName(s.name, nameValues(st, { seq: st.render.seq + 1, settings: first, output: outs[0] ?? undefined }, s.camera.kind === 'ONE' ? s.camera.id : st.camera.active), formatExtension(first.format));
     const stem = imageName.lastIndexOf('.') > 0 ? imageName.slice(0, imageName.lastIndexOf('.')) : imageName;
     passesNote.textContent = anim ? t('rw.passesAnimation') : s.passes.keys.length > 0 ? t('rw.passesNote', { names: passFileNames(imageName, s.passes).map((n) => n.slice(stem.length)).join(', ') }) : '';
     // ZIP (N2): needs the archive service.
@@ -756,7 +787,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     unitSel.set(s.printUnit);
     dpi.set(s.dpi);
     // Sections by mode: Size for an image, Animation for an animation.
-    sizeSec.style.display = anim ? 'none' : '';
+    sizeSec.style.display = anim || withOutputs ? 'none' : '';
     animSec.style.display = anim ? '' : 'none';
     // Animation.
     const a = s.animation;
@@ -811,8 +842,13 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     // Only a render that is denoised has an image without denoise to save.
     saveNoisyRow.style.display = denoiseIn(s.advanced.denoise, 'RENDER') ? '' : 'none';
     perFrame.style.display = anim ? '' : 'none';
-    estimate.textContent = estimateLine(s, throughputOf(ctx), anim ? fr.count : 1, ctx.ui.get().noiseEstimate);
-    summary.textContent = summaryLine(s, fr.count, ui.get().video, images);
+    // R1: several outputs of one picture: what they take together, from their pixels (by time or noise, each one's line).
+    const together = outs.length > 1 ? outs.reduce((sec: number | null, o) => {
+      const one = estimateSeconds(withTemplate(s, o), throughputOf(ctx), 1);
+      return sec === null || one === null ? null : sec + one;
+    }, 0) : null;
+    estimate.textContent = together !== null ? t('rw.estimateOutputs', { time: formatDuration(together), n: outs.length }) : estimateLine(first, throughputOf(ctx), anim ? fr.count : 1, ctx.ui.get().noiseEstimate);
+    summary.textContent = summaryLine(first, fr.count, ui.get().video, images, outs.length);
     // Edit mode.
     const w = ui.get().renderWindow;
     const job = w?.kind === 'EDIT' ? st.render.queue.find((j) => j.id === w.jobId) : undefined;
@@ -820,7 +856,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   };
   // Settings, not progress: a running job's ticks change `s.render` but none of these.
   scope.watch(
-    (s, u) => [u.renderWindow, ...Object.values(settingsOf(s.render)), s.render.seq, s.camera, s.meta.name, s.animation.shots, s.animation.clips, s.studio.preset, s.studio.customPreset, s.studio.saved, s.render.studios, s.variants.list, u.library.studios, u.throughput, u.noiseEstimate, u.video] as unknown[],
+    (s, u) => [u.renderWindow, ...Object.values(settingsOf(s.render)), s.render.seq, s.camera, s.meta.name, s.animation.shots, s.animation.clips, s.studio.preset, s.studio.customPreset, s.studio.saved, s.render.studios, s.render.templates, s.scene, s.variants.list, u.library.studios, u.throughput, u.noiseEstimate, u.video] as unknown[],
     sync,
     (x, y) => x.length === y.length && x.every((v, i) => v === y[i]),
   );

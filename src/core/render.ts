@@ -10,6 +10,7 @@
 // history and undo never resurrects a stale "running" job.
 
 import { QUALITY_PRESETS, RESOLUTION_PRESETS } from '../data/quality';
+import type { OutputSpec } from '../data/output-templates';
 import type { QualityKey, ResolutionKey } from '../data/types';
 import { AI_STYLES, DEFAULT_AI_PIPELINE, MAX_VARIANTS, type AiPipelineSettings, type AiPostStage, type AiStyle } from './ai';
 import { normaliseUserPrompt } from './ai-prompt';
@@ -23,6 +24,7 @@ import { embedStudio, findEmbedded, pruneEmbedded, studioHash, type EmbeddedStud
 import type { SavedStudio } from './lighting';
 import { DEFAULT_NAME_TEMPLATE } from './name-template';
 import { NO_PASSES, normalisePasses, type PassesOutput } from './pass-files';
+import { addTemplate, NO_OUTPUTS, normaliseOutputs, outputsOf, patchTemplate, resolveTemplate, sanitizeJobOutput, sanitizeTemplates, specOfWindow, withTemplate, type OutputsChoice, type OutputTemplate, type OwnTemplate } from './outputs';
 import { normalisePlugins, NO_PLUGINS, type PluginsSettings } from './plugins';
 import { clampDpi, DEFAULT_DPI, lockedSide, PRINT_UNITS, type PrintUnit } from './print-size';
 
@@ -249,6 +251,11 @@ export interface RenderSettings {
    */
   zip: boolean;
   /**
+   * R1, *Output for*: the output templates chosen (core/outputs.ts), one job each (× cameras × studios × variants), and how
+   * they are taken. None (every project of before): the window's own size, format and background. Images only.
+   */
+  outputs: OutputsChoice;
+  /**
    * The size in pixels. An image keeps the width and takes its height from the active camera's aspect ratio
    * (U13: `syncOutputSize`, and `reduceRender` for a size typed in the window); an animation has the size of its
    * own, as the window shows it.
@@ -311,6 +318,11 @@ export interface RenderJob {
    * is, or a job written before N2b (its studio is looked up by id, as then).
    */
   studioCopy?: string;
+  /**
+   * R1: the output template the job was made for, whole: what it renders whatever happens to the template. Its size and
+   * file are also in `settings`. Absent: the settings' own output (every job of before).
+   */
+  output?: OutputTemplate;
   /** Results this job wrote to the history (the results store), oldest first. */
   resultIds: string[];
   error: string | null;
@@ -359,6 +371,8 @@ export interface RenderState extends RenderSettings {
    * renders its batches on a machine whose library lacks them. Only the copies some job names are kept.
    */
   studios: EmbeddedStudio[];
+  /** R1: the person's own output templates (core/outputs.ts). */
+  templates: readonly OwnTemplate[];
 }
 
 /** Formats this version writes. */
@@ -455,6 +469,7 @@ export function defaultRenderSettings(): RenderSettings {
     variant: { kind: 'CURRENT' },
     passes: NO_PASSES,
     zip: false,
+    outputs: NO_OUTPUTS,
     width: 1920,
     height: 1080,
     aspectLock: true,
@@ -477,7 +492,7 @@ const DEFAULT_STUDIO: StudioChoice = { kind: 'CURRENT' };
 const DEFAULT_VARIANT: VariantChoice = { kind: 'CURRENT' };
 
 export function defaultRenderState(): RenderState {
-  return { ...defaultRenderSettings(), queue: [], running: null, seq: 0, studios: [] };
+  return { ...defaultRenderSettings(), queue: [], running: null, seq: 0, studios: [], templates: [] };
 }
 
 /** Just the settings of a render state (or of anything that has them). */
@@ -496,6 +511,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     variant: r.variant ?? DEFAULT_VARIANT,
     passes: r.passes ?? NO_PASSES,
     zip: r.zip ?? false,
+    outputs: r.outputs ?? NO_OUTPUTS,
     width: r.width,
     height: r.height,
     aspectLock: r.aspectLock,
@@ -611,6 +627,8 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
   next.variant = normaliseStudio(next.variant, s.variant ?? DEFAULT_VARIANT);
   next.passes = normalisePasses(next.passes, s.passes ?? NO_PASSES);
   next.zip = typeof next.zip === 'boolean' ? next.zip : (s.zip ?? false);
+  // R1: the output templates; a settings object of before has none.
+  next.outputs = normaliseOutputs(next.outputs, s.outputs ?? NO_OUTPUTS);
   // Engine.
   if (p.advanced !== undefined) {
     const a = { ...s.advanced, ...p.advanced };
@@ -662,7 +680,7 @@ function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioR
   const base = { ...s, camera: camera ? { kind: 'ONE' as const, id: camera } : { kind: 'ACTIVE' as const } };
   // V1b: an animation has a variant as an image has; a studio it has not.
   const dressed: VariantChoice = variant ? { kind: 'ONE', id: variant.id, name: variant.name } : DEFAULT_VARIANT;
-  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES };
+  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES, outputs: NO_OUTPUTS };
   return { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: dressed };
 }
 
@@ -782,24 +800,27 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
   const jobs: RenderJob[] = [];
   // V1, × variants: every camera in each studio shows each variant.
   const variants = variantsOf(state, s.variant);
+  // R1, × outputs: each of them for each output template (the last, so the files of one picture go together).
+  const outputs = outputsOf(r.templates, s.outputs, animation);
+  const each = variants.flatMap((variant) => outputs.map((output) => ({ variant, output })));
   for (const cam of cams) {
     for (const look of looks) {
-      for (const variant of variants) {
+      for (const { variant, output } of each) {
         const id = nextId('j', taken);
         taken.push(id);
         // N2b: the job names the project's copy of its studio when the studio itself came with the ref.
         const copy = look?.hash ?? (look?.snapshot ? studioHash(look.snapshot) : undefined);
-        jobs.push({ id, seq: r.seq + jobs.length + 1, settings: jobSettings(sizedFor(state, s, cam), cam, look, variant), createdAt: at, ...freshRuntime(), zip, ...(look && copy && look.snapshot ? { studioCopy: copy } : {}) });
+        jobs.push({ id, seq: r.seq + jobs.length + 1, settings: jobSettings(withTemplate(sizedFor(state, s, cam), output), cam, look, variant), createdAt: at, ...freshRuntime(), zip, ...(look && copy && look.snapshot ? { studioCopy: copy } : {}), ...(output ? { output } : {}) });
       }
     }
   }
   return jobs;
 }
 
-/** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) (an animation is one per variant). */
+/** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) × outputs (R1) (an animation is one per variant). */
 export function batchSize(state: ProjectState, settings: RenderSettings, studios: readonly StudioRef[] = []): number {
   const animation = settings.mode === 'ANIMATION';
-  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant).length;
+  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant).length * outputsOf(state.render.templates, settings.outputs, animation).length;
 }
 
 export type RenderAction =
@@ -821,6 +842,13 @@ export type RenderAction =
   | ({ type: 'render/moveJob'; id: string; to: number } & ActionBase)
   | ({ type: 'render/clearFinished' } & ActionBase)
   | ({ type: 'render/clearQueue' } & ActionBase)
+  /**
+   * R1: a template of the person's own, made from the one `from` names (its output and the rules it is checked against) or,
+   * without it, from the window's size and format; it becomes the one chosen.
+   */
+  | ({ type: 'render/addTemplate'; name: string; from?: string } & ActionBase)
+  | ({ type: 'render/setTemplate'; key: string; patch: Partial<OutputSpec & { name: string }> } & ActionBase)
+  | ({ type: 'render/removeTemplate'; key: string } & ActionBase)
   /** Volatile: what a running job reports. */
   | ({ type: 'render/job'; id: string; patch: Partial<JobRuntime> } & ActionBase)
   /** Volatile: the job in flight. */
@@ -909,7 +937,11 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const look = s.studio.kind === 'ALL' ? own : studiosOf(s.studio, looks, s.mode === 'ANIMATION')[0];
       // V1: one job is one variant: "All variants" in an edit keeps the job's own.
       const variant = s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant)[0];
-      const settings = jobSettings(s, cam, look, variant);
+      // R1: one job is one output: the same template keeps the job's copy of it, another one is copied now, none is the
+      // draft's own size and file.
+      const key = s.mode === 'ANIMATION' ? undefined : s.outputs.keys[0];
+      const output = key === undefined ? null : job.output?.key === key ? job.output : resolveTemplate(r.templates, key);
+      const settings = jobSettings(withTemplate(s, output), cam, look, variant);
       // N2b: the same studio keeps the job's copy (the copy wins: an edit does not swap it for the library's); another
       // one, or a job of before N2b without a copy, takes a copy of the studio the window brings, if it brings it.
       const keeps = !!look && !!own && look.id === own.id && !!findEmbedded(r.studios, own.id, job.studioCopy);
@@ -918,8 +950,8 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const zip = s.zip ? (job.zip ?? `z${job.seq}`) : null;
       const queue = r.queue.map((j) => {
         if (j.id !== action.id) return j;
-        const { studioCopy: _drop, ...rest } = j;
-        return { ...rest, settings, zip, status: 'QUEUED' as const, progress: 0, error: null, startedAt: null, finishedAt: null, frame: 0, frames: 0, ...(copy ? { studioCopy: copy } : {}) };
+        const { studioCopy: _drop, output: _was, ...rest } = j;
+        return { ...rest, settings, zip, status: 'QUEUED' as const, progress: 0, error: null, startedAt: null, finishedAt: null, frame: 0, frames: 0, ...(copy ? { studioCopy: copy } : {}), ...(output ? { output } : {}) };
       });
       const studios = copy && !keeps && look ? withCopies(r.studios ?? [], queue.filter((j) => j.id === action.id), [{ ...look, hash: copy }]) : (r.studios ?? []);
       return withQueue(queue, { studios });
@@ -950,6 +982,21 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       return r.queue.some(isFinished) ? withQueue(r.queue.filter((j) => !isFinished(j))) : state;
     case 'render/clearQueue':
       return r.queue.some((j) => j.status !== 'RUNNING') ? withQueue(r.queue.filter((j) => j.status === 'RUNNING')) : state;
+    case 'render/addTemplate': {
+      const from = action.from ? resolveTemplate(r.templates, action.from) : specOfWindow(r);
+      if (!from) return state;
+      const made = addTemplate(r.templates, action.name, from);
+      return made.key ? { ...state, render: { ...r, templates: made.list, outputs: { ...r.outputs, keys: [made.key] } } } : state;
+    }
+    case 'render/setTemplate': {
+      const templates = patchTemplate(r.templates, action.key, action.patch);
+      return templates === r.templates ? state : { ...state, render: { ...r, templates } };
+    }
+    case 'render/removeTemplate': {
+      if (!r.templates.some((x) => x.key === action.key)) return state;
+      const keys = r.outputs.keys.filter((k) => k !== action.key);
+      return { ...state, render: { ...r, templates: r.templates.filter((x) => x.key !== action.key), outputs: normaliseOutputs({ keys }, r.outputs) } };
+    }
     case 'render/job': {
       let changed = false;
       const queue = r.queue.map((j) => {
@@ -1105,6 +1152,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
     variant: isObj(raw.variant) ? normaliseStudio(raw.variant, DEFAULT_VARIANT) : undefined,
     passes: isObj(raw.passes) ? normalisePasses(raw.passes, NO_PASSES) : undefined,
     zip: bool(raw.zip),
+    // R1: before it there were no output templates.
+    outputs: isObj(raw.outputs) ? normaliseOutputs(raw.outputs, NO_OUTPUTS) : undefined,
     aspectLock: bool(raw.aspectLock),
     dpi: num(raw.dpi),
     printUnit: oneOf<PrintUnit>(raw.printUnit, PRINT_UNITS),
@@ -1163,14 +1212,17 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
   // Nothing runs after a load: a job that was running waits again.
   let status = oneOf(raw.status, STATUSES) ?? 'QUEUED';
   if (status === 'RUNNING') status = 'QUEUED';
+  // R1: the template the job was made for; a damaged one leaves the job with its settings' own size and file.
+  const output = settings.mode === 'ANIMATION' ? undefined : sanitizeJobOutput(raw.output);
   const resultIds = Array.isArray(raw.resultIds) ? raw.resultIds.filter((x): x is string => typeof x === 'string') : [];
   return {
     id: raw.id,
     seq: Math.max(1, Math.round(num(raw.seq) ?? index + 1)),
-    settings: jobSettings(settings, settings.mode === 'ANIMATION' ? null : settings.camera.kind === 'ONE' ? settings.camera.id : null, settings.studio.kind === 'ONE' ? { id: settings.studio.id, name: settings.studio.name } : null, settings.variant?.kind === 'ONE' ? { id: settings.variant.id, name: settings.variant.name } : null),
+    settings: jobSettings(output ? settings : withTemplate(settings, null), settings.mode === 'ANIMATION' ? null : settings.camera.kind === 'ONE' ? settings.camera.id : null, settings.studio.kind === 'ONE' ? { id: settings.studio.id, name: settings.studio.name } : null, settings.variant?.kind === 'ONE' ? { id: settings.variant.id, name: settings.variant.name } : null),
     zip: settings.zip ? (str(raw.zip) ?? `z${Math.max(1, Math.round(num(raw.seq) ?? index + 1))}`) : null,
     // N2b: the hash of its studio's copy (a job of before N2b, or of the scene as it is, has none).
     ...(settings.mode !== 'ANIMATION' && settings.studio.kind === 'ONE' && typeof raw.studioCopy === 'string' && HASH_RE.test(raw.studioCopy) ? { studioCopy: raw.studioCopy } : {}),
+    ...(output ? { output } : {}),
     status,
     progress: status === 'DONE' ? 1 : status === 'QUEUED' ? 0 : Math.max(0, Math.min(1, num(raw.progress) ?? 0)),
     createdAt: num(raw.createdAt) ?? 0,
@@ -1204,5 +1256,5 @@ export function migrateRender(raw: unknown): RenderState {
     });
   }
   const seq = Math.max(Math.round(num(raw.seq) ?? 0), ...queue.map((j) => j.seq), 0);
-  return { ...settings, queue, running: null, seq, studios: pruneEmbedded(migrateStudios(raw.studios), queue) };
+  return { ...settings, queue, running: null, seq, studios: pruneEmbedded(migrateStudios(raw.studios), queue), templates: sanitizeTemplates(raw.templates) };
 }

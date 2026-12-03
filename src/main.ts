@@ -41,6 +41,7 @@ import { focusPickAction, lookThroughAction, lookThroughCamera, sameObject, view
 import { historyLimits, startViewportMode, withProjectDefaults, type Layout, type SettingKey, type Settings, type SettingsDoc } from './core/settings';
 import { createInitialState, createStore, reduce, type ProjectState } from './core/store';
 import { autoExposure } from './core/image-passes';
+import { fitQuality, offWhiteShare, overWhite } from './core/outputs';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
@@ -1125,10 +1126,23 @@ const services: AppServices = {
       }
       return { file: await encodePixels(img, req.format === 'JPEG' ? 'JPEG' : 'PNG', req.jpegQuality / 100, { dpi: req.dpi }), display: null };
     };
-    const { file, display } = await encode(px.data, px.sum);
+    // R1, an output template: over pure white, within its size limit, and what is around the product measured.
+    const spec = req.output ?? null;
+    let measured: { offWhite: number | null; quality: number | null } | undefined;
+    const encodeOutput = async (raw: Uint8ClampedArray, sum: Float32Array | undefined, measure: boolean): Promise<{ file: Blob; display: Blob | null }> => {
+      if (!spec || linear) return encode(raw, sum);
+      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
+      const seen = fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw;
+      const data = spec.white ? overWhite(seen) : seen;
+      const jpeg = req.format === 'JPEG';
+      const made = await fitQuality((q) => encodePixels({ ...px, data }, jpeg ? 'JPEG' : 'PNG', q / 100, { dpi: req.dpi }), jpeg ? req.jpegQuality : 100, jpeg ? spec.maxBytes : null);
+      if (measure) measured = { offWhite: spec.white ? offWhiteShare(data, px.width, px.height, spec.box) : null, quality: jpeg ? made.quality : null };
+      return { file: made.file, display: null };
+    };
+    const { file, display } = await encodeOutput(px.data, px.sum, true);
     // E5b-1, Also save without denoise: the same render before the engine's denoiser, in the same format.
     // A partial image carries only its main image: no noisy companion, no pass files (the queue saves neither).
-    const noisyFile = px.noisy && !px.partial ? (await encode(px.noisy.data, px.noisy.sum)).file : undefined;
+    const noisyFile = px.noisy && !px.partial ? (await encodeOutput(px.noisy.data, px.noisy.sum, false)).file : undefined;
     // N2: the pass files, from the planes the engine rendered with the image.
     let extras: { name: string; blob: Blob }[] | undefined;
     if (wanted && !px.partial) {
@@ -1148,6 +1162,7 @@ const services: AppServices = {
       ...(px.partial ? { partial: true } : {}),
       ...(px.denoised ? { denoised: true } : {}),
       ...(noisyFile ? { noisyFile } : {}),
+      ...(measured ? { measured } : {}),
       ...(extras ? { extras } : {}),
     };
   },

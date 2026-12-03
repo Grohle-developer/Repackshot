@@ -53,6 +53,9 @@
 // when the job was, and renders in that copy whatever the library holds now (core/job-studios.ts `resolveStudio`); a
 // job of before N2b, without one, looks its studio up in the library as then, and fails with the reason without it.
 //
+// Output templates (R1): a job with one (`job.output`) renders a copy of the project whose camera is framed on the product
+// for that image (core/output-frame.ts), and its result keeps what the finished image does not meet of the template.
+//
 // Live view (U14): a job that runs while the live view shows it (a click on
 // its row: `ui.liveView`) gets pictures of its render as it accumulates
 // (`liveTap`: at most every LIVE_FRAME_MS, only while the view shows it and
@@ -68,6 +71,8 @@ import type { AiPostProgress, AiPostRequest } from '../core/ai';
 import { aiFileName, pipelineOf, variantSettings } from '../core/ai-post';
 import { FrameCadence, liveBox } from '../core/live-frame';
 import { outputFileName, zipFileName, type NameValues } from '../core/name-template';
+import { fillOf, isCropped, projectForOutput, type OutputFraming } from '../core/output-frame';
+import { checkOutput, type OutputIssue } from '../core/outputs';
 import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
 import { controlsFor, frameControls, seedProvenance, type PluginLabel, type PluginManifest, type PluginRenderSettings } from '../core/plugins';
 import type { AiResultInfo, ResultMeta } from '../core/results';
@@ -76,6 +81,7 @@ import { promptContext } from './ai-query';
 import { cameraName, dyn, studioLabel } from './names';
 import { pluginImageFile, recordPluginResult } from './plugin-results';
 import type { FrameRequest, FrameResult, VideoWriterPort } from './ports';
+import { outputIssueText } from './output-text';
 import type { Ctx } from './reactive';
 import { lbl, t, tIn } from './strings';
 
@@ -115,7 +121,7 @@ export function queueMode(ctx: Ctx): Runner['mode'] {
  * Values of the name tokens for a job, now. `{studio}` is the saved studio of a batch job (N2) and, for any other, the
  * product type's name, as before.
  */
-export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'settings'>, cameraId: string | null, n = job.seq, date = new Date()): NameValues {
+export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'settings' | 'output'>, cameraId: string | null, n = job.seq, date = new Date()): NameValues {
   const lang = state.meta.lang;
   const cam = cameraId ? state.camera.cameras[cameraId] : state.camera.cameras[state.camera.active];
   return {
@@ -124,6 +130,8 @@ export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'se
     studio: jobStudio(job)?.name ?? studioLabel(state.studio.preset, state.studio.customPreset)[lang],
     // V1: the job's variant; for the scene as it is, the variant it shows, if it shows one.
     variant: jobVariant(job)?.name ?? state.variants.list.find((v) => v.id === activeVariant(state))?.name ?? tIn(lang, 'variants.currentLook'),
+    // R1: the output template of the job; without one, its size.
+    output: job.output?.label[lang] ?? `${job.settings.width}x${job.settings.height}`,
     date,
     n,
   };
@@ -472,6 +480,35 @@ export function jobProject(ctx: Ctx, job: RenderJob): ProjectState {
   return state;
 }
 
+/**
+ * R1: the project of a job and, when it has an output template, how the product stands in its image: the camera of the
+ * copy framed on the product as the job's look has it (the variant and the studio are on it already).
+ */
+export function jobScene(ctx: Ctx, job: RenderJob): { project: ProjectState; framing: OutputFraming | null } {
+  const project = jobProject(ctx, job);
+  const cam = jobCamera(job, project);
+  if (!job.output || !cam) return { project, framing: null };
+  const out = projectForOutput(project, cam, job.output, job.settings.outputs);
+  return { project: out.state, framing: out.framing };
+}
+
+/** R1: what the finished image of a job does not meet of its template. */
+function outputIssues(job: RenderJob, framing: OutputFraming, out: FrameResult): OutputIssue[] {
+  const t = job.output!;
+  return checkOutput(t, {
+    width: out.width,
+    height: out.height,
+    format: job.settings.format,
+    background: t.background,
+    shadow: framing.shadow,
+    fill: framing.box ? fillOf(framing.box) : null,
+    cropped: framing.box !== null && isCropped(framing.box),
+    unframed: framing.unframed,
+    offWhite: out.measured?.offWhite ?? null,
+    bytes: out.file.size,
+  });
+}
+
 /** The files of a ZIP waiting for the last job of its group. */
 interface Bundle {
   entries: { name: string; data: Blob }[];
@@ -604,7 +641,8 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   patchJob(ctx, job.id, { status: 'RUNNING', progress: 0, startedAt: now(), finishedAt: null, error: null, frame: 0, frames: anim ? total : 0 });
   // N2: the project the job renders (a saved studio on a copy; the open project is not touched) and where its files go.
   const look = jobStudio(job);
-  const project = jobProject(ctx, job);
+  // R1: with an output template, also its framing: the camera of the copy, never the project's.
+  const { project, framing } = jobScene(ctx, job);
   // V1: a job with a variant of the product renders its copy too.
   const own = jobVariant(job) !== null;
   const save = (name: string, blob: Blob) => saveOutput(ctx, job, name, blob);
@@ -641,8 +679,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     // A studio of a batch is not posted to the AI: the passes it works from are drawn from the open project (N2).
     const aiWanted = s.ai.enabled && !anim && !!ctx.services.ai;
     // V1b: a variant is posted where the launcher keeps the render with its own passes (desktop).
-    const withAi = aiWanted && !look && (!own || (await renderSource()));
-    if (s.ai.enabled && !anim && look && ctx.services.ai) ctx.ui.toast(t('render.aiNoStudio', { name: look.name }));
+    // R1: nor is an output template: its white, its frame and its size limit are the engine image's.
+    const withAi = aiWanted && !look && !framing && (!own || (await renderSource()));
+    if (aiWanted && framing) ctx.ui.toast(t('render.aiNoOutput', { name: job.output!.label[ctx.store.get().meta.lang] }));
+    else if (s.ai.enabled && !anim && look && ctx.services.ai) ctx.ui.toast(t('render.aiNoStudio', { name: look.name }));
     else if (aiWanted && own && !withAi) ctx.ui.toast(t('render.aiNoVariant', { name: jobVariant(job)?.name ?? '' }));
     // N2: the pass files of an image (not of an animation), named from the image.
     const passes = !anim && s.passes.keys.length > 0 ? s.passes : null;
@@ -673,7 +713,9 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         maxSeconds: s.maxSeconds,
         noiseThreshold: s.noiseThreshold,
         // N1: a video's frames are 8-bit opaque pictures for the encoder (its format is the container's).
-        transparent: video ? false : s.transparent,
+        // R1: a white output is rendered without its background and put over pure white (core/outputs.ts `overWhite`).
+        transparent: video ? false : s.transparent || (framing !== null && job.output!.background === 'WHITE'),
+        ...(framing ? { output: { white: job.output!.background === 'WHITE', maxBytes: job.output!.maxBytes, box: framing.box } } : {}),
         format: video ? 'PNG' : s.format,
         bitDepth: video ? 8 : s.bitDepth,
         jpegQuality: s.jpegQuality,
@@ -682,7 +724,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         // N1: the camera track's fade to a colour at this frame (a change of shot with a fade).
         ...(anim && f.time !== undefined ? { fade: shotFadeAt(state, f.time) } : {}),
         // N2: a saved studio on a copy of the project, and the passes beside the image.
-        ...(look || own ? { state: project } : {}),
+        ...(look || own || framing ? { state: project } : {}),
         ...(passes ? { passes, imageName: names[k] } : {}),
         signal,
         // Stopped (Pause, Stop this job): the engine hands back the accumulation so far, saved below as `-partial`.
@@ -813,7 +855,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
           ...(anim ? { frame: frames[0].n ?? 1, frames: total } : {}),
           ...(firstVariant ? { ai: firstVariant.info } : {}),
           ...(more.length > 0 ? { aiMore: more.map((v) => v.info) } : {}),
+          ...(framing ? { output: { key: job.output!.key, label: job.output!.label, issues: outputIssues(job, framing, out) } } : {}),
         };
+        // R1: an image that does not meet its template says so when it is done, not only in the results.
+        if (meta.output && meta.output.issues.length > 0) ctx.ui.toast(t('render.outputIssues', { name: names[k], list: meta.output.issues.map((x) => outputIssueText(x)).join(' · ') }));
         await recordResult(ctx, meta, out, firstVariant?.blob ?? null, more.map((v) => v.blob));
         if (writer) videoFirst = { meta, picture: out.display ?? out.file };
         first = meta;

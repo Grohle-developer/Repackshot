@@ -108,6 +108,7 @@ import {
 import { patchSettings, settingsOf, type RenderSettings } from '../core/render';
 import { denoiseIn, toggledViewportDenoise } from '../core/caustics';
 import { doctorCheck } from '../data/doctor';
+import type { OutputSpec } from '../data/output-templates';
 import { showFirstRunChooser } from '../core/models';
 import type { ConfirmSpec } from './components/widgets';
 import { downloadBlob } from './dom';
@@ -2602,6 +2603,21 @@ export function setRenderSettings(ctx: Ctx, patch: Partial<RenderSettings>, gest
     return;
   }
   ctx.store.dispatch({ type: 'render/set', patch, label: label ?? L('undo.render'), ...(gesture ? { gesture } : {}) });
+}
+
+/** R1: a template of the person's own, made from the one `from` names or from the window's size and format; it becomes the one chosen. */
+export function addOutputTemplate(ctx: Ctx, name: string, from?: string): void {
+  ctx.store.dispatch({ type: 'render/addTemplate', name, ...(from ? { from } : {}), label: L('undo.output.add', { name }) });
+}
+
+export function setOutputTemplate(ctx: Ctx, key: string, patch: Partial<OutputSpec & { name: string }>, gesture?: string): void {
+  const name = ctx.store.get().render.templates.find((x) => x.key === key)?.name ?? '';
+  ctx.store.dispatch({ type: 'render/setTemplate', key, patch, label: L('undo.output.set', { name }), ...(gesture ? { gesture } : {}) });
+}
+
+export function removeOutputTemplate(ctx: Ctx, key: string): void {
+  const name = ctx.store.get().render.templates.find((x) => x.key === key)?.name ?? '';
+  ctx.store.dispatch({ type: 'render/removeTemplate', key, label: L('undo.output.remove', { name }) });
 }
 
 /** Asks again for the folder's permission while the click still counts as a user gesture. */
