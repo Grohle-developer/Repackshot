@@ -8,6 +8,7 @@ import { PathTracerEngine, Pool, SIMD_PROBE, simdSupported, touchesImage, viewpo
 import { touchesImage as nativeTouchesImage } from '../src/render/native';
 import { engineParticleCap, setEngineParticleCap } from '../src/core/effects';
 import { reduce } from '../src/core/store';
+import type { EngineStatus } from '../src/render/engine';
 import { WATCHDOG } from '../src/render/watchdog';
 import { installDom } from './launcher-mock';
 import { exampleState } from './helpers';
@@ -1279,7 +1280,7 @@ describe('the viewport of the pool', () => {
   });
 });
 
-describe('G2: the GPU beside the workers', () => {
+describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
   const scene = (patch: Partial<GpuScene> = {}): GpuScene => ({ ...GPU_CASES.plastics(), ...patch });
   const source = (s: () => GpuScene): SceneSource => ({
     build: (_s, view) => ({ meshKey: 'k', bytes: (meshes) => new Uint8Array([meshes ? 2 : 1, view.width & 255, view.maxSamples & 255, 0]), scene: s() }),
@@ -1324,7 +1325,9 @@ describe('G2: the GPU beside the workers', () => {
     engine.setGpu(c.lane('GPU'));
     engine.sync(exampleState(), null);
     const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true });
-    expect(c.log).toEqual({ begun: 1, ended: 1, counts: [1, 2, 4] });
+    // How long the passes are depends on how fast the card was (a machine under load makes them short), not how many samples.
+    expect([c.log.begun, c.log.ended, c.log.counts[0]]).toEqual([1, 1, 1]);
+    expect(c.log.counts.reduce((a, b) => a + b, 0)).toBe(7);
     expect(jobs(workers)).toEqual([]);
     expect(px.gpu).toEqual({ name: 'Card' });
     expect(px.samples).toBe(7);
@@ -1421,7 +1424,8 @@ describe('G2: the GPU beside the workers', () => {
   });
 
   describe('in the viewport', () => {
-    async function viewport(c: ReturnType<typeof card>, choice: DeviceChoice, make: () => GpuScene = () => scene()) {
+    /** The viewport once `until` says what is awaited has come (never after a fixed time: the machine may be busy). */
+    async function viewport(c: ReturnType<typeof card>, choice: DeviceChoice, until: (st: EngineStatus, workers: FakeWorker[]) => boolean, make: () => GpuScene = () => scene()) {
       const dom = installDom();
       const { pool, workers } = await fakePool(2, 64);
       workers.forEach((w) => (w.delay = 1));
@@ -1432,7 +1436,7 @@ describe('G2: the GPU beside the workers', () => {
       engine.sync(exampleState(), null);
       engine.resize(64, 32, 1);
       engine.setActive(true);
-      for (let i = 0; i < 25; i++) {
+      for (const end = Date.now() + 20000; Date.now() < end && !until(engine.status(), workers); ) {
         engine.frame();
         await new Promise((r) => setTimeout(r, 4));
       }
@@ -1443,7 +1447,7 @@ describe('G2: the GPU beside the workers', () => {
 
     it('accumulates on the card and says so; the workers only make the denoise’s guides, once', async () => {
       const c = card({ pixels: 64 * 32 });
-      const v = await viewport(c, 'GPU');
+      const v = await viewport(c, 'GPU', (st, workers) => st.samples > 1 && workers.some((w) => w.denoised.length > 0));
       expect(v.st.samples).toBeGreaterThan(1);
       expect(v.st.gpu).toEqual({ name: 'Card' });
       const guides = jobs(v.workers) as Extract<WorkerRequest, { type: 'job' }>[];
@@ -1458,7 +1462,7 @@ describe('G2: the GPU beside the workers', () => {
 
     it('goes on with the workers when the card fails, and says why', async () => {
       for (const how of [{ begin: false }, { failAt: 2 }]) {
-        const v = await viewport(card({ pixels: 64 * 32, ...how }), 'GPU');
+        const v = await viewport(card({ pixels: 64 * 32, ...how }), 'GPU', (st) => st.gpuWhy !== undefined && st.samples > 0);
         expect(v.st.gpu).toBeUndefined();
         expect(v.st.gpuWhy).toEqual(['FAILED']);
         expect(v.st.samples).toBeGreaterThan(0);
@@ -1469,7 +1473,7 @@ describe('G2: the GPU beside the workers', () => {
 
     it('a scene that is not the card’s is the workers’, with its reason', async () => {
       const c = card({ pixels: 64 * 32 });
-      const v = await viewport(c, 'GPU', () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, opacity: 0.5 })) }));
+      const v = await viewport(c, 'GPU', (st) => st.samples > 0, () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, opacity: 0.5 })) }));
       expect(c.log.begun).toBe(0);
       expect(v.st.gpuWhy).toEqual(['CUTOUT']);
       expect(v.st.samples).toBeGreaterThan(0);

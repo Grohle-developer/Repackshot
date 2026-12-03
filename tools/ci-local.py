@@ -7,8 +7,12 @@ Node and Rust of the versions the workflows ask for live in ~/.repackshot-ci (no
 with the copies and the engine's build cache. The steps that `use` an action (checkout, toolchains, artifacts) are what
 this script does itself or leaves out. Prints one line per step; each step's output is in ~/.repackshot-ci/logs/<sha>.
 Exits with 1 when a step fails (the rest of that workflow is not run, as on GitHub).
+
+One run at a time: a second one waits for the first. They share the engine's build cache, and a test binary built by one
+has that one's folder written in it (two at once failed on a fixture of a folder already removed).
 """
 
+import fcntl
 import os
 import re
 import shutil
@@ -101,7 +105,14 @@ def run(root, name, sha, logs):
 def main():
     tar, sha, *names = sys.argv[1:]
     names = names or ['qa', 'engine']
-    # A copy of its own for each run (two may go at once), removed at the end.
+    HOME.mkdir(exist_ok=True)
+    queue = open(HOME / 'lock', 'w')
+    try:
+        fcntl.flock(queue, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        print('another run is going: waiting for it', flush=True)
+        fcntl.flock(queue, fcntl.LOCK_EX)
+    # A copy of its own for each run, removed at the end.
     run_dir = HOME / 'work' / f'{sha[:12]}-{os.getpid()}'
     root = run_dir / 'repo'
     logs = HOME / 'logs' / sha[:12]
