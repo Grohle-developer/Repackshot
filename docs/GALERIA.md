@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 201 files: 199 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 203 files: 201 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,19 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 78 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 79 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-An effect's animation from the Physics workspace (WS5) and the image adjustments applied (E5b-2a).
+An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a) and visible wear (E7).
+
+#### E7 · Visible wear
+
+<a id="c-wear"></a><img src="ui/wear.png" width="480" alt="The example bottle in Full mode after some 160 samples with its Body selected and the Wear section open: the basic Workshop pressed, Amount 0.8, Worn edges 0.6, Scratches 0.6, Fingerprints and smudges 0.4, Dust 0.2, Dirt in crevices 0.8, Patina and rust 0.2. The blue body shows pale blotches of patina, dust on its shoulder and duller patches; the label, the collar and the gold cap are clean. The note at the top of the section says wear is drawn in Full mode and in the render."><br>
+`wear.png` · `64b1966` · The body of the example bottle under the basic *Workshop*, drawn by the Full viewport (`tools/wear-check.mjs`): the wear is a graph over the material that the engine runs point by point.
+
+<a id="c-wear-sheet"></a><img src="ui/wear-sheet.png" width="480" alt="A sheet of nine rows by nine columns of small renders, each a box with a cylinder standing on it and a sphere in front. Rows: chrome, brushed aluminium, copper, red car paint, black gloss ABS, oak, clear glass, leather and denim. Columns, the nine basics of the wear: Fresh from the factory, Showroom, Handled, Scratched, Dusty, Workshop, Weathered, Aged, Everything at once. The first column is clean; dust lies on the tops in Dusty; the copper turns to verdigris from Weathered on; the paint shows bare metal on the box's edges."><br>
+`wear-sheet.png` · `64b1966` · The wear sheet (`tests/e7-wear-sheet.test.ts`, the real `rt.wasm`, 96 samples a cell): nine library materials under the nine basics. It is what the numbers of the look are judged on.
 
 #### E5b-2a · The image adjustments applied
 
@@ -1109,6 +1117,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
 - [`physics-recording.png`](#c-physics-recording) · Unreleased · WS5
 - [`image-adjustments.png`](#c-image-adjustments) · Unreleased · E5b-2a
+- [`wear.png`](#c-wear) · Unreleased · E7
+- [`wear-sheet.png`](#c-wear-sheet) · Unreleased · E7
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7
