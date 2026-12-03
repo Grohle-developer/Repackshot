@@ -1,9 +1,8 @@
 name: QA
 
+# By hand only (owner's rule, 2026-12-03; CLAUDE.md 2b): the checks run on the computer, `npm run ci`
+# (tools/ci-local.mjs), which reads the steps below.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
 
 permissions:

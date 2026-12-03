@@ -23,6 +23,7 @@
     "engine:build": "node tools/engine-build.mjs",
     "engine:test": "cargo test --manifest-path engine/Cargo.toml --workspace",
     "release": "node packaging/release.mjs",
+    "ci": "node tools/ci-local.mjs",
     "cli:build": "vite build --config vite.cli.config.ts"
   },
   "dependencies": {
