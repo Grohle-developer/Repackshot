@@ -22,9 +22,13 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 34 versions, 27 of the versions with new screenshots; the screenshots are spread over 80 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 80 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.1.34).
+
+### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
 
@@ -76,7 +80,7 @@ The workspaces of the top bar (WS1), the product animator (WS2), the Video works
 #### WS4 · The Physics workspace
 
 <a id="c-physics-workspace"></a><img src="ui/physics-workspace.png" width="480" alt="The Physics workspace with the example bottle and its Cap selected. Right, in place of the inspector: Behaves like, eight presets with Rubber pressed, From the material, and the Physics section with the role Dynamic, Density 1,100 kg/m³, Friction 0.9, Bounciness 0.8 and Drop. Below the viewport: Start, Pause, Stop, Reset and Stopped; Start simulates: 1 dynamic part; the selection Cap with Drop, Drape over the part, Simulate as cloth, Convert to liquid and Convert to liquid source; and the table: Bodies 1, Cap · Rubber, 1,100 kg/m³, 0.9, 0.8; Cloth 0; Liquids 0; 6 parts stay still, and the floor."><br>
-`physics-workspace.png` · `abdc83c` · The Cap made a dynamic body that behaves like rubber (`tools/physics-workspace-check.mjs`): the preset pressed in the panel, its three numbers in the Physics section under it, and its row in the table of what takes part in the simulation. Re-recorded in WS5 (unreleased): the dock now has the *Recording* row, here saying that nothing is recorded yet.
+`physics-workspace.png` · `abdc83c` · The Cap made a dynamic body that behaves like rubber (`tools/physics-workspace-check.mjs`): the preset pressed in the panel, its three numbers in the Physics section under it, and its row in the table of what takes part in the simulation. Re-recorded in v0.1.34 (WS5): the dock now has the *Recording* row, here saying that nothing is recorded yet.
 
 ### v0.1.32 · 2026-12-02
 
@@ -1120,11 +1124,11 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
-- [`physics-recording.png`](#c-physics-recording) · Unreleased · WS5
-- [`image-adjustments.png`](#c-image-adjustments) · Unreleased · E5b-2a
-- [`wear.png`](#c-wear) · Unreleased · E7
-- [`wear-sheet.png`](#c-wear-sheet) · Unreleased · E7
-- [`variants.png`](#c-variants) · Unreleased · V1
+- [`physics-recording.png`](#c-physics-recording) · v0.1.34 · WS5
+- [`image-adjustments.png`](#c-image-adjustments) · v0.1.34 · E5b-2a
+- [`wear.png`](#c-wear) · v0.1.34 · E7
+- [`wear-sheet.png`](#c-wear-sheet) · v0.1.34 · E7
+- [`variants.png`](#c-variants) · v0.1.34 · V1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7
 - [`liquid-sheet.png`](#c-liquid-sheet) · v0.1.28 · S7

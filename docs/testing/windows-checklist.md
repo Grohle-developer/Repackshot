@@ -6,6 +6,12 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 255.
+
+## v0.1.34
+
+For an effect's animation from Physics (WS5), the image adjustments (E5b-2a), visible wear (E7) and product variants (V1).
+
 **The checklists of v0.1.2 to v0.1.33 still apply in full** (points 1 to 250). In addition:
 
 251. [ ] **An effect's animation from Physics.** In the *Physics* workspace, with a new project: add a *Box* (application menu ▸ *Add*), raise it with the Move tool and press *Drop*. When it stops, the **Recording** row under the physics bar says how long it is and *1 body*. Press its play button: the box falls again in the viewport; drag the slider: it follows. Press **Render animation…**: the render window opens in *Animation* mode with *From–to* set to the recording; choose *Video*, a small size and few samples, and *Render*. The video appears in *Animation ▸ Project results* and plays the fall. *Reset* in *Physics* takes the recording away (*Nothing recorded yet…*).

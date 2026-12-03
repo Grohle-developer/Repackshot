@@ -6634,10 +6634,12 @@ the built app: Fast (the bake arrives, undo gives the picture back), Full
 the render's file, the same render twice byte for byte, the note in both
 languages. Captures `docs/ui/wear.png`, `docs/ui/wear-sheet.png`.
 
-Cost, measured on a run of the sheet at 64 samples (240 px, one thread of
-`rt.wasm`, the machine otherwise idle): a clean cell 2.4 to 3.7 s; with the
-eight types on, 6.2 to 7.0 s (glass 11.7 s). A worn material renders about
-2.3 times slower where it is seen; a clean one costs nothing.
+Cost, measured again for the release (copper, car paint and gloss ABS of the
+sheet, 240 px, 96 samples, one thread of `rt.wasm`, no other test running):
+a clean cell 3.6, 4.1 and 4.4 s; with the eight types on, 8.9, 9.3 and
+9.5 s: 2.2 to 2.5 times slower where the worn material is seen; a clean one
+costs nothing. (The figures first noted here came from a run of the whole
+sheet with other tests running at the same time; their ratio was the same.)
 
 **What did not fit the plan.**
 

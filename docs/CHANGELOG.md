@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.1.34 — 2026-12-03
+
 ### Product variants
 
 - **Variants.** A new *Variants* tab in the left panel keeps the looks of one product: the material of every part and what is hidden. Dress the product, press *Save this look as a variant*, change it, save another. A click on a variant shows it; each says what it would change (V1).
@@ -23,6 +25,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 ### Image
 
 - **Glow, sharpen, saturation, contrast and vignette now work.** The five sliders of *Scene ▸ Image* were saved with the project and applied by nothing. They are now drawn in *Full* mode as you move them, without starting the image over, and written into every render: PNG, JPEG, TIFF, EXR, DNG and the frames of an animation. In the viewport the vignette follows the camera's frame, so what you see inside the frame is the file (E5b-2a).
+- **Changed:** a project or a saved studio in which one of those sliders had been moved looks different from now on, because the adjustment is applied. Set the slider back to 0 to have the picture of before.
 - **Not yet:** *Fast* mode does not show them (the section says so), and renders made from the command line come out without them, with a warning.
 
 ### Physics
