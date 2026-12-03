@@ -1,8 +1,9 @@
 // The GPU tracer (phase G1): the engine's path tracer for the scenes of render/gpu/scene.ts, in WGSL. Ported from our own
 // Rust, function by function: rt-core's integrator/mod.rs (`radiance_weighted`, `shadow_catcher`), bsdf.rs, bsdf/energy.rs,
-// light.rs, environment.rs, warp.rs and scene/mod.rs (`generate_ray`). What differs is the noise (random numbers by PCG
+// light.rs, environment.rs, warp.rs, scene/mod.rs (`generate_ray`) and, G3, bevel.rs with geometry/edges.rs. What differs is the noise (random numbers by PCG
 // instead of Sobol) and the last bits: on average it is the same image.
 
+import { EDGE_VEC4 } from './edges';
 import { LIGHT_VEC4, SURFACE_VEC4 } from './scene';
 
 /** The traversal's stack. */
@@ -35,6 +36,7 @@ struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 @group(0) @binding(6) var<uniform> sc: Scene;
 @group(0) @binding(7) var<uniform> job: Step;
 @group(0) @binding(8) var<storage, read_write> lum2: array<f32>;
+@group(0) @binding(9) var<storage, read> edges: array<vec4f>;
 
 const PI = 3.14159265358979;
 const TAU = 6.28318530717959;
@@ -242,6 +244,155 @@ fn scatter(s: Surface, wo: vec3f, w: vec3f, u: vec2f) -> vec3f {
   if (u.x < w.x + w.y) { let h = vndf(wo, s.ax, s.ay, vec2f((u.x - w.x) / w.y, u.y)); return h * (2.0 * dot(wo, h)) - wo; }
   if (w.z > 0.0) { return cosine(vec2f(clamp((u.x - w.x - w.y) / w.z, 0.0, 0.99999994), u.y)); }
   return vec3f(0.0);
+}
+
+// ---------------------------------------------------------------- the edge bevel (bevel.rs, geometry/edges.rs)
+struct Bent { point: vec3f, normal: vec3f, geometric: vec3f }
+struct Pull { v: vec2f, m: f32, g: f32, d: f32, convex: bool, there: bool }
+var<private> pulls: array<Pull, 8>;
+var<private> pullCount: u32;
+var<private> near2: array<f32, 8>;
+var<private> nearId: array<u32, 8>;
+fn boxDistance2(p: vec3f, n: Node) -> f32 { let d = max(max(n.lo - p, p - n.hi), vec3f(0.0)); return dot(d, d); }
+fn onSegment(p: vec3f, a: vec3f, b: vec3f) -> vec2f {
+  let ab = b - a; let l2 = dot(ab, ab);
+  let t = select(0.0, clamp(dot(p - a, ab) / l2, 0.0, 1.0), l2 > 0.0);
+  let q = p - a - ab * t;
+  return vec2f(dot(q, q), t);
+}
+/// The 8 nearest edges within the radius (MeshEdges::within): how many.
+fn edgesWithin(p: vec3f, radius: f32, root: u32, base: u32) -> u32 {
+  let r2 = radius * radius;
+  var found = 0u; var stack: array<u32, 32>; var sp = 1u; stack[0] = root;
+  for (var visits = 0u; visits < 128u && sp > 0u; visits++) {
+    sp--; let n = nodes[stack[sp]];
+    var bound = r2; if (found == 8u) { bound = min(near2[7], r2); }
+    if (boxDistance2(p, n) > bound) { continue; }
+    if (n.count > 0u) {
+      for (var k = n.next; k < n.next + n.count; k++) {
+        let e = (base + k) * ${EDGE_VEC4}u;
+        let d2 = onSegment(p, edges[e].xyz, edges[e + 1u].xyz).x;
+        bound = r2; if (found == 8u) { bound = min(near2[7], r2); }
+        if (d2 > bound) { continue; }
+        var i = found;
+        while (i > 0u && (near2[i - 1u] > d2 || (near2[i - 1u] == d2 && nearId[i - 1u] > k))) { i--; }
+        if (i >= 8u) { continue; }
+        for (var j = min(found, 7u); j > i; j--) { near2[j] = near2[j - 1u]; nearId[j] = nearId[j - 1u]; }
+        near2[i] = d2; nearId[i] = k; found = min(found + 1u, 8u);
+      }
+      continue;
+    }
+    let l = root + n.next; let r = l + 1u;
+    let leftFirst = boxDistance2(p, nodes[l]) <= boxDistance2(p, nodes[r]);
+    if (sp + 2u <= 32u) { stack[sp] = select(l, r, leftFirst); stack[sp + 1u] = select(r, l, leftFirst); sp += 2u; } else { stack[sp] = select(r, l, leftFirst); sp++; }
+  }
+  return found;
+}
+/// What an edge asks of the normal (Local::pull).
+fn pullOf(id: u32, triangle: f32, p: vec3f, ng: vec3f, ns: vec3f, sgn: f32, f: mat3x3f, radius: f32) -> Pull {
+  var out = Pull(vec2f(0.0), 0.0, 0.0, 0.0, false, false);
+  let e = id * ${EDGE_VEC4}u;
+  let a = edges[e]; let b = edges[e + 1u];
+  var side = 0u;
+  if (a.w != triangle) {
+    if (b.w == triangle) { side = 1u; }
+    else {
+      let c0 = dot(edges[e + 2u].xyz * sgn, ng);
+      var c1 = -2.0; if (b.w >= 0.0) { c1 = dot(edges[e + 7u].xyz * sgn, ng); }
+      side = select(1u, 0u, c0 >= c1);
+      if (max(c0, c1) < 0.9063078) { return out; }
+    }
+  }
+  let o = e + 2u + side * 5u;
+  let plane = edges[o]; let into = edges[o + 1u];
+  if (into.w < 0.5 || plane.w > 1.5 || dot(p - a.xyz, into.xyz) < -1e-3 * radius) { return out; }
+  let s = onSegment(p, a.xyz, b.xyz);
+  var v = -into.xyz; var half = 1.0;
+  if (plane.w < 0.5) {
+    let n = edges[o + 2u].xyz * sgn;
+    var other = mix(edges[o + 3u].xyz, edges[o + 4u].xyz, s.y);
+    if (dot(other, other) > 0.0) { other = normalize(other); other = select(other, -other, dot(other, n) < 0.0); } else { other = n; }
+    let k = dot(ns, other); let across = other - ns * k; let w = length(across);
+    if (w < 1e-4) { if (k > 0.0) { return out; } half = 1e4; }
+    else { v = across / w; half = min(w / max(1.0 + k, 1e-8), 1e4); }
+  }
+  let v2 = vec2f(dot(v, f[0]), dot(v, f[1])); let l = length(v2);
+  if (l < 1e-6) { return out; }
+  return Pull(v2 / l, min(half, 1.0), max(half, 1.0), sqrt(s.x), dot(v, into.xyz) < 0.0, true);
+}
+fn asks(i: u32, r: f32) -> f32 { return pulls[i].g * (pulls[i].m * r - pulls[i].d); }
+fn feasible(w: vec2f, r: f32) -> bool {
+  for (var i = 0u; i < pullCount; i++) { if (dot(w, pulls[i].v) < asks(i, r) - 1e-5 * r) { return false; } }
+  return true;
+}
+/// The shortest offset that gives every edge what it asks (z < 0: there is none).
+fn shortest(r: f32) -> vec3f {
+  var best = vec3f(0.0, 0.0, -1.0); var none = true;
+  for (var i = 0u; i < pullCount; i++) {
+    let a = asks(i, r);
+    if (a <= 0.0) { continue; }
+    none = false;
+    let w = pulls[i].v * a; let n2 = dot(w, w);
+    if ((best.z < 0.0 || n2 < best.z) && feasible(w, r)) { best = vec3f(w, n2); }
+  }
+  if (none) { return vec3f(0.0); }
+  for (var i = 0u; i < pullCount; i++) { for (var j = i + 1u; j < pullCount; j++) {
+    let vi = pulls[i].v; let vj = pulls[j].v; let det = vi.x * vj.y - vi.y * vj.x;
+    if (abs(det) <= 1e-6) { continue; }
+    let ai = asks(i, r); let aj = asks(j, r);
+    let w = vec2f(ai * vj.y - aj * vi.y, vi.x * aj - vj.x * ai) / det; let n2 = dot(w, w);
+    if ((best.z < 0.0 || n2 < best.z) && feasible(w, r)) { best = vec3f(w, n2); }
+  } }
+  return best;
+}
+fn facingViewer(n: vec3f, d: vec3f) -> vec3f { let c = -dot(n, d); return select(n, normalize(n - d * (0.01 - c)), c < 0.01); }
+/// InstanceBevel::apply at a hit of the triangle t, at hit in the world, wound as crossed.
+fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent) -> Bent {
+  let s = id * ${SURFACE_VEC4}u + 12u;
+  let b = surfaces[s];
+  let r = b.x;
+  if (r <= 0.0 || t.p2.w > 2.0 * r) { return base; }
+  let m0 = surfaces[s + 1u]; let m1 = surfaces[s + 2u]; let m2 = surfaces[s + 3u];
+  let i0 = surfaces[s + 4u]; let i1 = surfaces[s + 5u]; let i2 = surfaces[s + 6u];
+  let h = vec4f(hit, 1.0);
+  let p = vec3f(dot(i0, h), dot(i1, h), dot(i2, h));
+  let found = edgesWithin(p, 2.0 * r, u32(b.y), u32(b.z));
+  if (found == 0u) { return base; }
+  // The plane's normal in the mesh's space, on the side the ray came from, and whether that is the side it is wound to.
+  let w0 = m0.xyz * wound.x + m1.xyz * wound.y + m2.xyz * wound.z;
+  let sgn = select(-1.0, 1.0, dot(wound, d) * b.w < 0.0);
+  let ng = normalize(w0) * (b.w * sgn);
+  var ns = normalize(m0.xyz * base.normal.x + m1.xyz * base.normal.y + m2.xyz * base.normal.z);
+  if (dot(ns, ng) < 0.0) { ns = ng; }
+  let f = basis(ns);
+  pullCount = 0u;
+  for (var i = 0u; i < found; i++) {
+    let q = pullOf(u32(b.z) + nearId[i], t.p1.w, p, ng, ns, sgn, f, r);
+    if (q.there) { pulls[pullCount] = q; pullCount++; }
+  }
+  if (pullCount == 0u) { return base; }
+  var used = r; var w = shortest(r);
+  if (w.z < 0.0) {
+    // They do not all fit (a thin wall): the largest radius that does.
+    var lo = 0.0; var hi = r; w = vec3f(0.0);
+    for (var k = 0u; k < 16u; k++) { let mid = 0.5 * (lo + hi); let q = shortest(mid); if (q.z >= 0.0) { lo = mid; w = q; } else { hi = mid; } }
+    used = lo;
+  }
+  if (w.x == 0.0 && w.y == 0.0) { return base; }
+  let w3 = f[0] * w.x + f[1] * w.y;
+  let shading = ns * used + w3; let fillet = ng * used + w3; let l = length(shading);
+  var up = 0.0;
+  for (var i = 0u; i < pullCount; i++) {
+    let a = asks(i, used);
+    if (pulls[i].convex && a > 0.0 && dot(w.xy, pulls[i].v) <= a + 1e-4 * used) { up = max(up, pulls[i].d * a / l); }
+  }
+  let off = normalize(fillet) * up;
+  let out = Bent(
+    base.point + vec3f(dot(m0.xyz, off), dot(m1.xyz, off), dot(m2.xyz, off)),
+    facingViewer(normalize(i0.xyz * shading.x + i1.xyz * shading.y + i2.xyz * shading.z), d),
+    facingViewer(normalize(i0.xyz * fillet.x + i1.xyz * fillet.y + i2.xyz * fillet.z), d));
+  if (!(finite(out.point) && finite(out.normal) && finite(out.geometric))) { return base; }
+  return out;
 }
 
 // ---------------------------------------------------------------- the environment (environment.rs, the ramp)
@@ -459,7 +610,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let t = tris[h.tri]; id = u32(t.p0.w);
       let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
       let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
-      ng = normalize(cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz));
+      let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
+      ng = normalize(wound);
       if (dot(ng, d) > 0.0) { ng = -ng; }
       ns = ng; x = hit;
       if (t.n0.w > 0.5) {
@@ -472,6 +624,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
         }
       }
+      let bent = bend(id, t, hit, wound, d, Bent(x, ns, ng));
+      x = bent.point; ns = bent.normal; ng = bent.geometric;
     }
     if (bounce >= depth) { break; }
     let s = load(id);

@@ -231,8 +231,8 @@ export interface EngineStatus {
    * was metered yet. Absent with the exposure by hand.
    */
   meteredEv?: number | null;
-  /** G2: the image on screen is the GPU tracer's, on this card; `sharp`: without the rounded edges the CPU gives it. */
-  gpu?: { name: string; sharp: boolean };
+  /** G2: the image on screen is the GPU tracer's, on this card. */
+  gpu?: { name: string };
   /** G2: the GPU was asked for and the image is the CPU's: why (render/gpu/choice.ts). */
   gpuWhy?: import('./gpu/choice').GpuReason[];
   /** Native engine: its render threads. */

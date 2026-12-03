@@ -2526,8 +2526,8 @@ side and are loaded on demand; the render engine does not know them
   the desktop natively, with the same result pixel for pixel.
 - **CPU or GPU** (G2): *Render with* ▸ *Automatic*, *CPU* or *GPU*. The
   graphics card (WebGPU) renders the scenes it does whole, with the same
-  picture but for the noise and, for now, the rounded edges; the others
-  are the CPU's, and the meter says why.
+  picture but for the noise; the others are the CPU's, and with *GPU*
+  chosen the meter says why.
 - **Accessible by keyboard and by settings.** The Tab order follows the layout
   of each panel and there is no positive tabindex. Every button without text has its
   name, from `strings.ts`, in Spanish and in English. The command palette,

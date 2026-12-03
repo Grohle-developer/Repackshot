@@ -8393,6 +8393,44 @@ Tests: `tests/pathtracer.test.ts` ▸ G2 (10), `tests/g2-gpu-dual.test.ts`
 ◆ *Automatic* as the default and its rule (only when the picture is the
 same): the lead decides; recorded in *Judgement calls*, G1.
 
+## G3 · Rounded edges on the GPU — **Opus** — done
+
+**What.** The edge bevel of the shading (ARCHITECTURE §5.2 septies), which
+almost every material of the catalogue has and which kept *Automatic* on the
+CPU.
+
+**Done.** `render/gpu/edges.ts` ports `geometry/edges.rs` (welding, what is
+sharp, borders, the edges' BVH, the clearance) and what `bevel.rs` works out
+once (a border that goes on in another mesh of the same part); the worker
+makes them with the triangles' BVH and keeps them while the meshes are the
+same. The rounded normal, the corners, the walls thinner than their rounding
+and the lift of the rays are in the shader. *Automatic* now uses the GPU for
+every scene it does whole; the note about sharp edges is gone.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`): wide bevels on
+a box, a cylinder's rim and a thin wall, 0.17 % RMS in blocks of 8 × 8
+pixels; a part sent as a mesh per face, an open tray and a mirrored, unevenly
+scaled part, 0.14 %; the example with its own bevels, 0.23 %; means within
+0.01 %. With the bevel off in the shader the first two fail (17.6 % and
+9.3 %). In the app the worst of the view's 1,728 cells is 0.5 levels of 255
+away from the CPU's (3 in G2). Speed of the example at 1920 × 1080: 991
+million samples a second (1,335 with sharp edges in G1), 35 of `rt`. Parts
+of a million triangles with 51,000 sharp edges take 4 s to make ready, in
+the worker.
+
+Tests: `tests/g3-gpu-edges.test.ts` (9), `bevels` in
+`tests/g1-gpu-browser.test.ts`. `gpu-cpu.png` and the two captures of G2
+re-recorded.
+
+**What did not fit the plan.**
+
+- While a big model is being made ready for the card the view shows what it
+  had; it does not render on the CPU meanwhile.
+- The edges the shader reads are 192 bytes each, written out whole.
+- **Still the CPU's**: glass, opacity, images and labels, node materials
+  and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
+  the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
@@ -16588,7 +16626,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **N2b** · The studio travels with the project. **Done**: see N2b, after N2.
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
-- **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's.
+- **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's: since **G3** (the rounded edges), every scene it does whole.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
 - **S3c** · Drops and dust on the parts: rain that settles, runs and drips over the meshes, snow, the wet mark on the material and dust per part (S3b, “S3c”); and a warning when the engine lacks bit 7 and the scene's glass would come out clean. **Done in part**: the warning (and the bit 8 one) and everything that happens on still parts, in the engine and in *Fast*; drops through the air, dust motes, moving parts and the studio floor, **S3d** (see S3c and S3d, after S3b). **Done in part**: see S3c; the rest, S3d.
 - **S3d** · What remains of drops and dust on the parts: dripping and splashes that fall through the air, dust motes, dynamic parts getting wet, the studio floor, finer samples on the set, the drops' part id and the meter text (S3c, “S3d”). **Done in part**: the meter text, the drops' part id in the passes and the dripping and splashes that fall through the air (in the simulation, the engine and *Fast*); the dust motes, moving parts, the studio floor and the set's fine samples, **S3e** (see S3d and S3e, after S3c).

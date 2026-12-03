@@ -1326,7 +1326,7 @@ describe('G2: the GPU beside the workers', () => {
     const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true });
     expect(c.log).toEqual({ begun: 1, ended: 1, counts: [1, 2, 4] });
     expect(jobs(workers)).toEqual([]);
-    expect(px.gpu).toEqual({ name: 'Card', sharp: false });
+    expect(px.gpu).toEqual({ name: 'Card' });
     expect(px.samples).toBe(7);
     expect(px.sum![0]).toBeCloseTo(0.25 * 7, 6);
     expect([...px.data]).toEqual([...exactBytes(new Float32Array(64 * 32 * 4).fill(0.25 * 7), 7, 0.5, 2)]);
@@ -1404,7 +1404,8 @@ describe('G2: the GPU beside the workers', () => {
     const cases: [DeviceChoice, () => GpuScene, object, string[]][] = [
       ['CPU', () => scene(), {}, ['NO_GPU']],
       ['GPU', glass, {}, ['GLASS']],
-      ['AUTO', round, {}, ['BEVEL']],
+      // G3: a rounded edge is the card's too.
+      ['AUTO', round, {}, []],
       ['GPU', () => scene(), { passes: ['albedo'] }, ['PASSES']],
       ['GPU', () => scene(), { adaptive: { noiseThreshold: 0.05 } }, ['ADAPTIVE']],
       ['AUTO', () => scene(), {}, []],
@@ -1417,12 +1418,6 @@ describe('G2: the GPU beside the workers', () => {
       engine.sync(exampleState(), null);
       expect([choice, why, engine.renderReasons({ ...size, maxSamples: 1, ...ask })]).toEqual([choice, why, why]);
     }
-    const { pool } = await fakePool(1, 64);
-    const engine = new PathTracerEngine(pool, source(round), true);
-    engine.setGpu(card({ pixels: 64 * 32 }).lane('GPU'));
-    engine.sync(exampleState(), null);
-    // Sharp edges where the CPU rounds them: the result says so.
-    expect((await engine.renderPixels({ ...size, maxSamples: 1 })).gpu).toEqual({ name: 'Card', sharp: true });
   });
 
   describe('in the viewport', () => {
@@ -1450,7 +1445,7 @@ describe('G2: the GPU beside the workers', () => {
       const c = card({ pixels: 64 * 32 });
       const v = await viewport(c, 'GPU');
       expect(v.st.samples).toBeGreaterThan(1);
-      expect(v.st.gpu).toEqual({ name: 'Card', sharp: false });
+      expect(v.st.gpu).toEqual({ name: 'Card' });
       const guides = jobs(v.workers) as Extract<WorkerRequest, { type: 'job' }>[];
       expect(guides).toHaveLength(2);
       expect(guides.every((j) => j.first === 0 && j.count === LIVE_ALBEDO_SAMPLES && j.passes === DENOISE_GUIDE_MASK)).toBe(true);

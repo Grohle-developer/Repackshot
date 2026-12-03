@@ -6,6 +6,7 @@
 // `render` depends on `core` only: the scene is taken by its shape (`GpuScene`), which `RsbScene` has.
 
 import { buildBvh, inOrder } from './bvh';
+import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 
 type Vec = readonly [number, number, number] | readonly number[];
@@ -75,11 +76,6 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   if (s.instances?.some((i) => i.flags !== 0)) out.add('INSTANCE_FLAGS');
   if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
   return [...out];
-}
-
-/** Whether the GPU draws sharp edges the CPU would round in the shading (E6's bevel is not there yet). */
-export function ignoresBevel(s: GpuScene): boolean {
-  return s.materials.some((m) => m.bevelMm > 0 && m.kind !== MATERIAL_EMISSIVE);
 }
 
 // ------------------------------------------------------------------ small vectors
@@ -189,7 +185,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 12;
+export const SURFACE_VEC4 = 19;
 
 interface Axes {
   centre: Vec;
@@ -245,6 +241,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     ...v3(axes?.centre ?? [0, 0, 0]), jointNorm(baseLayer, coatLayer),
     ...v3(axes?.axis ?? [0, 0, 1]), 0,
     ...v3(axes?.x ?? [1, 0, 0]), 0,
+    ...new Array<number>(28).fill(0), // the bevel: packScene
   ];
 }
 
@@ -344,10 +341,40 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3): { records: number[]; count: numb
 export interface PackedGeometry {
   triangles: number;
   nodes: ArrayBuffer;
-  /** 6 vec4 a triangle: its corners (w: the surface record) and their normals (w: 1 with normals). */
+  /** 6 vec4 a triangle: its corners (w: the surface record, the triangle of its mesh, its clearance) and their normals (w: 1 with normals). */
   tris: Float32Array<ArrayBuffer>;
+  /** G3: the sharp edges of the parts with a bevel (edges.ts `EDGE_VEC4`); their BVHs are at the end of `nodes`. */
+  edges: Float32Array<ArrayBuffer>;
+  /** G3: per instance, the root of its edges' BVH and its first edge; a root of 0: no edges. */
+  edgesOf: Float32Array<ArrayBuffer>;
   lo: V3;
   hi: V3;
+}
+
+/** What the parts are made of, apart from the rest of the scene: what the BVH worker is sent. */
+export interface GeometryJob {
+  meshes: GpuScene['meshes'];
+  instances: NonNullable<GpuScene['instances']>;
+  /** G3: the instances whose material has a bevel. */
+  bevel: boolean[];
+}
+
+export function geometryJob(s: GpuScene): GeometryJob {
+  const instances = instancesOf(s);
+  return {
+    meshes: s.meshes.map(({ positions, normals, indices, materialId }) => ({ positions, normals, indices, materialId })),
+    instances,
+    bevel: instances.map((i) => bevelRadius(s.materials[i.materialId], i.transform) > 0),
+  };
+}
+
+/** The radius of the bevel in the mesh's own space (bevel.rs `radius_of`); 0: none. */
+function bevelRadius(m: GpuScene['materials'][number], transform: readonly number[]): number {
+  if (m.kind === MATERIAL_EMISSIVE || !(m.bevelMm > 0) || !Number.isFinite(m.bevelMm)) return 0;
+  const rows = rowsOf(transform);
+  const det = Math.abs(dot(rows[0], cross(rows[1], rows[2])));
+  const r = m.bevelMm / (det > 0 && Number.isFinite(det) ? Math.cbrt(det) : 1);
+  return Number.isFinite(r) ? r : 0;
 }
 
 export interface PackedScene {
@@ -372,9 +399,9 @@ const rowsOf = (t: readonly number[]): V3[] => [[t[0], t[1], t[2]], [t[4], t[5],
 /** Floats of a triangle. */
 export const TRI_FLOATS = 24;
 
-/** The triangles of a scene without gaps (`gpuGaps`) in the world, before their BVH puts them in order. */
-export function layGeometry(s: GpuScene): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
-  const instances = instancesOf(s);
+/** The triangles of the parts in the world, before their BVH puts them in order. */
+function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[]): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
+  const instances = s.instances;
   const count = instances.reduce((n, i) => n + Math.floor(s.meshes[i.mesh].indices.length / 3), 0);
   const raw = new Float32Array(count * 24);
   const lo: V3 = [Infinity, Infinity, Infinity];
@@ -398,7 +425,7 @@ export function layGeometry(s: GpuScene): { raw: Float32Array<ArrayBuffer>; coun
           if (p < lo[a]) lo[a] = p;
           if (p > hi[a]) hi[a] = p;
         }
-        raw[o + c * 4 + 3] = FIRST_RECORD + k;
+        raw[o + c * 4 + 3] = c === 0 ? FIRST_RECORD + k : c === 1 ? i / 3 : Math.min(1e30, edges[inst.mesh]?.clearance[i / 3] ?? 1e30);
         if (!smooth) continue;
         const n = unit([0, 1, 2].map((a) => turn * (co[a][0] * normals[v] + co[a][1] * normals[v + 1] + co[a][2] * normals[v + 2])));
         smooth = dot(n, n) > 0;
@@ -410,18 +437,79 @@ export function layGeometry(s: GpuScene): { raw: Float32Array<ArrayBuffer>; coun
   return { raw, count, lo, hi };
 }
 
-/** The parts of a scene without gaps, here and now (the app makes the BVH in a worker: bvh-worker.ts). */
-export function packGeometry(s: GpuScene): PackedGeometry {
-  const { raw, count, lo, hi } = layGeometry(s);
+/** The parts with their BVH and their sharp edges (the app does it in a worker: bvh-worker.ts). `kept`: the edges of the meshes already done, by their place in the scene. */
+export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()): PackedGeometry {
+  const { meshes, instances, bevel } = s;
+  const edgesOfMesh = (i: number): MeshEdges => {
+    let e = kept.get(i);
+    if (!e) kept.set(i, (e = extractEdges(meshes[i])));
+    return e;
+  };
+  // Parts with the same transform are faces of one part: a boundary edge of one may go on in another (bevel.rs `across_table`).
+  const groups = new Map<string, number[]>();
+  instances.forEach((i) => {
+    const k = i.transform.map(Math.fround).join();
+    const g = groups.get(k);
+    if (!g) groups.set(k, [i.mesh]);
+    else if (!g.includes(i.mesh)) g.push(i.mesh);
+  });
+  const laid: (MeshEdges | null)[] = meshes.map(() => null);
+  const records: Float32Array[] = [];
+  const trees: ArrayBuffer[] = [];
+  const made = new Map<string, [number, number]>();
+  const treeAt = new Map<number, number>();
+  const edgesOf = new Float32Array(instances.length * 2);
+  let edgeCount = 0;
+  let nodeCount = 0;
+  instances.forEach((inst, k) => {
+    if (!bevel[k]) return;
+    const mine = edgesOfMesh(inst.mesh);
+    laid[inst.mesh] = mine;
+    if (mine.edges.length === 0) return;
+    const others = mine.edges.some((e) => !e.faces[1]) ? groups.get(inst.transform.map(Math.fround).join())!.filter((m) => m !== inst.mesh).sort((a, b) => a - b) : [];
+    const key = `${inst.mesh}|${others.join()}`;
+    let place = made.get(key);
+    if (!place) {
+      let root = treeAt.get(inst.mesh);
+      if (root === undefined) {
+        treeAt.set(inst.mesh, (root = nodeCount));
+        trees.push(mine.nodes);
+        nodeCount += mine.nodes.byteLength / 32;
+      }
+      made.set(key, (place = [root, edgeCount]));
+      records.push(edgeRecords(meshes[inst.mesh], mine, others.map((m) => ({ mesh: meshes[m], edges: edgesOfMesh(m) }))));
+      edgeCount += mine.edges.length;
+    }
+    edgesOf.set(place, k * 2);
+  });
+  const { raw, count, lo, hi } = layGeometry(s, laid);
   const bvh = buildBvh(raw, TRI_FLOATS, count);
-  return { triangles: count, nodes: bvh.nodes, tris: inOrder(raw, TRI_FLOATS, bvh), lo, hi };
+  const own = bvh.nodes.byteLength / 32;
+  const nodes = new Uint8Array(bvh.nodes.byteLength + nodeCount * 32);
+  nodes.set(new Uint8Array(bvh.nodes));
+  let o = bvh.nodes.byteLength;
+  for (const t of trees) {
+    nodes.set(new Uint8Array(t), o);
+    o += t.byteLength;
+  }
+  instances.forEach((inst, k) => {
+    if (bevel[k] && (laid[inst.mesh]?.edges.length ?? 0) > 0) edgesOf[k * 2] += own;
+  });
+  // An empty buffer cannot be bound.
+  const edges = new Float32Array(Math.max(1, edgeCount) * EDGE_VEC4 * 4);
+  o = 0;
+  for (const r of records) {
+    edges.set(r, o);
+    o += r.length;
+  }
+  return { triangles: count, nodes: nodes.buffer, tris: inOrder(raw, TRI_FLOATS, bvh), edges, edgesOf, lo, hi };
 }
 
 /** The rest of a scene without gaps, over its parts. */
-export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi'>): PackedScene {
-  const { lo, hi } = geometry;
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf'>): PackedScene {
+  const { lo, hi, edgesOf } = geometry;
   const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
-  for (const inst of instancesOf(s)) {
+  instancesOf(s).forEach((inst, k) => {
     const m = s.materials[inst.materialId];
     let axes: Axes | null = null;
     if (m.anisotropy > 0) {
@@ -437,8 +525,21 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
       const mid = add(a, b).map((v) => v / 2);
       axes = { centre: rows.map((r, k) => dot(r, mid) + inst.transform[k * 4 + 3]), axis: unit(rows.map((r) => r[2])), x: unit(rows.map((r) => r[0])) };
     }
-    surfaces.push(...surfaceRecord(m, axes));
-  }
+    const record = surfaceRecord(m, axes);
+    // G3: the bevel: its radius, its edges, and the ways into the mesh's space and back.
+    const radius = bevelRadius(m, inst.transform);
+    if (radius > 0 && edgesOf[k * 2] > 0) {
+      const t = inst.transform;
+      const rows = rowsOf(t);
+      const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
+      const det = dot(rows[0], co[0]);
+      const back = [0, 1, 2].map((a) => [co[0][a] / det, co[1][a] / det, co[2][a] / det] as V3);
+      const move: V3 = [t[3], t[7], t[11]];
+      const bevel = [radius, edgesOf[k * 2], edgesOf[k * 2 + 1], det < 0 ? -1 : 1, ...rows.flatMap((r, a) => [...r, move[a]]), ...back.flatMap((r) => [...r, -dot(r, move)])];
+      if (bevel.every(Number.isFinite)) record.splice(48, 28, ...bevel);
+    }
+    surfaces.push(...record);
+  });
   const l = lightsOf(s, lo, hi);
 
   // Camera (scene/mod.rs `generate_ray`).

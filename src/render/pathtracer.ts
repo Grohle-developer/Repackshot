@@ -61,7 +61,7 @@ import type { WorkerReply, WorkerRequest } from './pool-protocol';
 import { ALBEDO_BIT, PassAccumulator } from './pass-planes';
 import { abortError, adaptiveProgress, budgetLimits, budgetOf, budgetProgress, runAdaptive, runPasses, type PassBudget } from './schedule';
 import type { GpuLane, GpuReason } from './gpu/choice';
-import { ignoresBevel, type GpuScene } from './gpu/scene';
+import type { GpuScene } from './gpu/scene';
 import type { GpuSession } from './gpu/tracer';
 import { Accumulator, assignTiles, chooseScale, Generations, gpuPassCap, LIVE_ALBEDO_SAMPLES, livePassCap, MAX_PASS_SAMPLES, nextPass, scaledSize, TILE, type Tile, type TileResult } from './tiles';
 import { AdaptiveState, BLOCK, rescaledPlane, rescaledSums, rescaledSumsTiles, type BlockWork } from './adaptive';
@@ -521,8 +521,8 @@ export interface RenderedPixels {
   denoised?: boolean;
   /** Stopped before its budget with `partialOnAbort`: `data` and `sum` are the accumulation so far, at `samples`. */
   partial?: boolean;
-  /** G2: the GPU made it, on this card; `sharp`: without the rounded edges the CPU gives it. */
-  gpu?: { name: string; sharp: boolean };
+  /** G2: the GPU made it, on this card. */
+  gpu?: { name: string };
   /** E5b-1, with Advanced ▸ Also save without denoise: the same render before denoise (8-bit, and its sums with `keepLinear`). */
   noisy?: { data: Uint8ClampedArray; sum?: Float32Array };
 }
@@ -609,7 +609,7 @@ export class PathTracerEngine implements RenderEngine {
   gpuOnly = false;
   /** G2: the guides of a GPU view's denoise are whole. */
   private guidesReady = false;
-  private accGpu: { name: string; sharp: boolean } | null = null;
+  private accGpu: { name: string } | null = null;
   private accWhy: GpuReason[] = [];
   /** U11: the viewport's last pass, as the lane denoises it: its samples, sums and squared luminance (E10: rescaled to its samples, with each pixel's count). */
   private lastPass: { acc: Accumulator; samples: number; sum: Float32Array; lum2: Float32Array; counts?: Float32Array } | null = null;
@@ -1157,7 +1157,7 @@ export class PathTracerEngine implements RenderEngine {
     this.accGen = gen;
     this.accScale = scale;
     this.accLane = lane;
-    this.accGpu = session && this.gpu ? { name: this.gpu.tracer.name, sharp: ignoresBevel(built.scene!) } : null;
+    this.accGpu = session && this.gpu ? { name: this.gpu.tracer.name } : null;
     this.accWhy = why;
     // G2: the guides of the denoise are the engine's: a few samples on the workers, beside the GPU's.
     let guided = !session || !denoise;
@@ -1614,7 +1614,7 @@ export class PathTracerEngine implements RenderEngine {
         session = await this.openGpu(lanePick, built);
         if (!session && this.gpuOnly) throw new Error(lanePick.failed ?? 'the graphics card failed');
       }
-      const onGpu = session ? { name: lanePick!.tracer.name, sharp: ignoresBevel(built.scene!) } : null;
+      const onGpu = session ? { name: lanePick!.tracer.name } : null;
       // E10: adaptive sampling (Finish by Noise): rounds decided by the image, at most its samples per pixel.
       const tone0 = this.source.tone(state);
       const adaptive = view.adaptive ? new AdaptiveState(opts.width, opts.height, { ev: tone0.exposureEv, target: view.adaptive.noiseThreshold, cap: budgetLimits(budgetOf(opts)).samples }) : null;

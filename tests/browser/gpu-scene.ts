@@ -1,6 +1,5 @@
 // The scenes the GPU tracer is compared with the engine on (phase G1; tools/gpu-check.mjs, tests/g1-gpu.test.ts): each is
-// one family of what the GPU does (a kind of surface, of light, of floor, of camera), and the app's own example. Sharp
-// edges everywhere: the GPU does not round them yet.
+// one family of what the GPU does (a kind of surface, of light, of floor, of camera), and the app's own example.
 
 import { buildExample } from '../../src/core/example';
 import { createInitialState, reduce } from '../../src/core/store';
@@ -71,11 +70,36 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] } }, { width: 160, height: 240, pixelFilter: 2 });
     return { ...s, camera: { ...s.camera, ortho: true, orthoWidth: 230 } };
   },
-  /** The app's example as it opens, its edges sharp. */
+  /** G3: rounded edges, wide: a box's corners, a cylinder's rim on it, and a wall thinner than its own rounding. */
+  bevel: () => {
+    const s = base([{ ...RED, bevelMm: 6, roughness: 0.25 }, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3, bevelMm: 5 }, { ...WHITE, bevelMm: 6 }, WHITE]);
+    const wall = moved(box([-30, -2, 0], [30, 2, 60]));
+    s.meshes[2] = { ...s.meshes[2], positions: wall.positions, normals: wall.normals, indices: wall.indices };
+    s.instances![2].transform = at(96, -60, 0.2);
+    return s;
+  },
+  /** G3: a part sent as a mesh per face (its edges are boundaries), an open tray (rims, and edges that go in), a part mirrored, turned and scaled unevenly. */
+  bevels: () => {
+    const s = base([{ ...WHITE, bevelMm: 5 }, { ...RED, bevelMm: 4, roughness: 0.2 }, { baseColor: [0.2, 0.3, 0.6], bevelMm: 5, coat: 1 }]);
+    const all = moved(box([-40, -30, 0], [40, 30, 50]));
+    const cut = (from: number, to: number) => ({ positions: all.positions, normals: all.normals, indices: all.indices.slice(from, to), materialId: 0 });
+    const faces = [0, 1, 2, 3, 4, 5].map((f) => cut(f * 6, f * 6 + 6));
+    const tray = moved(box([-35, -35, 0], [35, 35, 30]));
+    const lid = [...tray.indices].filter((_, i) => Math.floor(i / 6) !== 2);
+    const block = moved(box([-25, -15, 0], [25, 15, 30]));
+    s.meshes = [...faces, { positions: tray.positions, normals: tray.normals, indices: lid, materialId: 1 }, { positions: block.positions, normals: block.normals, indices: block.indices, materialId: 2 }];
+    s.instances = [
+      ...faces.map((_, mesh) => ({ mesh, transform: at(-40, 20, 0.2), materialId: 0, flags: 0 })),
+      { mesh: 6, transform: at(60, -50, 0.2), materialId: 1, flags: 0 },
+      { mesh: 7, transform: [-0.8, 0.9, 0, -70, 0.6, 1.2, 0, -90, 0, 0, 1.4, 0.2], materialId: 2, flags: 0 },
+    ];
+    return s;
+  },
+  /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
     s = reduce(s, { type: 'camera/frame' });
     const { scene } = projectScene(s, { width: 320, height: 180, maxSamples: 64, maxSeconds: 0 });
-    return { ...scene, materials: scene.materials.map((m) => ({ ...m, bevelMm: 0 })) };
+    return scene;
   },
 };

@@ -5,14 +5,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RsbScene } from '../src/io/rsb';
 import { buildBvh, inOrder, MAX_DEPTH } from '../src/render/gpu/bvh';
-import { gpuGaps, ignoresBevel, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
+import { geometryJob, gpuGaps, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
 import * as tables from '../src/render/gpu/tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
 import { rustTable } from '../tools/gpu-tables.mjs';
 import { GPU_CASES } from './browser/gpu-scene';
 
 const packScene = (s: GpuScene) => {
-  const g = packGeometry(s);
+  const g = packGeometry(geometryJob(s));
   return { ...g, ...packRest(s, g) };
 };
 
@@ -140,12 +140,6 @@ describe('what is the GPU’s', () => {
     expect(gpuGaps(s)).toEqual([]);
   });
 
-  it('knows the edges the CPU would round', () => {
-    const s = GPU_CASES.plastics();
-    expect(ignoresBevel(s)).toBe(false);
-    s.materials[0].bevelMm = 0.5;
-    expect(ignoresBevel(s)).toBe(true);
-  });
 });
 
 describe('the buffers', () => {
@@ -153,7 +147,7 @@ describe('the buffers', () => {
     for (const make of Object.values(GPU_CASES)) {
       const s = make();
       const p = packScene(s);
-      for (const b of [p.tris, p.surfaces, p.lights, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
+      for (const b of [p.tris, p.edges, p.surfaces, p.lights, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first.
       expect(p.surfaces.length).toBe((2 + s.instances!.length) * SURFACE_VEC4 * 4);
       expect(p.lights.length).toBe(Math.max(1, s.lights.length) * LIGHT_VEC4 * 4);

@@ -167,8 +167,7 @@ function clock(seconds: number): string {
 
 /** G2: the meter's line about the GPU ('' when there is nothing to say). */
 export function gpuNote(st: Pick<EngineStatus, 'gpu' | 'gpuWhy'>, choice: 'AUTO' | 'CPU' | 'GPU', card: string | null | undefined): string {
-  if (st.gpu) return st.gpu.sharp ? t('viewport.gpuSharp') : '';
-  if (choice === 'CPU') return '';
+  if (st.gpu || choice === 'CPU') return '';
   const why = st.gpuWhy ?? [];
   if (why.includes('FAILED')) return t('viewport.gpuFailed');
   if (choice !== 'GPU') return '';
