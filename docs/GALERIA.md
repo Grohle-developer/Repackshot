@@ -39,6 +39,14 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### K8 · Light groups, and the shadow and reflection passes
+
+<a id="c-shadow-reflection-window"></a><img src="ui/shadow-reflection-window.png" width="480" alt="The Render window over the example bottle: format EXR, transparent background on, and in Passes the chips Alpha, Shadow and Reflection pressed, in EXR 32-bit float; the note names the three files.">
+`shadow-reflection-window.png` · `5f4a0f5` · The passes row of the render window with the shadow and the reflection (`tools/shadow-reflection-check.mjs`).
+
+<a id="c-shadow-reflection-layers"></a><img src="ui/shadow-reflection-layers.png" width="480" alt="Five pictures of the example bottle in a row: the transparent render, its cut-out in white on black, the shadow layer on white, the reflection on black, and the bottle with its shadow over a blue page.">
+`shadow-reflection-layers.png` · `5f4a0f5` · What the passes are for, from the files themselves: the render, its cut-out, the shadow layer, the reflection, and the cut-out over the shadow over another page.
+
 ### v0.1.34 · 2026-12-03
 
 An effect's animation from the Physics workspace (WS5), the image adjustments applied (E5b-2a), visible wear (E7) and product variants (V1).
@@ -1057,6 +1065,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`shadow-reflection-window.png`](#c-shadow-reflection-window) · unreleased · K8
+- [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · unreleased · K8
 - [`batch-window.png`](#c-batch-window) · v0.1.17 · N2
 - [`batch-queue.png`](#c-batch-queue) · v0.1.17 · N2
 - [`batch-queue-adopt.png`](#c-batch-queue-adopt) · v0.1.19 · N2b

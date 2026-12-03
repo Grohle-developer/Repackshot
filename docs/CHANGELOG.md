@@ -8,6 +8,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 ### Rendering
 
 - **Render with the CPU or the GPU.** *Settings ▸ Render engine ▸ Render with*: *Automatic*, *CPU* or *GPU*. On a graphics card with WebGPU the Full viewport and the renders of an opaque scene come out many times faster, with the same light. Glass, textures and labels, node materials and wear, HDRI, caustics and the lens's optics are not on the GPU yet: those scenes are rendered by the CPU, and with *GPU* chosen the meter says why. *Automatic* uses the card for every scene it does whole (G1, G2, G3).
+- **Shadow and reflection passes.** *Render ▸ Passes* has two more: *Shadow*, the shadow the product casts on the studio floor as a black layer with its own opacity, to lay under the cut-out over any page; and *Reflection*, the light the surfaces reflect apart from their diffuse light. In PNG 16-bit or EXR, in the queue and the batches like the others (K8).
 
 ### Image
 

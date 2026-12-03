@@ -2096,7 +2096,10 @@ folder chosen with file-system access where it exists),
 format (PNG 8/16 bit, JPEG with quality, linear EXR, TIFF 8/16 bit
 sRGB or 32-bit linear, linear RAW DNG), transparent
 background (not in JPEG or DNG), **passes** (N2: alpha, depth, normals, part
-id, one per file next to the image, in 16-bit PNG or EXR), camera (one or all),
+id; K8: the **shadow** of the objects on the studio floor, a black layer with
+its opacity that goes under their cut-out, and the **reflection**, the light the
+surfaces reflect apart from their diffuse light; one per file next to the image,
+in 16-bit PNG or EXR), camera (one or all),
 **studio** (N2: the scene as it is, one of the saved ones or all), whether the files of what is
 sent to the queue go in a single **ZIP** (N2), size in pixels with its print
 size and **DPI** (the pixels rule; the DPI is written into the

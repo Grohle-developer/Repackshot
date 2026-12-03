@@ -2224,12 +2224,17 @@ decides what is going to be rendered. Below, three collapsible sections.
   float → Downloads*. Capture: `docs/ui/render-format-tiff.png`
   (`tools/render-format-check.mjs`). An old or foreign configuration with a format
   that this version does not write opens as PNG.
-- **Passes** (N2): four chips that switch on and off, *Alpha*, *Depth*,
-  *Normals* and *Part ID* (each with its sentence in the tooltip), and, with any
+- **Passes** (N2, K8): chips that switch on and off, *Alpha*, *Depth*,
+  *Normals*, *Part ID*, *Shadow* and *Reflection* (each with its sentence in the tooltip), and, with any
   on, the segment for the files' format: *EXR 32-bit float* (the
   default) or *PNG 16-bit*. A note says which files come out beside the image
   (*One file per pass beside the image: _alpha.exr, _depth.exr, _partId.exr,
-  _partId.json*). In *Animation* the chips are disabled (*Passes are for
+  _partId.json*), and, with *Shadow* on and the scene's *Floor* or *Contact
+  shadow* off, that the pass will be empty. With an engine that does not render
+  *Shadow* and *Reflection* (K8) their chips are disabled and, if the project
+  asks for them, the note says so. Captures: `docs/ui/shadow-reflection-window.png`,
+  `docs/ui/shadow-reflection-layers.png` (`tools/shadow-reflection-check.mjs`).
+  In *Animation* the chips are disabled (*Passes are for
   images: an animation writes its frames only*).
 - **Camera**: dropdown with *Active (Camera 1)*, each saved camera and
   **All cameras** (one job per camera).

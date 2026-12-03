@@ -10725,6 +10725,58 @@ factors to the real lights) and as variants (*day*, *evening*,
 (±1e-4); a saved and re-rendered mix matches the mix
 (±2 %); capture of the mixer.
 
+**Done, first part (2026-12-03): the shadow and reflection passes** (asked for
+with the light groups, to composite a packshot).
+
+- `rt-core`: two passes at the end of `PASS_KEYS` (bits 7 and 8, `PASS_PATHS`)
+  that come with **the image's own paths** instead of rays of their own.
+  `integrator::radiance_split` is the path tracer with a listener (`Split`)
+  that hears every piece of light it adds; with `()` it is compiled without any
+  of it, and `radiance_with` is that one. The **reflection** is the light the
+  first surface sent by its specular lobes (`specular_share`: the BSDF without
+  its diffuse lobe; nothing through the surface), whatever the path found
+  afterwards. The **shadow** is the ratio the shadow catcher shows
+  (`floor_light`, taken out of `shadow_catcher` with the same bits), on a
+  visible floor or a catcher, averaged over the samples that do not meet an
+  object: the opacity of a black layer that goes *under* the cut-out.
+- The hosts render them with the image: `render_tile_paths` and
+  `render_block_paths` (so they follow the blocks of *Finish by Noise*, unlike
+  the alpha and the albedo), in `rt`, the launcher and `rt.wasm`
+  (`rt_render_tile_paths`, `rt_render_block_paths`; `PassAccumulator.addPaths`).
+  Bit 15 of the features (`FEATURE_PATH_PASSES`, 32768): an engine without it is
+  not asked; the render window disables the two chips and a render with them
+  says so.
+- Files (`core/pass-files.ts`, `io/passes.ts`): `_shadow` is black with its
+  opacity in the alpha (PNG 16-bit RGBA, or EXR with R G B 0); `_reflection` is
+  linear light at the render's exposure in EXR (to add) and, in PNG, the
+  picture of it alone (exposure and curve). In the queue, batches and ZIP like
+  the others. With *Floor* or *Contact shadow* off the note says the shadow pass
+  will be empty.
+- **Proven**: the images of four pinned scenes keep their hash with the passes
+  on; alpha over shadow is the alpha of a transparent catcher render at every
+  pixel (1e-5, edge samples included; 1.4e-7 through the app); the specular
+  lobes by hand under a delta sun; a matt sphere reflects 0 and a metal one its
+  whole image; blocks add the tile's bits; two pinned hashes on every SIMD path,
+  one of them through the real `rt.wasm`; the launcher's planes are `rt-core`'s.
+- **Cost**, on this computer, `rt-simd.wasm`: without the passes 0.96 and 0.98 of
+  the time before (the example and E5; noise), with both 1.25 and 1.14.
+  `rt.wasm` grows by 38 KB.
+
+**What did not fit the plan.**
+
+- The two passes are the engine's samples, **without the denoise**: with it on,
+  a pixel of the reflection may be brighter than the denoised image's.
+- The shadow pass follows the plain catcher: the rain, dust and snow of the
+  studio floor (S3e) are not in it, nor the shadow seen through glass (the pass
+  stops at the first surface, as the alpha does).
+- A shadow on a set's own floor, which is a part, is not a shadow on the studio
+  floor: it stays in the image.
+
+**◆ for the verdict.** The shadow as the catcher shows it (per sample, so it
+matches the picture) and not as the exact ratio of the means, which is a
+little darker in half-shadow. The PNG of the reflection as the render would
+show it alone; only the EXR adds up.
+
 ## P1 · Releases and public demo — **Haiku** — done (v0.1.0)
 
 **What.** Request: the first release with **Windows
