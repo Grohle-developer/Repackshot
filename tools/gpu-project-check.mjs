@@ -13,6 +13,8 @@
 //   hdri   G4: the fixture's HDRI lights, a background image in the frame.
 //   sky    G4: the sky, seen.
 //   glow   G4: the cap of the example emits, over a plastic collar (an emitter and a chrome turn the caustics on, which are the CPU's).
+//   images G5: an image and a height map on the paper, a label on the painted body.
+//   cut    G5: an opacity on the cap and a cut-out on the paper.
 //
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
@@ -43,6 +45,8 @@ const { createInitialState, reduce } = await load('/src/core/store.ts');
 const { serializeProject } = await load('/src/io/project.ts');
 const { loadBackplate, loadHdri } = await load('/src/io/hdri.ts');
 const { instanceFromPreset } = await load('/src/core/materials.ts');
+const { registerImage } = await load('/src/core/images.ts');
+const { defaultMapping, defaultTextures, newSlot } = await load('/src/core/textures.ts');
 
 /** A picture of four colours with a slope, as a PNG and as its pixels. */
 function picture(w, h) {
@@ -65,6 +69,19 @@ const dressed = (s, key, preset, patch = {}) => {
   return { ...s, materials: { ...s.materials, [part.material]: { ...made, ...patch, params: { ...made.params, ...patch.params } } } };
 };
 
+/** An image of a material, from its pixels. */
+function texture(id, w, h, at) {
+  const bytes = png(w, h, 4, at);
+  const rgba8 = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) rgba8.set(at(i % w, Math.floor(i / w)), i * 4);
+  return registerImage(id, `${id}.png`, { format: 'PNG', bytes, width: w, height: h, channels: 4, rgba8 });
+}
+const CHECK = () => texture('check', 128, 64, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? [200, 60 + y, 40, 255] : [240, 235, 220, 255]);
+const WAVES = () => texture('waves', 64, 64, (x, y) => { const v = Math.round(128 + 60 * Math.sin(x / 4) * Math.cos(y / 5)); return [v, v, v, 255]; });
+const LABEL = () => texture('label', 120, 80, (x, y) => [30 + x, 120, 200 - y, Math.hypot(Math.max(0, Math.abs(x - 60) - 20), y - 40) < 36 ? 255 : 0]);
+/** Out of the bottle towards its first camera. */
+const FRONT = [Math.cos((-125 * Math.PI) / 180), Math.sin((-125 * Math.PI) / 180), 0];
+
 const PROJECTS = {
   hdri: async () => {
     const s = example();
@@ -76,6 +93,17 @@ const PROJECTS = {
   sky: async () => {
     const s = example();
     return { ...s, environment: { ...s.environment, kind: 'SKY', background: 'ENVIRONMENT' } };
+  },
+  images: async () => {
+    const map = { ...defaultMapping(40), projection: 'CYLINDRICAL' };
+    const s = dressed(example(), 'label', 'PAPER', { textures: { ...defaultTextures(), mapping: { ...map, sizeMm: 190, repeat: [6, 3] }, color: newSlot('color', CHECK()), normal: { ...newSlot('normal', WAVES()), height: true, strength: 0.4 } } });
+    const label = { id: 'l1', image: LABEL(), origin: FRONT.map((v, i) => (i === 2 ? 74 : 28 * v)), normal: FRONT, uAxis: [-FRONT[1], FRONT[0], 0], widthMm: 26, rotationDeg: 0, depthMm: 12, roughness: 0.5, coat: 0.3, relief: 1 };
+    return dressed(s, 'body', 'PAINT_MET', { textures: { ...defaultTextures(), labels: [label] } });
+  },
+  cut: async () => {
+    const map = { ...defaultMapping(190), projection: 'CYLINDRICAL', repeat: [6, 3] };
+    const s = dressed(example(), 'label', 'PAPER', { textures: { ...defaultTextures(), mapping: map, alpha: { ...newSlot('alpha', CHECK()), channel: 'G', cutout: true, cutoff: 0.7 } } });
+    return dressed(s, 'cap', 'ABS_GLOSS', { params: { opacity: 0.4 } });
   },
   glow: async () => dressed(dressed(example(), 'cap', 'LED_NEUTRAL'), 'collar', 'ABS_GLOSS'),
 };

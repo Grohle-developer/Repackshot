@@ -87,7 +87,7 @@ describe('the native engine and the GPU', () => {
     expect(await dual.renderPixels(opts)).toBe('gpu');
     // The AI wants the passes in the launcher: the native engine's.
     expect(await dual.renderPixels({ ...opts, passesInLauncher: true })).toBe('native');
-    gpu.reasons = ['TEXTURES'];
+    gpu.reasons = ['SECTION'];
     expect(await dual.renderPixels(opts)).toBe('native');
     gpu.reasons = [];
     gpu.fails = new Error('card lost');
@@ -110,7 +110,7 @@ describe('what the meter says of the GPU', () => {
     setLang('en');
     const card = 'Card';
     expect(gpuNote({ gpu: { name: card } }, 'GPU', card)).toBe('');
-    expect(gpuNote({ gpuWhy: ['GLASS', 'TEXTURES'] }, 'GPU', card)).toMatch(/glass, images and labels/);
+    expect(gpuNote({ gpuWhy: ['GLASS', 'SECTION'] }, 'GPU', card)).toMatch(/glass, the section view/);
     expect(gpuNote({ gpuWhy: ['GLASS'] }, 'AUTO', card)).toBe('');
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'AUTO', card)).toMatch(/failed/);
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'CPU', card)).toBe('');

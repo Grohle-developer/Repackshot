@@ -9,13 +9,23 @@ import { buildBvh, inOrder } from './bvh';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
+import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
 
 type Vec = readonly [number, number, number] | readonly number[];
 
+/** A slot of a material's texture block (src/io/rsb.ts `RsbTextureSlot`). */
+interface GpuSlot {
+  image: number; projection: number; axis: number; uvSet: number; sizeMm: number; rotationDeg: number; offset: readonly number[]; repeat: readonly number[];
+  wrap: number; channel: number; flags: number; strength: number; cutoff: number;
+}
+interface GpuLabel {
+  image: number; origin: Vec; u: Vec; v: Vec; normal: Vec; widthMm: number; heightMm: number; depthMm: number; roughness: number; coat: number; relief: number;
+}
+
 export interface GpuScene {
   camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown };
-  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; textures?: { slots: { image: number }[]; labels: unknown[] } }[];
-  meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number }[];
+  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
+  meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
   lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number }[];
   environment: {
@@ -26,6 +36,8 @@ export interface GpuScene {
   bitmaps?: { format: number; width: number; height: number; data: Uint8Array }[];
   floor: { mode: number; z: number; color: Vec };
   render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number };
+  /** G5: the texture images. */
+  images?: GpuImage[];
   patterns?: unknown[];
   effects?: unknown[];
   programs?: unknown[];
@@ -55,7 +67,7 @@ const MATERIAL_FLAG_LIGHT = 1;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'GLASS' | 'CUTOUT' | 'TEXTURES' | 'PROGRAMS' | 'PATTERNS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
+export type GpuGap = 'GLASS' | 'PROGRAMS' | 'PATTERNS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
 
 /** The most lights a point chooses among by what each sends to it (light.rs `MAX_LOCAL_LIGHTS`, the environment counted). */
 const MAX_LIGHTS = 64;
@@ -67,8 +79,11 @@ function plateOf(s: GpuScene): NonNullable<GpuScene['bitmaps']>[number] | null {
   return s.environment.backgroundMode === BACKGROUND_BACKPLATE ? (s.bitmaps?.[s.environment.backplateMap] ?? null) : null;
 }
 
-/** An emitter sampled as a light. */
-const isLight = (m: GpuScene['materials'][number]): boolean => m.kind === MATERIAL_EMISSIVE && (m.flags & MATERIAL_FLAG_LIGHT) !== 0 && lum(radianceOf(m)) > 0;
+const NO_IMAGES: GpuImage[] = [];
+const imagesOf = (s: GpuScene): GpuImage[] => s.images ?? NO_IMAGES;
+
+/** An emitter sampled as a light (light.rs: not one whose images change what it emits). */
+const isLight = (m: GpuScene['materials'][number], images: GpuImage[]): boolean => m.kind === MATERIAL_EMISSIVE && (m.flags & MATERIAL_FLAG_LIGHT) !== 0 && lum(radianceOf(m)) > 0 && !changesEmission(m.textures, images);
 const radianceOf = (m: GpuScene['materials'][number]): V3 => v3(m.emission).map((v) => Math.max(0, v * m.emissionPower)) as V3;
 
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
@@ -78,9 +93,8 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   const used = new Set((s.instances ?? s.meshes).map((i) => i.materialId));
   s.materials.forEach((m, i) => {
     if (!used.has(i)) return;
-    if (m.kind !== MATERIAL_EMISSIVE && (m.kind === MATERIAL_GLASS || (m.transmission > 0 && m.metallic < 1))) out.add('GLASS');
-    if (m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) out.add('CUTOUT');
-    if (m.textures && (m.textures.labels.length > 0 || m.textures.slots.some((t) => t.image >= 0))) out.add('TEXTURES');
+    if (m.kind !== MATERIAL_EMISSIVE && (m.kind === MATERIAL_GLASS || (m.transmission > 0 && (m.metallic < 1 || usesImages(m.textures, imagesOf(s)))))) out.add('GLASS');
+
   });
   if (some(s.programs)) out.add('PROGRAMS');
   if (some(s.patterns)) out.add('PATTERNS');
@@ -95,7 +109,7 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   const plate = plateOf(s);
   if (plate && (plate.format !== BITMAP_RGBA8 || Math.max(plate.width, plate.height) > MAX_PLATE)) out.add('BACKPLATE');
   if (s.lights.some((l) => l.kind > LIGHT.SPOT)) out.add('IES');
-  if (s.lights.length + (s.instances ?? s.meshes).filter((i) => isLight(s.materials[i.materialId])).length >= MAX_LIGHTS) out.add('LIGHTS');
+  if (s.lights.length + (s.instances ?? s.meshes).filter((i) => isLight(s.materials[i.materialId], imagesOf(s))).length >= MAX_LIGHTS) out.add('LIGHTS');
   if (s.instances?.some((i) => i.flags !== 0)) out.add('INSTANCE_FLAGS');
   if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
   return [...out];
@@ -208,7 +222,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 20;
+export const SURFACE_VEC4 = 21;
 
 interface Axes {
   centre: Vec;
@@ -266,6 +280,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     ...v3(axes?.x ?? [1, 0, 0]), 0,
     ...new Array<number>(28).fill(0), // the bevel: packScene
     0, 0, 0, NO_EMITTER, // G4: the light it emits, and its place among the lights: packScene
+    -1, 0, 0, 0, // G5: where its mesh's own texture coordinates are: packScene
   ];
 }
 
@@ -284,6 +299,7 @@ export function lambertRecord(albedo: Vec): number[] {
   r[31] = r[33] = -1; // both layers clear
   r[39] = 1; // the diffuse norm
   r[79] = NO_EMITTER;
+  r[80] = -1;
   return r;
 }
 
@@ -334,8 +350,8 @@ function makeEmitter(positions: ArrayLike<number>, indices: ArrayLike<number>, t
   return { triangles, area, centroid, bound };
 }
 
-/** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. */
-function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number> } {
+/** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. `start`: where the records go, in vec4. */
+function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number> } {
   const centre = add(lo, hi).map((v) => v / 2) as V3;
   const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
   const reach = (p: Vec, normal: Vec | null): number => {
@@ -396,7 +412,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined): 
   const triangles: number[][] = [];
   instancesOf(s).forEach((inst, i) => {
     const m = s.materials[inst.materialId];
-    if (!isLight(m)) return;
+    if (!isLight(m, imagesOf(s))) return;
     const emitter = emitterOf(s, inst);
     if (!emitter) return;
     const radiance = radianceOf(m);
@@ -405,7 +421,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined): 
     list.push({ weight: base * Math.PI * 2 * reach(emitter.centroid, null), record: [5, 1, 0, 1, ...emitter.centroid, 0, 0, 0, 0, 0, 0, 0, 0, emitter.area, 0, 0, 0, 0, ...radiance, base, 0, 0, 0, emitter.bound, triangles.length, emitter.triangles.length / 12, 0, 0] });
     triangles.push(emitter.triangles);
   });
-  let at = list.length * LIGHT_VEC4;
+  let at = start + list.length * LIGHT_VEC4;
   for (const l of list) {
     if (l.record[0] !== 5) continue;
     const own = triangles[l.record[28]].length / 4;
@@ -437,8 +453,10 @@ export interface PackedGeometry {
   nodes: ArrayBuffer;
   /** 6 vec4 a triangle: its corners (w: the surface record, the triangle of its mesh, its clearance) and their normals (w: 1 with normals). */
   tris: Float32Array<ArrayBuffer>;
-  /** G3: the sharp edges of the parts with a bevel (edges.ts `EDGE_VEC4`); their BVHs are at the end of `nodes`. */
+  /** G3: the sharp edges of the parts with a bevel (edges.ts `EDGE_VEC4`); their BVHs are at the end of `nodes`. G5: then the texture coordinates of the meshes that need them, 3 vec4 a triangle (the first and the second set of each corner). */
   edges: Float32Array<ArrayBuffer>;
+  /** G5: per mesh, where its texture coordinates start in `edges`, in vec4; -1: none. */
+  uvsOf: Float32Array<ArrayBuffer>;
   /** G3: per instance, the root of its edges' BVH and its first edge; a root of 0: no edges. */
   edgesOf: Float32Array<ArrayBuffer>;
   lo: V3;
@@ -451,14 +469,18 @@ export interface GeometryJob {
   instances: NonNullable<GpuScene['instances']>;
   /** G3: the instances whose material has a bevel. */
   bevel: boolean[];
+  /** G5: the meshes whose own texture coordinates some material reads. */
+  uvs: boolean[];
 }
 
 export function geometryJob(s: GpuScene): GeometryJob {
   const instances = instancesOf(s);
+  const uvs = s.meshes.map((m, k) => !!m.uvs && m.uvs.length > 0 && instances.some((i) => i.mesh === k && readsUvs(s.materials[i.materialId].textures, imagesOf(s))));
   return {
-    meshes: s.meshes.map(({ positions, normals, indices, materialId }) => ({ positions, normals, indices, materialId })),
+    meshes: s.meshes.map(({ positions, normals, indices, materialId, uvs: first, uvs2 }, k) => ({ positions, normals, indices, materialId, ...(uvs[k] ? { uvs: first, uvs2 } : {}) })),
     instances,
     bevel: instances.map((i) => bevelRadius(s.materials[i.materialId], i.transform) > 0),
+    uvs,
   };
 }
 
@@ -474,8 +496,8 @@ function bevelRadius(m: GpuScene['materials'][number], transform: readonly numbe
 export interface PackedScene {
   width: number;
   height: number;
+  /** The surface records, the lights with the triangles of the emitting parts, and (G5) the material blocks. */
   surfaces: Float32Array<ArrayBuffer>;
-  lights: Float32Array<ArrayBuffer>;
   tables: Float32Array<ArrayBuffer>;
   /** The scene's part of the uniforms (wgsl.ts `Scene`). */
   uniforms: Float32Array<ArrayBuffer>;
@@ -490,6 +512,8 @@ export interface GpuFeatures {
   ENV_MAP: boolean;
   PLATE: boolean;
   EMIT: boolean;
+  TEXTURES: boolean;
+  PASSABLE: boolean;
 }
 
 /** The surface records before the instances': the visible floor's and the shadow catcher's. */
@@ -600,14 +624,30 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
   instances.forEach((inst, k) => {
     if (bevel[k] && (laid[inst.mesh]?.edges.length ?? 0) > 0) edgesOf[k * 2] += own;
   });
-  // An empty buffer cannot be bound.
-  const edges = new Float32Array(Math.max(1, edgeCount) * EDGE_VEC4 * 4);
+  // G5: the texture coordinates go after the edges (an empty buffer cannot be bound).
+  let place = Math.max(1, edgeCount) * EDGE_VEC4;
+  const uvsOf = Float32Array.from(meshes, (m, i) => {
+    if (!s.uvs[i]) return -1;
+    const own = place;
+    place += Math.floor(m.indices.length / 3) * 3;
+    return own;
+  });
+  const edges = new Float32Array(place * 4);
+  meshes.forEach((m, i) => {
+    if (uvsOf[i] < 0) return;
+    const count = m.positions.length / 3;
+    const sets = [m.uvs, m.uvs2].map((u) => (u && u.length === count * 2 ? u : null));
+    for (let k = 0; k < Math.floor(m.indices.length / 3) * 3; k++) {
+      const v = m.indices[k];
+      sets.forEach((u, set) => u && edges.set([u[v * 2], u[v * 2 + 1]], (uvsOf[i] + k) * 4 + set * 2));
+    }
+  });
   o = 0;
   for (const r of records) {
     edges.set(r, o);
     o += r.length;
   }
-  return { triangles: count, nodes: nodes.buffer, tris: inOrder(raw, TRI_FLOATS, bvh), edges, edgesOf, lo, hi };
+  return { triangles: count, nodes: nodes.buffer, tris: inOrder(raw, TRI_FLOATS, bvh), edges, edgesOf, uvsOf, lo, hi };
 }
 
 /** Whether the scene's environment is an image (an HDRI that is there, or the sky): `packScene` is then given it. */
@@ -627,9 +667,21 @@ function platePlacing(s: GpuScene, plate: { width: number; height: number }): nu
 }
 
 /** The rest of a scene without gaps, over its parts; `map`: its environment's image when it has one (`hasEnvMap`), null when that is black. */
-export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf'>, map?: EnvMap | null): PackedScene {
-  const { lo, hi, edgesOf } = geometry;
-  const l = lightsOf(s, lo, hi, map);
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf'>, map?: EnvMap | null): PackedScene {
+  const { lo, hi, edgesOf, uvsOf } = geometry;
+  const images = imagesOf(s);
+  const lightsAt = (FIRST_RECORD + instancesOf(s).length) * SURFACE_VEC4;
+  const l = lightsOf(s, lo, hi, map, lightsAt);
+  // G5: a block for each material whose numbers are needed at a point: one with images or an opacity.
+  const blocks: number[] = [];
+  const blockOf = s.materials.map((m) => {
+    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1)) return 0;
+    const own = lightsAt + l.records.length / 4 + blocks.length / 4;
+    blocks.push(...materialBlock(m, m.kind === MATERIAL_EMISSIVE, radianceOf(m), images));
+    return own;
+  });
+  let passable = false;
+  let textures = false;
   const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
   let emits = false;
   instancesOf(s).forEach((inst, k) => {
@@ -651,19 +703,29 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     const record = surfaceRecord(m, axes);
     // G3: the bevel: its radius, its edges, and the ways into the mesh's space and back.
     const radius = bevelRadius(m, inst.transform);
-    if (radius > 0 && edgesOf[k * 2] > 0) {
+    const block = blockOf[inst.materialId];
+    if ((radius > 0 && edgesOf[k * 2] > 0) || block > 0) {
       const t = inst.transform;
       const rows = rowsOf(t);
       const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
       const det = dot(rows[0], co[0]);
       const back = [0, 1, 2].map((a) => [co[0][a] / det, co[1][a] / det, co[2][a] / det] as V3);
       const move: V3 = [t[3], t[7], t[11]];
-      const bevel = [radius, edgesOf[k * 2], edgesOf[k * 2 + 1], det < 0 ? -1 : 1, ...rows.flatMap((r, a) => [...r, move[a]]), ...back.flatMap((r) => [...r, -dot(r, move)])];
+      const bevel = [edgesOf[k * 2] > 0 ? radius : 0, edgesOf[k * 2], edgesOf[k * 2 + 1], det < 0 ? -1 : 1, ...rows.flatMap((r, a) => [...r, move[a]]), ...back.flatMap((r) => [...r, -dot(r, move)])];
       if (bevel.every(Number.isFinite)) record.splice(48, 28, ...bevel);
     }
     if (m.kind === MATERIAL_EMISSIVE) {
       emits = true;
       record.splice(76, 4, ...radianceOf(m), l.emitters.get(k) ?? UNSAMPLED);
+    }
+    if (block > 0) {
+      // Light goes through it without turning where it is not all there.
+      const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images));
+      passable ||= through;
+      textures ||= usesImages(m.textures, images);
+      record[43] = through ? 1 : 0;
+      record[47] = block;
+      record[80] = uvsOf[inst.mesh];
     }
     surfaces.push(...record);
   });
@@ -686,6 +748,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const mode = s.environment.backgroundMode;
   const background = mode === BACKGROUND_BACKPLATE ? (plate ? mode : BACKGROUND_COLOR) : mode === BACKGROUND_COLOR || mode === BACKGROUND_TRANSPARENT ? mode : 0;
   const placing = envPlacing(s);
+  const pixel = c.ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
     ...forward, c.ortho ? 1 : 0,
@@ -697,18 +760,22 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     s.floor.mode, s.floor.z, depth, s.render.clampIndirect,
     l.count, l.envWeight, width, height,
     placing.scale, Math.sin(placing.rotationDeg * DEG), Math.cos(placing.rotationDeg * DEG), 0,
-    map?.columns ?? 0, map?.rows ?? 0, 0, 0,
+    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, 0,
     ...(plate ? platePlacing(s, plate) : [1, 0, 1, 0]),
     plate?.width ?? 0, plate?.height ?? 0, s.environment.backplateFit === BACKPLATE_FIT ? 1 : 0, 0,
+    // CameraCone (texture/shade.rs), a quarter of a pixel.
+    pixel, c.ortho ? 0 : (FOOTPRINT_SCALE * pixel) / Math.max(1e-3, c.focalMm), c.ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
   ]);
   const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0));
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
   return {
-    width, height, surfaces: new Float32Array(surfaces), lights: l.records.length > 0 ? new Float32Array(l.records) : new Float32Array(LIGHT_VEC4 * 4), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits },
+    width, height, surfaces: Float32Array.from([surfaces, l.records, blocks].flat()), tables, uniforms, plate,
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable },
   };
 }
 
-/** What every scene has of the tables; an environment image's distribution goes after it (wgsl.ts `ENV_TABLE`). */
-const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF]);
+const FOOTPRINT_SCALE = 0.25;
+
+/** What every scene has of the tables; an environment image's distribution goes after it. */
+const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG]);

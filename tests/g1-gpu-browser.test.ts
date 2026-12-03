@@ -35,7 +35,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     await server?.close();
   });
 
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate'])('%s is the same picture', async (name) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels'])('%s is the same picture', async (name) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size]) => window.gpuRun!(n, s, size), [name, SAMPLES, SIZE] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

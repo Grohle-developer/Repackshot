@@ -3,7 +3,7 @@
 
 import { buildExample } from '../../src/core/example';
 import { createInitialState, reduce } from '../../src/core/store';
-import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, projectScene, type RsbLight, type RsbMaterial, type RsbScene } from '../../src/io/rsb';
+import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { box, cylinder, moved, sphere } from './programs-scene';
 
@@ -70,7 +70,46 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts' };
+
+/** An image of `channels` bytes a pixel, rows from the top. */
+function image(width: number, height: number, channels: number, colorSpace: number, at: (x: number, y: number) => number[]): RsbImage {
+  const data = new Uint8Array(width * height * channels);
+  for (let i = 0; i < width * height; i++) data.set(at(i % width, Math.floor(i / width)).slice(0, channels), i * channels);
+  return { width, height, channels, colorSpace, data };
+}
+const check = (x: number, y: number, n: number): boolean => (Math.floor(x / n) + Math.floor(y / n)) % 2 === 0;
+const IMAGES: (() => RsbImage)[] = [
+  /** 0: a colour, of odd sides, different at each corner. */
+  () => image(77, 53, 3, 0, (x, y) => (check(x, y, 9) ? [250 - 2 * x, 60, 3 * y + 60] : [40, 180, 60 + 2 * x])),
+  /** 1: grey, data. */
+  () => image(64, 64, 1, 1, (x, y) => [check(x, y, 16) ? 255 : 60 + 2 * y]),
+  /** 2: a tangent-space normal map: round bumps. */
+  () =>
+    image(64, 64, 3, 1, (x, y) => {
+      const [a, b] = [((x % 32) - 15.5) / 16, (15.5 - (y % 32)) / 16];
+      const r2 = a * a + b * b;
+      const n = r2 < 0.9 ? [a * 0.8, b * 0.8, Math.sqrt(1 - 0.64 * r2)] : [0, 0, 1];
+      return n.map((v) => Math.round((v * 0.5 + 0.5) * 255));
+    }),
+  /** 3: a height. */
+  () => image(128, 96, 1, 1, (x, y) => [Math.round(127 + 60 * Math.sin(x / 6) + 60 * Math.cos(y / 7))]),
+  /** 4: a label: rounded, with a soft edge, and its own colours. */
+  () => image(96, 64, 4, 0, (x, y) => [check(x, y, 8) ? 235 : 30, y * 3, 200 - x, Math.round(255 * Math.min(1, Math.max(0, 30 - Math.hypot(Math.max(0, Math.abs(x - 47.5) - 18), y - 31.5)) / 4))]),
+  /** 5: fine lines, far smaller than a pixel where they are seen. */
+  () => image(512, 512, 3, 0, (x, y) => (x % 4 < 2 ? [240, 240, 240] : y % 8 < 4 ? [200, 20, 20] : [10, 10, 60])),
+];
+/** The six slots (colour, roughness, metal, normal, alpha, emission) with the given ones; `size` across a projection, mm. */
+const textures = (slots: Record<number, Partial<RsbTextureSlot>>, more: Partial<RsbTextures> = {}): RsbTextures => ({ slots: [0, 1, 2, 3, 4, 5].map((k) => ({ ...noTextureSlot(), ...slots[k] })), labels: [], emissionTint: [1, 1, 1], ...more });
+const label = (l: Partial<RsbLabel>): RsbLabel => ({ image: 4, origin: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1], normal: [0, -1, 0], widthMm: 50, heightMm: 34, depthMm: 30, roughness: 0.4, coat: 0, relief: 0, ...l });
+
+/** `base` with images: the box and the cylinder have their own texture coordinates. */
+function pictured(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}): RsbScene {
+  const s = base(materials, patch);
+  const b = box([-55, -45, 0], [55, 45, 40]);
+  s.meshes[0] = { ...s.meshes[0], uvs: b.uv, uvs2: b.uv.map((v, i) => (i % 2 ? v * 2 : 1 - v)) };
+  return { ...s, textures: true, images: IMAGES.map((f) => f()) };
+}
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
@@ -157,6 +196,49 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     s.instances![1].transform = at(40, 40, 0.2);
     return s;
   },
+  /** G5: the slots and the projections: the mesh's own coordinates with a turn (colour, roughness), a cylinder (colour, metal), a sphere with a normal map, a box projection with a height. */
+  images: () =>
+    pictured([
+      { ...WHITE, textures: textures({ 0: { image: 0, rotationDeg: 25, repeat: [1.5, 1.2], offset: [0.1, 0.3] }, 1: { image: 1, uvSet: 1, flags: 1 } }) },
+      { baseColor: [0.9, 0.8, 0.6], roughness: 0.35, metallic: 1, coat: 0.5, textures: textures({ 0: { image: 0, projection: 3, sizeMm: 60, wrap: 2 }, 2: { image: 1, projection: 3, sizeMm: 80, channel: 0 } }) },
+      { ...RED, roughness: 0.3, textures: textures({ 0: { image: 0, projection: 4, sizeMm: 90 }, 3: { image: 2, projection: 4, sizeMm: 40, strength: 0.9, repeat: [4, 3] } }) },
+      { baseColor: [0.7, 0.7, 0.75], roughness: 0.25, textures: textures({ 0: { image: 0, projection: 1, sizeMm: 30 }, 3: { image: 3, projection: 1, sizeMm: 30, flags: 4, strength: 1.2 } }) },
+    ]),
+  /** G5: the level of detail: lines finer than a pixel, seen straight, at a slant and in a mirror; a planar projection held at its edges. */
+  mipmaps: () => {
+    const lines = { ...WHITE, textures: textures({ 0: { image: 5, projection: 1, sizeMm: 45 } }) };
+    return pictured([lines, { baseColor: [0.95, 0.95, 0.95], metallic: 1, roughness: 0.05, anisotropy: 0.4, textures: textures({ 1: { image: 1, projection: 3, sizeMm: 50 } }) }, { baseColor: [0.9, 0.9, 0.9], metallic: 1, roughness: 0 }, { ...WHITE, textures: textures({ 0: { image: 0, projection: 2, axis: 1, sizeMm: 25, wrap: 1 } }) }]);
+  },
+  /** G5: labels: two over each other on a box, with a coat and a paper edge; one around a metal cylinder; one on a bevelled, turned and scaled part. */
+  labels: () => {
+    const s = pictured([
+      { ...RED, bevelMm: 4, textures: textures({}, { labels: [label({ origin: [-12, -45, 20], relief: 1, coat: 0.8, roughness: 0.2 }), label({ origin: [14, -45, 16], u: [0.8, 0, 0.6], v: [-0.6, 0, 0.8], relief: 0.5 })] }) },
+      { baseColor: [0.95, 0.8, 0.5], metallic: 1, roughness: 0.2, textures: textures({}, { labels: [label({ origin: [0, -30, 40], widthMm: 55, heightMm: 36, depthMm: 40, roughness: 0.6 })] }) },
+      { ...WHITE, textures: textures({}, { labels: [label({ origin: [0, 0, 0], u: [0.8, 0.6, 0], v: [0, 0, 1], normal: [0.6, -0.8, 0], depthMm: 100 })] }) },
+    ]);
+    s.instances![0].transform = [0.9, -0.2, 0, 0, 0.25, 1.1, 0, 0, 0, 0, 1.2, 0.2];
+    return s;
+  },
+  /** G5: what is not all there, and its shadow: an opacity, an alpha image that cuts, one that thins, over a floor and under a soft box, a spot and the world. */
+  cutouts: () =>
+    pictured(
+      [
+        { ...RED, opacity: 0.4 },
+        { ...WHITE, textures: textures({ 4: { image: 1, projection: 3, sizeMm: 60, flags: 2, cutoff: 0.7 } }) },
+        { ...WHITE, baseColor: [0.2, 0.5, 0.8], textures: textures({ 4: { image: 1, projection: 1, sizeMm: 40, channel: 4 } }) },
+      ],
+      { lights: [{ ...KEY, flags: GLOSSY | CAMERA }, light({ kind: 4, position: [0, -260, 260], direction: [0, 0.7, -0.71], sizeX: 40, spreadDeg: 60, angleDeg: 8, power: 3 })] },
+    ),
+  /** G5: the same over the shadow catcher, cut out, with an image that glows and an emitter whose image makes it vary. */
+  glowing: () =>
+    pictured(
+      [
+        { ...RED, textures: textures({ 5: { image: 0, strength: 1.5, sizeMm: 40 } }, { emissionTint: [1, 0.6, 0.3] }) },
+        { kind: 2, flags: 1, emission: [1, 1, 1], emissionPower: 2, textures: textures({ 0: { image: 0, projection: 3, sizeMm: 70 } }) },
+        { ...WHITE, opacity: 0.5 },
+      ],
+      { floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.4, 0.4, 0.4] } },
+    ),
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });

@@ -105,10 +105,9 @@ describe('what is the GPU’s', () => {
   const cases: [GpuGap, string, (s: RsbScene) => void][] = [
     ['GLASS', 'a glass', material({ kind: 1, transmission: 1 })],
     ['GLASS', 'a clear plastic', material({ transmission: 0.3 })],
-    ['CUTOUT', 'an opacity', material({ opacity: 0.5 })],
 
-    ['TEXTURES', 'an image', material({ textures: { slots: [{ image: 0 } as never], labels: [], emissionTint: [0, 0, 0] } })],
-    ['TEXTURES', 'a label', material({ textures: { slots: [], labels: [{} as never], emissionTint: [0, 0, 0] } })],
+
+
     ['PROGRAMS', 'a node material', (s) => void (s.programs = [{ material: 0, bytes: new Uint8Array(4) }])],
     ['PATTERNS', 'a wood', (s) => void (s.patterns = [{} as never])],
     ['EFFECTS', 'a dust in the air', (s) => void (s.effects = [{} as never])],
@@ -149,7 +148,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -187,22 +186,23 @@ describe('the emitting parts (G4)', () => {
     const p = packScene(s);
     const n = p.uniforms[8 * 4];
     expect(n).toBe(3); // the soft box and the two that are sampled; the third emits and is not
-    const of = (i: number, k: number) => p.lights[(i * LIGHT_VEC4 + Math.floor(k / 4)) * 4 + (k % 4)];
+    const start = (2 + s.instances!.length) * SURFACE_VEC4;
+    const of = (i: number, k: number) => p.surfaces[(start + i * LIGHT_VEC4 + Math.floor(k / 4)) * 4 + (k % 4)];
     expect([0, 1, 2].map((i) => of(i, 0))).toEqual([0, 5, 5]);
-    let at = n * LIGHT_VEC4;
+    let at = start + n * LIGHT_VEC4;
     for (const i of [1, 2]) {
       expect(of(i, 28)).toBe(at);
       const count = of(i, 29);
       // The shares of the area grow to 1.
       let before = 0;
       for (let t = 0; t < count; t++) {
-        expect(p.lights[(at + 3 * t) * 4 + 3]).toBeGreaterThan(before);
-        before = p.lights[(at + 3 * t) * 4 + 3];
+        expect(p.surfaces[(at + 3 * t) * 4 + 3]).toBeGreaterThan(before);
+        before = p.surfaces[(at + 3 * t) * 4 + 3];
       }
       expect(before).toBe(1);
       at += 3 * count;
     }
-    expect(p.lights.length).toBe(at * 4);
+    expect(p.surfaces.length).toBe(at * 4);
     const emitter = (k: number) => p.surfaces[(2 + k) * SURFACE_VEC4 * 4 + 79];
     expect([0, 1, 2, 3].map(emitter)).toEqual([1, -1, -2, 2]);
   });
@@ -213,12 +213,12 @@ describe('the buffers', () => {
     for (const make of Object.values(GPU_CASES)) {
       const s = make();
       const p = packScene(s);
-      for (const b of [p.tris, p.edges, p.surfaces, p.lights, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
-      // The floor's and the catcher's records go first.
-      expect(p.surfaces.length).toBe((2 + s.instances!.length) * SURFACE_VEC4 * 4);
-      if (!p.features.EMIT) expect(p.lights.length).toBe(Math.max(1, s.lights.length) * LIGHT_VEC4 * 4);
-      expect(p.tables.length).toBe(2048 + 256 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0));
-      expect(p.uniforms.length).toBe(13 * 4);
+      for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
+      // The floor's and the catcher's records go first; the lights after the instances'.
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
+      expect(p.tables.length).toBe(2048 + 256 + 64 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0));
+      expect(p.uniforms.length).toBe(14 * 4);
+      expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }
     expect(WGSL).toContain(`i * ${LIGHT_VEC4}u`);

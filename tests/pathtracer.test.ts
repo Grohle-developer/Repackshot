@@ -1469,9 +1469,9 @@ describe('G2: the GPU beside the workers', () => {
 
     it('a scene that is not the card’s is the workers’, with its reason', async () => {
       const c = card({ pixels: 64 * 32 });
-      const v = await viewport(c, 'GPU', () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, opacity: 0.5 })) }));
+      const v = await viewport(c, 'GPU', () => scene({ materials: GPU_CASES.plastics().materials, section: { normal: [0, 0, 1], distance: 10, cap: true } }));
       expect(c.log.begun).toBe(0);
-      expect(v.st.gpuWhy).toEqual(['CUTOUT']);
+      expect(v.st.gpuWhy).toEqual(['SECTION']);
       expect(v.st.samples).toBeGreaterThan(0);
       v.stop();
     });

@@ -265,8 +265,7 @@ const TABLE = {
   'viewport.gpuNone': ['No graphics card to render with here: the CPU renders', 'No hay tarjeta gráfica con la que renderizar: lo hace la CPU'],
   'viewport.gpuCpu': ['The CPU renders this scene. Not on the GPU yet: {list}', 'Esta escena la renderiza la CPU. Aún no en la GPU: {list}'],
   'viewport.gpuWhy.GLASS': ['glass', 'vidrio'],
-  'viewport.gpuWhy.CUTOUT': ['opacity', 'opacidad'],
-  'viewport.gpuWhy.TEXTURES': ['images and labels', 'imágenes y etiquetas'],
+
   'viewport.gpuWhy.PROGRAMS': ['node materials and wear', 'materiales de nodos y desgaste'],
   'viewport.gpuWhy.PATTERNS': ['wood and fabric', 'madera y tela'],
   'viewport.gpuWhy.EFFECTS': ['ambient effects', 'efectos de ambiente'],
