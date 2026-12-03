@@ -264,6 +264,15 @@ after each *commit* (or the lead does).
    - Checked in the browser build only: nothing of these phases ran in the desktop window or on Android before the release.
    - Public notes in `docs/release-notes/v0.1.34.md`; the Windows checklist is points 251 to 254 (**the next one starts at 255**).
 
+4zc. **Release v0.2.0** (2026-12-03; the same six *assets*). The owner's request of that day: CPU or GPU, what was missing for a packshot application, one agent per phase in parallel, all merged into one release:
+   - **G1 to G6**: the WebGPU tracer beside the engine (`src/render/gpu`), *Render with*, rounded edges, HDRI, sky, backplate, emitters, images, labels, opacity and glass. *Automatic* uses the card for the scenes it does whole (`gpuGaps`). Left for the CPU: caustics, media, nested liquids, wood and cloth, node materials and wear.
+   - **V1b, E5b-2b** (merged before), **E7b** (wear: `ROUND`, `NEAR`, feature bit 15), **K8** (path passes bit 17, light groups bit 16), **C3**, **R1**, **R2**, **O5**, **N7**.
+   - Decided on merging: an output template and a 360° viewer are sRGB; a viewer ignores templates and takes one shot a view; a stack's shadow and reflection passes come from every shot.
+   - `npm run ci` runs one at a time (a lock); every pull request was merged with its local CI green.
+   - The ◆ of these phases were taken as their agents proposed them, by the lead.
+   - Checked in the browser, and the GPU through the launcher's page in Chrome; nothing ran in the desktop window or on Android before the release.
+   - Public notes in `docs/release-notes/v0.2.0.md`; the Windows checklist is points 255 to 265 (**the next one starts at 266**).
+
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload

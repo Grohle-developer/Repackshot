@@ -22,9 +22,15 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 35 versions, 28 of the versions with new screenshots; the screenshots are spread over 92 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 36 versions, 29 of the versions with new screenshots; the screenshots are spread over 92 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.0).
+
+### v0.2.0 · 2026-12-03
+
+The GPU engine (G1 to G6), the 360° viewer (R2), output templates (R1), colour spaces (C3), shadow and reflection passes and the light mixer (K8), focus stacking (O5), footage and sound in Video (N7) and wear everywhere (E7b).
 
 #### G1 · The GPU tracer
 
@@ -126,7 +132,7 @@ An effect's animation from the Physics workspace (WS5), the image adjustments ap
 #### V1 · Product variants
 
 <a id="c-variants"></a><img src="ui/variants.png" width="480" alt="The example bottle in Fast mode with its body in copper. The left panel is on its fifth tab, Variants: the button Save this look as a variant, and two rows, Blue (Changes 1 part(s)) and Copper (On the scene, highlighted), each with buttons to take the look of the scene, rename and delete. At the foot: A variant keeps the material of every part and what is hidden. Render one, or all of them, from the render window."><br>
-`variants.png` · `cd24a54` · Two variants of the example bottle (`tools/variants-check.mjs`): the one it comes as and one with the body in copper, which is on the scene. A click on *Blue* would change one part. Re-recorded in V1b (unreleased): each row has its picture.
+`variants.png` · `cd24a54` · Two variants of the example bottle (`tools/variants-check.mjs`): the one it comes as and one with the body in copper, which is on the scene. A click on *Blue* would change one part. Re-recorded in V1b (v0.2.0): each row has its picture.
 
 #### E7 · Visible wear
 
@@ -139,7 +145,7 @@ An effect's animation from the Physics workspace (WS5), the image adjustments ap
 #### E5b-2a · The image adjustments applied
 
 <a id="c-image-adjustments"></a><img src="ui/image-adjustments.png" width="480" alt="The example bottle in Full mode after some 200 samples, with the scene inspector scrolled to the Image section: Glow 0.6, Sharpen 0.3, Saturation 0, Contrast 0.2, Vignette 0.55. The gold cap's highlight has a soft halo, the picture's corners are darker inside the camera's frame, and the note under the sliders says they are drawn in Full mode and written into every render, and that Fast mode does not show them."><br>
-`image-adjustments.png` · `54fd572` · The five adjustments of *Scene ▸ Image* drawn by the Full viewport (`tools/image-finish-check.mjs`): glow around what is brighter than white, a little sharpening and contrast, and a vignette whose corners are the camera frame's. Re-recorded in E5b-2b (unreleased): the note under the sliders.
+`image-adjustments.png` · `54fd572` · The five adjustments of *Scene ▸ Image* drawn by the Full viewport (`tools/image-finish-check.mjs`): glow around what is brighter than white, a little sharpening and contrast, and a vignette whose corners are the camera frame's. Re-recorded in E5b-2b (v0.2.0): the note under the sliders.
 
 #### WS5 · An effect's animation, from the Physics workspace
 
@@ -1087,8 +1093,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
-- [`light-mix.png`](#c-light-mix) · unreleased · K8
-- [`light-mix-evening.png`](#c-light-mix-evening) · unreleased · K8
+- [`light-mix.png`](#c-light-mix) · v0.2.0 · K8
+- [`light-mix-evening.png`](#c-light-mix-evening) · v0.2.0 · K8
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
 - [`light-lights.png`](#c-light-lights) · v0.1.17 · L7
 - [`light-question.png`](#c-light-question) · v0.1.17 · L7
@@ -1108,8 +1114,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
-- [`o5-stack-compare.png`](#c-o5-stack-compare) · Unreleased · O5
-- [`o5-stack-inspector.png`](#c-o5-stack-inspector) · Unreleased · O5
+- [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
+- [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
 - [`lens-glass.png`](#c-lens-glass) · v0.1.20 · S3
 - [`o2c-lens-editor.png`](#c-o2c-lens-editor) · v0.1.19 · O2c
@@ -1141,14 +1147,14 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
-- [`shadow-reflection-window.png`](#c-shadow-reflection-window) · unreleased · K8
-- [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · unreleased · K8
-- [`output-templates.png`](#c-output-templates) · unreleased · R1
-- [`output-results.png`](#c-output-results) · unreleased · R1
-- [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3
-- [`viewer360-window.png`](#c-viewer360-window) · unreleased · R2
-- [`viewer360-done.png`](#c-viewer360-done) · unreleased · R2
-- [`viewer360-page.png`](#c-viewer360-page) · unreleased · R2
+- [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
+- [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
+- [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
+- [`output-results.png`](#c-output-results) · v0.2.0 · R1
+- [`render-colour-space.png`](#c-render-colour-space) · v0.2.0 · C3
+- [`viewer360-window.png`](#c-viewer360-window) · v0.2.0 · R2
+- [`viewer360-done.png`](#c-viewer360-done) · v0.2.0 · R2
+- [`viewer360-page.png`](#c-viewer360-page) · v0.2.0 · R2
 - [`batch-window.png`](#c-batch-window) · v0.1.17 · N2
 - [`batch-queue.png`](#c-batch-queue) · v0.1.17 · N2
 - [`batch-queue-adopt.png`](#c-batch-queue-adopt) · v0.1.19 · N2b
@@ -1167,14 +1173,14 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
-- [`gpu-setting.png`](#c-gpu-setting) · unreleased · G2
-- [`gpu-meter.png`](#c-gpu-meter) · unreleased · G2
-- [`gpu-cpu.png`](#c-gpu-cpu) · unreleased · G1
-- [`gpu-environment.png`](#c-gpu-environment) · unreleased · G4
-- [`gpu-textures.png`](#c-gpu-textures) · unreleased · G5
-- [`gpu-images.png`](#c-gpu-images) · unreleased · G5
-- [`gpu-glass.png`](#c-gpu-glass) · unreleased · G6
-- [`gpu-project-glass.png`](#c-gpu-project-glass) · unreleased · G6
+- [`gpu-setting.png`](#c-gpu-setting) · v0.2.0 · G2
+- [`gpu-meter.png`](#c-gpu-meter) · v0.2.0 · G2
+- [`gpu-cpu.png`](#c-gpu-cpu) · v0.2.0 · G1
+- [`gpu-environment.png`](#c-gpu-environment) · v0.2.0 · G4
+- [`gpu-textures.png`](#c-gpu-textures) · v0.2.0 · G5
+- [`gpu-images.png`](#c-gpu-images) · v0.2.0 · G5
+- [`gpu-glass.png`](#c-gpu-glass) · v0.2.0 · G6
+- [`gpu-project-glass.png`](#c-gpu-project-glass) · v0.2.0 · G6
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10
@@ -1234,14 +1240,14 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
-- [`video-media.png`](#c-video-media) · unreleased · N7
+- [`video-media.png`](#c-video-media) · v0.2.0 · N7
 - [`physics-workspace.png`](#c-physics-workspace) · v0.1.33 · WS4
 - [`physics-recording.png`](#c-physics-recording) · v0.1.34 · WS5
 - [`image-adjustments.png`](#c-image-adjustments) · v0.1.34 · E5b-2a
 - [`wear.png`](#c-wear) · v0.1.34 · E7
 - [`wear-sheet.png`](#c-wear-sheet) · v0.1.34 · E7
-- [`wear-around.png`](#c-wear-around) · Unreleased · E7b
-- [`wear-fast-variants.png`](#c-wear-fast-variants) · Unreleased · E7b
+- [`wear-around.png`](#c-wear-around) · v0.2.0 · E7b
+- [`wear-fast-variants.png`](#c-wear-fast-variants) · v0.2.0 · E7b
 - [`variants.png`](#c-variants) · v0.1.34 · V1
 - [`cloth-bar.png`](#c-cloth-bar) · v0.1.23 · S9
 - [`liquid-pour.png`](#c-liquid-pour) · v0.1.28 · S7

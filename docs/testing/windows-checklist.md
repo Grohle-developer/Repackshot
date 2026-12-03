@@ -6,6 +6,12 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 266.
+
+## v0.2.0
+
+For the variants (V1b) and image adjustments (E5b-2b) everywhere, the GPU (G1 to G6), wear (E7b), the light mixer and the new passes (K8), colour spaces (C3), output templates (R1), the 360° viewer (R2), focus stacking (O5) and footage and sound (N7).
+
 **The checklists of v0.1.2 to v0.1.34 still apply in full** (points 1 to 254). In addition:
 
 255. [ ] **Variants everywhere.** With the two variants of point 254: each row of the tab has a picture of its look. *Render…* ▸ *Animation*, output *Video*, *Variant* ▸ *All variants*, a short range and few samples: two videos, one per variant. Save the project and, from its folder, run `repackshot-cli.cmd info <project>.repack` (it lists the variants) and `repackshot-cli.cmd render <project>.repack -o out --variant all --samples 16`: two images in `out`. With an AI model installed, render one variant with AI post-processing on: the AI image shows that variant.
