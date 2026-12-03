@@ -2,7 +2,7 @@
 // engine's workflow only. qa ran once with it, and its tests took another commit's rt.wasm from engine/target (on
 // GitHub qa has none). Needs Linux with python3 and PyYAML, as the local CI itself does: skipped elsewhere.
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -23,8 +23,8 @@ describe.skipIf(!linux)('the local CI', () => {
     writeFileSync(join(repo, '.github/workflows/engine.yml'), flow('test -L engine/target'));
     writeFileSync(join(repo, 'engine/README'), 'engine');
     const tar = join(home, 'repo.tar');
-    execFileSync('tar', ['cf', tar, '-C', repo, '.']);
-    const run = spawnSync('python3', [resolve('tools/ci-local.py'), tar, '0123456789abcdef', 'qa', 'engine'], { env: { ...process.env, HOME: home }, encoding: 'utf-8' });
+    expect(spawnSync('tar', ['cf', tar, '-C', repo, '.']).status).toBe(0);
+    const run = spawnSync('python3', [resolve('tools/ci-local.py'), tar, '0123456789abcdef', 'qa', 'engine'], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
     expect(run.stdout).toContain('0123456: qa pass, engine pass');
     expect(run.status).toBe(0);
   });
