@@ -129,6 +129,8 @@ src/
     curve.ts                the custom two-handle time curve (N1): cubic Bézier from (0, 0) to (1, 1), Newton with bisection
     fade.ts                 the fade-to-colour of the camera track on a frame's pixels (N1): in image values or in linear light
     pass-files.ts           the files of a render's passes (N2): the four outputs (alpha, depth, normals, part id), `PassesOutput` (what and in which format: 16-bit PNG or EXR), each pass's 16-bit words, the file names and the id legend; `normalisePasses`
+    viewer-output.ts        the 360° viewer's settings (R2): `ViewerOutput`, its limits and defaults, the heights (`ringElevations`)
+    viewer-views.ts         the views of a 360° viewer (R2): the project turned for each, on copies (`viewerStates`, `turningNodes`) (§5.4 quinquies)
     job-studios.ts          the studios of the jobs inside the project (N2b): the copy of each studio a job uses, one per id and *hash* of its content (`studioHash`, `embedStudio`, `pruneEmbedded`), their images, where a job's studio comes from (`resolveStudio`: the copy, the library, the project's saved ones) and those that can be added to the library (`studiosToAdopt`); §8
     variants.ts             the product's variants (V1): a look is the material and the visibility of every node (`captureLook`), applied to a state (`applyVariant`), what the scene shows (`showsVariant`, `activeVariant`), the materials they keep from pruning (`variantMaterials`), the `variant/*` actions; core/render.ts expands a batch by them and ui/render-queue.ts applies a job's to its copy of the project
     explode.ts              the configurable exploded view (N6): geometries, levels, order, exceptions; what moves and when
@@ -226,6 +228,7 @@ src/
     gltf.ts  obj.ts  stl.ts  fbx.ts  rhino.ts  threemf.ts  ply.ts  collada.ts  usd.ts  three-scene.ts  step.ts step-worker.ts occt-protocol.ts occt-convert.ts (I2, OCCT)
     project.ts (.repack)  library.ts (own library, JSON)  image.ts (PNG/JPEG/EXR/TIFF/DNG)
     zip.ts                  the own ZIP writer (N2): *store* method, CRC-32, UTF-8 names, no dependencies; `zipStore` and `uniqueNames` (§5.4 quater)
+    viewer360.ts            the package of a 360° viewer (R2): the page, the ZIP, the single HTML file and the iframe; viewer360/player.js and player.css, the viewer itself (§5.4 quinquies)
     passes.ts               the pass files (N2): from the engine's planes to 16-bit PNG (`encodePngWords`) or EXR (`encodeExrPlanes`), one per pass, and the id legend (§5.4 quater)
     video.ts                encoded video (N1): WebCodecs queried at run time, the frame-by-frame video writer (§5.4 ter); webm.ts and mp4.ts, the own *muxers*; video-track.ts, their types
     rsb.ts                  writer of the engine's binary scene format (§5.2); `materialOrder`, the material order that the passes number (X3c); the node-material programs (`PROG`, M3b)
@@ -3860,6 +3863,40 @@ passes as files, the studio as the batch axis and the ZIP.
   names, the PNGs re-read with node's `zlib` and the EXRs with three.js's
   `EXRLoader`), `tests/passes-engine.test.ts` (the real `rt.wasm`'s alpha against
   the pinned *hashes*) and `tools/batch-check.mjs` in Chromium.
+
+### 5.4 quinquies · The 360° viewer (R2)
+
+- **The job.** `RenderSettings.mode` VIEWER is an image job (`jobSettings`
+  gives it its pictures' format, 8 bits, and takes away passes, ZIP group and
+  AI). `jobFrames` gives its views (`viewerViews`: ring by ring from the
+  camera's own height up, each in the order of the turn).
+- **The views** (`core/viewer-views.ts`). `viewerStates(project, camera,
+  settings).at(view)` is a copy of the project `jobProject` gave (with its
+  studio and its variant). PRODUCT: a HINGE clip per node of the product
+  (`turningNodes`: the highest nodes with nothing but `productParts`, and
+  liquids, under them), its line the vertical through the middle of the
+  visible product, written in the node's own space; the clip is reversed and
+  starts after the playhead, so `playheadPose` shows it at its end over the
+  pose of the playhead. The lights' pivot comes from the scene at rest, so
+  the rig does not move. A section plane turns with the product. CAMERA: the
+  camera and its target turned the other way about the same vertical. Both
+  with the focus distance of the first view.
+- **The queue** keeps the pictures in memory, fixes the exposure the first
+  view was metered at (K3, automatic), and calls `AppServices.viewer360.build`
+  (given by `main.ts`, as `archive` is).
+- **The package** (`io/viewer360.ts`). `index.html`, `embed.txt` and
+  `frames/000.jpg…` in one folder with a name of `a-z0-9-`. The page has the
+  data as JSON in a `<script type="application/json">` with no `<` left
+  (`jsonBlock`), every text through `escapeHtml`, and this policy:
+  `default-src 'none'; img-src 'self' data:; style-src <hash>; script-src
+  <hash>; base-uri 'none'; form-action 'none'`. The script and the style are
+  written with LF ends, which is what a browser hashes. The single HTML is
+  the same page with `data:` pictures, up to `SINGLE_HTML_MAX`.
+- **The player** (`io/viewer360/player.js`, imported `?raw`, plain script,
+  ES5 in style): one canvas with the view, the images decoded as they come
+  (one, then six at a time, coarse to fine), the nearest loaded one meanwhile.
+- **Tests.** `tests/r2-viewer360.test.ts` and `tools/viewer360-check.mjs`
+  (the export in Chrome, then the package alone).
 
 ### 5.5 · Desktop: the `repackshot` launcher
 
