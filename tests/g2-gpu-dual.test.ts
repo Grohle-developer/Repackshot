@@ -109,8 +109,7 @@ describe('what the meter says of the GPU', () => {
   it('names what the CPU renders for, only to who chose the GPU; a card that failed, always', () => {
     setLang('en');
     const card = 'Card';
-    expect(gpuNote({ gpu: { name: card, sharp: false } }, 'GPU', card)).toBe('');
-    expect(gpuNote({ gpu: { name: card, sharp: true } }, 'GPU', card)).toMatch(/sharp/);
+    expect(gpuNote({ gpu: { name: card } }, 'GPU', card)).toBe('');
     expect(gpuNote({ gpuWhy: ['GLASS', 'TEXTURES'] }, 'GPU', card)).toMatch(/glass, images and labels/);
     expect(gpuNote({ gpuWhy: ['GLASS'] }, 'AUTO', card)).toBe('');
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'AUTO', card)).toMatch(/failed/);

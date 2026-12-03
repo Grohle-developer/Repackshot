@@ -4,7 +4,7 @@
 // the desktop stays usable: the work of each is set by what the one before took.
 
 import type { BvhReply, BvhRequest } from './bvh-worker';
-import { layGeometry, packGeometry, packScene, TRI_FLOATS, type GpuScene, type PackedGeometry } from './scene';
+import { geometryJob, packGeometry, packScene, type GeometryJob, type GpuScene, type PackedGeometry } from './scene';
 import { GROUP, WGSL } from './wgsl';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
@@ -37,9 +37,10 @@ export interface GpuSession {
 /** The parts of a scene on the card, shared by the sessions that use them. */
 interface HeldGeometry {
   key: string;
-  bounds: Pick<PackedGeometry, 'lo' | 'hi'>;
+  bounds: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf'>;
   nodes: GPUBuffer;
   tris: GPUBuffer;
+  edges: GPUBuffer;
   users: number;
   /** Another one took its place: freed with its last user. */
   old: boolean;
@@ -52,6 +53,7 @@ export class GpuTracer {
   private worker: Worker | null = null;
   private jobs = new Map<number, { done(r: BvhReply): void; failed(e: Error): void }>();
   private jobSeq = 0;
+  private packing: { key: string; made: Promise<PackedGeometry> } | null = null;
 
   private constructor(
     private readonly device: GPUDevice,
@@ -93,12 +95,12 @@ export class GpuTracer {
     if (--g.users > 0 || !g.old) return;
     g.nodes.destroy();
     g.tris.destroy();
+    g.edges.destroy();
   }
 
   /** The parts of a scene with their BVH, made in the worker when there is one. */
-  private async pack(scene: GpuScene): Promise<PackedGeometry> {
-    if (!this.spawn) return packGeometry(scene);
-    const { raw, count, lo, hi } = layGeometry(scene);
+  private async pack(job: GeometryJob, meshKey: string): Promise<PackedGeometry> {
+    if (!this.spawn) return packGeometry(job);
     if (!this.worker) {
       this.worker = this.spawn();
       this.worker.onmessage = ({ data }: MessageEvent<BvhReply>) => {
@@ -115,9 +117,9 @@ export class GpuTracer {
     const id = ++this.jobSeq;
     const r = await new Promise<BvhReply>((done, failed) => {
       this.jobs.set(id, { done, failed });
-      this.worker!.postMessage({ id, raw, stride: TRI_FLOATS, count } satisfies BvhRequest, [raw.buffer]);
+      this.worker!.postMessage({ id, meshKey, job } satisfies BvhRequest);
     });
-    return { triangles: count, nodes: r.nodes, tris: r.tris, lo, hi };
+    return r.geometry;
   }
 
   /** The scene's parts on the card: the ones that are there when they are the same, else `p`'s. */
@@ -125,7 +127,7 @@ export class GpuTracer {
     let g = this.held;
     if (p || !g) {
       if (!p) throw new Error('no geometry');
-      this.fits(Math.max(p.tris.byteLength, p.nodes.byteLength));
+      this.fits(Math.max(p.tris.byteLength, p.nodes.byteLength, p.edges.byteLength));
       const put = (data: ArrayBuffer | Float32Array<ArrayBuffer>) => {
         const b = this.device.createBuffer({ size: data.byteLength, usage: STORAGE | COPY_DST });
         this.device.queue.writeBuffer(b, 0, data);
@@ -136,7 +138,7 @@ export class GpuTracer {
         g.users++;
         this.release(g);
       }
-      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi }, nodes: put(p.nodes), tris: put(p.tris), users: 0, old: false };
+      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi, edgesOf: p.edgesOf }, nodes: put(p.nodes), tris: put(p.tris), edges: put(p.edges), users: 0, old: false };
     }
     g.users++;
     return g;
@@ -147,11 +149,22 @@ export class GpuTracer {
     const d = this.device;
     const pixels = scene.render.width * scene.render.height;
     this.fits(pixels * 16);
-    const key = `${meshKey}|${JSON.stringify(scene.instances?.map((i) => [i.mesh, ...i.transform]) ?? null)}`;
+    const geometryOf = geometryJob(scene);
+    const key = `${meshKey}|${JSON.stringify(geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k], ...i.transform]))}`;
     const same = () => meshKey !== '' && this.held?.key === key;
-    let packed = same() ? null : await this.pack(scene);
-    // Another session may have put the same parts there meanwhile.
-    if (packed && same()) packed = null;
+    let packed: PackedGeometry | null = null;
+    if (!same()) {
+      // A view that moves while a big model is being made ready asks for the same parts again: they are made once.
+      if (meshKey === '' || this.packing?.key !== key) this.packing = { key, made: this.pack(geometryOf, meshKey) };
+      const { made: making } = this.packing;
+      try {
+        packed = await making;
+      } finally {
+        if (this.packing?.made === making) this.packing = null;
+      }
+      // Another session may have put them on the card meanwhile.
+      if (same()) packed = null;
+    }
     if (this.lost) throw new Error('the graphics card was lost');
     const made: GPUBuffer[] = [];
     const buffer = (size: number, usage: number) => {
@@ -189,7 +202,7 @@ export class GpuTracer {
     const job = buffer(16, UNIFORM | COPY_DST);
     const group = d.createBindGroup({
       layout: this.pipeline.getBindGroupLayout(0),
-      entries: [geo.nodes, geo.tris, filled(p.surfaces, STORAGE), filled(p.lights, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job, lum2].map((b, binding) => ({ binding, resource: { buffer: b } })),
+      entries: [geo.nodes, geo.tris, filled(p.surfaces, STORAGE), filled(p.lights, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job, lum2, geo.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
     });
     const [memory, validation] = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
     const fault = memory ?? validation;

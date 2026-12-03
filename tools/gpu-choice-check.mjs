@@ -5,8 +5,8 @@
 //   node tools/gpu-choice-check.mjs --url http://localhost:4391 [--shots docs/ui]
 //
 //   none   without WebGPU: the row says there is no card; with GPU chosen all the same the CPU renders and the meter says why.
-//   auto   the example (rounded edges) is the CPU's on Automatic, and the meter does not nag about it.
-//   gpu    chosen GPU: the meter names the card, the samples grow at once, it says the edges are sharp, and the picture is
+//   auto   the example, rounded edges and all, is the card's on Automatic, without a word of it but the card's name.
+//   gpu    chosen CPU and then GPU: the meter names the card, the samples grow at once, and the picture is
 //          the CPU's: the mean brightness of the view within 1 % and each of its 48 × 36 cells but the few of an edge
 //          within 12 levels. The speed of both is written down.
 //   (A scene that is not the GPU's: tests/pathtracer.test.ts and tests/g2-gpu-dual.test.ts.)
@@ -14,8 +14,8 @@
 //   es     the row and the meter in Spanish.
 //   measure   Measure performance (a Render of the example) on the GPU says it was the card.
 //
-//   With --desktop, the same through the launcher (engine/target/release/repackshot, which serves dist/): the native engine
-//   on Automatic, the card on GPU (the view and Measure performance), the native engine again on CPU. Not the launcher's
+//   With --desktop, the same through the launcher (engine/target/release/repackshot, which serves dist/): the card
+//   on Automatic, the native engine on CPU, the card on GPU (the view and Measure performance), the native one again. Not the launcher's
 //   own window: its page in this Chromium.
 //
 // Screenshots (docs/ui): gpu-setting.png, gpu-meter.png. Results: out/gpu-choice-check.json.
@@ -139,8 +139,13 @@ async function desktop() {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.mode === 'full', null, { timeout: 90000 });
     await samples(page, 16);
+    const first = await meter(page);
+    check('desktop_auto', first.gpu !== '' && first.why === '', first);
+    await choose(page, 'CPU');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.mode === 'full' && document.querySelector('.ov-bl')?.dataset.gpu === '', null, { timeout: 30000 });
+    await samples(page, 40);
     const auto = await meter(page);
-    check('desktop_auto', auto.gpu === '' && auto.why === 'BEVEL' && /Native/i.test(auto.text), auto);
     const cpu = await cells(page);
     await choose(page, 'GPU');
     await page.keyboard.press('Escape');
@@ -184,9 +189,10 @@ try {
     const { page, errors } = await open(withGpu, 'lang=en');
     await samples(page, 24);
     const auto = await meter(page);
-    check('auto', auto.gpu === '' && auto.why === 'BEVEL' && !/Not on the GPU/.test(auto.text), auto);
-    const limit = 400;
-    await samples(page, Math.min(limit, 100));
+    check('auto', auto.gpu !== '' && auto.why === '' && !/Not on the GPU/.test(auto.text), auto);
+    await choose(page, 'CPU');
+    await page.keyboard.press('Escape');
+    await samples(page, 100);
     const cpu = await cells(page);
     const cpuMeter = await meter(page);
     await choose(page, 'GPU');
@@ -201,7 +207,7 @@ try {
     await page.screenshot({ path: join(SHOTS, 'gpu-meter.png') });
     const diff = gpu.grid.map((v, k) => Math.abs(v - cpu.grid[k])).sort((a, b) => b - a);
     const over = diff.filter((v) => v > 12).length;
-    check('gpu', gpuMeter.gpu !== '' && gpuMeter.status.includes(`GPU · ${gpuMeter.gpu}`) && /Graphics card/.test(row) && /sharp/.test(gpuMeter.text) && Math.abs(gpu.mean / cpu.mean - 1) < 0.01 && over <= 8 && errors.length === 0, {
+    check('gpu', gpuMeter.gpu !== '' && gpuMeter.status.includes(`GPU · ${gpuMeter.gpu}`) && /Graphics card/.test(row) && Math.abs(gpu.mean / cpu.mean - 1) < 0.01 && over <= 8 && errors.length === 0, {
       card: gpuMeter.gpu, row, meter: gpuMeter.text, mean: [cpu.mean, gpu.mean], worst: diff.slice(0, 3), over,
       cpuSamplesPerSecond: cpuMeter.samples / cpuMeter.seconds, gpuSamplesPerSecond: gpuMeter.samples / gpuMeter.seconds, errors,
     });
@@ -219,7 +225,7 @@ try {
     await page.keyboard.press('Escape');
     await samples(page, 2);
     const es = await meter(page);
-    check('es', /Renderizar con/.test(row) && /Tarjeta gráfica/.test(row) && /Cantos vivos|Aún no en la GPU/.test(es.text) && errors.length === 0, { row, meter: es.text, errors });
+    check('es', /Renderizar con/.test(row) && /Tarjeta gráfica/.test(row) && /GPU/.test(es.text) && errors.length === 0, { row, meter: es.text, errors });
   }
 } finally {
   await withGpu.close();

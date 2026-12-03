@@ -115,8 +115,8 @@ export interface EngineStatus {
    * at the last decision (-1 before it) and the seconds to the target from its last pass (-1: unknown).
    */
   adaptive?: { min: number; max: number; noise: number; eta: number };
-  /** G2: the image is the GPU's, on this card; `sharp`: without the rounded edges the CPU gives it. */
-  gpu?: { name: string; sharp: boolean };
+  /** G2: the image is the GPU's, on this card. */
+  gpu?: { name: string };
   /** G2: why the CPU renders, when the GPU may be asked for (render/gpu/choice.ts `GpuReason`). */
   gpuWhy?: string[];
 }

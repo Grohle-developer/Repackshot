@@ -1,5 +1,5 @@
 // G1: what the GPU tracer draws against the engine, in a real browser and without a graphics card (Chromium's software
-// WebGPU adapter, so the same shader runs anywhere, slowly): small pictures of three of the scenes of gpu-scene.ts against
+// WebGPU adapter, so the same shader runs anywhere, slowly): small pictures of some of the scenes of gpu-scene.ts against
 // the real rt.wasm. All of them at high samples on the card: tools/gpu-check.mjs. Skipped without a Chromium
 // (REPACKSHOT_CHROMIUM) or without rt.wasm.
 //
@@ -35,7 +35,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     await server?.close();
   });
 
-  it.each(['flat', 'catcher', 'coats'])('%s is the same picture', async (name) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels'])('%s is the same picture', async (name) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size]) => window.gpuRun!(n, s, size), [name, SAMPLES, SIZE] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

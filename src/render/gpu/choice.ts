@@ -1,16 +1,16 @@
 // G2: who renders a scene, the CPU or the GPU (Settings ▸ Render engine ▸ Render with), and what the person is told.
 //
 //   CPU   never the GPU.
-//   GPU   the GPU whenever it does the scene whole (`gpuGaps`), also with sharp edges where the CPU rounds them (`sharp`).
-//   AUTO  the GPU only when its picture is the CPU's: no gaps and no rounded edge.
+//   AUTO  the GPU whenever it does the scene whole (`gpuGaps`): its picture is then the CPU's. Else the CPU, in silence.
+//   GPU   the same, and the meter says why the CPU renders when it does.
 
 import type { GpuTracer } from './tracer';
-import { gpuGaps, ignoresBevel, type GpuGap, type GpuScene } from './scene';
+import { gpuGaps, type GpuGap, type GpuScene } from './scene';
 
 export type DeviceChoice = 'AUTO' | 'CPU' | 'GPU';
 
 /** Why a scene went to the CPU with the GPU asked for: what the scene has, what was asked of the image, or no card. */
-export type GpuReason = GpuGap | 'BEVEL' | 'ADAPTIVE' | 'PASSES' | 'FAILED' | 'NO_GPU';
+export type GpuReason = GpuGap | 'ADAPTIVE' | 'PASSES' | 'FAILED' | 'NO_GPU';
 
 /** What an image asks for beside the scene. */
 export interface GpuAsk {
@@ -26,7 +26,6 @@ export function gpuReasons(choice: DeviceChoice, scene: GpuScene | undefined, as
   const out: GpuReason[] = gpuGaps(scene);
   if (ask.adaptive) out.push('ADAPTIVE');
   if (ask.passes) out.push('PASSES');
-  if (choice === 'AUTO' && ignoresBevel(scene)) out.push('BEVEL');
   return out;
 }
 
