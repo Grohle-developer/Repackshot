@@ -38,6 +38,7 @@ USAGE:
     rt --write-m3b-example <scene.rsb>
     rt --write-m3c-wood-example <scene.rsb>
     rt --write-m3c-cloth-example <scene.rsb>
+    rt --write-e7b-example <scene.rsb>
     rt --write-e9-example <scene.rsb>
     rt --sss-sheet <dir> [--samples N] [--threads N] [--size WxH]
     rt --liquid-sheet <dir> [--samples N] [--threads N] [--size WxH]
@@ -183,6 +184,9 @@ OPTIONS:
         --write-m3c-cloth-example <f>
                             write the M3c cloth scene (the E6 cloth scene drawn by CLOTH
                             nodes of material programs) as an RSB file
+        --write-e7b-example <f>
+                            write the E7b scene (a paint worn at its modelled fillets and
+                            dirty where parts touch) as an RSB file
         --write-e9-example <f>
                             write the E9 parity scene (the E5 scene with a scattering
                             medium in its big sphere and a dispersive crystal sphere) as
@@ -603,6 +607,11 @@ pub enum Command {
         /// RSB file to write.
         path: PathBuf,
     },
+    /// Write the E7b scene of surroundings (`rt_core::example::e7b_scene`).
+    WriteE7bExample {
+        /// RSB file to write.
+        path: PathBuf,
+    },
     /// Write the E9 parity scene (`rt_core::example::e9_scene`) as an RSB file.
     WriteE9Example {
         /// RSB file to write.
@@ -806,6 +815,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut write_m3b = None;
     let mut write_m3c_wood = None;
     let mut write_m3c_cloth = None;
+    let mut write_e7b = None;
     let mut write_e9 = None;
     let mut sss_dir = None;
     let mut liquid_dir = None;
@@ -951,6 +961,9 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             }
             "--write-m3c-cloth-example" => {
                 write_m3c_cloth = Some(PathBuf::from(value(&mut it, arg)?));
+            }
+            "--write-e7b-example" => {
+                write_e7b = Some(PathBuf::from(value(&mut it, arg)?));
             }
             "--write-e9-example" => write_e9 = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-e11-example" => write_e11 = Some(PathBuf::from(value(&mut it, arg)?)),
@@ -1136,6 +1149,12 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             return Err("--write-m3c-cloth-example takes no other option".into());
         }
         return Ok(Command::WriteM3cClothExample { path });
+    }
+    if let Some(path) = write_e7b {
+        if args.len() != 2 {
+            return Err("--write-e7b-example takes no other option".into());
+        }
+        return Ok(Command::WriteE7bExample { path });
     }
     if let Some(path) = write_e9 {
         if args.len() != 2 {
@@ -1589,6 +1608,12 @@ pub fn run(command: Command) -> Result<(), String> {
         }
         Command::WriteM3cClothExample { path } => {
             let bytes = rt_core::example::m3c_cloth_scene().to_rsb();
+            std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("wrote {} ({} bytes)", path.display(), bytes.len());
+            Ok(())
+        }
+        Command::WriteE7bExample { path } => {
+            let bytes = rt_core::example::e7b_scene().to_rsb();
             std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             println!("wrote {} ({} bytes)", path.display(), bytes.len());
             Ok(())
@@ -2401,6 +2426,13 @@ mod tests {
             })
         );
         assert!(parse(&["--write-m3c-wood-example", "w.rsb", "--samples", "2"]).is_err());
+        assert_eq!(
+            parse(&["--write-e7b-example", "a.rsb"]),
+            Ok(Command::WriteE7bExample {
+                path: "a.rsb".into()
+            })
+        );
+        assert!(parse(&["--write-e7b-example", "a.rsb", "--samples", "2"]).is_err());
         assert_eq!(
             parse(&["--write-ambient-example", "s4a.rsb"]),
             Ok(Command::WriteAmbientExample {

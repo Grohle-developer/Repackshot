@@ -3442,11 +3442,13 @@ mod tests {
     fn the_pattern_nodes_give_the_pinned_images_with_any_thread_count() {
         // M3c: the WOOD and CLOTH nodes of the M3c examples are rt-core's pinned images
         // (PINNED_M3C_WOOD_4SPP, the E6 pattern scene's, and PINNED_M3C_CLOTH_4SPP) for any
-        // thread count, through the launcher's engine.
+        // thread count, through the launcher's engine. E7b: and the surroundings of its example
+        // (PINNED_E7B_AROUND_4SPP).
         let _serial = serial();
         for (mut scene, pinned) in [
             (rt_core::example::m3c_wood_scene(), 0x5ed1_bf32u32),
             (rt_core::example::m3c_cloth_scene(), 0x1cb5_860d),
+            (rt_core::example::e7b_scene(), 0xdc59_fe7d),
         ] {
             scene.render.max_samples = 4;
             for threads in [1usize, 4, 16] {

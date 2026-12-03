@@ -11,17 +11,22 @@
 //
 //   roughVar   fine centred noise added to the roughness.
 //   patina     a large blotch with a broken edge; the more of it, the more surface. Colour, roughness, metal, coat.
-//   edges      the substrate shows on convex edges (the engine's curvature, `Curvature ▸ Edges`), broken by noise.
+//   edges      the substrate shows on convex edges (the engine's curvature, `Curvature ▸ Edges and fillets`), broken by
+//              noise.
 //              Colour, roughness, metal, coat.
 //   scratches  contour lines of three noises stretched in three directions, where a large noise lets them be.
 //              Colour (the groove), roughness, relief.
 //   dents      low-frequency relief.
-//   dirt       collects in cavities (`Curvature ▸ Cavities`), broken by noise; it multiplies the colour.
+//   dirt       collects in cavities and next to other parts (`Curvature ▸ Cavities and contact`), broken by noise; it
+//              multiplies the colour.
 //              Colour, roughness, metal, coat.
 //   smudges    large soft blotches with fine texture inside: they pull the gloss towards a greasy sheen.
 //              Roughness, coat roughness.
-//   dust       settles on what faces up (`Geometry ▸ Facing up`, the part's own Z), broken by noise; dielectric.
+//   dust       settles on what faces up (`Geometry ▸ Facing up (scene)`), broken by noise; dielectric.
 //              Colour, roughness, metal, coat.
+//
+// A wear drawn before E7b (`WearProps.around` absent) keeps its three sources of then: `Edges`, `Cavities` and the part's
+// own `Facing up`.
 //
 // Each type's intensity is its own amount times the master. Sizes are in part sizes: `refSize` (metres) is the part
 // the numbers were written for, so the same scratch is as fine on a ring as on a sofa; `scale` grows everything.
@@ -32,6 +37,7 @@ import { WEAR_FAMILY_TYPES, WEAR_PROP_DEFAULTS } from '../data/wear';
 import type { WearProps, WearType } from '../data/types';
 import { cloneGraph, GRAPH_VERSION, minimalGraph, newNode, outputNode, type GraphLink, type GraphNode, type InputValue, type MaterialGraph, type ParamValue, type Vec3 } from './material-graph';
 import type { MaterialInstance } from './materials';
+import type { ProjectState } from './store';
 
 /** The numbers of the look (rule 11: for the lead's verdict on the wear sheet). Frequencies are features per part size. */
 export const WEAR_LOOK = {
@@ -127,6 +133,19 @@ export function wearVariant(m: Pick<MaterialInstance, 'wear'>, partId: string): 
     h = Math.imul(h, 16777619);
   }
   return (h >>> 0) % WEAR_LOOK.variants;
+}
+
+/**
+ * E7b: the variants the parts that wear a material fall in, smallest first: what the Fast preview bakes one copy each
+ * for (render/preview.ts). Empty for a material whose wear draws nothing.
+ */
+export function wornVariants(s: Pick<ProjectState, 'scene'>, m: MaterialInstance): number[] {
+  if (!wearActive(m)) return [];
+  const out = new Set<number>();
+  for (const n of Object.values(s.scene.nodes)) {
+    if (n.mesh && (n.material === m.id || n.faceMaterials?.some((f) => f.material === m.id))) out.add(wearVariant(m, n.id));
+  }
+  return [...out].sort((a, b) => a - b);
 }
 
 // --- Building ---------------------------------------------------------------------------------------
@@ -229,6 +248,8 @@ export function buildWearGraph(m: MaterialInstance, variant = 0): MaterialGraph 
   const seed = (layer: number) => seed0 + layer * 7;
   const metal = num(m.params.metallic, 0) > 0.5;
   const glass = m.family === 'GLASS';
+  // E7b: the fillets, the other parts and the scene's vertical, for a wear that goes by them.
+  const around = w.around === true;
 
   // What the material is, output by output, as the layers leave it.
   let color = b.source(out, 'baseColor', [0.8, 0.8, 0.8]) as Col;
@@ -300,7 +321,7 @@ export function buildWearGraph(m: MaterialInstance, variant = 0): MaterialGraph 
         break;
       }
       case 'edges': {
-        const edge: Ref = { node: b.add('CURVATURE', { radiusMm: Math.min(100, Math.max(0.05, num(w.edgeWidth, 0.008) * refMm * grow)) }), output: 'edges' };
+        const edge: Ref = { node: b.add('CURVATURE', { radiusMm: Math.min(100, Math.max(0.05, num(w.edgeWidth, 0.008) * refMm * grow)) }), output: around ? 'rounded' : 'edges' };
         const n = b.noise(K.edgeFreq * per, seed(4), 3);
         const x = b.math('MULTIPLY', edge, b.math('MULTIPLY_ADD', n, 0.9, 0.55));
         const th = K.edgeFrom - K.edgeSpan * clamp01(a * (0.5 + clamp01(num(w.accumOutside, 0.5))));
@@ -349,7 +370,7 @@ export function buildWearGraph(m: MaterialInstance, variant = 0): MaterialGraph 
         break;
       }
       case 'dirt': {
-        const cavity: Ref = { node: b.add('CURVATURE', { radiusMm: Math.min(100, Math.max(0.05, num(w.dirtDistance, 0.06) * refMm * grow)) }), output: 'cavities' };
+        const cavity: Ref = { node: b.add('CURVATURE', { radiusMm: Math.min(100, Math.max(0.05, num(w.dirtDistance, 0.06) * refMm * grow)) }), output: around ? 'near' : 'cavities' };
         const n = b.noise(K.dirtFreq * per, seed(10), 3);
         const x = b.math('MULTIPLY', cavity, b.math('MULTIPLY_ADD', n, 0.9, 0.55));
         const th = K.dirtFrom - K.dirtSpan * clamp01(a * (0.5 + clamp01(num(w.accumInside, 0.5))));
@@ -369,7 +390,7 @@ export function buildWearGraph(m: MaterialInstance, variant = 0): MaterialGraph 
         break;
       }
       case 'dust': {
-        const up: Ref = { node: b.add('GEOMETRY'), output: 'up' };
+        const up: Ref = { node: b.add('GEOMETRY'), output: around ? 'upScene' : 'up' };
         const fine = b.noise(K.dustFreq * per, seed(13), 3);
         const big = b.noise((K.dustFreq * per) / 8, seed(14), 2);
         const x = b.math('MULTIPLY_ADD', fine, 0.5, big);

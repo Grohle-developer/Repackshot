@@ -196,8 +196,8 @@ src/
     light-math.ts           kelvin → rgb, irradiance, polar, ease
     rig.ts                  normalised studioRig / setupRig; the distribution of a set's puddle (L6)
     sets.ts                 the sets (L6): apply, replace and remove their decoration (cards, sweep, floor, puddle), their look, Use the set’s camera
-    wear.ts                 default wear values; E7: a new material is clean (`newWear`) and the wear of files from before it was drawn is settled on opening (`settleWear`, the mark `wear.drawn`)
-    wear-graph.ts           visible wear (E7): the eight types as a graph of the node catalogue over the material (`buildWearGraph`, cached per instance and variant in `wearGraph`), what each amounts to (`wearAmounts`), a part's variant (`wearVariant`), the numbers of the look (`WEAR_LOOK`); io/rsb.ts writes its program and render/preview.ts bakes it
+    wear.ts                 default wear values; E7: a new material is clean (`newWear`) and the wear of files from before it was drawn is settled on opening (`settleWear`, the mark `wear.drawn`; E7b: and `wear.around`, whether it goes by the scene)
+    wear-graph.ts           visible wear (E7): the eight types as a graph of the node catalogue over the material (`buildWearGraph`, cached per instance and variant in `wearGraph`), what each amounts to (`wearAmounts`), a part's variant (`wearVariant`) and the ones in use (`wornVariants`, E7b), the numbers of the look (`WEAR_LOOK`); io/rsb.ts writes its program and render/preview.ts bakes it
     version.ts
   data/                     CATALOGUES. Only data and types (§3); output-templates.ts: the output templates (R1), with what each shop's official page asks, its address and the day it was read; primitives.json + primitives.ts: the twelve shapes of Add ▸ Primitive (U9); physics.ts: densities per material family and the physics defaults (S2); fabrics.ts: the fabric presets by type and weight, the cloth's limits and defaults, the cap of the simulated sheet (S9); effects.ts: the Ambient presets (S4a; S3 adds the drop, the mix and *Water drops*); front-glass.ts: the front glass values that the interface does not show, the ranges and the start of its controls (S3), and what each effect leaves on the scene-fed glass (`GLASS_FEED`, S3b); wettability.ts: the advancing and receding angles of water per material family and the angle of repose of dust (S3b), and since S3c wood and fabric, how much each family soaks up and how much wetting darkens it, the angle of repose of snow and the material family of a part (`wettabilityFamilyOf`); wet-parts.ts: what each effect leaves on the parts (`PARTS_FEED`), the cell and the sample budget and the cap of a simulation (S3c); liquids.ts: the liquids' presets, how each moves and looks, the particle target and the priorities of the automatic rule (S7)
   render/                   WEB-SIDE ENGINES. They depend on core, never on ui
@@ -326,6 +326,7 @@ engine/                     THE ENGINE. Cargo workspace, Rust, no external depen
   crates/rt-core/           the tracer: maths, SIMD, BVH, BSDF, lights, integrator, RSB, PNG, TIFF and DNG (U12);
                             images (RGBE, OpenEXR, inflate, 2-D sampling) and sky (E5; the physical one, E5c);
                             Ambient particles: spheres, discs and capsules with their BVH and their screen grid (geometry/particles.rs, S4a, S4b); the forward lobe (bsdf/forward.rs, S4b);
+                            the convex bends of a mesh for the wear of modelled fillets, and what is near a point (geometry/bends.rs, surroundings.rs, E7b);
                             the section view: the plane inside `Geometry`, rays clipped to what remains, caps of closed solids and uncut studio (geometry/section.rs and solid.rs, Q1);
                             image textures and shading labels (texture/: image and mipmaps, projections,
                             slots and labels at the point, M2b);
@@ -1591,6 +1592,8 @@ e0)/(e1 − e0))`, `(t·t)·(3 − 2·t)`.
 | 123 | `CAVITY` | F | | | | # (1) | the concavity, likewise |
 | 124 | `NMAP` | V | V (colour) | F (intensity) | V (n₀) | space | `m = 2·color − 1` per component. Tangent (0): frame around `n₀`: `T' = T − (T·n₀)·n₀` (`T` of `V5`), if its length > 1e−6 `T'/\|T'\|`, otherwise `onb(n₀)`; `B' = n₀ × T'`; `VNORM(T'·(m.x·s) + B'·(m.y·s) + n₀·m.z, n₀)`, summed as `((T'ᵢ·(m.x·s)) + (B'ᵢ·(m.y·s))) + (n₀ᵢ·m.z)`. Part (1): `t = VNORM(m, n₀)`, `VNORM(n₀ + s·(t − n₀), n₀)` |
 | 125 | `BUMP` | V | V (n₀) | F (dT) | F (dB) | | frame `T'`, `B'` around `n₀` as in `NMAP`; `VNORM(n₀ − ((T'·dT) + (B'·dB)), n₀)` per component |
+| 126 | `ROUND` | F | | | | # (1) | E7b: `EDGE` with the part's modelled fillets: the larger of the two (measured by the engine; the reference gives 0) |
+| 127 | `NEAR` | F | | | | # (1) | E7b: `CAVITY` with what is near the surface within the radius, other parts included, likewise |
 | 130 | `WOOD` | V | V (p) | V (n) | | # (25) | M3c: the wood colour of recipe `k` at `p` (below); black if the recipe paints nothing |
 | 131 | `WOODR` | F | V (p) | V (n) | F (r) | # (25) | `(c·rough) + sum`: roughness `c` times the wood's, plus that of a knot (`Tint::apply` before its `clamp`); without a recipe, `c` |
 | 132 | `WOODH` | F | V (p) | V (n) | | # (25) | the surface height in mm (pores and knots below 0, bamboo's nodes above); without a recipe, 0 |
@@ -1604,7 +1607,11 @@ uses `k = 1/0.01`: its height is already in mm), and `BUMP(n, dT, dB)`.
 
 The **Geometry** node (E7) adds no instruction: its *Normal* is the
 context's normal register, and its *Facing up* is `VZ` of it (the normal's
-Z in the part's own space).
+Z in the part's own space). *Facing up (scene)* (E7b) is `VDOT` of it and the
+scene's vertical in the part's space: a `VCONST` of three constants of its own
+(`Program.sceneUp`, never shared with another), (0, 0, 1) as compiled, which
+`io/rsb.ts` writes for each turned part (`withSceneUp`) in a copy of the
+material; upright parts share the material. It adds no instruction either.
 
 **Wear** (E7, `core/wear-graph.ts`) is not in the contract at all: it is a
 graph of these nodes, made over the material when the scene is written,
@@ -1612,7 +1619,12 @@ and reaches the engine as the material's `PROG` like any other. A material
 that varies per part is written once per variant in use (a copy of its
 `MATL` with that variant's `PROG`); a family's wood or fabric that wears
 draws its pattern through the program's `WOOD`/`CLOTH` instructions and
-writes no `PATN`.
+writes no `PATN`. E7b: with `wear.around` its three sources are `ROUND`,
+`NEAR` and the scene's vertical; without it, `EDGE`, `CAVITY` and `VZ`, the
+bytes v0.1.34 wrote. The Fast preview has a copy of a worn material per
+variant in use (`render/preview.ts` `wornMaterials`, its bake named
+`material|variant`), and the thumbnails bake the program over their sphere
+(`core/material-preview.ts` `bakedSphere`).
 
 **Pattern nodes** (M3c: *Wood* and *Fabric*). The 25 constants of a
 `WOOD*` or `CLOTH*` instruction are the recipe exactly as `PATN` stores it
@@ -2444,11 +2456,25 @@ fall in *Fast* and with the real `rt.wasm`.
   bevel bit for bit, 0 none); computed, the program runs at the unbevelled point
   for the weight and, if it is greater than 0, again at the point bevelled by
   it for everything else.
-- **Curvature** (`BevelSetup::curvature`; the curvature of the mesh itself is not there: E7 drew the wear with this one): of the bevel's sharp edges
+- **Curvature** (`BevelSetup::curvature`, `EDGE` and `CAVITY`): of the bevel's sharp edges
   within `r` mm of the point, `smoothstep(1 − d/r) · min(tan(θ/2), 1)`
   (θ, the angle between the faces), the largest of the convex ones (`EDGE`) and of
   the concave ones (`CAVITY`); 0 on a mesh without sharp edges. It is measured once per
   hit and radius.
+- **Surroundings** (E7b, `FEATURE_SURROUNDINGS`, bit 15, value 32768; the page writes `EDGE`
+  and `CAVITY` in their place for an engine without it, `SceneView.surroundings`).
+  `ROUND` is the larger of `EDGE` and `surroundings::rounded`: the convex bends of the mesh
+  (`geometry/bends.rs`, `Mesh::bends`, measured once per mesh and kept with it). The curvature
+  `κ` of a triangle is the largest eigenvalue of the change of its three shading normals
+  (Rusinkiewicz 2004); a mesh without them, or faceted, is smoothed across folds of up to 20°;
+  a triangle lower than 2e-5 of the mesh's diagonal is damped. The bend is the largest of
+  `smoothstep(1 − d/r) · min(x + 0.443 x³, 1)`, `x = r κ` (the tangent of `x`), over the bent
+  triangles that face the point's side, by branch and bound on a BVH that holds the largest
+  curvature of each node (at most 256 nodes). `NEAR` is the larger of `CAVITY` and
+  `surroundings::near`: thirteen fixed directions in the part's space (eight 20° above the
+  surface, four at 55°, the normal), each `smoothstep(1 − t/r)` of what it meets within `r`
+  (`RayClass::Parts`: no particles, and the studio floor is no part), their sum over 3, at
+  most 1. No random numbers: the same bits on any architecture and with any thread count.
 - **The integrator** (`Prepared::programs`, `ProgramSetup`): at each camera or
   BSDF hit on an instance whose material has a program, after the bevel
   and before M2b's textures, which are applied over the program's material;

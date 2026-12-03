@@ -71,6 +71,15 @@ pub trait Host {
     fn edge(&mut self, radius: f32) -> f32;
     /// The concavity, 0 to 1.
     fn cavity(&mut self, radius: f32) -> f32;
+    /// E7b: the convexity with the part's modelled fillets, 0 to 1 (0 without geometry).
+    fn rounded(&mut self, _radius: f32) -> f32 {
+        0.0
+    }
+    /// E7b: the concavity with what is near the surface, other parts included, 0 to 1 (0 without
+    /// geometry).
+    fn near(&mut self, _radius: f32) -> f32 {
+        0.0
+    }
     /// M3c: where the pattern of the instructions with recipe constants `k` and `PATN` kind `kind`
     /// lies in the part (its frame and its knots); `None`: [`Placement::IDENTITY`], the frame of
     /// the point's own space (a host without a part).
@@ -464,6 +473,8 @@ impl Runner {
                 }
                 op::EDGE => f[d] = host.edge(c[ku]),
                 op::CAVITY => f[d] = host.cavity(c[ku]),
+                op::ROUND => f[d] = host.rounded(c[ku]),
+                op::NEAR => f[d] = host.near(c[ku]),
                 op::NMAP => v[d] = normal_map(k, v[a], f[b], v[cr], v[5]),
                 op::BUMP => {
                     let n0 = v[a];

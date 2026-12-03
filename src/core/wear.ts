@@ -108,7 +108,7 @@ export const NEW_WEAR_AMOUNT = 0;
 /** The wear a new instance of a library material gets: `wearDefaults`, clean. Null for an unknown preset. */
 export function newWear(presetKey: string, refSize?: number): WearProps | null {
   const d = wearDefaults(presetKey, refSize);
-  return d ? { ...d, amount: Math.min(d.amount, NEW_WEAR_AMOUNT), drawn: true } : null;
+  return d ? { ...d, amount: Math.min(d.amount, NEW_WEAR_AMOUNT), drawn: true, around: true } : null;
 }
 
 const sameValue = (a: unknown, b: unknown): boolean => (Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => x === b[i]) : a === b);
@@ -118,10 +118,14 @@ const sameValue = (a: unknown, b: unknown): boolean => (Array.isArray(a) && Arra
  * from before was never seen: if it is still exactly what its library material came out with (`presetKey`; only the
  * part size may differ), nobody chose it, and it is made clean, so that a project of before opens looking as it
  * did; a wear somebody changed is theirs, and is drawn now.
+ *
+ * E7b: a wear that shows in a file of before (no `around`) keeps the look it had; one that draws nothing has none to
+ * keep, and goes by the scene like a new one when it is raised.
  */
 export function settleWear(wear: WearProps, presetKey: string | null): WearProps {
-  if (wear.drawn) return wear;
+  const around = (w: WearProps): WearProps => (w.around === undefined && !(w.amount > 0) ? { ...w, around: true } : w);
+  if (wear.drawn) return around(wear);
   const was = presetKey ? wearDefaults(presetKey) : null;
   const untouched = was !== null && (Object.keys(was) as (keyof WearProps)[]).every((k) => k === 'refSize' || k === 'drawn' || sameValue(wear[k], was[k]));
-  return { ...wear, ...(untouched ? { amount: Math.min(wear.amount, NEW_WEAR_AMOUNT) } : {}), drawn: true };
+  return around({ ...wear, ...(untouched ? { amount: Math.min(wear.amount, NEW_WEAR_AMOUNT) } : {}), drawn: true });
 }

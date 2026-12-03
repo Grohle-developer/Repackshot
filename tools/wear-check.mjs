@@ -2,7 +2,7 @@
 // Browser check of phase E7 in the built app (visible wear), with the local Chromium; it needs the engine
 // (public/engine/rt.wasm).
 //
-//   npm run engine:build && npm run build && node tools/wear-check.mjs [--url http://localhost:4204] [--shots docs/ui] [--only fast,full,render,chrome]
+//   npm run engine:build && npm run build && node tools/wear-check.mjs [--url http://localhost:4204] [--shots docs/ui] [--only fast,full,render,chrome,scene]
 //
 // Without --url it serves dist/ with `vite preview` on port 4204 and stops it at the end.
 //
@@ -14,9 +14,13 @@
 //           patina, scratches, dust on its shoulder); New gives the clean one back.
 //   render  the render's file carries it: the same small render, clean and Aged, differ where the body is.
 //   chrome  the note is achromatic and speaks Spanish.
+//   scene   E7b, in Fast mode: "Follow the scene" is on for a new material and goes off and back in one undo step each;
+//           every part of the model in one worn material draws its own variant ("Vary per part" off is another picture,
+//           and undoing gives the first one back, pixel for pixel); the material's sphere in the inspector shows the wear
+//           (it is not the clean one, and it is mottled), and the clean one is back when the wear goes.
 //
-// Screenshot (docs/ui): wear.png (the example in Full mode, its body under the basic Workshop, the Wear section
-// beside it).
+// Screenshots (docs/ui): wear.png (the example in Full mode, its body under the basic Workshop, the Wear section
+// beside it); wear-fast-variants.png (scene: the example in Fast mode, all its parts in one worn material).
 // Results: out/wear-check.json.
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
@@ -377,6 +381,106 @@ async function chromeCheck(browser) {
   console.log(`chrome: ${f.length === 0 ? 'ok' : f.join('\n        ')}`);
 }
 
+// ------------------------------------------------------------------ scene (E7b)
+
+/** The material's sphere in the inspector: its picture's bytes, how much it varies across the sphere, and its mean. */
+const sphereStats = (page) =>
+  page.evaluate(async () => {
+    const img = document.querySelector('img.mat-sphere');
+    if (!img) return null;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth;
+    c.height = img.naturalHeight;
+    const g = c.getContext('2d');
+    g.drawImage(img, 0, 0);
+    const { data, width: w, height: h } = g.getImageData(0, 0, c.width, c.height);
+    const lum = (x, y) => 0.2126 * data[(y * w + x) * 4] + 0.7152 * data[(y * w + x) * 4 + 1] + 0.0722 * data[(y * w + x) * 4 + 2];
+    // How far each point is from its neighbours, in the middle of the disc: a clean sphere is smooth.
+    let rough = 0;
+    let n = 0;
+    for (let y = Math.round(h * 0.25); y < h * 0.75; y++)
+      for (let x = Math.round(w * 0.25); x < w * 0.75; x++) {
+        rough += Math.abs(4 * lum(x, y) - lum(x - 1, y) - lum(x + 1, y) - lum(x, y - 1) - lum(x, y + 1));
+        n++;
+      }
+    return { src: img.src, rough: rough / n };
+  });
+
+async function sceneCheck(browser) {
+  const { page, context, errors } = await open(browser, `${EXAMPLE}&select=body&mode=fast`);
+  const f = [];
+  const log = {};
+  await settle(page, 1500);
+  await openWear(page);
+  const row = page.locator('[data-field="wear.around"]');
+  const on = () => row.locator('[role="switch"]').first().evaluate((e) => e.getAttribute('aria-checked'));
+  log.row = await row.textContent();
+  log.tip = await row.getAttribute('data-tip');
+  ok(/Follow the scene/.test(log.row ?? '') && /Modelled round edges wear/.test(log.tip ?? ''), `the row: ${log.row} / ${log.tip}`, f);
+  ok((await on()) === 'true', `a new material does not follow the scene: ${await on()}`, f);
+  await row.locator('[role="switch"]').first().click();
+  await settle(page, 200);
+  ok((await on()) === 'false', 'the switch does not go off', f);
+  log.undo = await undoTip(page);
+  ok(/^Undo: Wear of /.test(log.undo), `the undo step: ${log.undo}`, f);
+  await page.keyboard.press('Control+z');
+  await settle(page, 200);
+  ok((await on()) === 'true', 'undone, the switch is not back on', f);
+
+  // The sphere of the material.
+  await page.waitForSelector('img.mat-sphere');
+  const cleanSphere = await sphereStats(page);
+  await chip(page, 'Weathered');
+  await page.waitForFunction((src) => document.querySelector('img.mat-sphere') && document.querySelector('img.mat-sphere').src !== src, cleanSphere.src, { timeout: 60000 });
+  await settle(page, 1000);
+  const wornSphere = await sphereStats(page);
+  log.sphere = { clean: cleanSphere.rough, worn: wornSphere.rough };
+  ok(wornSphere.rough > cleanSphere.rough * 1.5, `the sphere is not mottled: ${JSON.stringify(log.sphere)}`, f);
+  await level(page, 'New');
+  await page.waitForFunction((src) => document.querySelector('img.mat-sphere')?.src === src, cleanSphere.src, { timeout: 60000 }).catch(() => ok(false, 'the clean sphere did not come back', f));
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await settle(page, 500);
+
+  // Every part of the model in one material, worn.
+  await page.locator('.tree-name').first().click();
+  await settle(page, 300);
+  const change = page.locator('[data-section="material"] button', { hasText: /^Change/ });
+  if (await change.count()) await change.first().click();
+  await settle(page, 300);
+  await page.locator('[data-section="material"] .chips .chip', { hasText: /^Metal/ }).first().click();
+  await page.locator('[data-section="material"] .thumbs button, [data-section="material"] .thumbs .thumb').filter({ hasText: /Copper/ }).first().click();
+  await settle(page, 800);
+  // More than one part changes material: the app may ask.
+  const confirm = page.locator('button', { hasText: /^(Apply|Apply to all|Replace)/ });
+  if (await confirm.count()) await confirm.first().click();
+  await settle(page, 800);
+  await openWear(page);
+  await chip(page, 'Weathered');
+  const clip = await frameClip(page);
+  await page.mouse.move(clip.x + 20, clip.y + clip.height + 30);
+  await settle(page, 12000);
+  const varied = await clipStats(page, clip);
+  log.parts = (await page.evaluate(() => document.querySelectorAll('.tree-name').length)) - 1;
+  await page.screenshot({ path: join(SHOTS, 'wear-fast-variants.png') });
+  const vary = page.locator('[data-section="wear"] .field', { hasText: /^Vary per part/ }).locator('[role="switch"]').first();
+  await vary.click();
+  await page.mouse.move(clip.x + 20, clip.y + clip.height + 30);
+  await settle(page, 9000);
+  const same = await clipStats(page, clip);
+  log.vary = apart(varied, same);
+  ok(log.vary.cells >= 8 && log.vary.most > 6, `"Vary per part" off is the same Fast picture: ${JSON.stringify(log.vary)}`, f);
+  await page.keyboard.press('Control+z');
+  await settle(page, 12000);
+  log.back = apart(varied, await clipStats(page, clip));
+  ok(log.back.cells === 0, `undone, the variants are not back: ${JSON.stringify(log.back)}`, f);
+  ok(errors.length === 0, `page errors: ${errors.join(' | ')}`, f);
+  await context.close();
+  results.scene = { ok: f.length === 0, failures: f, ...log };
+  console.log(`scene:  ${f.length === 0 ? 'ok' : f.join('\n        ')}`);
+}
+
 // ------------------------------------------------------------------ main
 
 let server = null;
@@ -389,11 +493,12 @@ try {
   }
   const { chromium } = await import('playwright-core');
   browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox', '--disable-gpu', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const only = opt('only', 'fast,full,render,chrome').split(',');
+  const only = opt('only', 'fast,full,render,chrome,scene').split(',');
   if (only.includes('fast')) await fastCheck(browser);
   if (only.includes('full')) await fullCheck(browser);
   if (only.includes('render')) await renderCheck(browser);
   if (only.includes('chrome')) await chromeCheck(browser);
+  if (only.includes('scene')) await sceneCheck(browser);
   writeFileSync(join(OUT, 'wear-check.json'), JSON.stringify(results, null, 2));
   const all = Object.values(results).every((r) => r.ok);
   console.log(all ? 'all checks passed' : 'SOME CHECKS FAILED');

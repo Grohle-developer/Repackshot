@@ -392,6 +392,7 @@ function wearSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTM
       const scale = numberField({ value: mat.wear.scale, min: 0.01, max: 100, step: 0.05, digits: 2, ariaLabel: t('wear.scale'), onChange: (v, g) => set({ scale: v }, g) });
       const seed = numberField({ value: mat.wear.seed, min: 0, max: 9999, step: 1, ariaLabel: t('wear.seed'), onChange: (v, g) => set({ seed: Math.round(v) }, g) });
       const perObject = toggle(mat.wear.perObject, (v) => set({ perObject: v }), t('wear.perObject'));
+      const around = toggle(mat.wear.around === true, (v) => set({ around: v }), t('wear.around'));
       sc.watch(
         () => wear(),
         (w) => {
@@ -400,6 +401,7 @@ function wearSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTM
           scale.set(w.scale);
           seed.set(w.seed);
           perObject.set(w.perObject);
+          around.set(w.around === true);
           const lvl = WEAR_LEVELS.find((l) => l.amount === w.amount)?.key ?? null;
           levels.set(lvl);
           chips.replaceChildren(
@@ -409,6 +411,9 @@ function wearSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTM
           );
         },
       );
+      const aroundRow = field(t('wear.around'), around.el);
+      aroundRow.setAttribute('data-tip', t('wear.aroundAux'));
+      aroundRow.setAttribute('data-field', 'wear.around');
       return h(
         'div',
         { class: 'stack' },
@@ -421,6 +426,7 @@ function wearSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTM
         field(t('wear.scale'), scale.el),
         field(t('wear.seed'), seed.el),
         field(t('wear.perObject'), perObject.el),
+        aroundRow,
         h('button', { type: 'button', class: 'btn', onclick: () => store.dispatch({ type: 'material/wearToModel', id: matId, label: L('undo.wearAll') }) }, t('wear.applyAll')),
       );
     },

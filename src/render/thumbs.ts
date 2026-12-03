@@ -9,8 +9,11 @@ import * as THREE from 'three';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { DOME_FLOOR, DOME_HORIZON, DOME_ZENITH } from '../data/environment';
 import type { MaterialInstance } from '../core/materials';
+import { wearActive } from '../core/wear-graph';
 import { applyMaterial } from './materials';
-import { flattenGraph } from '../core/material-preview';
+import { bakedSphere, flattenGraph, THUMB_BAKE, type BakeResult } from '../core/material-preview';
+import type { GraphWorkers } from './graph-client';
+import { previewParams } from './graph-preview';
 
 const SIZE = 96;
 
@@ -42,7 +45,27 @@ function dome(): HTMLCanvasElement {
 interface Job {
   key: string;
   mat: MaterialInstance;
+  /** E7b: the maps of a worn material's sphere, with its program's absorption and thin walls. */
+  worn: { result: BakeResult; absorptionMm: number; thinWalls: boolean } | null;
   resolve(url: string | null): void;
+}
+
+/**
+ * A map of `THUMB_BAKE`² texels on the sphere of the thumbnails: rows from the bottom (three.js reads `v` up), and a
+ * quarter of a turn on, from the cylindrical angle of the engine's projections to that of three.js's sphere.
+ */
+function sphereMap(px: Uint8ClampedArray, size: number, colour: boolean): THREE.DataTexture {
+  const data = new Uint8Array(px.length);
+  for (let row = 0; row < size; row++) data.set(px.subarray(row * size * 4, (row + 1) * size * 4), (size - 1 - row) * size * 4);
+  const t = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
+  t.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.wrapS = THREE.RepeatWrapping;
+  t.offset.set(0.25, 0);
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return t;
 }
 
 export class ThumbnailRenderer {
@@ -57,7 +80,29 @@ export class ThumbnailRenderer {
   /** Store reads not answered yet (they count as pending: the sphere may still need rendering). */
   private lookups = 0;
 
+  private workers: Pick<GraphWorkers, 'bake'> | null = null;
+  /** Bakes of worn spheres not answered yet (they count as pending). */
+  private baking = 0;
+
   constructor(private readonly store: ThumbStore | null = null) {}
+
+  /** E7b: the workers that bake a worn material's sphere; without them a worn material shows clean. */
+  setGraphWorkers(w: Pick<GraphWorkers, 'bake'> | null): void {
+    this.workers = w;
+  }
+
+  /** E7b: the maps of a worn material's sphere; null when the workers fail. */
+  private async worn(sphere: NonNullable<ReturnType<typeof bakedSphere>>, key: string): Promise<Job['worn']> {
+    this.baking++;
+    try {
+      const result = await this.workers!.bake(sphere.program, sphere.plan, THUMB_BAKE, `thumb:${key}`);
+      return result && { result, absorptionMm: sphere.program.absorptionMm, thinWalls: sphere.program.thinWalls };
+    } catch {
+      return null;
+    } finally {
+      this.baking--;
+    }
+  }
 
   private init(): THREE.WebGLRenderer | null {
     if (this.renderer) return this.renderer;
@@ -95,7 +140,7 @@ export class ThumbnailRenderer {
 
   /** Spheres waiting to be rendered. */
   pendingCount(): number {
-    return this.queue.length + this.lookups;
+    return this.queue.length + this.lookups + this.baking;
   }
 
   /** Data URL of the material sphere; cached by `key`. Null when WebGL is unavailable. */
@@ -115,9 +160,19 @@ export class ThumbnailRenderer {
       return Promise.resolve(stored);
     }
     const render = () => {
-      const job = new Promise<string | null>((resolve) => this.queue.push({ key, mat, resolve }));
-      this.schedule();
-      return job;
+      const put = (worn: Job['worn']) => {
+        const job = new Promise<string | null>((resolve) => this.queue.push({ key, mat, worn, resolve }));
+        this.schedule();
+        return job;
+      };
+      const sphere = this.workers && wearActive(mat) ? bakedSphere(mat) : null;
+      if (!sphere) return put(null);
+      return this.worn(sphere, key).then((worn) => {
+        if (worn) return put(worn);
+        // Not a clean sphere under a worn one's key: asked again next time.
+        this.pending.delete(key);
+        return null;
+      });
     };
     let promise: Promise<string | null>;
     if (stored === null) promise = render();
@@ -137,6 +192,31 @@ export class ThumbnailRenderer {
     return promise;
   }
 
+  /** E7b: the sphere's material as the maps and the means of a worn material; the maps, to be taken off again. */
+  private dress(mat: MaterialInstance, worn: NonNullable<Job['worn']>): THREE.Texture[] {
+    const { result } = worn;
+    const { color, roughness, metal, normal } = result.maps;
+    const mapped = new Set<string>();
+    if (color) mapped.add('baseColor');
+    if (roughness) mapped.add('roughness');
+    if (metal) mapped.add('metallic');
+    applyMaterial(this.material, { ...mat, ...previewParams(result.values, mapped, worn.absorptionMm, worn.thinWalls) }, 100);
+    const m = this.material;
+    if (color) m.map = sphereMap(color, result.size, true);
+    if (roughness) m.roughnessMap = sphereMap(roughness, result.size, false);
+    if (metal) m.metalnessMap = sphereMap(metal, result.size, false);
+    if (normal) m.normalMap = sphereMap(normal, result.size, false);
+    m.needsUpdate = true;
+    return [m.map, m.roughnessMap, m.metalnessMap, m.normalMap].filter((t): t is THREE.Texture => t !== null);
+  }
+
+  private undress(maps: readonly THREE.Texture[]): void {
+    const m = this.material;
+    m.map = m.roughnessMap = m.metalnessMap = m.normalMap = null;
+    m.needsUpdate = true;
+    for (const t of maps) t.dispose();
+  }
+
   private schedule(): void {
     if (this.scheduled) return;
     this.scheduled = true;
@@ -150,11 +230,13 @@ export class ThumbnailRenderer {
         let url: string | null = null;
         if (r) {
           // M3a: a material of nodes as the means of its outputs (the editor draws the graph itself).
-          applyMaterial(this.material, job.mat.graph ? { ...job.mat, ...flattenGraph(job.mat.graph) } : job.mat, 100);
+          if (!job.worn) applyMaterial(this.material, job.mat.graph ? { ...job.mat, ...flattenGraph(job.mat.graph) } : job.mat, 100);
+          const maps = job.worn ? this.dress(job.mat, job.worn) : [];
           if (job.mat.family === 'EMISSIVE') this.material.emissiveIntensity = Math.min(this.material.emissiveIntensity, 2.5);
           r.setClearColor(0x000000, 0);
           r.render(this.scene, this.camera);
           url = r.domElement.toDataURL('image/png');
+          if (maps.length > 0) this.undress(maps);
           this.memory.set(job.key, url);
           try {
             this.store?.set(job.key, url);
