@@ -22,9 +22,15 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 37 versions, 30 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 38 versions, 31 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.2).
+
+### v0.2.2 · 2026-12-04
+
+Node materials and wear (G7), wood and fabric (G8) on the graphics card.
 
 #### G7 · Node materials and wear on the GPU
 
@@ -1218,11 +1224,11 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-images.png`](#c-gpu-images) · v0.2.0 · G5
 - [`gpu-glass.png`](#c-gpu-glass) · v0.2.0 · G6
 - [`gpu-project-glass.png`](#c-gpu-project-glass) · v0.2.0 · G6
-- [`gpu-programs.png`](#c-gpu-programs) · Unreleased · G7
-- [`gpu-project-tyre.png`](#c-gpu-project-tyre) · Unreleased · G7
-- [`gpu-project-wear.png`](#c-gpu-project-wear) · Unreleased · G7
-- [`gpu-patterns.png`](#c-gpu-patterns) · Unreleased · G8
-- [`gpu-project-wood.png`](#c-gpu-project-wood) · Unreleased · G8
+- [`gpu-programs.png`](#c-gpu-programs) · v0.2.2 · G7
+- [`gpu-project-tyre.png`](#c-gpu-project-tyre) · v0.2.2 · G7
+- [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
+- [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
+- [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10

@@ -1,10 +1,18 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 267) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 269) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
+
+Nothing yet: the next points start at 270.
+
+## v0.2.2
+
+For the node materials, the wear, the wood and the fabric on the graphics card (G7, G8).
+
+**The checklists of v0.1.2 to v0.2.1 still apply in full** (points 1 to 267). In addition:
 
 268. [ ] **Node materials and wear on the graphics card.** *Settings ▸ Render engine ▸ Render with* ▸ *GPU* (its line names the card; if it says there is none, record that and stop here). Open the example in *Full* mode, give the *Body* *Other ▸ Tyre, old and cracked* and the *Cap* *Tyre, new*: the meter reads *GPU · (the card)* with no reason for the CPU, and the body shows its patches and, from close, its cracks. Switch to *CPU*: the same picture, slower (record both times to 256 samples). Back on *GPU*, select the *Base*, open *Wear* and press *Old*: the card still renders, with worn edges and dirt. Open the material editor of the body in *Nodes* and move a colour of its ramp: the viewport follows at once, with no wait. The first time a node material is shown after an update the view may wait a few seconds (record how many).
 269. [ ] **Wood and fabric on the graphics card.** With *Render with* ▸ *GPU* and the example in *Full* mode: give the *Body* *Pine*, the *Cap* *Walnut* and the *Base* *Bamboo*: the meter keeps reading *GPU · (the card)*; the pine shows its rings and, on a model big enough, its knots. Zoom in on the body until the grain is clear and compare with *CPU*: the same rings in the same places. Give the body *Denim* and the cap *Satin*: from close the twill's diagonal and the threads show, and the satin's highlight is stretched across them. Give the body *Oak* and *Wear ▸ Old*: the card still renders it. Record the time to 256 samples of each on *GPU* and on *CPU*.
