@@ -845,6 +845,45 @@ fn an_adaptive_render_is_the_pinned_image_with_1_4_or_16_threads() {
 }
 
 #[test]
+fn the_reflection_of_an_adaptive_render_holds_every_sample_of_every_block() {
+    // K8: a scene of metal alone over a black backdrop: what the image shows is its reflection, so
+    // the pass is the image at every pixel only if it got the samples of the later rounds' blocks
+    // too. The image is the one without the pass, bit for bit.
+    let mut scene = rt_core::example::e10_scene();
+    for m in &mut scene.materials {
+        *m = rt_core::scene::Material {
+            base_color: m.base_color,
+            metallic: 1.0,
+            roughness: 0.3,
+            ..rt_core::scene::Material::default()
+        };
+    }
+    for l in &mut scene.lights {
+        l.flags &= !rt_core::scene::LIGHT_FLAG_CAMERA;
+    }
+    scene.environment.background_mode = rt_core::scene::BACKGROUND_COLOR;
+    scene.environment.background_color = rt_core::color::Rgb::BLACK;
+    scene.render.caustic_photons = 0;
+    (scene.render.width, scene.render.height) = (96, 72);
+    let plain = rt_cli::render(&scene, 48, 4);
+    scene.render.passes = rt_core::passes::PASS_REFLECTION;
+    for threads in [1usize, 4] {
+        let out = rt_cli::render(&scene, 48, threads);
+        let run = out.adaptive.expect("adaptive");
+        assert!(run.max > run.min, "{run:?}");
+        assert!(out.film == plain.film, "the image does not change");
+        let image = out.film.resolve();
+        let reflection = out.passes.expect("passes").reflection;
+        let mut lit = 0;
+        for (i, (r, c)) in reflection.iter().zip(&image).enumerate() {
+            assert!((r - c).abs() <= 1.0e-5 * c.max(1.0), "{i}: {r} and {c}");
+            lit += usize::from(*c > 0.0);
+        }
+        assert!(lit > 1000, "{lit}");
+    }
+}
+
+#[test]
 fn an_adaptive_render_by_time_stops_between_passes() {
     let mut scene = rt_core::example::scene();
     scene.render.width = 64;

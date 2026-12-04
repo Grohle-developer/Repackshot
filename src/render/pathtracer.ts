@@ -58,7 +58,7 @@ import { LivePicture } from './live-frame';
 import type { ProjectState } from '../core/store';
 import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsNested, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
-import { ALBEDO_BIT, PassAccumulator } from './pass-planes';
+import { ALBEDO_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
 import { abortError, adaptiveProgress, budgetLimits, budgetOf, budgetProgress, runAdaptive, runPasses, type PassBudget } from './schedule';
 import type { GpuLane, GpuReason } from './gpu/choice';
 import type { GpuScene } from './gpu/scene';
@@ -437,9 +437,9 @@ export class Pool {
   /**
    * E10: renders the blocks of a round of adaptive sampling (render/adaptive.ts `AdaptiveState.work`) on `workers`,
    * block k on workers[k mod n], sample j of each with the photon map of `iteration + j`; each comes back as a tile result
-   * with its `block`. Resolves true when every worker is done, false when the generation was cancelled.
+   * with its `block`, K8: and with its passes of the image's paths when `passes` has their bits. Resolves true when every worker is done, false when the generation was cancelled.
    */
-  runBlocks(generation: number, items: readonly BlockWork[], iteration: number, onTile: (r: TileResult) => void, workers: readonly number[] = this.all()): Promise<boolean> {
+  runBlocks(generation: number, items: readonly BlockWork[], iteration: number, onTile: (r: TileResult) => void, workers: readonly number[] = this.all(), passes = 0): Promise<boolean> {
     const n = Math.max(1, workers.length);
     const parts: BlockWork[][] = Array.from({ length: n }, () => []);
     items.forEach((b, k) => parts[k % n].push(b));
@@ -454,7 +454,7 @@ export class Pool {
         this.busy[i] = generation;
         const packed = new Int32Array(list.length * 7);
         list.forEach((b, j) => packed.set([b.x, b.y, b.w, b.h, b.block, b.first, b.count], j * 7));
-        this.workers[i].postMessage({ type: 'blocks', generation, items: packed, iteration } satisfies WorkerRequest, [packed.buffer]);
+        this.workers[i].postMessage({ type: 'blocks', generation, items: packed, iteration, ...(passes & PATH_BITS ? { passes: passes & PATH_BITS } : {}) } satisfies WorkerRequest, [packed.buffer]);
       });
     });
   }
@@ -1666,6 +1666,10 @@ export class PathTracerEngine implements RenderEngine {
         else acc.add(r.index, r.first, r.count, r.data);
         if (passes && r.albedo) passes.addAlbedo(r.index, r.first, r.count, r.albedo);
         if (passes && r.alpha) passes.addAlpha(r.index, r.first, r.count, r.alpha);
+        if (passes && r.paths) {
+          const t = b ?? acc.tiles[r.index];
+          passes.addPaths(t.x, t.y, t.w, t.h, r.first, r.count, r.paths);
+        }
         if (passes && r.exact) passes.setExact(r.index, r.exact);
         const now = performance.now();
         if (now - lastReport > 100) {
@@ -1694,7 +1698,7 @@ export class PathTracerEngine implements RenderEngine {
         try {
           await this.ensureScene(lane, built, update);
           if (signal?.aborted) return false;
-          if (adaptive && !adaptive.warmingUp) return await this.pool.runBlocks(gen, adaptive.work(count), adaptive.iteration, onTile, lane);
+          if (adaptive && !adaptive.warmingUp) return await this.pool.runBlocks(gen, adaptive.work(count), adaptive.iteration, onTile, lane, mask);
           return await this.pool.run(gen, acc.tiles, first, count, onTile, lane, mask);
         } finally {
           this.finalPass = null;

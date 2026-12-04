@@ -39,6 +39,20 @@ From newest to oldest: Unreleased and 35 versions, 28 of the versions with new s
 <a id="c-gpu-meter"></a><img src="ui/gpu-meter.png" width="480" alt="The example bottle in Full mode. The meter reads Full, 256 samples, GPU, nvidia blackwell, denoised; the status bar names the card too.">
 `gpu-meter.png` · `95b8b09` · The example in Full mode on the GPU: 256 samples in about two seconds. Re-recorded in G3 (rounded edges).
 
+#### K8 · Light groups, and the shadow and reflection passes
+
+<a id="c-shadow-reflection-window"></a><img src="ui/shadow-reflection-window.png" width="480" alt="The Render window over the example bottle: format EXR, transparent background on, and in Passes the chips Alpha, Shadow and Reflection pressed, in EXR 32-bit float; the note names the three files.">
+`shadow-reflection-window.png` · `5f4a0f5` · The passes row of the render window with the shadow and the reflection (`tools/shadow-reflection-check.mjs`).
+
+<a id="c-shadow-reflection-layers"></a><img src="ui/shadow-reflection-layers.png" width="480" alt="Five pictures of the example bottle in a row: the transparent render, its cut-out in white on black, the shadow layer on white, the reflection on black, and the bottle with its shadow over a blue page.">
+`shadow-reflection-layers.png` · `5f4a0f5` · What the passes are for, from the files themselves: the render, its cut-out, the shadow layer, the reflection, and the cut-out over the shadow over another page.
+
+<a id="c-light-mix"></a><img src="ui/light-mix.png" width="480" alt="The Light mixer window over the example bottle: the picture on the left and, on the right, a slider each for Environment, Key, Fill and Rim at 1, the last three with a white colour swatch, and the group of each light.">
+`light-mix.png` · `4aad903` · The light mixer just after rendering the groups of the example under a three-point setup (`tools/light-mix-check.mjs`).
+
+<a id="c-light-mix-evening"></a><img src="ui/light-mix-evening.png" width="480" alt="The same window with Environment at 0.3 and Key at 2 in orange: the bottle and its label are lit by a warm light in a darker room.">
+`light-mix-evening.png` · `4aad903` · The same render mixed: the environment at 0.3 and the key light doubled and warm, without rendering again.
+
 #### O5 · Focus stacking
 
 <a id="c-o5-stack-compare"></a><img src="ui/o5-stack-compare.png" width="480" alt="The example bottle three times, cut at its edges. Left, f/1.4 in one render: the cap, the collar and the label's edges are soft, the floor's horizon is a wide blur. Middle, f/1.4 as a focus stack of 16 shots: the bottle is sharp from the cap to the base and the horizon is still a wide blur. Right, f/32 in one render: the bottle is as sharp and the horizon is a hard line.">
@@ -1057,6 +1071,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`light-mix.png`](#c-light-mix) · unreleased · K8
+- [`light-mix-evening.png`](#c-light-mix-evening) · unreleased · K8
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
 - [`light-lights.png`](#c-light-lights) · v0.1.17 · L7
 - [`light-question.png`](#c-light-question) · v0.1.17 · L7
@@ -1110,6 +1126,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`shadow-reflection-window.png`](#c-shadow-reflection-window) · unreleased · K8
+- [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · unreleased · K8
 - [`output-templates.png`](#c-output-templates) · unreleased · R1
 - [`output-results.png`](#c-output-results) · unreleased · R1
 - [`render-colour-space.png`](#c-render-colour-space) · unreleased · C3

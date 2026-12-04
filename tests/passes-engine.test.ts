@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AI_PASS_KEYS, FLOOR_ID, PASS_KEYS, passMask } from '../src/core/passes';
 import { projectScene, writeRsb } from '../src/io/rsb';
-import { ALBEDO_BIT, ALPHA_BIT, EXACT_BITS, keysOfMask, parsePasses, PassAccumulator, SAMPLED_BITS, wordsPerPixel } from '../src/render/pass-planes';
+import { encodePasses } from '../src/io/ai-post';
+import { ALBEDO_BIT, ALPHA_BIT, EXACT_BITS, hasPathExports, keysOfMask, parsePasses, PassAccumulator, PATH_BITS, pathFloats, SAMPLED_BITS, SHADOW_BIT, wordsPerPixel } from '../src/render/pass-planes';
 import { tileGrid } from '../src/render/tiles';
 import { passScene } from './browser/pass-scene';
 import { referencePasses } from './browser/reference-passes';
@@ -20,7 +21,7 @@ const ALL = passMask([...AI_PASS_KEYS]);
 describe('putting the passes together', () => {
   it('masks follow the keys', () => {
     expect([ALL, EXACT_BITS, ALBEDO_BIT]).toEqual([0b111111, 0b111110, 1]);
-    expect(keysOfMask(0b100101 | (1 << 9))).toEqual(['albedo', 'depth', 'coc']);
+    expect(keysOfMask(0b100101 | (1 << 25))).toEqual(['albedo', 'depth', 'coc']);
     expect(wordsPerPixel(ALL)).toBe(10);
     expect(wordsPerPixel(EXACT_BITS)).toBe(7);
   });
@@ -79,7 +80,7 @@ describe('the launcher’s passes file', () => {
   it('reads as engine/crates/rt-app/src/kept.rs wrote it', () => {
     const { id, samples, passes } = parsePasses(buf);
     expect([id, samples, passes.width, passes.height]).toEqual([42, 7, 3, 2]);
-    expect(Object.keys(passes).sort()).toEqual([...PASS_KEYS, 'height', 'width'].sort());
+    expect(Object.keys(passes).sort()).toEqual([...AI_PASS_KEYS, 'alpha', 'height', 'width'].sort());
     for (let i = 0; i < 6; i++) {
       for (let c = 0; c < 3; c++) {
         expect(passes.albedo![i * 3 + c]).toBe(i * 0.5 + c * 0.125);
@@ -203,7 +204,7 @@ describe.skipIf(!RT_WASM)('the passes of the real rt.wasm, rendered the pool’s
 
 describe('the alpha pass (N2): the seventh key, appended after the six', () => {
   it('is bit 6 of the mask, a sampled pass like the albedo, and the exact planes stay the same five', () => {
-    expect(PASS_KEYS).toEqual([...AI_PASS_KEYS, 'alpha']);
+    expect(PASS_KEYS.slice(0, 7)).toEqual([...AI_PASS_KEYS, 'alpha']);
     expect(passMask(['alpha'])).toBe(0b1000000);
     expect(ALPHA_BIT).toBe(64);
     expect(SAMPLED_BITS).toBe(0b1000001);
@@ -305,5 +306,101 @@ describe.skipIf(!RT_WASM)('the alpha pass of the real rt.wasm, rendered the pool
     // A pixel whose centre ray sees the studio floor, and none of the samples touch a part: alpha 0.
     const floorOnly = Array.from({ length: W * H }, (_, i) => i).filter((i) => passes.partId![i] === FLOOR_ID && passes.alpha![i] === 0);
     expect(floorOnly.length).toBeGreaterThan(1000);
+  }, 120000);
+});
+
+// ------------------------------------------------------------------ K8: the passes of the image's own paths
+
+describe('the shadow and the reflection (K8): summed with the image’s samples', () => {
+  it('are bits 7 and 8, neither sampled nor exact, and the shadow comes with its weight', () => {
+    expect(PASS_KEYS.slice(7)).toEqual(['shadow', 'reflection', 'light1', 'light2', 'light3', 'light4', 'light5', 'light6', 'light7', 'light8']);
+    expect([SHADOW_BIT, PATH_BITS]).toEqual([128, 0x1ff80]);
+    expect([SAMPLED_BITS & PATH_BITS, EXACT_BITS & PATH_BITS]).toEqual([0, 0]);
+    expect([pathFloats(PATH_BITS), pathFloats(384), pathFloats(SHADOW_BIT), pathFloats(256), pathFloats(ALL)]).toEqual([29, 5, 2, 3, 0]);
+    expect(wordsPerPixel(PATH_BITS)).toBe(28);
+  });
+
+  it('add tiles and blocks per pixel in sample order, divide the shadow by its own weight and refuse what does not continue', () => {
+    const acc = new PassAccumulator(40, 10, 384, tileGrid(40, 10, 32));
+    const sample = (n: number, s: number) => {
+      const out = new Float32Array(n * 5);
+      for (let i = 0; i < n; i++) {
+        out[i] = 0.1 * (s + 1) + i / 1000; // shadow
+        out[n + i] = (i + s) % 3 === 0 ? 0 : 1; // its weight
+        for (let c = 0; c < 3; c++) out[n * 2 + i * 3 + c] = 0.2 * s + i / 100 + c;
+      }
+      return out;
+    };
+    // Tile 1 (8 x 10 at x = 32): two samples at once.
+    const two = new Float32Array(80 * 5 * 2);
+    two.set(sample(80, 0));
+    two.set(sample(80, 1), 80 * 5);
+    expect(acc.addPaths(32, 0, 8, 10, 0, 2, two)).toBe(true);
+    expect(acc.addPaths(32, 0, 8, 10, 1, 1, sample(80, 1))).toBe(false); // does not continue
+    // A block of an adaptive round inside it: sample 2 of 8 x 8 pixels only.
+    expect(acc.addPaths(32, 0, 8, 8, 2, 1, sample(64, 2))).toBe(true);
+    expect(acc.addPaths(32, 0, 8, 8, 3, 1, sample(64, 3).subarray(1))).toBe(false); // short
+    expect(acc.addPaths(36, 0, 8, 8, 3, 1, sample(64, 3))).toBe(false); // out of the image
+    const r = acc.resolve();
+    expect(Object.keys(r).sort()).toEqual(['height', 'reflection', 'shadow', 'width']);
+    const f = Math.fround;
+    let soft = 0;
+    for (let y = 0; y < 10; y++)
+      for (let x = 0; x < 8; x++) {
+        const samples = [sample(80, 0), sample(80, 1), ...(y < 8 ? [sample(64, 2)] : [])];
+        const i = y * 8 + x;
+        let shadow = 0;
+        let weight = 0;
+        let red = 0;
+        samples.forEach((v, s) => {
+          const n = s < 2 ? 80 : 64;
+          shadow = f(shadow + v[i]);
+          weight += v[n + i];
+          red = f(red + v[n * 2 + i * 3]);
+        });
+        const p = y * 40 + 32 + x;
+        expect(r.shadow![p], `shadow ${x}, ${y}`).toBe(weight > 0 ? f(shadow * f(1 / weight)) : 0);
+        expect(r.reflection![p * 3], `reflection ${x}, ${y}`).toBe(f(red * f(1 / samples.length)));
+        if (weight > 0 && weight < samples.length) soft++;
+      }
+    expect(soft).toBeGreaterThan(20);
+    expect([r.shadow![0], r.reflection![0]]).toEqual([0, 0]);
+    // Without the bits nothing is accepted.
+    expect(new PassAccumulator(40, 10, ALL, tileGrid(40, 10, 32)).addPaths(0, 0, 8, 8, 0, 1, sample(64, 0))).toBe(false);
+  });
+
+  it('go through the launcher’s file like the others', () => {
+    const passes = { width: 2, height: 1, depth: Float32Array.from([1, 2]), shadow: Float32Array.from([0.25, 1]), reflection: Float32Array.from([1, 2, 3, 4, 5, 6]) };
+    const file = parsePasses(encodePasses(passes, 5, 3).buffer as ArrayBuffer);
+    expect(file).toEqual({ id: 5, samples: 3, passes });
+  });
+});
+
+describe.skipIf(!RT_WASM)('the shadow and the reflection of the real rt.wasm, rendered the pool’s way (K8)', () => {
+  it('the reflection of the example is the native engine’s pinned plane, and asking for it changes no pixel of the image', async () => {
+    const rt = await loadRt();
+    expect(hasPathExports(rt)).toBe(true);
+    const rsb = new Uint8Array(readFileSync('tests/fixtures/example.rsb'));
+    const { image, passes } = renderWithPasses(rt, rsb, 512, 384, 4, PATH_BITS);
+    expect(fnv1a(resolveRgb(image, 4))).toBe(pinned('engine/crates/rt-core/src/render.rs', 'PINNED_EXAMPLE_4SPP'));
+    expect(fnv1a(passes.reflection!).toString(16)).toBe(pinned('engine/crates/rt-core/src/render/paths_tests.rs', 'PINNED_PASS_REFLECTION').toString(16));
+    expect(passes.shadow!.every((v) => v === 0)).toBe(true); // it has no studio floor
+  }, 120000);
+
+  it('the shadow under the cut-out of the objects is the alpha of a transparent render of the X4 scene', async () => {
+    const W = 192;
+    const H = 108;
+    const { scene } = projectScene(passScene(W, H), { width: W, height: H, maxSamples: 1, maxSeconds: 0, transparent: true, passes: ['alpha', 'shadow'] });
+    expect(scene.render.passes).toBe(passMask(['alpha', 'shadow']));
+    const rt = await loadRt();
+    const { image, passes } = renderWithPasses(rt, writeRsb(scene), W, H, 8, passMask(['alpha', 'shadow']));
+    let shadow = 0;
+    for (let i = 0; i < W * H; i++) {
+      const a = passes.alpha![i];
+      const s = passes.shadow![i];
+      expect(Math.abs(a + (1 - a) * s - image.sum[i * 4 + 3] / 8), `pixel ${i}`).toBeLessThan(1e-5);
+      if (a < 1 && s > 0.2) shadow++;
+    }
+    expect(shadow).toBeGreaterThan(500);
   }, 120000);
 });

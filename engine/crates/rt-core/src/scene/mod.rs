@@ -1002,6 +1002,56 @@ pub struct Scene {
     /// [`crate::integrator::nested`]), by material index; a material past the end of the list has
     /// priority 0. A scene where none is above 0 is traced as before, bit for bit.
     pub priorities: Vec<u32>,
+    /// K8: the light group of every light, emitter and of the environment (`LGRP`); none: all in
+    /// group 0. It changes no pixel of the image: only which of the `light` passes
+    /// ([`crate::passes::PASS_LIGHTS`]) each one's light goes to.
+    pub light_groups: Option<LightGroups>,
+}
+
+/// K8: the number of light groups, one per `light` pass.
+pub const LIGHT_GROUPS: usize = 8;
+
+/// K8: the group (below [`LIGHT_GROUPS`]) of everything that gives light.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LightGroups {
+    /// The environment (sky, HDRI, studio dome), as light and as the background the camera sees.
+    pub environment: u32,
+    /// The background colour or image, which lights nothing.
+    pub backdrop: u32,
+    /// Per light, in the order of [`Scene::lights`]; one past the end is in group 0.
+    pub lights: Vec<u32>,
+    /// Per material: what its emission gives (and its textures' and program's); one past the end is
+    /// in group 0.
+    pub materials: Vec<u32>,
+}
+
+impl Scene {
+    /// K8: the group of light `i`.
+    pub(crate) fn light_group(&self, i: usize) -> u8 {
+        self.group_in(|g| g.lights.get(i))
+    }
+
+    /// K8: the group of the emission of material `id`.
+    pub(crate) fn material_group(&self, id: usize) -> u8 {
+        self.group_in(|g| g.materials.get(id))
+    }
+
+    /// K8: the group of the environment.
+    pub(crate) fn environment_group(&self) -> u8 {
+        self.group_in(|g| Some(&g.environment))
+    }
+
+    /// K8: the group of the background colour or image.
+    pub(crate) fn backdrop_group(&self) -> u8 {
+        self.group_in(|g| Some(&g.backdrop))
+    }
+
+    fn group_in<'a>(&'a self, of: impl Fn(&'a LightGroups) -> Option<&'a u32>) -> u8 {
+        self.light_groups
+            .as_ref()
+            .and_then(of)
+            .map_or(0, |&g| g.min(LIGHT_GROUPS as u32 - 1) as u8)
+    }
 }
 
 /// S3c: the mesh of the drops' caps, its instance and its material, each the last of its list

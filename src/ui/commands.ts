@@ -653,7 +653,7 @@ function replaceProject(ctx: Ctx, state: ProjectState): void {
   retainImages([...imageIdsInUse(state.environment), ...textureImages(state).keys(), ...embeddedImageIds(state.render.studios)]);
   // N7: and the media of the Video workspace.
   retainMedia(state.video.media.map((m) => m.id));
-  ctx.ui.set({ labelTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, selectedClip: null, selectedClips: [] });
+  ctx.ui.set({ labelTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
 }
 
 export function newProject(ctx: Ctx): void {
@@ -2608,6 +2608,22 @@ export function openRenderWindow(ctx: Ctx): void {
     return;
   }
   ctx.ui.set({ renderWindow: { kind: 'NEW' }, paletteOpen: false });
+}
+
+/** K8: opens and closes the light mixer. */
+export function openLightMix(ctx: Ctx): void {
+  ctx.ui.set({ lightMix: true, renderWindow: null, paletteOpen: false });
+}
+
+export function closeLightMix(ctx: Ctx): void {
+  if (ctx.ui.get().lightMix) ctx.ui.set({ lightMix: false });
+}
+
+/** K8: keeps the scene with a light mix in its lights (`state`) as a studio of the library; the open scene does not change. */
+export function saveMixedStudio(ctx: Ctx, name: string, state: ProjectState): void {
+  const lib = ctx.ui.get().library;
+  const chosen = cleanName(name) || t('studios.default', { n: lib.studios.length + 1 });
+  commitItem(ctx, (l) => fromCurrentStudio(state, l, chosen, {}));
 }
 
 export function closeRenderWindow(ctx: Ctx): void {

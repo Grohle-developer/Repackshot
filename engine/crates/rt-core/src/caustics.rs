@@ -382,9 +382,9 @@ impl CausticSetup {
         Pcg32::seeded(mix64(key ^ 0x0e5b_0001_c0de_cafe), u64::from(index))
     }
 
-    /// Where photon `index` of pass `iteration` leaves its light, its direction and its flux
-    /// (W). `None` when the sample sends nothing.
-    fn emit(&self, lights: &Lights, rng: &mut Pcg32) -> Option<(Ray, Rgb)> {
+    /// Where photon `index` of pass `iteration` leaves its light, its direction, its flux (W) and
+    /// its light's group (K8). `None` when the sample sends nothing.
+    fn emit(&self, lights: &Lights, rng: &mut Pcg32) -> Option<(Ray, Rgb, u8)> {
         let n = self.photons as f32;
         let (j, _) = pick(&self.cdf, rng.next_f32());
         let p_light = self.cdf[j] - if j == 0 { 0.0 } else { self.cdf[j - 1] };
@@ -406,7 +406,7 @@ impl CausticSetup {
                 }
                 let pdf_area = 1.0 / (light.area * MM2_TO_M2);
                 let flux = light.radiance_at(cos) * (cos / (pdf_area * pdf_dir * p_light * n));
-                Some((Ray::new(x, dir), flux))
+                Some((Ray::new(x, dir), flux, light.group))
             }
             Source::Mesh(m) => {
                 let emitter = &lights.meshes[m as usize];
@@ -428,7 +428,7 @@ impl CausticSetup {
                 let pdf_area = 1.0 / (emitter.area * MM2_TO_M2);
                 let flux = emitter.radiance * (cos / (pdf_area * pdf_dir * p_light * n));
                 let origin = offset_origin(x, if facing > 0.0 { normal } else { -normal });
-                Some((Ray::new(origin, dir), flux))
+                Some((Ray::new(origin, dir), flux, emitter.group))
             }
             Source::Sun(s) => {
                 let sun = &lights.suns[s as usize];
@@ -481,7 +481,7 @@ impl CausticSetup {
                     return None;
                 }
                 let flux = sun.radiance * (cos / (pdf_area * pdf_dir * p_light * n));
-                Some((Ray::new(x, travel), flux))
+                Some((Ray::new(x, travel), flux, sun.group))
             }
         }
     }
@@ -576,6 +576,8 @@ pub struct Photon {
     /// It landed on the shadow catcher (`FLOR.mode` 2), which only camera rays see: only the
     /// catcher gathers it.
     pub catcher: bool,
+    /// The light group of the light that sent it (K8).
+    pub group: u8,
 }
 
 /// Traces photon `index` of pass `iteration` and stores it in `out` if it reaches a receiver
@@ -590,7 +592,7 @@ fn trace_photon<T: Tracer>(
     out: &mut Vec<Photon>,
 ) -> u64 {
     let mut rng = setup.rng(iteration, index);
-    let Some((mut ray, mut power)) = setup.emit(prepared.lights(), &mut rng) else {
+    let Some((mut ray, mut power, group)) = setup.emit(prepared.lights(), &mut rng) else {
         return 0;
     };
     if !(peak(power) > 0.0 && peak(power).is_finite()) {
@@ -630,6 +632,7 @@ fn trace_photon<T: Tracer>(
                     normal: Vec3::new(0.0, 0.0, if ray.dir.z < 0.0 { 1.0 } else { -1.0 }),
                     bounces,
                     catcher: prepared.floor_mode == crate::scene::FloorMode::ShadowCatcher,
+                    group,
                 });
             }
             break;
@@ -673,6 +676,7 @@ fn trace_photon<T: Tracer>(
                     normal: ng,
                     bounces,
                     catcher: false,
+                    group,
                 });
             }
             // A receiver ends the photon, unless it goes straight through a thin wall.
@@ -923,7 +927,20 @@ impl PhotonMap {
         normal: Vec3,
         max_bounces: u32,
         catcher: bool,
+        f: impl FnMut(Vec3) -> Rgb,
+    ) -> Rgb {
+        self.gather_telling(point, normal, max_bounces, catcher, f, &mut |_, _| {})
+    }
+
+    /// [`PhotonMap::gather`] that tells the light group and the light of each photon (K8).
+    fn gather_telling(
+        &self,
+        point: Vec3,
+        normal: Vec3,
+        max_bounces: u32,
+        catcher: bool,
         mut f: impl FnMut(Vec3) -> Rgb,
+        tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
         let mut sum = Rgb::BLACK;
         if self.photons.is_empty() {
@@ -953,7 +970,9 @@ impl PhotonMap {
                         let k = self.norm * (1.0 - d2);
                         let fv = f(p.wi);
                         if peak(fv) > 0.0 {
-                            sum += fv * p.power * k;
+                            let c = fv * p.power * k;
+                            tell(p.group, c);
+                            sum += c;
                         }
                     }
                 }
@@ -964,7 +983,9 @@ impl PhotonMap {
 }
 
 /// The BSDF and frame of a visible point, and the radiance its photons send along `wo`: what
-/// the integrator adds at every receiver a camera path reaches.
+/// the integrator adds at every receiver a camera path reaches. `tell` hears the light group of
+/// each photon and its light (K8).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn gather_at(
     map: &PhotonMap,
     bsdf: &Bsdf,
@@ -973,10 +994,10 @@ pub(crate) fn gather_at(
     point: Vec3,
     geometric: Vec3,
     max_bounces: u32,
+    tell: &mut impl FnMut(u8, Rgb),
 ) -> Rgb {
-    map.gather(point, geometric, max_bounces, false, |wi| {
-        bsdf.eval(wo, frame.to_local(wi), Lobes::All)
-    })
+    let f = |wi: Vec3| bsdf.eval(wo, frame.to_local(wi), Lobes::All);
+    map.gather_telling(point, geometric, max_bounces, false, f, tell)
 }
 
 /// The radiance a white Lambertian shadow catcher at `point` (normal `n`, facing the camera)

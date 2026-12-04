@@ -184,6 +184,29 @@ export function readsNested(features: number | undefined): boolean {
 }
 
 /**
+ * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
+ * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
+ * render says so.
+ */
+export const ENGINE_FEATURE_PATH_PASSES = 131072;
+
+/** True when an engine of `features` renders the shadow and reflection passes (K8). */
+export function readsPathPasses(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_PATH_PASSES) !== 0;
+}
+
+/**
+ * K8: bit 16 of the engine's features (rt_core::FEATURE_LIGHT_GROUPS): it reads the light groups (LGRP) and renders the
+ * light of each (`light1` … `light8`). Without it the light mixer says so and renders nothing.
+ */
+export const ENGINE_FEATURE_LIGHT_GROUPS = 65536;
+
+/** True when an engine of `features` renders the light groups (K8). */
+export function readsLightGroups(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_LIGHT_GROUPS) !== 0;
+}
+
+/**
  * E7b: bit 15 of the engine's features (rt_core::FEATURE_SURROUNDINGS): it runs the instructions of a program that look
  * around the point (ROUND: the part's modelled fillets; NEAR: what is near the surface, other parts included). An engine
  * without it rejects them, so the page writes EDGE and CAVITY in their place for it (io/rsb.ts `SceneView.surroundings`).

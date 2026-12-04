@@ -310,6 +310,13 @@ export interface EngineInfo {
    * liquid against air where it touches its glass, and the Liquid section says so. Absent: not known.
    */
   nested?: boolean;
+  /**
+   * K8: the engine renders the shadow and reflection passes (bit 17, render/engine.ts `readsPathPasses`): without it the
+   * render window does not offer them, and a render that asks for them says so instead of starting. Absent: not known.
+   */
+  pathPasses?: boolean;
+  /** K8: the engine renders the light groups (bit 16, `readsLightGroups`): without it the light mixer says so. Absent: not known. */
+  lightGroups?: boolean;
   /** Desktop: the launcher's /api/info. */
   native?: { threads: number; isa: string; simd: string[]; os: string; arch: string; engineVersion: string };
 }
@@ -504,6 +511,8 @@ export interface UiState {
   /** Whether Full can run. */
   engine: EngineState;
   renderWindow: RenderWindowState | null;
+  /** K8: the light mixer is open. */
+  lightMix: boolean;
   /** Where the render window was dragged to (top left, CSS pixels); null: centred. */
   renderWindowPos: { x: number; y: number } | null;
   /** The material editor (M3a), open on one material; null: closed. */
@@ -708,6 +717,7 @@ export function defaultUiState(): UiState {
     viewportMode: 'FULL',
     engine: 'LOADING',
     renderWindow: null,
+    lightMix: false,
     renderWindowPos: null,
     materialEditor: null,
     materialEditorRect: null,

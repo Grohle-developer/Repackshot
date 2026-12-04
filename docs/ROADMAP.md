@@ -8552,6 +8552,10 @@ ones to keep are encoded as its image is. Tests in `tests/r2-viewer360.test.ts`
 and `tests/focus-stack.test.ts`; the encoding of a template's kept shots has
 none (it is in `main.ts`).
 
+**When merged with K8.** The shadow and reflection passes of a stack come from
+every shot's samples, merged by depth as the alpha is: from the guide's one
+sample they would be noise (`tests/focus-stack-engine.test.ts`).
+
 ## E7b · Wear everywhere — **Opus** — done
 
 **What.** The five things E7 left out: wear on modelled fillets, dirt
@@ -11280,7 +11284,7 @@ with `rt`.
 if its licence is not on the allowed list; the contact sheet comes out
 in CI.
 
-## K8 · Light groups after the render — **Opus**
+## K8 · Light groups after the render — **Opus** — done
 
 **What.** *LightMix*-style: each light (and the sun, the sky and the
 emitters) belongs to a **group**; the engine emits one pass per group
@@ -11295,6 +11299,119 @@ factors to the real lights) and as variants (*day*, *evening*,
 **Acceptance.** The sum of the per-group passes equals the full render
 (±1e-4); a saved and re-rendered mix matches the mix
 (±2 %); capture of the mixer.
+
+**Done, first part (2026-12-03): the shadow and reflection passes** (asked for
+with the light groups, to composite a packshot).
+
+- `rt-core`: two passes at the end of `PASS_KEYS` (bits 7 and 8, `PASS_PATHS`)
+  that come with **the image's own paths** instead of rays of their own.
+  `integrator::radiance_split` is the path tracer with a listener (`Split`)
+  that hears every piece of light it adds; with `()` it is compiled without any
+  of it, and `radiance_with` is that one. The **reflection** is the light the
+  first surface sent by its specular lobes (`specular_share`: the BSDF without
+  its diffuse lobe; nothing through the surface), whatever the path found
+  afterwards. The **shadow** is the ratio the shadow catcher shows
+  (`floor_light`, taken out of `shadow_catcher` with the same bits), on a
+  visible floor or a catcher, averaged over the samples that do not meet an
+  object: the opacity of a black layer that goes *under* the cut-out.
+- The hosts render them with the image: `render_tile_paths` and
+  `render_block_paths` (so they follow the blocks of *Finish by Noise*, unlike
+  the alpha and the albedo), in `rt`, the launcher and `rt.wasm`
+  (`rt_render_tile_paths`, `rt_render_block_paths`; `PassAccumulator.addPaths`).
+  Bit 17 of the features (`FEATURE_PATH_PASSES`, 131072): an engine without it is
+  not asked; the render window disables the two chips and a render with them
+  says so.
+- Files (`core/pass-files.ts`, `io/passes.ts`): `_shadow` is black with its
+  opacity in the alpha (PNG 16-bit RGBA, or EXR with R G B 0); `_reflection` is
+  linear light at the render's exposure in EXR (to add) and, in PNG, the
+  picture of it alone (exposure and curve). In the queue, batches and ZIP like
+  the others. With *Floor* or *Contact shadow* off the note says the shadow pass
+  will be empty.
+- **Proven**: the images of four pinned scenes keep their hash with the passes
+  on; alpha over shadow is the alpha of a transparent catcher render at every
+  pixel (1e-5, edge samples included; 1.4e-7 through the app); the specular
+  lobes by hand under a delta sun; a matt sphere reflects 0 and a metal one its
+  whole image; blocks add the tile's bits; two pinned hashes on every SIMD path,
+  one of them through the real `rt.wasm`; the launcher's planes are `rt-core`'s.
+- **Cost**, on this computer, `rt-simd.wasm`: without the passes 0.96 and 0.98 of
+  the time before (the example and E5; noise), with both 1.25 and 1.14.
+  `rt.wasm` grows by 38 KB.
+
+**What did not fit the plan.**
+
+- The two passes are the engine's samples, **without the denoise**: with it on,
+  a pixel of the reflection may be brighter than the denoised image's.
+- The shadow pass follows the plain catcher: the rain, dust and snow of the
+  studio floor (S3e) are not in it, nor the shadow seen through glass (the pass
+  stops at the first surface, as the alpha does).
+- A shadow on a set's own floor, which is a part, is not a shadow on the studio
+  floor: it stays in the image.
+
+**◆ for the verdict.** The shadow as the catcher shows it (per sample, so it
+matches the picture) and not as the exact ratio of the means, which is a
+little darker in half-shadow. The PNG of the reflection as the render would
+show it alone; only the EXR adds up.
+
+**Done, second part (2026-12-03): the light groups.**
+
+- **Engine.** Eight passes at the end of `PASS_KEYS`, `light1` … `light8`
+  (`PASS_LIGHTS`, bits 9 to 16): the light of each group, told by the same
+  listener (`Grouped`) at every place the path tracer adds light: next-event
+  estimation, the lights a ray crosses, the sky and the sun discs, emitters,
+  textures and programs that emit, the photons of the caustics (each carries its
+  light's group), the connections of the lens filters, the background and the
+  catcher. `LGRP` in the RSB says the group of each light, of each material's
+  emission, of the environment and of the background (an invalid group or more
+  groups than sections refuse the file; an update replaces it; without it,
+  group 0). Bit 16 of the features (`FEATURE_LIGHT_GROUPS`, 65536).
+- **The same path as the shadow and the reflection**: `rt`, the launcher
+  (`passes=light1,…`, `RPP1`), `rt.wasm`, the pool, the blocks of *Finish by
+  Noise*; on the GPU they go to the CPU like every pass.
+- **Groups** (`core/light-mix.ts`): the environment, the emissive parts, each
+  light on its own or with others in group A to D (`LightInstance.group`, kept in
+  the project), and the background when it is a colour, gradient or image. At
+  most eight: the last one is *Other lights*.
+- **The mixer** (*Scene ▸ Light ▸ Light mixer…*, also in the palette): one
+  render of 960 pixels and 128 samples, then an intensity (0 to 4) and a colour
+  per group with the picture following at once. *Apply to the scene* (one undo),
+  *Save as studio* (the mix goes to the Studios tab and the queue renders it as
+  any studio: *day*, *evening*, *night*), *Save PNG*, *Save groups (EXR)*.
+- **Acceptance.** The sum: within 1e-4 at every value in sixteen scenes of
+  `rt-core` (HDRI, sky, caustics, clamp, edge samples, catcher, emitter, room,
+  IES, filters, textures, programs, front glass, particles, media) and on a
+  project through the real `rt.wasm`, the image unchanged bit for bit. The mix:
+  within 2 % in blocks against the re-rendered scene, in `rt-core` and on a
+  project; 0.75 % of the picture's mean in the app
+  (`tools/light-mix-check.mjs`). Captures: `light-mix.png`,
+  `light-mix-evening.png`.
+- **Cost**, on this computer, `rt-simd.wasm`: without passes as before (0.94 and
+  0.97 of the old build's time; noise); with the eight groups, the shadow and the
+  reflection, 1.33 and 1.19. `rt.wasm` is 107 KB larger than before K8.
+
+**What did not fit the plan.**
+
+- The mixer works on a picture of its own, not on a finished render of the queue
+  nor in the viewport; it is not denoised and has none of *Scene ▸ Image*'s
+  adjustments.
+- The render window does not offer the groups as pass files; the EXRs come from
+  the mixer, at its size.
+- The **shadow catcher** shows the background times a ratio of light, which is
+  not linear: a mix scales what is behind it and keeps the ratio, so a catcher's
+  shadow may differ once applied. With *Clamp* on, the render of an applied mix
+  clamps other samples.
+- The **environment has no colour** in the scene, so it takes an intensity only.
+  What textures and graphs emit is in *Emissive parts* but *Apply* does not
+  change it. A light animated by a clip keeps its clip's values.
+- An automatic exposure is metered again once the mix is applied.
+- A mix is not kept when the window closes: it is kept as a studio, or applied.
+- `tools/wasm-parity.mjs` and `engine.yml` do not check these passes; the real
+  `rt.wasm` is checked by `tests/passes-engine.test.ts` and
+  `tests/light-mix.test.ts`.
+
+**◆ for the verdict.** Emissive parts in one group, not one per material.
+Letters A to D for the shared groups, without names. 960 pixels and 128 samples
+for the mixer. Variants of the mix as studios of the library, instead of a list
+of their own.
 
 ## P1 · Releases and public demo — **Haiku** — done (v0.1.0)
 

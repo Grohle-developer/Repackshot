@@ -220,6 +220,7 @@ pub fn scene() -> Scene {
         motes: None,
         mote_owners: Vec::new(),
         priorities: Vec::new(),
+        light_groups: None,
     }
 }
 

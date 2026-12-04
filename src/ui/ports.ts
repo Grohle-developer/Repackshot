@@ -16,6 +16,7 @@ import type { ImportResult, Library } from '../core/library';
 import type { MaterialInstance } from '../core/materials';
 import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
+import type { LightGroup, LightMix } from '../core/light-mix';
 import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
@@ -825,6 +826,34 @@ export interface ApiKeysPort {
   forget(host: string): Promise<void>;
 }
 
+/** K8: a render of the open project with the light of each group apart (the light mixer). */
+export interface LightMixRequest {
+  width: number;
+  height: number;
+  samples: number;
+  signal?: AbortSignal;
+  onProgress?(progress: number): void;
+}
+
+/** K8: what the mixer mixes: the groups with their light, and the scene's lights as they were when it was rendered. */
+export interface LightMixRender {
+  width: number;
+  height: number;
+  samples: number;
+  groups: LightGroup[];
+  /** Whether each group gave any light to the picture. */
+  lit: boolean[];
+  lights: ProjectState['studio']['lights'];
+  environment: ProjectState['environment'];
+  materials: ProjectState['materials'];
+  /** The mixed picture, 8-bit RGBA, at the render's exposure and curve. */
+  picture(mix: LightMix): Uint8ClampedArray;
+  /** The mixed picture as a PNG file. */
+  png(mix: LightMix): Promise<{ name: string; blob: Blob }>;
+  /** Each group that gave light as a linear EXR at the render's exposure (they add up to the render). */
+  groupFiles(): { name: string; blob: Blob }[];
+}
+
 export interface AppServices {
   /** Null when WebGL is not available. */
   viewport: ViewportPort | null;
@@ -832,6 +861,8 @@ export interface AppServices {
   renderImage(req: RenderRequest): Promise<Blob>;
   /** One image of a render job with the path tracer (never the preview), encoded as the job asks. */
   renderFrame(req: FrameRequest): Promise<FrameResult>;
+  /** K8: renders the light groups for the mixer. */
+  lightMix(req: LightMixRequest): Promise<LightMixRender>;
   /** N1: encoded video (WebCodecs); absent, a video job cannot run and the window offers frames. */
   video?: VideoPort;
   /** N7: media from outside for the Video workspace; absent, it offers the project's results only. */

@@ -205,6 +205,29 @@ describe.skipIf(!RT_WASM)('a deep product at f/2.8 (rt.wasm)', () => {
     600000,
   );
 
+  it('the shadow and the reflection (K8) come from every shot’s samples, not from the guide’s one', async () => {
+    const rt = await loadRt();
+    const [w, h] = [120, 16];
+    const s = stackScene(w, h, {}, true);
+    const cam = activeCamera(s);
+    const plan = planOf(s, { ...cam, focusStack: { ...defaultFocusStack(cam), shots: 4 } }, w);
+    const asked: { samples: number; passes: readonly string[] }[] = [];
+    const render = tracerOf(rt);
+    const r = await renderStack({
+      state: s, camera: cam, plan, merge: 'DEPTH', tone: () => ({ exposureEv: 0, tonemap: 0 }),
+      options: { ...options(w, h, cam.id, 4), passes: ['shadow', 'reflection', 'normal'] },
+      render: async (o) => {
+        asked.push({ samples: o.maxSamples, passes: o.passes ?? [] });
+        return render(o);
+      },
+    });
+    expect(asked[0]).toEqual({ samples: 1, passes: ['depth', 'normal'] });
+    expect(asked.slice(1)).toEqual(Array(4).fill({ samples: 4, passes: ['shadow', 'reflection'] }));
+    expect(r.passes!.shadow).toHaveLength(w * h);
+    expect(r.passes!.reflection).toHaveLength(w * h * 3);
+    for (const v of r.passes!.reflection!) if (!Number.isFinite(v)) throw new Error('not a number in the reflection');
+  });
+
   it('the alpha pass is merged with the image, and a stack stopped on the way is what there is of it', async () => {
     const rt = await loadRt();
     const w = 120;

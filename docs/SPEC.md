@@ -1063,6 +1063,14 @@ and one undo entry, also when the target is several parts):
 
 ### 3.4 · Light
 
+**Light groups and the mixer** (K8). What gives light belongs to a group: the
+environment, the emissive parts, each light on its own or several together in
+group A to D. The mixer renders the scene once with the light of each group
+apart and then mixes them with an intensity and a colour each (the environment,
+an intensity only), without rendering again; the mix can be applied to the real
+lights (one undo), kept as a studio for the queue, or saved as an image or as
+one EXR per group. A background colour or image is not changed by a mix.
+
 The **active rig** is a list of resolved lights (`LightInstance`:
 role, type, shape, size, azimuth and elevation relative to the camera,
 distance, spread, colour, power, visible in reflections, visible to
@@ -2145,7 +2153,10 @@ background (not in JPEG or DNG), **colour space** (C3: sRGB by default,
 Display P3, compatible with Adobe RGB (1998), and linear sRGB for 16-bit PNG
 and TIFF; in EXR and the 32-bit TIFF, the primaries; a DNG has no choice and
 a video is sRGB), **passes** (N2: alpha, depth, normals, part
-id, one per file next to the image, in 16-bit PNG or EXR), camera (one or all),
+id; K8: the **shadow** of the objects on the studio floor, a black layer with
+its opacity that goes under their cut-out, and the **reflection**, the light the
+surfaces reflect apart from their diffuse light; one per file next to the image,
+in 16-bit PNG or EXR), camera (one or all),
 **studio** (N2: the scene as it is, one of the saved ones or all), whether the files of what is
 sent to the queue go in a single **ZIP** (N2), size in pixels with its print
 size and **DPI** (the pixels rule; the DPI is written into the
@@ -2386,7 +2397,7 @@ glass, outside view on a plane with parallax); **interiors camera**
 automatic exposure, walkthrough; done in K3 except the walkthrough, §3.5 and
 §3.6); interiors Doctor (seven scene checks, K1; the rest, with the
 engine); light groups
-adjustable after the render; furniture deliverables (cut-outs with alpha and
+adjustable after the render (done in K8, for any scene: §3.4); furniture deliverables (cut-outs with alpha and
 dimensions, variants, 360). The decisions, sources and phases are in
 `INTERIORS.md`.
 

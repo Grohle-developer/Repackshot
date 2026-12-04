@@ -8,10 +8,10 @@ use rt_core::caustics::PhotonMap;
 use rt_core::color::Tonemap;
 use rt_core::image::Film;
 use rt_core::integrator::Prepared;
-use rt_core::passes::{PassFilm, Passes, PASS_ALL};
+use rt_core::passes::{PassFilm, Passes, PASS_ALL, PASS_PATHS};
 use rt_core::pixel_filter::EdgeMask;
 use rt_core::render::{
-    render_block, render_tile_albedo_edges, render_tile_edges, render_tile_exact, tile_grid,
+    render_block_paths, render_tile_albedo_edges, render_tile_exact, render_tile_paths, tile_grid,
 };
 use rt_core::scene::{Scene, DENOISE_IMAGE};
 use rt_core::simd::Isa;
@@ -332,8 +332,15 @@ pub fn render_until(
                             });
                             for sample in first..first + count {
                                 let map = maps.get((sample - first) as usize);
-                                rays += render_tile_edges(
-                                    scene, &prepared, map, edges, sample, &mut film, isa,
+                                rays += render_tile_paths(
+                                    scene,
+                                    &prepared,
+                                    map,
+                                    edges,
+                                    sample,
+                                    &mut film,
+                                    passes.as_deref_mut(),
+                                    isa,
                                 );
                                 if let Some(passes) = passes.as_deref_mut() {
                                     rays += render_tile_albedo_edges(
@@ -440,7 +447,8 @@ fn finish(
 /// [`rt_core::adaptive`]): rounds decided by the image's noise, at most `samples` per pixel, until
 /// no block needs more or `budget` is spent (checked between passes, so a round may stop
 /// half-way). The first round renders every tile as [`render_progressive`] does (its exact passes
-/// and its albedo too, in passes of 1, 2, 4, 8 samples); the later rounds only the active blocks,
+/// and its albedo too, in passes of 1, 2, 4, 8 samples); the later rounds only the active blocks
+/// (with the passes of the image's own paths, K8),
 /// claimed one by one by the threads, in passes of up to [`MAX_PASS_SAMPLES`] samples (where a
 /// round is cut changes no pixel). The decisions read the whole image, put together between rounds, so the film does
 /// not depend on the thread count or on which thread rendered which tile.
@@ -541,8 +549,16 @@ pub fn render_adaptive_until(
                                     .lock()
                                     .unwrap_or_else(PoisonError::into_inner)
                                     .cut(r.x, r.y, r.w, r.h);
+                                // K8: the passes of the image's own paths follow the blocks.
+                                let path_film =
+                                    pass_films.get(i).filter(|_| mask & PASS_PATHS != 0);
+                                let mut paths = path_film.map(|f| {
+                                    f.lock()
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .cut_paths(r.x, r.y, r.w, r.h)
+                                });
                                 for j in 0..block.count {
-                                    rays += render_block(
+                                    rays += render_block_paths(
                                         scene,
                                         &prepared,
                                         maps.get(j as usize),
@@ -550,6 +566,7 @@ pub fn render_adaptive_until(
                                         r,
                                         block.first + j,
                                         &mut part,
+                                        paths.as_mut(),
                                         isa,
                                     );
                                 }
@@ -557,6 +574,11 @@ pub fn render_adaptive_until(
                                     .lock()
                                     .unwrap_or_else(PoisonError::into_inner)
                                     .copy_region(&part);
+                                if let (Some(f), Some(paths)) = (path_film, &paths) {
+                                    f.lock()
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .paste_paths(paths);
+                                }
                                 continue;
                             }
                             let i = k;
@@ -579,8 +601,15 @@ pub fn render_adaptive_until(
                                 }
                                 for sample in first..first + count {
                                     let map = maps.get((sample - first) as usize);
-                                    rays += render_tile_edges(
-                                        scene, &prepared, map, edges, sample, &mut film, isa,
+                                    rays += render_tile_paths(
+                                        scene,
+                                        &prepared,
+                                        map,
+                                        edges,
+                                        sample,
+                                        &mut film,
+                                        passes.as_deref_mut(),
+                                        isa,
                                     );
                                     if let Some(passes) = passes.as_deref_mut() {
                                         rays += render_tile_albedo_edges(

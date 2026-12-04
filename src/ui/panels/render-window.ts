@@ -20,7 +20,7 @@ import { isStackPlan } from '../../core/focus-stack';
 import type { ColourSpace } from '../../core/colour-space';
 import { MAX_RING_STEP, MAX_RINGS, MAX_VIEWS, MIN_RING_STEP, MIN_VIEWS, ringElevations, SINGLE_HTML_MAX, VIEW_CHOICES, viewerPictures, VIEWER_PICTURES, VIEWER_TURNS, type ViewerOutput, type ViewerPicture } from '../../core/viewer-output';
 import { outputFileName, repeatedNames } from '../../core/name-template';
-import { PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
+import { needsPathPasses, PASS_FORMATS, PASS_OUTPUT_KEYS, passFileNames, type PassFormat, type PassOutputKey } from '../../core/pass-files';
 import { outputsOf, withTemplate, type OutputTemplate } from '../../core/outputs';
 import { QUALITY_KEYS, QUALITY_PRESETS, RESOLUTION_PRESETS } from '../../data/quality';
 import {
@@ -887,11 +887,14 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
       chip.setAttribute('aria-pressed', String(s.passes.keys.includes(PASS_OUTPUT_KEYS[i])));
       (chip as HTMLButtonElement).disabled = anim;
     });
+    // K8: an engine without the passes of the image's paths is not asked for them.
+    const noPaths = ctx.ui.get().engineInfo?.pathPasses === false;
+    if (!anim && noPaths) passChips.forEach((chip, i) => ((chip as HTMLButtonElement).disabled = needsPathPasses([PASS_OUTPUT_KEYS[i]]) && !s.passes.keys.includes(PASS_OUTPUT_KEYS[i])));
     passFormat.set(s.passes.format);
     passFormat.el.style.display = s.passes.keys.length > 0 && !anim ? '' : 'none';
     const imageName = outputFileName(s.name, nameValues(st, { seq: st.render.seq + 1, settings: first, output: outs[0] ?? undefined }, s.camera.kind === 'ONE' ? s.camera.id : st.camera.active), formatExtension(first.format));
     const stem = imageName.lastIndexOf('.') > 0 ? imageName.slice(0, imageName.lastIndexOf('.')) : imageName;
-    passesNote.textContent = anim ? t('rw.passesAnimation') : s.passes.keys.length > 0 ? t('rw.passesNote', { names: passFileNames(imageName, s.passes).map((n) => n.slice(stem.length)).join(', ') }) : '';
+    passesNote.textContent = anim ? t('rw.passesAnimation') : noPaths && needsPathPasses(s.passes.keys) ? t('rw.passesOld') : s.passes.keys.length > 0 ? t('rw.passesNote', { names: passFileNames(imageName, s.passes).map((n) => n.slice(stem.length)).join(', ') }) + (s.passes.keys.includes('shadow') && !(st.studio.floor && st.studio.shadow) ? `. ${t('rw.passesNoShadow')}` : '') : '';
     // ZIP (N2): needs the archive service.
     zipToggle.set(s.zip);
     (zipToggle.el as HTMLButtonElement).disabled = !services.archive;

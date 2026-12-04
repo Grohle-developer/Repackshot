@@ -112,6 +112,7 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'openQueue', label: 'action.openQueue', run: (ctx) => cmd.openQueue(ctx) },
   { id: 'openLastResult', label: 'action.openLastResult', run: (ctx) => cmd.openLastResult(ctx) },
   { id: 'newCamera', label: 'action.newCamera', run: (ctx) => cmd.newCamera(ctx) },
+  { id: 'lightMix', label: 'action.lightMix', run: (ctx) => cmd.openLightMix(ctx) },
   { id: 'saveStudio', label: 'action.saveStudio', run: (ctx) => cmd.saveStudio(ctx) },
   { id: 'exportImage', label: 'action.exportImage', run: (ctx) => cmd.exportViewport(ctx) },
   { id: 'exportScene', label: 'action.exportScene', run: (ctx) => cmd.exportScene(ctx) },

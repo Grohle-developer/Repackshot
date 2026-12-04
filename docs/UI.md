@@ -2318,12 +2318,17 @@ decides what is going to be rendered. Below, three collapsible sections.
   back to sRGB. The summary names it when it is not sRGB: *PNG 8-bit · Display
   P3 → Downloads*. Capture: `docs/ui/render-colour-space.png`
   (`tools/colour-check.mjs`).
-- **Passes** (N2): four chips that switch on and off, *Alpha*, *Depth*,
-  *Normals* and *Part ID* (each with its sentence in the tooltip), and, with any
+- **Passes** (N2, K8): chips that switch on and off, *Alpha*, *Depth*,
+  *Normals*, *Part ID*, *Shadow* and *Reflection* (each with its sentence in the tooltip), and, with any
   on, the segment for the files' format: *EXR 32-bit float* (the
   default) or *PNG 16-bit*. A note says which files come out beside the image
   (*One file per pass beside the image: _alpha.exr, _depth.exr, _partId.exr,
-  _partId.json*). In *Animation* the chips are disabled (*Passes are for
+  _partId.json*), and, with *Shadow* on and the scene's *Floor* or *Contact
+  shadow* off, that the pass will be empty. With an engine that does not render
+  *Shadow* and *Reflection* (K8) their chips are disabled and, if the project
+  asks for them, the note says so. Captures: `docs/ui/shadow-reflection-window.png`,
+  `docs/ui/shadow-reflection-layers.png` (`tools/shadow-reflection-check.mjs`).
+  In *Animation* the chips are disabled (*Passes are for
   images: an animation writes its frames only*).
 - **Camera**: dropdown with *Active (Camera 1)*, each saved camera and
   **All cameras** (one job per camera).
@@ -3247,6 +3252,27 @@ glass in grey and the chosen element darker.
   application.
 
 ![modified lens](ui/o2c-lens-modified.png)
+
+### 2.12 · Light mixer (phase K8)
+
+*Scene ▸ Light ▸ Light mixer…*, or *Light mixer* in the palette. A window over the
+application, of the render window's kind; *Esc* closes it. Nothing is rendered
+until *Render the groups* is pressed (the same button stops it).
+
+- **Left**: the mixed picture. Under it, what it is (*960 × 540 · 128 samples ·
+  without denoise*), that the scene has changed since, or that the engine does
+  not render the groups.
+- **Right**: a row for each group that gave light, with its intensity (0 to 4)
+  and its colour; the environment has an intensity only. Below, *Group of each
+  light*: *On its own* or *Group A* to *Group D*; it takes effect at the next
+  render.
+- **Foot**: *Render again*, *Reset mix*, *Save PNG*, *Save groups (EXR)*, *Save as
+  studio* (asks for a name; the open scene does not change) and *Apply to the
+  scene* (one undo; closes the window). The last two are off while the mix is
+  neutral or the scene is no longer the one rendered.
+
+Captures: `docs/ui/light-mix.png`, `docs/ui/light-mix-evening.png`
+(`tools/light-mix-check.mjs`).
 
 ## 3 · Command palette and keyboard
 

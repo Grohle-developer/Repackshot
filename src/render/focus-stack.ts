@@ -18,7 +18,7 @@ import type { CameraState } from '../core/camera';
 import { blurCoordinates, shotState, type StackPlan } from '../core/focus-stack';
 import { meterExposure } from '../core/image-passes';
 import type { Vec3 } from '../core/math';
-import type { PassKey, RenderPasses } from '../core/passes';
+import { PASS_CHANNELS, PATH_PASS_KEYS, type PassKey, type RenderPasses } from '../core/passes';
 import { DEFAULT_ADVANCED } from '../core/render';
 import { ContrastMerge, DepthMerge, focusMap, type StackMerge } from '../core/stack-merge';
 import type { StackMergeKind } from '../core/focus-stack';
@@ -100,9 +100,10 @@ export async function renderStack(job: StackJob): Promise<RenderedPixels> {
   const started = performance.now();
   const stopped = () => new DOMException('aborted', 'AbortError');
   if (signal?.aborted) throw stopped();
-  // The alpha pass is a mean over the samples, blurred by the shot's own focus: it comes with every shot and is merged.
-  const withAlpha = asked.includes('alpha');
-  const exact: PassKey[] = [...new Set<PassKey>(['depth', ...asked.filter((k) => k !== 'alpha')])];
+  // The alpha pass is a mean over the samples, blurred by the shot's own focus: it comes with every shot and is merged. So
+  // are the passes of the image's own paths (K8: the shadow, the reflection), which one sample would leave as noise.
+  const perShot = asked.filter((k) => k === 'alpha' || (PATH_PASS_KEYS as readonly PassKey[]).includes(k));
+  const exact: PassKey[] = [...new Set<PassKey>(['depth', ...asked.filter((k) => !perShot.includes(k))])];
   const advanced = rest.advanced ?? DEFAULT_ADVANCED;
   const { frameBox: _f, onFrame: _o, adaptive: _a, ...plain } = rest;
   const guide = await job.render({ ...plain, width, height, state, finishBy: 'SAMPLES', maxSamples: 1, maxSeconds: 0, advanced: { ...advanced, denoise: 'OFF', saveNoisy: false }, passes: exact, ...(signal ? { signal } : {}) });
@@ -112,7 +113,7 @@ export async function renderStack(job: StackJob): Promise<RenderedPixels> {
   const merger = (): StackMerge => (job.merge === 'CONTRAST' ? new ContrastMerge(width, height) : new DepthMerge(focus, plan.at));
   const image = merger();
   let noisy: StackMerge | null = null;
-  const alpha = withAlpha ? new DepthMerge(focus, plan.at, 1) : null;
+  const planes = perShot.map((key) => ({ key, merge: new DepthMerge(focus, plan.at, PASS_CHANNELS[key]) }));
   let last: RenderedPixels | null = null;
   let first: RenderedPixels | null = null;
   let done = 0;
@@ -132,7 +133,7 @@ export async function renderStack(job: StackJob): Promise<RenderedPixels> {
         state: shot,
         keepLinear: true,
         advanced: { ...advanced, seed: (advanced.seed + i) >>> 0 },
-        ...(withAlpha ? { passes: ['alpha'] } : {}),
+        ...(perShot.length > 0 ? { passes: perShot } : {}),
         ...(scale !== 1 ? { sensorScale: scale } : {}),
         ...(signal ? { signal } : {}),
         onProgress: (p) => job.onProgress?.({ progress: (i + p.progress) / n, samples: p.samples, seconds: (performance.now() - started) / 1000, shot: i, ...(p.adaptive ? { adaptive: p.adaptive } : {}) }),
@@ -148,9 +149,10 @@ export async function renderStack(job: StackJob): Promise<RenderedPixels> {
       noisy ??= merger();
       noisy.add(i, px.noisy.sum, px.samples);
     }
-    if (alpha) {
-      if (!px.passes?.alpha) throw new Error('the engine returned no alpha pass');
-      alpha.add(i, px.passes.alpha, 1);
+    for (const { key, merge } of planes) {
+      const plane = px.passes?.[key];
+      if (!plane) throw new Error(`the engine returned no ${key} pass`);
+      merge.add(i, plane as Float32Array, 1);
     }
     first ??= px;
     denoised ||= px.denoised === true;
@@ -176,7 +178,7 @@ export async function renderStack(job: StackJob): Promise<RenderedPixels> {
   const exposureEv = tone0.exposureEv + (metered ?? 0);
   const bytes = (s: Float32Array) => exactBytesSliced(s, width, height, samples, exposureEv, tone0.tonemap);
   const before = noisy && !partial ? sumOf(noisy) : null;
-  const passes: RenderPasses | null = asked.length > 0 && guide.passes && !partial ? { ...guide.passes, ...(alpha ? { alpha: alpha.result() } : {}) } : null;
+  const passes: RenderPasses | null = asked.length > 0 && guide.passes && !partial ? { ...guide.passes, ...Object.fromEntries(planes.map(({ key, merge }) => [key, merge.result()])) } : null;
   return {
     width,
     height,

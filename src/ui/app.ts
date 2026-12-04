@@ -9,6 +9,7 @@ import { installTooltips, closeFloating } from './components/widgets';
 import { h, isTyping } from './dom';
 import { header } from './panels/header';
 import { inspectorPanel } from './panels/inspector';
+import { lightMixWindow } from './panels/light-mix';
 import { renderWindow } from './panels/render-window';
 import { viewerDone } from './panels/viewer-done';
 import { settingsWindow } from './panels/settings-window';
@@ -114,7 +115,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent): boolean {
   // The render window and the results viewer (also in progress, U14) own the plain keys while they are open (their
   // own listeners handle ⏎, Esc, + - 0 1); shortcuts with Ctrl/⌘ still work.
   const live = u.liveView;
-  const overlay = u.renderWindow !== null || u.resultView !== null || (live !== null && ctx.store.get().render.queue.some((j) => j.id === live.jobId));
+  const overlay = u.renderWindow !== null || u.lightMix || u.resultView !== null || (live !== null && ctx.store.get().render.queue.some((j) => j.id === live.jobId));
   for (const a of ACTIONS) {
     if (!a.keys) continue;
     const specs = [a.keys, ...(a.altKeys ?? [])];
@@ -159,6 +160,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
       'div',
       'rw-mount',
     );
+    // K8: the light mixer.
+    const mixHost = dynamic(sc, (_s, u) => (u.lightMix ? 'open' : null), (msc, key) => (key ? lightMixWindow(ctx, msc) : null), undefined, 'div', 'rw-mount');
     // The Settings window (UI.md §2.9).
     const settingsHost = dynamic(sc, (_s, u) => (u.settingsWindow ? 'open' : null), (wsc, key) => (key ? settingsWindow(ctx, wsc) : null), undefined, 'div', 'sw-mount');
     // The material editor (UI.md §2.10, M3a): over the application without dimming it, one material at a time.
@@ -171,7 +174,7 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const updateHost = dynamic(sc, (_s, u) => u.updates.prompt?.version ?? null, (usc, key) => (key ? updatePrompt(ctx, usc) : null), undefined, 'div', 'up-mount');
     // R2: after a 360° viewer's export, its iframe to paste in a page.
     const viewerDoneHost = dynamic(sc, (_s, u) => u.viewerDone, (vsc, done) => (done ? viewerDone(ctx, vsc, done) : null), undefined, 'div', 'vd-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, settingsHost, viewerDoneHost, tourHost, updateHost);
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, tourHost, updateHost);
     sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace] as const,
       ([lc, rc, lw, rw, narrow, workspace]) => {

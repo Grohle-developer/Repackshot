@@ -2,22 +2,28 @@
 // numbers of a file (16-bit words for a PNG, floats for an EXR), and how the files are named. Pure: the engine's
 // planes (core/passes.ts `RenderPasses`) go in, words and numbers come out; io/passes.ts writes the bytes.
 //
-// The passes are the engine's (AI-POST.md §7.4, N2's alpha): the four of the brief and nothing else are offered,
-// though the engine renders albedo, material id and circle of confusion too. An output key is the engine's key.
+// The passes are the engine's (AI-POST.md §7.4, N2's alpha, K8's shadow and reflection): the engine renders albedo,
+// material id and circle of confusion too, which are not offered. An output key is the engine's key.
 //
 //   alpha   coverage of the objects, 0..1      PNG: grey 0..65535        EXR: A, as it is
 //   depth   distance along the view axis       PNG: grey, 65535 nearest  EXR: Z, as it is (+Infinity on the background)
 //   normal  world-space unit normal (Z up)     PNG: RGB, n * 0.5 + 0.5   EXR: R G B, as it is (0 0 0 on the background)
 //   partId  RSB instance index + 1             PNG: grey, the id         EXR: Y, the id (a float; exact to 2^24)
+//   shadow  the objects' shadow on the floor   PNG: black, alpha 0..1    EXR: R G B 0, A 0..1
+//   reflection  specular light of the first    PNG: RGB, the render's    EXR: R G B, linear, the render's exposure (add it
+//           surface                            exposure and curve        to the image's other light)
+//
+// The shadow is a black layer with its own opacity, to lay under the cut-out of the objects: over any background, the
+// cut-out over it is what a transparent render with a shadow catcher shows, edges included.
 //
 // In a PNG, depth 0 is the background and 1 the farthest surface, so the picture is a z-depth map (near is white)
 // with the range written in the file (`tEXt`, "Depth range"); the ids are clamped at 65534 and the studio floor is
 // 65535, in both formats. A legend (`<name>_partId.json`) says which part each id is.
 
-import { FLOOR_ID, type PassKey } from './passes';
+import { FLOOR_ID, PATH_PASS_KEYS, type PassKey } from './passes';
 
 /** The passes the render window offers, in the order it lists them. Stable: add at the end. */
-export const PASS_OUTPUT_KEYS = ['alpha', 'depth', 'normal', 'partId'] as const;
+export const PASS_OUTPUT_KEYS = ['alpha', 'depth', 'normal', 'partId', 'shadow', 'reflection'] as const;
 export type PassOutputKey = (typeof PASS_OUTPUT_KEYS)[number];
 /** The file formats of the passes: 16-bit PNG, or OpenEXR (32-bit float, one file per pass). */
 export const PASS_FORMATS = ['EXR', 'PNG16'] as const;
@@ -50,6 +56,11 @@ export function normalisePasses(raw: unknown, base: PassesOutput = NO_PASSES): P
 /** The engine's pass keys a set of outputs needs, in `PASS_KEYS` order's subset: the output keys are the engine's. */
 export function enginePasses(keys: readonly PassOutputKey[]): PassKey[] {
   return [...keys];
+}
+
+/** K8: whether an output needs an engine that renders the passes of the image's own paths (the shadow, the reflection). */
+export function needsPathPasses(keys: readonly PassKey[]): boolean {
+  return keys.some((k) => (PATH_PASS_KEYS as readonly PassKey[]).includes(k));
 }
 
 /** The file extension of a pass format. */
@@ -98,6 +109,13 @@ const word = (v: number): number => Math.max(0, Math.min(65535, Math.round(v)));
 export function alphaWords(alpha: Float32Array): Uint16Array {
   const out = new Uint16Array(alpha.length);
   for (let i = 0; i < alpha.length; i++) out[i] = word(alpha[i] * 65535);
+  return out;
+}
+
+/** K8: the shadow as 16-bit RGBA words: black, its opacity in the alpha. */
+export function shadowWords(shadow: Float32Array): Uint16Array {
+  const out = new Uint16Array(shadow.length * 4);
+  for (let i = 0; i < shadow.length; i++) out[i * 4 + 3] = word(shadow[i] * 65535);
   return out;
 }
 

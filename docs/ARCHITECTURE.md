@@ -145,7 +145,7 @@ src/
     curve.ts                the custom two-handle time curve (N1): cubic Bézier from (0, 0) to (1, 1), Newton with bisection
     colour-space.ts         the output colour spaces (C3): published primaries and curves, the matrices, linear light to a file's pixels (§5.4 sexies)
     fade.ts                 the fade-to-colour of the camera track on a frame's pixels (N1): in image values or in linear light
-    pass-files.ts           the files of a render's passes (N2): the four outputs (alpha, depth, normals, part id), `PassesOutput` (what and in which format: 16-bit PNG or EXR), each pass's 16-bit words, the file names and the id legend; `normalisePasses`
+    pass-files.ts           the files of a render's passes (N2): the outputs (alpha, depth, normals, part id; K8: shadow and reflection), `PassesOutput` (what and in which format: 16-bit PNG or EXR), each pass's 16-bit words, the file names and the id legend; `normalisePasses`
     viewer-output.ts        the 360° viewer's settings (R2): `ViewerOutput`, its limits and defaults, the heights (`ringElevations`)
     viewer-views.ts         the views of a 360° viewer (R2): the project turned for each, on copies (`viewerStates`, `turningNodes`) (§5.4 quinquies)
     job-studios.ts          the studios of the jobs inside the project (N2b): the copy of each studio a job uses, one per id and *hash* of its content (`studioHash`, `embedStudio`, `pruneEmbedded`), their images, where a job's studio comes from (`resolveStudio`: the copy, the library, the project's saved ones) and those that can be added to the library (`studiosToAdopt`); §8
@@ -195,6 +195,7 @@ src/
     box-select.ts           box selection: on-screen geometry, window and crossing, which gesture arms it (U7)
     primitives.ts           parametric primitives: pure, deterministic generators (logical faces, UVs, normals), valid measurements, mesh id `prim:<owner>:<SHAPE>:<measurements>` (U9)
     primitive-ops.ts        primitives in the scene: where they are born (base under the product, next to it, under it), add, edit live, convert to mesh; `fitSweep` fits the infinite backdrop to the camera and the rear lights (U9)
+    light-mix.ts            light groups after the render (K8): who is in each group, the mix (intensity and colour), the linear combination of the engine's planes and the scene a mix makes (`applyMix`)
     light-math.ts           kelvin → rgb, irradiance, polar, ease
     rig.ts                  normalised studioRig / setupRig; the distribution of a set's puddle (L6)
     sets.ts                 the sets (L6): apply, replace and remove their decoration (cards, sweep, floor, puddle), their look, Use the set’s camera
@@ -605,7 +606,7 @@ It lives in `engine/`, a Cargo workspace with eight *crates*:
 | `rt-core` | **The tracer.** Library: maths, SIMD, BVH, intersection, live edges and shading bevel, image textures and labels (M2b, `texture`), material programs (M3b, `program`), BSDF, lights, environment, sampling, integrator, RSB reader and writer, PNG encoder, film and tonemapping | Only `core`/`alloc`/`std` with no system APIs (no `fs`, `net`, `time`, `thread`); `#![deny(unsafe_code)]` except the `simd` module; `#![deny(missing_docs)]`; `f32` throughout; no `unwrap` on paths that depend on input; compiles for `wasm32-unknown-unknown` |
 | `rt-sim` | **The stateless particle simulator** (S0 §1–2, S4a): `AmbientParams` (reads and writes the `FXAM` payload), `evaluate(&params, max)` and `Evaluator::particle(id)`: each particle is a pure function of (seed, id, instant), in closed form; own phase (steady state: the region is full from the first instant), integrated velocity `v(a) = v_d + (v₀ − v_d)·e^{−a/τ}`, *curl noise* drift as a divergence-free displacement (Bridson, Houriham and Nordenstam, *Curl-noise for procedural fluid flow*, SIGGRAPH 2007), death at the floor and rebirth at the top (those that fall or rise are born on their face and live as long as they take to cross the box; those that float live forever and the box wraps around), cloud envelope by rejection. The exponential and the sine, tabulated with `fmath` once per effect: no `exp`/`sin` per particle | The `rt-core` rules: only `std` with no system APIs, `#![forbid(unsafe_code)]`, `f32`, counter hash `mix64((seed << 32) ^ id)`. Shares `fmath.rs` and `rng.rs` from `rt-core`, compiling them by `#[path]` (a test in `rt-core` checks that they give the same): `rt-core` depends on `rt-sim`, not the other way round |
 | `rt-cli` | Native binary `rt`: reads an `.rsb`, renders with threads (`std::thread::scope`, atomic tile queue), writes PNG, measures rays/s; contact sheets and thumbnails in CI | May use all of `std` |
-| `rt-wasm` | `cdylib` with hand-written `extern "C"` exports (`rt_alloc`, `rt_free`, `rt_scene_load`, `rt_render_tile`, `rt_render_tile_passes`, `rt_render_tile_albedo`, `rt_render_tile_alpha` (N2), `rt_scene_caustics`, `rt_denoise`, `rt_particles_eval` (S4a: the particles of an `FXAM`, 8 `f32` each, for Fast), `rt_particles_shapes` (S3: the shape of each one, a `u32`, for the shape mix in Fast), `rt_scene_pick` and `rt_scene_focus_at` (F1: the primary ray of an image point, what it hits and the distance that brings it into focus; the page detects them by name, with no `rt_features` bit), `rt_version`, `rt_features` (M2b: what it reads besides the usual RSB; bit 0, the textures; bit 1, the material programs, M3b; bit 2, the section view, Q1; bit 3, the IES lights, L5; bit 4, the interiors cameras, K3; bit 5, the pattern nodes, M3c; bit 6, the drops and the front glass, S3; bit 7, the drop-by-drop glass, S3b; bit 8, the rain, dust and snow of the parts, S3c)…), `rt_scene_glass_len` and `rt_scene_glass_copy` (S3b: a scene's front glass as the engine places it) and those of the simulator (`phys_new`, `phys_step`, `phys_poses`, `phys_awake`, `phys_settled`, `phys_hash`…, S2; `wet_new`, `wet_step`, `wet_frame`, `wet_frame_copy`, `wet_hash`…, S3b; `wpt_new`, `wpt_step`, `wpt_layout`, `wpt_frame`, `wpt_copy`, `wpt_hash`…, S3c; `cloth_new`, `cloth_step`, `cloth_vertices`, `cloth_positions`, `cloth_settled`, `cloth_hash`…, S9). No `wasm-bindgen`; it links `rt-post` only for its *denoise* (E5b-1), `rt-sim` (S4a) and `rt-phys` (S2) | The only `unsafe` outside `simd`: the linear memory allocation, commented block by block |
+| `rt-wasm` | `cdylib` with hand-written `extern "C"` exports (`rt_alloc`, `rt_free`, `rt_scene_load`, `rt_render_tile`, `rt_render_tile_passes`, `rt_render_tile_albedo`, `rt_render_tile_paths` and `rt_render_block_paths` (K8, the image's sample with its shadow and reflection), `rt_render_tile_alpha` (N2), `rt_scene_caustics`, `rt_denoise`, `rt_particles_eval` (S4a: the particles of an `FXAM`, 8 `f32` each, for Fast), `rt_particles_shapes` (S3: the shape of each one, a `u32`, for the shape mix in Fast), `rt_scene_pick` and `rt_scene_focus_at` (F1: the primary ray of an image point, what it hits and the distance that brings it into focus; the page detects them by name, with no `rt_features` bit), `rt_version`, `rt_features` (M2b: what it reads besides the usual RSB; bit 0, the textures; bit 1, the material programs, M3b; bit 2, the section view, Q1; bit 3, the IES lights, L5; bit 4, the interiors cameras, K3; bit 5, the pattern nodes, M3c; bit 6, the drops and the front glass, S3; bit 7, the drop-by-drop glass, S3b; bit 8, the rain, dust and snow of the parts, S3c)…), `rt_scene_glass_len` and `rt_scene_glass_copy` (S3b: a scene's front glass as the engine places it) and those of the simulator (`phys_new`, `phys_step`, `phys_poses`, `phys_awake`, `phys_settled`, `phys_hash`…, S2; `wet_new`, `wet_step`, `wet_frame`, `wet_frame_copy`, `wet_hash`…, S3b; `wpt_new`, `wpt_step`, `wpt_layout`, `wpt_frame`, `wpt_copy`, `wpt_hash`…, S3c; `cloth_new`, `cloth_step`, `cloth_vertices`, `cloth_positions`, `cloth_settled`, `cloth_hash`…, S9). No `wasm-bindgen`; it links `rt-post` only for its *denoise* (E5b-1), `rt-sim` (S4a) and `rt-phys` (S2) | The only `unsafe` outside `simd`: the linear memory allocation, commented block by block |
 | `rt-app` | Binary `repackshot`, the desktop launcher (§5.5): local server, window, native engine, data, machine | All of `std`, **no `unsafe`**; what it needs from the system it asks of system processes (`reg`, `nvidia-smi`) |
 | `rt-post` | **The own *denoise*** (E5b-1, `rt_post::denoise`, §5.2 bis) and **the AI post-processing guard** (X3a, `AI-POST.md` §3.2 and §7.2): conditioning (edges of id and normal changes, normalised depth), ~1024² tiles with ≥ 128 px overlap and raised-cosine blending, padding to a multiple of 16 and cropping, the guard (shading transfer, frequency separation, regions by id with ΔE₀₀), the checks and the step machine `plan` → `conditioning`/`tile_input` → `accept` with retries; a report shaped like `GuardReport` in hand-written JSON | The `rt-core` rules: no system APIs, `#![forbid(unsafe_code)]`, `f32`, deterministic (only the functions of `rt_core::fmath` and the tone curves of `rt_core::color`, no `f32::ln`/`exp`/`powf` from `std`). Depends on `rt-core`; `rt-core` does not know it exists. On the desktop `rt-app` links it (X3c: `src/ai/post.rs`, the native driver) |
 | `rt-sky` | **The physical sky, offline** (E5c): spectral atmosphere simulator (spherical shells, Rayleigh, aerosols by turbidity, ozone, Lambertian ground; single scattering by quadrature and multiple by deterministic Monte Carlo), fit of the Hošek–Wilkie form with an own Levenberg–Marquardt and the table with its recipe and its *hash* (`rt-sky table`); validation against low-noise skies, the CIE clear sky and Preetham (`rt-sky validate`) | All of `std` (threads, files) and `f64`, but reproducible: own elementary functions (`dmath`), one random stream per work item, same result with any number of threads. Depends on `rt-core` (reads and tests the table); `rt-core` does not know it |
@@ -790,7 +791,8 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   of exact passes** that are written next to the image, bit *i* =
   `PASS_KEYS[i]` of `src/core/passes.ts` (1 albedo, 2 normal, 4
   depth, 8 part id, 16 material id, 32 circle of
-  confusion and, since N2, 64 alpha). 0, or an RSB earlier than X2, requests none; bits that the
+  confusion, since N2 64 alpha and, since K8, 128 shadow, 256
+  reflection and 512 to 65536 the light groups). 0, or an RSB earlier than X2, requests none; bits that the
   engine does not know are kept and ignored. `tonemap`: 0 linear, 1 ACES,
   2 filmic, 3 AgX, 4 standard; unknown = ACES. Exposure 2^ev before
   the curve. Since E5b-1, at the end: `denoise` (u32; bit 0, the host
@@ -1158,6 +1160,36 @@ last. Pinned *hashes*: `PINNED_PASS_ALPHA` (the example) and
 `rt_wasm.wasm` (`tools/wasm-parity.mjs --expect-alpha`, in CI) and through the
 launcher's API. With adaptive sampling (E10), like the albedo, it carries the samples of the
 first round.
+
+**The passes of the image's own paths** (K8, `PASS_PATHS`): the shadow (bit 7) and the reflection
+(bit 8). They are not rays of their own: `render_tile_paths` and `render_block_paths` render the
+image (the same bits as `render_tile_edges` and `render_block`) and add each sample to a
+`PassFilm`. `integrator::radiance_split` is generic over a `Split` that hears every piece of light
+the path adds with the share of it the first surface reflected; `()` hears nothing and is what
+every render without these passes is compiled with. The **reflection** is the light sent by the
+specular lobes of the first surface (`specular_share`: `Lobes::All` less `Lobes::Diffuse`, per
+channel, above the surface), times the camera sample's weight, so it is part of the image exactly
+(before the denoise). The **shadow** is `floor_shadow`: for the same sample, the number the shadow
+catcher shows (`floor_light`), on a visible floor too, averaged over the samples off the objects;
+with the alpha pass `a`, `a + (1 − a) s` is the alpha of a transparent catcher render. A block of an
+adaptive round cuts and pastes the sums (`PassFilm::cut_paths`), as it does the film's. C API:
+`rt_render_tile_paths` and `rt_render_block_paths` write the sample's RGBA and then, plane by
+plane, the shadow with its weight and the reflection (`rt_wasm::path_floats`);
+`PassAccumulator.addPaths` sums them. `rt_features` and `/api/info` raise bit 17 (131072,
+`FEATURE_PATH_PASSES`); without it the page does not ask (`readsPathPasses`,
+`EngineInfo.pathPasses`). The GPU tracer sends them to the CPU like every pass. Pinned hashes:
+`PINNED_PASS_SHADOW` and `PINNED_PASS_REFLECTION` (`render/paths_tests.rs`).
+
+**The light groups** (K8, `PASS_LIGHTS`, bits 9 to 16, `light1` … `light8`): the image's light by
+the group of who gives it (`scene::LightGroups`). Each `Split` says with `GROUPS` whether it wants
+them; the lights then tell each one's part (`Lights::crossed_telling`, `escaped_telling`,
+`PhotonMap::gather_telling`) and `integrator::Parts` shares out what the clamp left. The background
+the camera sees belongs to the environment's group, or to the backdrop's when it is a colour or an
+image; the catcher's light is shared by what is behind it (`Behind`). `LGRP` (after `NEST`, written
+only when a `light` pass is asked): `u32 environment backdrop lights materials`, then a group
+(below 8) per `LGHT` and per `MATL`. Bit 16 (65536, `FEATURE_LIGHT_GROUPS`; `readsLightGroups`,
+`EngineInfo.lightGroups`). The page's side is `core/light-mix.ts` (groups, `mixPlanes`, `applyMix`,
+action `studio/applyMix`), the port `AppServices.lightMix` and `ui/panels/light-mix.ts`.
 
 ### 5.2 ter · The camera optics (O1, `rt_core::optics`)
 
