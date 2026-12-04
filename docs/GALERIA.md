@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 214 files: 212 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 217 files: 215 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,20 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 37 versions, 30 of the versions with new screenshots; the screenshots are spread over 93 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 37 versions, 30 of the versions with new screenshots; the screenshots are spread over 94 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.1).
+#### G7 · Node materials and wear on the GPU
+
+<a id="c-gpu-programs"></a><img src="ui/gpu-programs.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. The three tyres on a ring, a box, a cylinder and a ball; four worn parts, with patina and dirt where one stands on another; a labelled cylinder, a scratched metal box, a marble ball and a leather ring; a dusty glass ball, checks, a metallic paint, a glaze and stripes; a box cut in bands with their shadow, a cylinder with glowing rings, a metal cylinder with a weighed bevel and steps with yellow edges. The first two columns look the same; the third is noise."><br>
+`gpu-programs.png` · `d59c1ce` · The five scenes of G7, the GPU against the engine (`tools/gpu-check.mjs --only tyres,worn,graphs,graphs2,outputs --sheet`): node materials and wear, what is left ten times brighter is the noise of both.
+
+<a id="c-gpu-project-tyre"></a><img src="ui/gpu-project-tyre.png" width="480" alt="The app in Full mode: the example bottle with its body in the old, cracked tyre and its cap in the new one; the meter reads Full, 256 samples, 3 seconds, GPU and the name of the card."><br>
+`gpu-project-tyre.png` · `d59c1ce` · The catalogue's tyres on the example, in Full mode on the GPU: 256 samples in three seconds (`tools/gpu-project-check.mjs --only tyre`).
+
+<a id="c-gpu-project-wear"></a><img src="ui/gpu-project-wear.png" width="480" alt="The app in Full mode: the example bottle with a metallic paint body, a gold cap and a plastic base, all three with an old wear: patina, pale patches and dirt; the meter reads GPU and the name of the card."><br>
+`gpu-project-wear.png` · `d59c1ce` · An old wear on the body, the cap and the base of the example, on the GPU (`tools/gpu-project-check.mjs --only wear`).
 
 ### v0.2.1 · 2026-12-04
 
@@ -1201,6 +1210,9 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-images.png`](#c-gpu-images) · v0.2.0 · G5
 - [`gpu-glass.png`](#c-gpu-glass) · v0.2.0 · G6
 - [`gpu-project-glass.png`](#c-gpu-project-glass) · v0.2.0 · G6
+- [`gpu-programs.png`](#c-gpu-programs) · Unreleased · G7
+- [`gpu-project-tyre.png`](#c-gpu-project-tyre) · Unreleased · G7
+- [`gpu-project-wear.png`](#c-gpu-project-wear) · Unreleased · G7
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10

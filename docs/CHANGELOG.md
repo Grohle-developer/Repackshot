@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Rendering
+
+- **Node materials and wear on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the materials made of nodes and the wear of every material: the three tyres, the editor's examples, worn edges, dirt between parts, dust. The picture is the CPU's; on the card of the tests it comes out 14 to 30 times faster. Editing a node shows at once: nothing is compiled. Still rendered by the CPU, and the meter says so: wood and fabric (and a wear over them), translucent solids, liquids in their glass, caustics, the lens's optics, panoramas, ambient effects, rain and snow, the section view and IES lights (G7).
+
 ## v0.2.1 — 2026-12-04
 
 ### Materials

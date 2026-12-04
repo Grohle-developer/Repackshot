@@ -8581,6 +8581,142 @@ outside of a part, the gaps), `glass` and `coats with everything` in
 the app runs after an update (the browser keeps the result); without it the
 first glass or image put on a part waited for its shader.
 
+## G7 · Node materials and wear on the GPU — **Fable** — done
+
+**What.** The owner's request (2026-12-04, with the tyres of M6, which the
+card did not render): *everything must be able to run on the GPU when it is
+chosen; it is the first priority*. This phase is the material programs (M3b):
+the node materials, and with them the wear of every material (E7, E7b), which
+is a graph over it. The rest of what the card does not do is G8 to G14,
+below, in the order they will be done.
+
+**Done.** The programs run on the card as they are: **an interpreter in the
+shader** (`render/gpu/wgsl-programs.ts`, ported from `program/interp.rs`
+instruction by instruction), with the program as data in the surfaces'
+buffer (`render/gpu/programs.ts`), so that editing a node compiles no
+shader.
+
+- **Every instruction of the contract** (ARCHITECTURE §5.2 quater) but the
+  eight of the Wood and Fabric nodes (G8): the arithmetic, the blends, the
+  projections (`MAP`), the images (`TEX`), Perlin's and the simplex noise
+  with the engine's own hash (whole numbers: the same lattice on every
+  card), gradients, checks, stripes, ramps, Fresnel, facing, normal maps and
+  bumps.
+- **The level of detail of a program's images** is planned once, as
+  `Runner::new` does (`lodPlan`): a read through a mapping takes the level
+  the mapping's change across the ray's footprint asks for (our `MAPLOD`
+  instruction, laid after its `MAP`), one straight from a UV set the set's
+  change, every read of one image and mapping the same level.
+- **What a program asks of the part** (`HitHost`): `EDGE` and `CAVITY` from
+  the sharp edges G3 already had on the card (now also for a part without a
+  bevel whose program reads them); `ROUND` from the bends of the mesh
+  (`render/gpu/bends.ts`, `geometry/bends.rs`: each triangle's curvature and
+  the BVH of the bent ones, in the edges' buffer, searched branch and bound
+  as the engine does); `NEAR` by the engine's thirteen fixed directions,
+  traced on the card.
+- **What its outputs make of the hit** (`ProgramSetup::apply`): the material
+  of the point, over which its images and labels go on as before; the
+  normal, back to the world and to the viewer's side; the glow of a material
+  that is not an emitter; an emitter whose strength varies, found by the
+  rays that hit it and not sampled as a light; an opacity that varies, with
+  the shadow rays running the program at what they cross (`at_shadow`); the
+  bevel's weight: a constant scales the part's radius, a computed one runs
+  the program twice, at the plain point and at the point bevelled by it. A
+  program whose transmission may be above 0 somewhere makes the scene one
+  with glass.
+- **Gaps.** `PROGRAMS` is no longer every node material: it is one with
+  more registers than the shader has (64 numbers and 48 vectors; the app's
+  own graphs and the heaviest wear use 23 and 15) or bytes the engine would
+  not read. A program with Wood or Fabric nodes is `PATTERNS` until G8. One
+  of another version is skipped, as the engine does.
+- **Two more features of the shader**: `PROGRAMS`, and `SEE_PROGRAMS` for
+  the scenes where a program's opacity varies (only then is the interpreter
+  compiled into the shadow rays as well).
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, five new
+scenes: the three tyres, a wear with everything, the editor's examples but
+the wood, and graphs of unusual outputs): means within 0.01 %, blocks of
+8 × 8 pixels within 0.08–0.37 % RMS. The 22 scenes of before, as they were.
+Controls (`--controls`): without `PROGRAMS` `graphs2` is 23 % away, without
+`SEE_PROGRAMS` `outputs` 8 %. Each thing a program asks of the part was
+broken on purpose once, and put back: without `ROUND` `worn` is 5.5 % away
+(1024 samples), without `NEAR` 12.8 %, with another seed in the noises
+27.6 %; without `EDGE` `outputs` is 40.6 % away, without `CAVITY` 8.5 %.
+Speed: the tyres, 4096 samples of 320 × 200, in 1.1 s against 36 s of `rt`
+with every core (31 times); the wear in 5.9 s against 81 s (14 times); the
+example at 1920 × 1080, 1,022 to 1,051 million samples a second, as before.
+Compiling for the first time a shader with programs took 2 to 3 s, with
+`SEE_PROGRAMS` 5 to 7 s, the one with everything 6 to 8 s (6 before). In the
+built app (`tools/gpu-project-check.mjs`): the old tyre on the example's
+body and the new one on its cap, and an old wear on its body, cap and base,
+within 0.5 levels of 255 of the CPU's in the worst of the view's 1,728
+cells; 256 samples in 3 and 5 s.
+
+**Found on the way.**
+
+- The first check scenes did not notice a broken `EDGE` or `CAVITY`: a
+  tyre's scuffed rim is 0.15 % of its picture. `outputs` has steps coloured
+  by their edges and inner corners for it.
+- A control of `PROGRAMS` on the tyres did not fail either: a tyre without
+  its program is its mean, 1 % away. The control is `graphs2` (checks,
+  stripes).
+- The shader with everything took 14 s to compile with `SEE_PROGRAMS` in it
+  (the interpreter three times: at the hit and in the two walks of the
+  shadow rays): the one the app compiles in the background is without it,
+  and a scene whose program's opacity varies waits for its own.
+- A part of the check scenes lay exactly in the floor's plane: its face
+  there was the floor's or the part's by the last bit, differently on the
+  card. They stand 0.2 mm over it, as the other scenes do.
+
+Tests: `tests/g7-gpu-programs.test.ts` (14: what is worked out of a program,
+its block, the plan of the levels of detail, the scene's records, the bends
+of a cylinder and of a box, and that the shader has a case for every
+instruction the page compiles: a new opcode fails it until the shader runs
+it), `tests/g1-gpu.test.ts` (the gaps), and `tyres`, `worn` and `outputs` in
+`tests/g1-gpu-browser.test.ts`. Captures `docs/ui/gpu-programs.png`,
+`docs/ui/gpu-project-tyre.png`.
+
+**What did not fit the plan.**
+
+- **Wood and fabric**, as families and as nodes, stay the CPU's: a wear over
+  an oak is its Wood node. G8.
+- The shadow rays of a part whose program reads its edges do not have the
+  table of what is across a part sent as a mesh per face (the engine's do
+  not either, by another way: its `at_shadow` has no bevel setup); the GPU
+  uses the table. It only matters to the shadow of an opacity driven by the
+  curvature, at the seam between two meshes of one part.
+- The last bits differ, as everywhere on the card: the elementary functions
+  are the card's. The noise's lattice is the same; its value at a point
+  differs in the last places.
+- AMD, Intel and the desktop's own window are still not tried.
+
+◆ (Fable, taken in this phase) **An interpreter, not a shader per graph.**
+Compiling each graph to WGSL would run a little faster and compile a shader
+at every edit of a node: 1.5 to 6 s on this machine each time. The program
+as data costs a loop and a switch per instruction and nothing when a node
+changes.
+
+## G8 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
+
+What is left for *Render with ▸ GPU* to render any scene, by what keeps most
+scenes on the CPU first. Each is a phase and a pull request, compared with
+the engine scene by scene as G1 to G7 were (`tools/gpu-check.mjs`), with its
+gap of `gpuGaps` gone at the end.
+
+| Phase | What | The gaps it closes |
+| --- | --- | --- |
+| **G8** | Wood and fabric: the patterns of E6 as families (`PATN`) and as nodes (`WOOD*`, `CLOTH*`): rings, knots, the weave thread by thread | `PATTERNS` |
+| **G9** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` |
+| **G10** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES`, `LIGHTS`, `INSTANCE_FLAGS` |
+| **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |
+| **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
+| **G13** | Caustics: the photon map on the card | `CAUSTICS` |
+| **G14** | What an image asks for: Finish by Noise by blocks, the passes (alpha, albedo, normal, depth, shadow, reflection, light groups) | `ADAPTIVE`, `PASSES` |
+
+`ENVIRONMENT` and `BACKPLATE` are what no scene of the app has (an HDRI that
+is not a file, a background image over 8192 pixels) and `EMPTY` is nothing
+to render: they stay.
+
 ## O5 · Focus stacking — **Opus** — done
 
 **What.** What a product photographer does with a macro lens: several shots at
@@ -17590,6 +17726,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
 - **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's: since **G3** (the rounded edges), every scene it does whole.
+- **G7 to G14** · Everything on the GPU (the owner, 2026-12-04: *the first priority is that everything can run on the GPU when it is chosen*). In the order of G8 to G14's table, by what keeps most scenes on the CPU. The material programs (**G7, done**) run as data through an interpreter in the shader, not as a shader compiled per graph: editing a node compiles nothing.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
 - **S3c** · Drops and dust on the parts: rain that settles, runs and drips over the meshes, snow, the wet mark on the material and dust per part (S3b, “S3c”); and a warning when the engine lacks bit 7 and the scene's glass would come out clean. **Done in part**: the warning (and the bit 8 one) and everything that happens on still parts, in the engine and in *Fast*; drops through the air, dust motes, moving parts and the studio floor, **S3d** (see S3c and S3d, after S3b). **Done in part**: see S3c; the rest, S3d.
 - **S3d** · What remains of drops and dust on the parts: dripping and splashes that fall through the air, dust motes, dynamic parts getting wet, the studio floor, finer samples on the set, the drops' part id and the meter text (S3c, “S3d”). **Done in part**: the meter text, the drops' part id in the passes and the dripping and splashes that fall through the air (in the simulation, the engine and *Fast*); the dust motes, moving parts, the studio floor and the set's fine samples, **S3e** (see S3d and S3e, after S3c).

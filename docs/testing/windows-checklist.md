@@ -6,7 +6,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 268.
+268. [ ] **Node materials and wear on the graphics card.** *Settings ▸ Render engine ▸ Render with* ▸ *GPU* (its line names the card; if it says there is none, record that and stop here). Open the example in *Full* mode, give the *Body* *Other ▸ Tyre, old and cracked* and the *Cap* *Tyre, new*: the meter reads *GPU · (the card)* with no reason for the CPU, and the body shows its patches and, from close, its cracks. Switch to *CPU*: the same picture, slower (record both times to 256 samples). Back on *GPU*, select the *Base*, open *Wear* and press *Old*: the card still renders, with worn edges and dirt. Open the material editor of the body in *Nodes* and move a colour of its ramp: the viewport follows at once, with no wait. Give the body *Oak* with *Wear ▸ Old*: the meter says the CPU renders (*wood and fabric, and their nodes*). The first time a node material is shown after an update the view may wait a few seconds (record how many).
 
 ## v0.2.1
 
