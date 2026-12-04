@@ -9196,44 +9196,84 @@ noises.
 at product scale (`tyre-materials.png`) and from close
 (`tyre-materials-close.png`); the numbers to change are in `TYRE_LOOKS`.
 
-## E7c · Painted wear: a brush for dust, dirt and scuffs — **Opus**, decision **Fable** (after E7b)
+## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — planned, not started
 
-**What.** Asked for by the owner with the tyres: to paint dust and earth over
-a part with a brush, as a tyre that has been along a dusty track would carry
-it, on top of the procedural wear. A **Brush** tool in the viewport: the
-layer (dust, earth and mud, scuffs, wet), radius in mm, strength, softness,
-*Spray* (the stroke broken up by a noise, so it does not look like a felt
-pen) and an eraser. What is painted belongs to **the part**, not to its
-material: two wheels with one material carry different dirt.
+**What** (the owner's request, 2026-12-04, with the tyres; written down and
+left for later by their order). A **brush mode** in the style of Blender's
+texture paint: paint over a part, on its UVs, either
+- an **ambient effect** that leaves the material underneath: *wet*, *dust*,
+  *snow*, *mud and earth*, *frost*, *scuffs*, *rust*, ... (a tyre that has
+  been along a dusty track; a bottle with drops; a boot with snow on its
+  toe), or
+- **another material** (paint, rubber, a sticker's paper... from the
+  catalogue or the scene) laid over the part's own one, where it is painted.
 
-**◆ Where the paint lives (Fable).**
+**Decided by the owner.**
 
-- **(a) A mask image on the UVs** ("a UV brush"): what painting programs do,
-  and it exports as a texture. It needs UVs that do not overlap: primitives
-  and most meshes have them, most CAD imports do not, and its resolution is
-  fixed per part.
-- **(b) Strokes as stamps in the part's space** (point, normal, radius,
-  strength, layer, seed), evaluated by a new engine instruction (`PAINT`)
-  that sums the stamps near the point through a small BVH of the part's
-  stamps. No UVs needed, sharp at any zoom, a few bytes a stamp in the
-  project, one undo step a stroke, deterministic on CPU and GPU.
-- **(c) Vertex weights**: tied to how finely the mesh is cut. A CAD mesh has
-  long thin triangles: rejected.
-- Proposal: **(b)**, with *Bake to image* later for whoever exports the
-  textures.
+- **On the UVs** (an image mask per layer, as Blender paints), not strokes
+  in the part's space nor vertex weights: what is painted can be exported as
+  textures, and it is the way people who paint in other programs think.
+- **Brushes that feel like a tablet**, intuitive: pressure (and tilt where
+  the pen gives it) on size and strength, with a mouse working well too.
+- **The brush's options in a toolbar** that appears on entering the mode,
+  at hand without opening panels.
 
-**The look.** Painted dust and dirt use the recipes of the wear's own layers
-(E7: colour, roughness, breakup), so painted and procedural wear match; a
-*Dusty track* brush preset paints a brownish-grey dust with a spray of mud
-specks.
+**The proposal** (for whoever builds it; ◆ where it is a choice of look or
+architecture).
+
+- **Entering.** *Brush* in the viewport's tools (shortcut `B`) on the
+  selected part(s); the toolbar slides in at the top of the viewport and the
+  rest of the chrome dims. `Esc` or the same button leaves it.
+- **The toolbar, left to right.** What is painted (the effect or the
+  material, with its thumbnail: a menu of the effects and a picker of
+  materials); *Paint* / *Erase* / *Smooth* (blur the mask) / *Fill* (the whole
+  part); **Radius** (in screen pixels or in mm of the part ◆), **Strength**,
+  **Softness** (the falloff), **Spray** (the stroke broken by a noise, so dust
+  does not look like a felt pen), **Spacing**; the two pressure toggles (size,
+  strength); the brush tip (round, a few textured tips: speckle, splash,
+  streak ◆); *Layers ▾*; undo and redo. Hovering shows the brush's circle on
+  the surface, with its softness.
+- **Shortcuts as painters expect**: `[` and `]` the radius, `Shift+[`/`]` the
+  strength, `F` and drag for the radius as in Blender, `E` the eraser, `X`
+  swaps paint and erase, `Ctrl+Z` one stroke back.
+- **Layers.** Each part has a stack of painted layers over its material
+  (each an effect or a material, with its mask, an opacity and an eye),
+  reordered by dragging; it is the part's, not the material's: two wheels
+  with one material carry different mud. ◆ Whether a layer may also live on
+  the material, for every part that carries it.
+- **Painting.** In projection, as Blender's *project paint*: the stroke is
+  cast from the screen onto the surface and written into the mask at the
+  texels it covers, so it crosses UV seams without a cut. A mask is 1K, 2K
+  or 4K per layer (2K by default ◆), stored in the project as a PNG of one
+  channel; a stroke is one undo step (the tiles it changed).
+- **Parts without good UVs.** Most CAD imports have none, or overlapping
+  ones. The mode says so on entering and offers **Make UVs for painting**
+  (an automatic unwrap of the part into a second UV set kept for the masks,
+  so the textures already on the part keep theirs). ◆ The unwrap's method
+  (a smart projection by angle, as Blender's, from public literature).
+- **The look of each effect** comes from what the engine already has:
+  *wet* darkens the base, lowers roughness and adds a clear coat (as the
+  parts that rain wets, `AmbientEffect.wetParts`); *dust* and *mud* are the wear's dust and
+  dirt recipes (E7), with the mask instead of the geometry; *snow* a white
+  translucent layer with relief; *rust* the wear's patina. Each effect has
+  its few settings (colour, thickness, roughness) in the layer. ◆ The
+  numbers of each look.
+- **The engine.** A layer is the mask read as an image (`TEX`, M2b) blending
+  the material below with the effect's or the other material's response:
+  the same programs the graphs compile to, so *Full*, the renders and `rt`
+  draw it, and *Fast* draws it through its preview. The GPU does node
+  materials once it runs programs; until then a painted part renders on the
+  CPU, and the meter says so.
 
 **Acceptance.** A stroke shows in *Fast* within a frame and in *Full* on the
-next pass; one undo a stroke; saved and opened again; the same pixels on CPU
-and GPU; a project from before opens and looks the same; a part that moves or
-turns keeps its paint where it was painted; a material shared by two parts is
-painted on one only.
+next pass; pressure changes the stroke with a pen and nothing breaks with a
+mouse or a finger; one undo a stroke; a seam is crossed without a mark; the
+masks are saved and opened again, and an old project opens as before; a
+painted part that moves or turns keeps its paint; two parts with one material
+are painted apart; the masks export as PNG with the part's textures; every
+string in English and Spanish, the chrome achromatic.
 
-**Depends on.** E7b.
+**Depends on.** E7b (the wear's recipes), M2b (images in the engine).
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 

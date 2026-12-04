@@ -1,12 +1,20 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 266) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 267) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-267. [ ] **Tyres.** Open the example, select the *Body* and open the catalogue's *Other* category: *Tyre, new*, *Tyre, used* and *Tyre, old and cracked* are there, each with its thumbnail. Give the body each in turn, in *Full* mode: the new one is nearly black with a soft sheen, the used one matt, the old one greyer with brown patches and pale stains; zoom in close on the old one: thin dark cracks, a centimetre or so apart. The material's mode is *Nodes*, and the node editor shows its graph. Switch it to *Simple*: it asks first, as it does for any graph; accept: the colour and roughness stay about the same, without the detail; *Ctrl+Z* gives the nodes back. Render one image with the old tyre on the *GPU* and one on the *CPU*: the same picture.
+Nothing yet: the next points start at 268.
+
+## v0.2.1
+
+For the three tyres of the materials catalogue (M6).
+
+**The checklists of v0.1.2 to v0.2.0 still apply in full** (points 1 to 266). In addition:
+
+267. [ ] **Tyres.** Open the example, select the *Body* and open the catalogue's *Other* category: *Tyre, new*, *Tyre, used* and *Tyre, old and cracked* are there, each with its thumbnail. Give the body each in turn, in *Full* mode: the new one is nearly black with a soft sheen, the used one matt, the old one greyer with brown patches and pale stains; zoom in close on the old one: thin dark cracks, a centimetre or so apart. The material's mode is *Nodes*, and the node editor shows its graph. Switch it to *Simple*: it asks first, as it does for any graph; accept: the colour and roughness stay about the same, without the detail; *Ctrl+Z* gives the nodes back. With *Settings ▸ Render engine ▸ Render with ▸ GPU*, the meter says the CPU renders this scene (node materials are not on the GPU yet); render one image of the old tyre and open it.
 
 ## v0.2.0
 
