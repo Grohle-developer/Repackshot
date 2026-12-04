@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.2.1 — 2026-12-04
+
 ### Materials
 
 - **Three tyres in the catalogue**, in *Other*: *Tyre, new*, deep black with the soft, leather-like sheen of fresh rubber; *Tyre, used*, matted by the road, with its mottled compound, a faint brownish bloom, scuffed edges and dust in the grooves; and *Tyre, old and cracked*, dry and greyed, with heavy bloom, water stains and a network of fine ozone cracks. They come as node materials, ready to edit in the node editor (M6).

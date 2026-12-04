@@ -22,9 +22,15 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 36 versions, 29 of the versions with new screenshots; the screenshots are spread over 93 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 37 versions, 30 of the versions with new screenshots; the screenshots are spread over 93 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.1).
+
+### v0.2.1 · 2026-12-04
+
+Three tyres in the materials catalogue (M6).
 
 #### M6 · Tyre materials
 
@@ -1081,8 +1087,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
-- [`tyre-materials.png`](#c-tyre-materials) · Unreleased · M6
-- [`tyre-materials-close.png`](#c-tyre-materials-close) · Unreleased · M6
+- [`tyre-materials.png`](#c-tyre-materials) · v0.2.1 · M6
+- [`tyre-materials-close.png`](#c-tyre-materials-close) · v0.2.1 · M6
 - [`m3b-graphs.png`](#c-m3b-graphs) · v0.1.12 · M3b
 - [`m3b-wood.png`](#c-m3b-wood) · v0.1.12 · M3b
 - [`textures-fast.png`](#c-textures-fast) · v0.1.6 · M2a
