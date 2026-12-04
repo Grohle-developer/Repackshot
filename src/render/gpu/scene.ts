@@ -5,9 +5,11 @@
 //
 // `render` depends on `core` only: the scene is taken by its shape (`GpuScene`), which `RsbScene` has.
 
+import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
+import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
 
@@ -40,7 +42,8 @@ export interface GpuScene {
   images?: GpuImage[];
   patterns?: unknown[];
   effects?: unknown[];
-  programs?: unknown[];
+  /** G7: the materials' programs (src/io/rsb.ts `RsbProgram`). */
+  programs?: { material: number; bytes: Uint8Array }[];
   section?: unknown;
   wetParts?: unknown[];
   wetFalling?: unknown[];
@@ -83,13 +86,20 @@ function plateOf(s: GpuScene): NonNullable<GpuScene['bitmaps']>[number] | null {
 const NO_IMAGES: GpuImage[] = [];
 const imagesOf = (s: GpuScene): GpuImage[] => s.images ?? NO_IMAGES;
 
-/** An emitter sampled as a light (light.rs: not one whose images change what it emits). */
-const isLight = (m: GpuScene['materials'][number], images: GpuImage[]): boolean => m.kind === MATERIAL_EMISSIVE && (m.flags & MATERIAL_FLAG_LIGHT) !== 0 && lum(radianceOf(m)) > 0 && !changesEmission(m.textures, images);
+/** G7: the program of each material that has one the engine runs. */
+const programsFor = (s: GpuScene): (GpuProgram | null)[] => programsOf(s.programs, s.materials.map((m) => ({ emissive: m.kind === MATERIAL_EMISSIVE, bevelMm: m.bevelMm })));
+
+/** An emitter sampled as a light (light.rs: not one whose images, or whose program, change what it emits). */
+const isLight = (m: GpuScene['materials'][number], images: GpuImage[], program: GpuProgram | null = null): boolean =>
+  m.kind === MATERIAL_EMISSIVE && (m.flags & MATERIAL_FLAG_LIGHT) !== 0 && lum(radianceOf(m)) > 0 && !changesEmission(m.textures, images) && !program?.emissionVaries;
 /** G6: a material with a clear part, or with one an image may uncover. */
 const isClear = (m: GpuScene['materials'][number], images: GpuImage[]): boolean => m.kind !== MATERIAL_EMISSIVE && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1 || usesImages(m.textures, images));
 const isThin = (m: GpuScene['materials'][number]): boolean => (m.flags & MATERIAL_FLAG_THIN) !== 0;
-/** Whether the scene has a clear material: its shader reads `glassTables`. */
-export const hasGlass = (s: GpuScene): boolean => instancesOf(s).some((i) => isClear(s.materials[i.materialId], imagesOf(s)));
+/** Whether the scene has a clear material (G7: or one a program may make clear somewhere): its shader reads `glassTables`. */
+export const hasGlass = (s: GpuScene): boolean => {
+  const programs = programsFor(s);
+  return instancesOf(s).some((i) => isClear(s.materials[i.materialId], imagesOf(s)) || !!programs[i.materialId]?.transmits);
+};
 const radianceOf = (m: GpuScene['materials'][number]): V3 => v3(m.emission).map((v) => Math.max(0, v * m.emissionPower)) as V3;
 
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
@@ -97,12 +107,15 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   const out = new Set<GpuGap>();
   const some = (v: unknown[] | undefined) => !!v && v.length > 0;
   const used = new Set((s.instances ?? s.meshes).map((i) => i.materialId));
+  const programs = programsFor(s);
   s.materials.forEach((m, i) => {
     if (!used.has(i)) return;
     if (isClear(m, imagesOf(s)) && !isThin(m) && (m.scatterMm ?? 0) > 0) out.add('MEDIA');
-
+    // G7: the programs run on the card, but for their Wood and Fabric nodes and one with more registers than the shader has.
+    if (programs[i]?.patterns) out.add('PATTERNS');
+    if (programs[i]?.tooBig) out.add('PROGRAMS');
   });
-  if (some(s.programs)) out.add('PROGRAMS');
+  if (unreadablePrograms(s.programs, s.materials.length)) out.add('PROGRAMS');
   if (some(s.patterns)) out.add('PATTERNS');
   if (some(s.effects)) out.add('EFFECTS');
   if (s.section) out.add('SECTION');
@@ -115,7 +128,7 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   const plate = plateOf(s);
   if (plate && (plate.format !== BITMAP_RGBA8 || Math.max(plate.width, plate.height) > MAX_PLATE)) out.add('BACKPLATE');
   if (s.lights.some((l) => l.kind > LIGHT.SPOT)) out.add('IES');
-  if (s.lights.length + (s.instances ?? s.meshes).filter((i) => isLight(s.materials[i.materialId], imagesOf(s))).length >= MAX_LIGHTS) out.add('LIGHTS');
+  if (s.lights.length + (s.instances ?? s.meshes).filter((i) => isLight(s.materials[i.materialId], imagesOf(s), programs[i.materialId])).length >= MAX_LIGHTS) out.add('LIGHTS');
   if (s.instances?.some((i) => i.flags !== 0)) out.add('INSTANCE_FLAGS');
   if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
   return [...out];
@@ -228,7 +241,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 21;
+export const SURFACE_VEC4 = 22;
 
 interface Axes {
   centre: Vec;
@@ -286,7 +299,8 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     ...v3(axes?.x ?? [1, 0, 0]), 0,
     ...new Array<number>(28).fill(0), // the bevel: packScene
     0, 0, 0, NO_EMITTER, // G4: the light it emits, and its place among the lights: packScene
-    -1, 0, 0, 0, // G5: where its mesh's own texture coordinates are: packScene
+    -1, 0, 0, 0, // G5: where its mesh's own texture coordinates are; G7: its program, its mesh's UV sets: packScene
+    0, 0, 0, 1, // G7: its mesh's bends, and the scale of its transform: packScene
   ];
 }
 
@@ -306,6 +320,7 @@ export function lambertRecord(albedo: Vec): number[] {
   r[39] = 1; // the diffuse norm
   r[79] = NO_EMITTER;
   r[80] = -1;
+  r[87] = 1;
   return r;
 }
 
@@ -357,7 +372,7 @@ function makeEmitter(positions: ArrayLike<number>, indices: ArrayLike<number>, t
 }
 
 /** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. `start`: where the records go, in vec4. */
-function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number> } {
+function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[]): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number> } {
   const centre = add(lo, hi).map((v) => v / 2) as V3;
   const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
   const reach = (p: Vec, normal: Vec | null): number => {
@@ -418,7 +433,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
   const triangles: number[][] = [];
   instancesOf(s).forEach((inst, i) => {
     const m = s.materials[inst.materialId];
-    if (!isLight(m, imagesOf(s))) return;
+    if (!isLight(m, imagesOf(s), programs[inst.materialId])) return;
     const emitter = emitterOf(s, inst);
     if (!emitter) return;
     const radiance = radianceOf(m);
@@ -463,6 +478,8 @@ export interface PackedGeometry {
   edges: Float32Array<ArrayBuffer>;
   /** G5: per mesh, where its texture coordinates start in `edges`, in vec4; -1: none. */
   uvsOf: Float32Array<ArrayBuffer>;
+  /** G7: per mesh, where its bends are in `edges`, in vec4: their BVH, the bends, each triangle's own curvature; 0: none. */
+  bendsOf: Float32Array<ArrayBuffer>;
   /** G3: per instance, the root of its edges' BVH and its first edge; a root of 0: no edges. */
   edgesOf: Float32Array<ArrayBuffer>;
   lo: V3;
@@ -477,16 +494,23 @@ export interface GeometryJob {
   bevel: boolean[];
   /** G5: the meshes whose own texture coordinates some material reads. */
   uvs: boolean[];
+  /** G7: the instances whose program reads the part's sharp edges, and the meshes whose bends one reads. */
+  curvature: boolean[];
+  bends: boolean[];
 }
 
 export function geometryJob(s: GpuScene): GeometryJob {
   const instances = instancesOf(s);
-  const uvs = s.meshes.map((m, k) => !!m.uvs && m.uvs.length > 0 && instances.some((i) => i.mesh === k && readsUvs(s.materials[i.materialId].textures, imagesOf(s))));
+  const programs = programsFor(s);
+  // G7: a program's shading point has the mesh's own coordinates, and its tangent runs along them.
+  const uvs = s.meshes.map((m, k) => !!m.uvs && m.uvs.length > 0 && instances.some((i) => i.mesh === k && (!!programs[i.materialId] || readsUvs(s.materials[i.materialId].textures, imagesOf(s)))));
   return {
     meshes: s.meshes.map(({ positions, normals, indices, materialId, uvs: first, uvs2 }, k) => ({ positions, normals, indices, materialId, ...(uvs[k] ? { uvs: first, uvs2 } : {}) })),
     instances,
-    bevel: instances.map((i) => bevelRadius(s.materials[i.materialId], i.transform) > 0),
+    bevel: instances.map((i) => bevelRadius(s.materials[i.materialId], i.transform) * (programs[i.materialId]?.bevel ?? 1) > 0),
     uvs,
+    curvature: instances.map((i) => !!programs[i.materialId]?.curvature),
+    bends: s.meshes.map((_, k) => instances.some((i) => i.mesh === k && !!programs[i.materialId]?.rounded)),
   };
 }
 
@@ -521,6 +545,9 @@ export interface GpuFeatures {
   TEXTURES: boolean;
   PASSABLE: boolean;
   GLASS: boolean;
+  /** G7: some material has a program; light goes without turning through some surface with one (its shadow rays run it). */
+  PROGRAMS: boolean;
+  SEE_PROGRAMS: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -591,8 +618,8 @@ function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[]): { raw: Float3
 }
 
 /** The parts with their BVH and their sharp edges (the app does it in a worker: bvh-worker.ts). `kept`: the edges of the meshes already done, by their place in the scene. */
-export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()): PackedGeometry {
-  const { meshes, instances, bevel } = s;
+export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>(), keptBends = new Map<number, MeshBends>()): PackedGeometry {
+  const { meshes, instances, bevel, curvature } = s;
   const edgesOfMesh = (i: number): MeshEdges => {
     let e = kept.get(i);
     if (!e) kept.set(i, (e = extractEdges(meshes[i])));
@@ -615,7 +642,7 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
   let edgeCount = 0;
   let nodeCount = 0;
   instances.forEach((inst, k) => {
-    if (!bevel[k]) return;
+    if (!bevel[k] && !curvature[k]) return;
     const mine = edgesOfMesh(inst.mesh);
     laid[inst.mesh] = mine;
     if (mine.edges.length === 0) return;
@@ -646,7 +673,7 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     o += t.byteLength;
   }
   instances.forEach((inst, k) => {
-    if (bevel[k] && (laid[inst.mesh]?.edges.length ?? 0) > 0) edgesOf[k * 2] += own;
+    if ((bevel[k] || curvature[k]) && (laid[inst.mesh]?.edges.length ?? 0) > 0) edgesOf[k * 2] += own;
   });
   // G5: the texture coordinates go after the edges (an empty buffer cannot be bound).
   let place = Math.max(1, edgeCount) * EDGE_VEC4;
@@ -656,7 +683,24 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     place += Math.floor(m.indices.length / 3) * 3;
     return own;
   });
+  // G7: then the bends of the meshes a program reads them of.
+  const bendsOf = new Float32Array(meshes.length * 3);
+  const bent = meshes.map((m, i) => {
+    if (!s.bends[i]) return null;
+    let b = keptBends.get(i);
+    if (!b) keptBends.set(i, (b = extractBends(m, insideOut(m))));
+    if (b.bends.length === 0) return null;
+    bendsOf.set([place, place + b.nodes.length / 4, place + (b.nodes.length + b.bends.length) / 4], i * 3);
+    place += (b.nodes.length + b.bends.length) / 4 + Math.ceil(b.own.length / 4);
+    return b;
+  });
   const edges = new Float32Array(place * 4);
+  bent.forEach((b, i) => {
+    if (!b) return;
+    edges.set(b.nodes, bendsOf[i * 3] * 4);
+    edges.set(b.bends, bendsOf[i * 3 + 1] * 4);
+    edges.set(b.own, bendsOf[i * 3 + 2] * 4);
+  });
   meshes.forEach((m, i) => {
     if (uvsOf[i] < 0) return;
     const count = m.positions.length / 3;
@@ -671,7 +715,7 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     edges.set(r, o);
     o += r.length;
   }
-  return { triangles: count, nodes: nodes.buffer, tris: inOrder(raw, TRI_FLOATS, bvh), edges, edgesOf, uvsOf, lo, hi };
+  return { triangles: count, nodes: nodes.buffer, tris: inOrder(raw, TRI_FLOATS, bvh), edges, edgesOf, uvsOf, bendsOf, lo, hi };
 }
 
 /** Whether the scene's environment is an image (an HDRI that is there, or the sky): `packScene` is then given it. */
@@ -691,15 +735,16 @@ function platePlacing(s: GpuScene, plate: { width: number; height: number }): nu
 }
 
 /** The rest of a scene without gaps, over its parts; `map`: its environment's image when it has one (`hasEnvMap`), null when that is black; `clearTables`: the clear lobe's energy when it has glass (`hasGlass`). */
-export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
-  const { lo, hi, edgesOf, uvsOf } = geometry;
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf' | 'bendsOf'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
+  const { lo, hi, edgesOf, uvsOf, bendsOf } = geometry;
   const images = imagesOf(s);
+  const programs = programsFor(s);
   const lightsAt = (FIRST_RECORD + instancesOf(s).length) * SURFACE_VEC4;
-  const l = lightsOf(s, lo, hi, map, lightsAt);
+  const l = lightsOf(s, lo, hi, map, lightsAt, programs);
   // G5: a block for each material whose numbers are needed at a point: one with images, an opacity or (G6) a clear part.
   const blocks: number[] = [];
-  const blockOf = s.materials.map((m) => {
-    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images)) return 0;
+  const blockOf = s.materials.map((m, i) => {
+    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images) && !programs[i]) return 0;
     const own = lightsAt + l.records.length / 4 + blocks.length / 4;
     const absorption = m.absorptionMm ?? 0;
     const solid = isClear(m, images) && m.metallic < 1 && !isThin(m) && absorption > 0;
@@ -715,9 +760,19 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     );
     return own;
   });
+  // G7: the programs of the materials some part wears, after the blocks.
+  const usedMaterials = new Set(instancesOf(s).map((i) => i.materialId));
+  const laidPrograms: number[] = [];
+  const programAt = programs.map((p, i) => {
+    if (!p || !usedMaterials.has(i)) return 0;
+    const own = lightsAt + l.records.length / 4 + blocks.length / 4 + laidPrograms.length / 4;
+    laidPrograms.push(...programBlock(p, (k) => !!images[k]));
+    return own;
+  });
   let glass = false;
   let passable = false;
   let textures = false;
+  let seeThrough = false;
   const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
   let emits = false;
   instancesOf(s).forEach((inst, k) => {
@@ -737,8 +792,9 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
       axes = { centre: rows.map((r, k) => dot(r, mid) + inst.transform[k * 4 + 3]), axis: unit(rows.map((r) => r[2])), x: unit(rows.map((r) => r[0])) };
     }
     const record = surfaceRecord(m, axes);
-    // G3: the bevel: its radius, its edges, and the ways into the mesh's space and back.
-    const radius = bevelRadius(m, inst.transform);
+    const program = programs[inst.materialId];
+    // G3: the bevel: its radius, its edges, and the ways into the mesh's space and back. G7: a program's constant weight scales it.
+    const radius = bevelRadius(m, inst.transform) * (program?.bevel ?? 1);
     const block = blockOf[inst.materialId];
     if ((radius > 0 && edgesOf[k * 2] > 0) || block > 0) {
       const t = inst.transform;
@@ -756,15 +812,28 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     }
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
-      const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images) || (isThin(m) && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1)));
-      glass ||= isClear(m, images);
+      const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images) || !!program?.seeThrough || (isThin(m) && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1)));
+      // The shadow rays run the program of whatever they cross (integrator `straight_through`): a cut-out, a thin wall.
+      seeThrough ||= through && !!program;
+      glass ||= isClear(m, images) || !!program?.transmits;
       passable ||= through;
       textures ||= usesImages(m.textures, images);
       record[43] = through ? 1 : 0;
       record[47] = block;
       record[80] = uvsOf[inst.mesh];
       const rows = rowsOf(inst.transform);
-      record[81] = dot(rows[0], cross(rows[1], rows[2])) < 0 !== insideOut(s.meshes[inst.mesh]) ? -1 : 1;
+      const det = dot(rows[0], cross(rows[1], rows[2]));
+      record[81] = det < 0 !== insideOut(s.meshes[inst.mesh]) ? -1 : 1;
+      if (program) {
+        const mesh = s.meshes[inst.mesh];
+        const count = mesh.positions.length / 3;
+        const has = (u: ArrayLike<number> | undefined) => !!u && u.length === count * 2;
+        record[82] = programAt[inst.materialId];
+        record[83] = uvsOf[inst.mesh] < 0 || !has(mesh.uvs) ? 0 : has(mesh.uvs2) ? 2 : 1;
+        // bevel.rs `instance_scale`: the radii of a program are the part's own millimetres.
+        const scale = Math.cbrt(Math.abs(det));
+        record.splice(84, 4, ...bendsOf.subarray(inst.mesh * 3, inst.mesh * 3 + 3), scale > 0 && Number.isFinite(scale) ? scale : 1);
+      }
     }
     surfaces.push(...record);
   });
@@ -811,8 +880,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (map) tables.set(map.table, FIXED_TABLES.length);
   if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
-    width, height, surfaces: Float32Array.from([surfaces, l.records, blocks].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass },
+    width, height, surfaces: Float32Array.from([surfaces, l.records, blocks, laidPrograms].flat()), tables, uniforms, plate,
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough },
   };
 }
 

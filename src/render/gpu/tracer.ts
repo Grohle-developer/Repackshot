@@ -63,7 +63,7 @@ function retire(h: Held | null): void {
 /** The parts of a scene on the card. */
 interface HeldGeometry extends Held {
   key: string;
-  bounds: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf'>;
+  bounds: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf' | 'bendsOf'>;
   nodes: GPUBuffer;
   tris: GPUBuffer;
   edges: GPUBuffer;
@@ -85,7 +85,7 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
@@ -162,7 +162,7 @@ export class GpuTracer {
   }
 
   private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
-    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP')) && !this.without.includes(k));
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS')) && !this.without.includes(k));
   }
 
   /**
@@ -181,7 +181,8 @@ export class GpuTracer {
   private async warm(): Promise<void> {
     if (this.warmed || !this.warms) return;
     this.warmed = true;
-    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true };
+    // G7: but for a program's opacity that varies, which few scenes have: with it the shader takes twice as long to compile.
+    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true, PROGRAMS: true };
     try {
       await this.pipeline(all);
       await this.pipeline({ ...all, ENV_MAP: true });
@@ -253,7 +254,7 @@ export class GpuTracer {
       };
       retire(g);
       const [nodes, tris, edges] = [put(p.nodes), put(p.tris), put(p.edges)];
-      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi, edgesOf: p.edgesOf, uvsOf: p.uvsOf }, nodes, tris, edges, users: 0, old: false, free: () => [nodes, tris, edges].forEach((b) => b.destroy()) };
+      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi, edgesOf: p.edgesOf, uvsOf: p.uvsOf, bendsOf: p.bendsOf }, nodes, tris, edges, users: 0, old: false, free: () => [nodes, tris, edges].forEach((b) => b.destroy()) };
     }
     g.users++;
     return g;
@@ -306,7 +307,7 @@ export class GpuTracer {
     const pixels = scene.render.width * scene.render.height;
     this.fits(pixels * 16);
     const geometryOf = geometryJob(scene);
-    const key = `${meshKey}|${JSON.stringify([geometryOf.uvs.indexOf(true) < 0 ? 0 : geometryOf.uvs, geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k], ...i.transform])])}`;
+    const key = `${meshKey}|${JSON.stringify([geometryOf.uvs.indexOf(true) < 0 ? 0 : geometryOf.uvs, geometryOf.bends.indexOf(true) < 0 ? 0 : geometryOf.bends, geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k] || geometryOf.curvature[k], ...i.transform])])}`;
     const same = () => meshKey !== '' && this.held?.key === key;
     const lit = hasEnvMap(scene) ? envKey(scene) : null;
     let packed: PackedGeometry | null = null;

@@ -35,7 +35,8 @@ const opt = (name, fallback) => {
 const SAMPLES = Number(opt('samples', '4096'));
 const OUT = join(ROOT, 'out', 'gpu-check');
 mkdirSync(OUT, { recursive: true });
-const rt = ['rt.exe', 'rt'].map((n) => join(ROOT, 'engine/target/release', n)).find(existsSync);
+// REPACKSHOT_RT: the reference engine, when it was built somewhere else.
+const rt = [process.env.REPACKSHOT_RT, ...['rt.exe', 'rt'].map((n) => join(ROOT, 'engine/target/release', n))].find((f) => f && existsSync(f));
 if (!rt) throw new Error('no reference engine: cargo build --release -p rt-cli in engine/');
 if (!process.env.REPACKSHOT_CHROMIUM) throw new Error('set REPACKSHOT_CHROMIUM to a Chromium with WebGPU');
 
@@ -147,7 +148,12 @@ try {
       continue;
     }
     console.log(`${good ? 'ok  ' : 'FAIL'} ${`${name}${everything ? ' (everything)' : ''}`.padEnd(9)} means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}% p99 ${(c.p99 * 100).toFixed(2)}%  gpu ${r.seconds.toFixed(1)} s cpu ${ref.seconds.toFixed(1)} s${r.gaps.length ? `  gaps ${r.gaps}` : ''}`);
-    if (!everything) pictures.push({ name, w: r.width, h: r.height, gpu: [...gpu], cpu: [...ref.image] });
+    if (!everything && opt('sheet', '')) {
+      // The three pictures of the sheet, as bytes: over the background they would be shown on, and their difference × 10.
+      const enc = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055);
+      const bytes = (f) => Buffer.from(Uint8ClampedArray.from({ length: gpu.length }, (_, i) => (i % 4 === 3 ? 255 : enc(f(i, i - (i % 4) + 3))))).toString('base64');
+      pictures.push({ name, w: r.width, h: r.height, shown: [bytes((i, a) => gpu[i] + (1 - gpu[a])), bytes((i, a) => ref.image[i] + (1 - ref.image[a])), bytes((i) => 10 * Math.abs(gpu[i] - ref.image[i]))] });
+    }
   }
   if (args.includes('--speed')) {
     const r = await page.evaluate(() => window.gpuRun('example', 1024, [1920, 1080]));
@@ -163,13 +169,12 @@ try {
       const grid = document.createElement('div');
       grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,auto);gap:6px;justify-content:start';
       for (const t of ['GPU', 'CPU (rt)', 'difference × 10']) grid.append(Object.assign(document.createElement('b'), { textContent: t }));
-      const enc = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055);
       for (const p of list) {
-        for (const f of [(i, a) => p.gpu[i] + (1 - p.gpu[a]), (i, a) => p.cpu[i] + (1 - p.cpu[a]), (i) => 10 * Math.abs(p.gpu[i] - p.cpu[i])]) {
+        for (const shown of p.shown) {
           const c = Object.assign(document.createElement('canvas'), { width: p.w, height: p.h, title: p.name });
           const g = c.getContext('2d');
           const d = g.createImageData(p.w, p.h);
-          for (let i = 0; i < p.w * p.h * 4; i++) d.data[i] = i % 4 === 3 ? 255 : enc(f(i, i - (i % 4) + 3));
+          d.data.set(Uint8Array.from(atob(shown), (ch) => ch.charCodeAt(0)));
           g.putImageData(d, 0, 0);
           grid.append(c);
         }

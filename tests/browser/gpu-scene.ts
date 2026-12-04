@@ -2,7 +2,10 @@
 // one family of what the GPU does (a kind of surface, of light, of floor, of camera), and the app's own example.
 
 import { buildExample } from '../../src/core/example';
-import { createInitialState, reduce } from '../../src/core/store';
+import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core/material-examples';
+import type { MaterialGraph } from '../../src/core/material-graph';
+import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
+import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { box, cylinder, moved, sphere } from './programs-scene';
@@ -70,7 +73,89 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs' };
+
+/** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
+interface Staged {
+  kind: 'BOX' | 'CYLINDER' | 'SPHERE' | 'TORUS' | 'STEPS';
+  params: Record<string, number>;
+  /** Where the middle of its bounds is, mm. */
+  at: [number, number, number];
+  turn?: [number, number, number];
+  material: string;
+  graph?: () => MaterialGraph;
+  wear?: Record<string, unknown>;
+  /** The radius of its rounded edges, mm (the catalogue's: a quarter). */
+  bevelMm?: number;
+}
+/** The app's own scene of those parts, framed, as the engine that runs programs gets it. */
+function staged(parts: Staged[], size: [number, number] = [320, 200]): RsbScene {
+  let s: ProjectState = createInitialState();
+  parts.forEach((p, i) => {
+    // A hair over the floor: a face lying in it would be the floor's or the part's by the last bit.
+    s = reduce(s, { type: 'scene/addPrimitive', kind: p.kind, params: p.params, position: [p.at[0], p.at[1], p.at[2] + 0.2], rotation: p.turn, name: `part ${i}`, material: p.material } as Action);
+    const material = Object.values(s.scene.nodes).find((n) => n.name === `part ${i}`)!.material!;
+    // Each part its own material: two of one catalogue entry would share it.
+    if (p.graph) {
+      if (!s.materials[material].graph) s = reduce(s, { type: 'graph/enable', material } as Action);
+      s = reduce(s, { type: 'graph/set', material, graph: p.graph() } as Action);
+    }
+    if (p.wear) s = reduce(s, { type: 'material/setWear', id: material, patch: p.wear } as Action);
+    if (p.bevelMm !== undefined) s = reduce(s, { type: 'material/set', id: material, patch: { bevelRadiusMm: p.bevelMm } } as Action);
+  });
+  s = reduce(s, { type: 'camera/frame' });
+  const cam = s.camera.cameras[s.camera.active];
+  s = reduce(s, { type: 'camera/set', id: cam.id, patch: { fstop: 64 } } as Action);
+  return projectScene(s, { width: size[0], height: size[1], maxSamples: 64, maxSeconds: 0, textures: true, programs: true }).scene;
+}
+const example = (key: string) => () => exampleGraph(key, key === 'PLASTIC_LABEL' ? registerLabelImage() : null)!;
+/** The dusty glass with thin walls: shadow rays cross it, and run its program where they do. */
+const thinDust = (): MaterialGraph => {
+  const def = MATERIAL_GRAPHS.find((g) => g.key === 'GLASS_DIRT')!;
+  return graphOfExample({ ...def, nodes: def.nodes.map((n) => (n.type === 'OUTPUT' ? { ...n, params: { ...n.params, thinWalls: true } } : n)) });
+};
+const WORN = { amount: 1, edges: 1, scratches: 1, smudges: 1, dust: 1, dirt: 1, patina: 1, roughVar: 1, dents: 1 };
+
+/** G7: graphs whose outputs are not the usual ones: an opacity that varies (rays pass between wide bands, so that its shadow is bands too), a glow on what is not an emitter, a bevel weighed over the part. */
+const OUTPUT_GRAPHS: Record<string, ExampleGraph> = {
+  holes: {
+    key: 'HOLES', label: { en: 'Holes', es: 'Agujeros' }, description: { en: '', es: '' },
+    nodes: [
+      { id: 'n', type: 'STRIPES', x: 0, y: 0, params: { axis: 'Z', softness: 0.1 }, inputs: { scale: 2.2, width: 0.5 } },
+      { id: 'cut', type: 'MATH', x: 200, y: 0, params: { op: 'SMOOTHSTEP' }, inputs: { b: 0.45, c: 0.55 } },
+      { id: 'out', type: 'OUTPUT', x: 400, y: 0, inputs: { baseColor: [0.7, 0.2, 0.1], roughness: 0.4 } },
+    ],
+    links: [['n', 'value', 'cut', 'a'], ['cut', 'value', 'out', 'opacity']],
+  },
+  glow: {
+    key: 'GLOW', label: { en: 'Glow', es: 'Brillo' }, description: { en: '', es: '' },
+    nodes: [
+      { id: 's', type: 'STRIPES', x: 0, y: 0, params: { axis: 'Z', softness: 0.2 }, inputs: { scale: 8, width: 0.3 } },
+      { id: 'out', type: 'OUTPUT', x: 400, y: 0, inputs: { baseColor: [0.1, 0.1, 0.12], roughness: 0.5, emission: [0.2, 0.8, 1], coat: 0.5 } },
+    ],
+    links: [['s', 'value', 'out', 'emissionStrength']],
+  },
+  weighed: {
+    key: 'WEIGHED', label: { en: 'Weighed', es: 'Pesado' }, description: { en: '', es: '' },
+    nodes: [
+      { id: 'n', type: 'NOISE', x: 0, y: 0, params: { kind: 'SIMPLEX', octaves: 1, gain: 0.5, seed: 2 }, inputs: { scale: 2 } },
+      { id: 'out', type: 'OUTPUT', x: 400, y: 0, inputs: { baseColor: [0.75, 0.75, 0.78], metallic: 1, roughness: 0.25 } },
+    ],
+    links: [['n', 'value', 'out', 'bevel']],
+  },
+  /** The part's sharp edges in yellow and its inner corners in blue: what EDGE and CAVITY read, straight to the colour. */
+  edged: {
+    key: 'EDGED', label: { en: 'Edged', es: 'Aristas' }, description: { en: '', es: '' },
+    nodes: [
+      { id: 'c', type: 'CURVATURE', x: 0, y: 0, params: { radiusMm: 16 } },
+      { id: 'edges', type: 'MIX', x: 200, y: 0, inputs: { a: [0.2, 0.2, 0.22], b: [0.95, 0.85, 0.1] } },
+      { id: 'hollows', type: 'MIX', x: 400, y: 0, inputs: { b: [0.05, 0.25, 0.95] } },
+      { id: 'out', type: 'OUTPUT', x: 600, y: 0, inputs: { roughness: 0.6 } },
+    ],
+    links: [['c', 'edges', 'edges', 'fac'], ['edges', 'color', 'hollows', 'a'], ['c', 'cavities', 'hollows', 'fac'], ['hollows', 'color', 'out', 'baseColor']],
+  },
+};
+const output = (key: string) => () => graphOfExample(OUTPUT_GRAPHS[key]);
 
 /** An image of `channels` bytes a pixel, rows from the top. */
 function image(width: number, height: number, channels: number, colorSpace: number, at: (x: number, y: number) => number[]): RsbImage {
@@ -275,6 +360,48 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       ],
       { lights: [{ ...KEY, sizeX: 500, sizeY: 400 }] },
     ),
+  /** G7: the catalogue's three tyres, node materials: noises, a ramp, a bump, the part's edges and hollows. */
+  tyres: () =>
+    staged([
+      { kind: 'TORUS', params: { radius: 60, tube: 26 }, at: [-150, 0, 86], turn: [90, 0, 20], material: 'TYRE_NEW' },
+      { kind: 'BOX', params: { width: 110, depth: 80, height: 70 }, at: [0, 0, 35], turn: [0, 0, 25], material: 'TYRE_USED', bevelMm: 4 },
+      { kind: 'CYLINDER', params: { radius: 45, height: 90 }, at: [140, -10, 45], material: 'TYRE_OLD' },
+      { kind: 'SPHERE', params: { radius: 30 }, at: [40, -110, 30], material: 'TYRE_OLD' },
+    ]),
+  /** G7 (E7b): wear with everything on: edges modelled round, dirt where a part stands on another, dust on what faces up. */
+  worn: () =>
+    staged([
+      { kind: 'BOX', params: { width: 200, depth: 150, height: 30 }, at: [0, 0, 15], material: 'ABS_GLOSS', wear: WORN },
+      { kind: 'CYLINDER', params: { radius: 35, height: 80 }, at: [-40, 10, 70], material: 'COPPER', wear: WORN },
+      { kind: 'BOX', params: { width: 50, depth: 50, height: 60 }, at: [55, -20, 60], turn: [0, 0, 30], material: 'ALU_ANOD', wear: WORN },
+      { kind: 'SPHERE', params: { radius: 28 }, at: [10, -95, 28], material: 'CHROME', wear: { ...WORN, amount: 0.6 } },
+    ]),
+  /** G7: the editor's examples: an image through a mapping (its level of detail), scratches by a bump, marble, leather. */
+  graphs: () =>
+    staged([
+      { kind: 'CYLINDER', params: { radius: 31, height: 93 }, at: [-110, 0, 51.5], material: 'ABS_GLOSS', graph: example('PLASTIC_LABEL') },
+      { kind: 'BOX', params: { width: 90, depth: 60, height: 70 }, at: [0, 10, 35], turn: [0, 0, -20], material: 'ALU_BRUSH', graph: example('BRUSHED_SCRATCHED') },
+      { kind: 'SPHERE', params: { radius: 40 }, at: [105, 0, 40], material: 'ABS_GLOSS', graph: example('MARBLE') },
+      { kind: 'TORUS', params: { radius: 40, tube: 16 }, at: [10, -100, 16], material: 'ABS_MATTE', graph: example('LEATHER') },
+    ]),
+  /** G7: the rest of them: glass with dust (a program on a clear solid, and on a thin wall, whose shadow runs it), checks, the flakes of a metallic paint (a normal map of noise), a glaze, stripes on the mesh's own coordinates. */
+  graphs2: () =>
+    staged([
+      { kind: 'SPHERE', params: { radius: 42 }, at: [-115, 0, 42], material: 'PC_CLEAR', graph: example('GLASS_DIRT') },
+      { kind: 'BOX', params: { width: 80, depth: 60, height: 80 }, at: [0, 10, 40], turn: [0, 0, 15], material: 'ABS_GLOSS', graph: example('CHECKS') },
+      { kind: 'CYLINDER', params: { radius: 36, height: 70 }, at: [110, 0, 35], material: 'ABS_GLOSS', graph: example('METALLIC_FLAKES') },
+      { kind: 'TORUS', params: { radius: 36, tube: 15 }, at: [-40, -105, 15], material: 'ABS_GLOSS', graph: example('GLAZED_CERAMIC') },
+      { kind: 'BOX', params: { width: 60, depth: 50, height: 40 }, at: [70, -100, 20], material: 'ABS_GLOSS', graph: example('STRIPES') },
+      { kind: 'CYLINDER', params: { radius: 30, height: 110 }, at: [-140, -95, 55], material: 'PC_CLEAR', graph: thinDust },
+    ]),
+  /** G7: an opacity that varies and its shadow, a glow on a plastic, the bevel of a cylinder's rims weighed by a noise (the app's box has its edges modelled round: no bevel shows on it), and steps coloured by their edges and their inner corners. */
+  outputs: () =>
+    staged([
+      { kind: 'BOX', params: { width: 80, depth: 60, height: 90 }, at: [-100, 0, 45], turn: [0, 0, 20], material: 'ABS_GLOSS', graph: output('holes') },
+      { kind: 'CYLINDER', params: { radius: 36, height: 80 }, at: [0, 0, 40], material: 'ABS_SATIN', graph: output('glow') },
+      { kind: 'CYLINDER', params: { radius: 40, height: 60 }, at: [105, 0, 30], material: 'INOX', graph: output('weighed'), bevelMm: 8 },
+      { kind: 'STEPS', params: { width: 130, depth: 150, height: 90, steps: 4 }, at: [10, -150, 45], turn: [0, 0, 215], material: 'ABS_MATTE', graph: output('edged') },
+    ]),
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });

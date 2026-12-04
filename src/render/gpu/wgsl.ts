@@ -8,6 +8,7 @@
 import { EDGE_VEC4 } from './edges';
 import { LIGHT_VEC4, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
+import { wgslPrograms } from './wgsl-programs';
 
 /** The traversal's stack. */
 export const STACK = 64;
@@ -42,6 +43,9 @@ override TEXTURES: bool = false;
 override PASSABLE: bool = false;
 // G6: some material is clear.
 override GLASS: bool = false;
+// G7: some material has a program; light goes without turning through some surface with one (a varying opacity, a thin wall).
+override PROGRAMS: bool = false;
+override SEE_PROGRAMS: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -517,8 +521,8 @@ fn safeUnit(v: vec3f) -> vec3f { let l = length(v); return select(vec3f(0.0), v 
 fn stepOf(i: u32, e: vec2f) -> vec2f { let k = select(-1.0, 1.0, (i & 1u) == 1u); return select(select(vec2f(0.0, k * e.y), vec2f(k * e.x, 0.0), i < 3u), vec2f(0.0), i == 0u); }
 struct Look { m: Mat, normal: vec3f, bent: bool }
 /// The material at a point of the part, and (relief) its outward shading normal bent by the normal slot and the labels' edges.
-fn evaluate(block: u32, l: ptr<function, Local>, dx: vec3f, dy: vec3f, n0: vec3f, relief: bool) -> Look {
-  var m = matAt(block); var n = n0; var bent = false;
+fn evaluate(block: u32, m0: Mat, l: ptr<function, Local>, dx: vec3f, dy: vec3f, n0: vec3f, relief: bool) -> Look {
+  var m = m0; var n = n0; var bent = false;
   let tint = surfaces[block + 4u];
   for (var k = 0u; k < 6u; k++) {
     let s = block + 7u + 4u * k;
@@ -632,15 +636,15 @@ fn footprintOf(d: vec3f, t: f32, n: vec3f, width: f32) -> Footprint {
   if (dot(e1, e1) > 1e-12) { e1 = normalize(e1); } else { e1 = basis(n)[0]; }
   return Footprint(e1 * (w / max(abs(dot(n, d)), 0.05)), cross(n, e1) * w);
 }
-/// TextureSetup::apply: the material at the hit; the normal of the result is the shading normal, in the world.
-fn textured(id: u32, block: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, ns: vec3f, d: vec3f, f: Footprint) -> Look {
+/// TextureSetup::apply: the material at the hit, over where it starts (its own numbers, or what its program made of them); the normal of the result is the shading normal, in the world.
+fn textured(id: u32, block: u32, start: Mat, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, ns: vec3f, d: vec3f, f: Footprint) -> Look {
   let s = id * ${SURFACE_VEC4}u + 12u;
   let m0 = surfaces[s + 1u].xyz; let m1 = surfaces[s + 2u].xyz; let m2 = surfaces[s + 3u].xyz;
   let i0 = surfaces[s + 4u].xyz; let i1 = surfaces[s + 5u].xyz; let i2 = surfaces[s + 6u].xyz;
   var l = localOf(id, t, b, hit, wound);
   var n = normalize(m0 * ns.x + m1 * ns.y + m2 * ns.z);
   let side = select(1.0, -1.0, dot(n, l.n) < 0.0);
-  var out = evaluate(block, &l, vec3f(dot(i0, f.dx), dot(i1, f.dx), dot(i2, f.dx)), vec3f(dot(i0, f.dy), dot(i1, f.dy), dot(i2, f.dy)), n * side, true);
+  var out = evaluate(block, start, &l, vec3f(dot(i0, f.dx), dot(i1, f.dx), dot(i2, f.dx)), vec3f(dot(i0, f.dy), dot(i1, f.dy), dot(i2, f.dy)), n * side, true);
   var w = ns;
   if (out.bent) {
     n = out.normal * side;
@@ -751,11 +755,11 @@ fn shortest(r: f32) -> vec3f {
   return best;
 }
 fn facingViewer(n: vec3f, d: vec3f) -> vec3f { let c = -dot(n, d); return select(n, normalize(n - d * (0.01 - c)), c < 0.01); }
-/// InstanceBevel::apply at a hit of the triangle t, at hit in the world, wound as crossed.
-fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent) -> Bent {
+/// InstanceBevel::apply at a hit of the triangle t, at hit in the world, wound as crossed; scale: of its radius (G7: a program's weight).
+fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent, scale: f32) -> Bent {
   let s = id * ${SURFACE_VEC4}u + 12u;
   let b = surfaces[s];
-  let r = b.x;
+  let r = b.x * scale;
   if (r <= 0.0 || t.p2.w > 2.0 * r) { return base; }
   let m0 = surfaces[s + 1u]; let m1 = surfaces[s + 2u]; let m2 = surfaces[s + 3u];
   let i0 = surfaces[s + 4u]; let i1 = surfaces[s + 5u]; let i2 = surfaces[s + 6u];
@@ -800,6 +804,7 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent) -> Bent
   return out;
 }
 
+${wgslPrograms(SURFACE_VEC4)}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -1063,7 +1068,14 @@ fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
     var n = normalize(wound); if (dot(n, d) > 0.0) { n = -n; }
     let block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
     var m = matAt(block);
-    if (TEXTURES && m.images > 0.5) { var l = localOf(id, t, b, hit, wound); m = evaluate(block, &l, vec3f(0.0), vec3f(0.0), l.n, false).m; }
+    let prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z);
+    let runs = SEE_PROGRAMS && prog > 0u;
+    if (runs || (TEXTURES && m.images > 0.5)) {
+      var l = localOf(id, t, b, hit, wound);
+      // ProgramSetup::at_shadow: the program at the hit's own normal, every image on level 0.
+      if (runs) { hostAt(id, t, b, hit, wound, d, &l); _ = shadingPoint(&l, host.normal, -d); runProgram(prog); m = resolved(m); }
+      if (TEXTURES && m.images > 0.5) { m = evaluate(block, m, &l, vec3f(0.0), vec3f(0.0), l.n, false).m; }
+    }
     let there = clamp(m.opacity, 0.0, 1.0);
     var kept = vec3f(1.0 - there);
     if (GLASS) { kept += straight(m, dot(n, d)) * there; }
@@ -1142,7 +1154,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       else { sum += capped(through * escaped(d, pdf, prior), bounce >= 2u); }
       break;
     }
-    var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var m: Mat; var from0: vec3f; var outside = true;
+    var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
     if (tf < h.t) {
       if (sc.floor.x == 2.0) { let c = catcher(o, d, tf); return vec4f(sum + through * c.xyz, c.w); }
       x = o + d * tf; x.z = sc.floor.y;
@@ -1156,7 +1168,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (dot(ng, d) > 0.0) { ng = -ng; }
       let facing = ng;
       ns = ng; x = hit; from0 = hit;
-      if (GLASS) { outside = dot(wound, d) * surfaces[id * ${SURFACE_VEC4}u + 20u].y < 0.0; }
+      if (GLASS || PROGRAMS) { outside = dot(wound, d) * surfaces[id * ${SURFACE_VEC4}u + 20u].y < 0.0; }
       if (t.n0.w > 0.5) {
         let n = t.n0.xyz * b.x + t.n1.xyz * b.y + t.n2.xyz * b.z;
         if (dot(n, n) > 1e-12) {
@@ -1167,19 +1179,46 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
         }
       }
-      let bent = bend(id, t, hit, wound, d, Bent(x, ns, ng));
-      x = bent.point; ns = bent.normal; ng = bent.geometric;
-      if (TEXTURES || PASSABLE || GLASS) {
+      if (TEXTURES || PASSABLE || GLASS || PROGRAMS) {
         // G5: the material here.
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
-        if (block > 0u) {
-          m = matAt(block);
-          if (TEXTURES && m.images > 0.5) {
-            let far = offset + h.t;
-            let look = textured(id, block, t, b, hit, wound, ns, d, footprintOf(d, far, facing, select(cone + sc.cone.y * far, -1.0, pdf < 0.0)));
-            m = look.m; ns = look.normal;
-          }
+        if (block > 0u) { m = matAt(block); }
+      }
+      if (PROGRAMS) { prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z); }
+      var foot = Footprint(vec3f(0.0), vec3f(0.0));
+      if (block > 0u && (prog > 0u || (TEXTURES && m.images > 0.5))) { let far = offset + h.t; foot = footprintOf(d, far, facing, select(cone + sc.cone.y * far, -1.0, pdf < 0.0)); }
+      // G7 (ProgramSetup::apply): a material's program gives the material here, bends the normal and weighs the bevel: with a
+      // weight that is not a constant it runs at the plain shading point for the weight, then at the point bevelled by it.
+      var bent = Bent(x, ns, ng);
+      var scale = 1.0; var side = 1.0;
+      let varies = PROGRAMS && prog > 0u && (u32(surfaces[prog].w) & 2u) != 0u;
+      if (varies) { scale = 0.0; }
+      var local: Local;
+      if (PROGRAMS && prog > 0u) { local = localOf(id, t, b, hit, wound); hostAt(id, t, b, hit, wound, d, &local); hostFootprint(foot, &local); }
+      for (var turn = 0u; turn < 2u; turn++) {
+        bent = Bent(x, ns, ng);
+        if (scale > 0.0) { bent = bend(id, t, hit, wound, d, bent, scale); }
+        if (!PROGRAMS || prog == 0u) { break; }
+        side = shadingPoint(&local, bent.normal, -d);
+        runProgram(prog);
+        if (!varies || turn == 1u) { break; }
+        scale = ranged(programOutput(14u).x, 1.0, 0.0, 1.0);
+        if (!(scale > 0.0)) { break; }
+      }
+      x = bent.point; ns = bent.normal; ng = bent.geometric;
+      if (PROGRAMS && prog > 0u) {
+        if ((u32(surfaces[prog].w) & 1u) != 0u) {
+          // The program's normal, back to the world and to the side the ray came from.
+          let s = id * ${SURFACE_VEC4}u + 12u;
+          let q = programOutput(12u) * side;
+          let n = facingViewer(safeUnit(surfaces[s + 4u].xyz * q.x + surfaces[s + 5u].xyz * q.y + surfaces[s + 6u].xyz * q.z), d);
+          if (finite(n) && dot(n, n) > 0.0) { ns = n; }
         }
+        m = resolved(m);
+      }
+      if (TEXTURES && block > 0u && m.images > 0.5) {
+        let look = textured(id, block, m, t, b, hit, wound, ns, d, foot);
+        m = look.m; ns = look.normal;
       }
       if (EMIT) {
         // G4: an emitter reflects nothing: its light, against the choice of it as a light, and the path ends.
@@ -1187,7 +1226,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         if (e.w > -1.5) {
           var w = 1.0;
           if (pdf >= 0.0 && e.w >= 0.0) { let l = u32(e.w); let far = offset + h.t; w = heuristic(pdf, chance(l, prior) * far * far / (L(l, 3u).w * max(abs(dot(facing, d)), 1e-7))); }
-          var light = e.xyz; if (TEXTURES && block > 0u) { light = m.emission; }
+          var light = e.xyz; if ((TEXTURES || PROGRAMS) && block > 0u) { light = m.emission; }
           sum += capped(through * light * w, bounce >= 2u);
           break;
         }
@@ -1197,11 +1236,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         cutouts++;
         if (rnd() >= max(m.opacity, 0.0)) { let next = lift(hit, -ng); offset += dot(next - o, d); o = next; continue; }
       }
-      if (TEXTURES && block > 0u && peak(m.emission) > 0.0) { sum += capped(through * m.emission, bounce >= 2u); }
+      if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { sum += capped(through * m.emission, bounce >= 2u); }
     }
     if (bounce >= depth) { break; }
     var s = load(id);
-    if ((TEXTURES || GLASS) && block > 0u) {
+    if ((TEXTURES || GLASS || PROGRAMS) && block > 0u) {
       let solid = GLASS && m.transmission > 0.0 && m.thin < 0.5 && m.ior >= 1.0001 && (m.glass > 0.5 || m.metallic < 1.0);
       if (GLASS && m.abbe > 0.0 && solid) {
         // The first dispersive glass chooses the path's channel and its wavelength (dispersion.rs).
@@ -1213,7 +1252,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         let b = (m.ior - 1.0) / (m.abbe * (1.0 / (486.1 * 486.1) - 1.0 / (656.3 * 656.3)));
         m.ior = max(1.0, m.ior - b / (587.6 * 587.6) + b / (lambda0 * lambda0));
       }
-      if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0)) { s = principled(m, s, outside); }
+      if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0) || (PROGRAMS && prog > 0u)) { s = principled(m, s, outside); }
     }
     var f = basis(ns);
     if (s.tangent > 0.5) {
