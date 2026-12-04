@@ -14,6 +14,9 @@
 //   --controls  (G4) also every feature of the shader switched off on the scene that is for it: that comparison must fail.
 //               (G6) And the shader with everything on three scenes that need none of it: the same picture.
 //   --speed  also the example at 1920 × 1080: million samples a second of the GPU and of `rt` with every core.
+//   --cross  (G7, G8) instead of the pictures: the programs and the patterns of each scene that has them, the shader's own
+//            numbers at 4000 points each against the page's reference interpreter (tests/browser/gpu-cross.ts). It fails
+//            when a number is more than 0.02 away, or more than one in 200 is more than 0.001 away.
 //
 // The cut-out's reference (`catcher`) is the engine's WebAssembly module (npm run engine:build), with 512 samples at most
 // (--wasm-samples).
@@ -129,6 +132,19 @@ try {
     const b = Buffer.from(s, 'base64');
     return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length));
   };
+  if (args.includes('--cross')) {
+    // A thread or a pore is averaged away in a picture: here every number of every instruction is compared.
+    for (const name of names) {
+      const list = await page.evaluate(([n, k]) => window.gpuCross(n, k), [name, Number(opt('points', '4000'))]);
+      for (const c of list) {
+        const good = c.worst <= 0.02 && c.off <= 0.005;
+        ok &&= good;
+        console.log(`${good ? 'ok  ' : 'FAIL'} ${name}: ${c.what}: ${c.points} points, mean difference ${c.mean.toExponential(1)}, ${(c.off * 100).toFixed(2)}% over 0.001, worst ${c.worst.toExponential(1)}${c.worst > 1e-3 ? ` (${c.where})` : ''}`);
+      }
+      results.cases[name] = list;
+    }
+    names.length = 0;
+  }
   const runs = names.map((name) => ({ name, without: [] }));
   if (args.includes('--controls')) runs.push(...Object.entries(await page.evaluate(() => window.gpuControls)).map(([feature, name]) => ({ name, without: [feature] })).filter((r) => names.includes(r.name)));
   if (args.includes('--controls')) runs.push(...['plastics', 'lens', 'hdri'].filter((n) => names.includes(n)).map((name) => ({ name, without: [], everything: true })));

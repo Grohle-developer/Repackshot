@@ -58,13 +58,14 @@ export interface GpuProgram {
   emissionVaries: boolean;
   /** Its transmission is not a constant of 0: somewhere the material may be clear, whatever its mean says. */
   transmits: boolean;
-  /** It has Wood or Fabric instructions (phase G8). */
-  patterns: boolean;
+  /** G8: its Wood and Fabric instructions, each recipe once: where its 25 numbers are among the constants, and its kind (1 wood, 2 cloth). */
+  patterns: { k: number; kind: number }[];
   /** It needs more registers than the shader has. */
   tooBig: boolean;
 }
 
-const PATTERN_OPS: readonly number[] = [OP.WOOD, OP.WOODR, OP.WOODH, OP.WOODN, OP.CLOTH, OP.CLOTHR, OP.CLOTHH, OP.CLOTHN];
+const WOOD_OPS: readonly number[] = [OP.WOOD, OP.WOODR, OP.WOODH, OP.WOODN];
+const CLOTH_OPS: readonly number[] = [OP.CLOTH, OP.CLOTHR, OP.CLOTHH, OP.CLOTHN];
 const VEC_OUTPUTS: readonly number[] = [OUT_BASE_COLOR, OUT_EMISSION, OUT_NORMAL];
 const isVec = (o: ValueRef): boolean => o.kind === 'V' || o.kind === 'VC';
 
@@ -117,6 +118,12 @@ export function programsOf(programs: readonly { material: number; bytes: Uint8Ar
     const opacity = constantOf(d, OUT_OPACITY);
     const transmission = constantOf(d, OUT_TRANSMISSION);
     const rounded = uses(OP.ROUND);
+    // interp.rs `Runner::patterns`.
+    const patterns: { k: number; kind: number }[] = [];
+    for (let i = 0; i < code.length; i += WORDS) {
+      const kind = WOOD_OPS.includes(code[i]) ? 1 : CLOTH_OPS.includes(code[i]) ? 2 : 0;
+      if (kind > 0 && !patterns.some((p) => p.k === code[i + 5] && p.kind === kind)) patterns.push({ k: code[i + 5], kind });
+    }
     out[p.material] = {
       decoded: d,
       normal: !(normal.kind === 'V' && normal.index === 1),
@@ -126,7 +133,7 @@ export function programsOf(programs: readonly { material: number; bytes: Uint8Ar
       rounded,
       emissionVaries: m.emissive && (constantOf(d, OUT_EMISSION) === null || constantOf(d, OUT_EMISSION_STRENGTH) === null),
       transmits: !m.emissive && (transmission === null || transmission > 0),
-      patterns: uses(...PATTERN_OPS),
+      patterns,
       tooBig: nF > GPU_F_REGISTERS || nV > GPU_V_REGISTERS,
     };
   }

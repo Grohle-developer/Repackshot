@@ -267,7 +267,6 @@ const TABLE = {
   'viewport.gpuWhy.MEDIA': ['translucent solids (wax, milk, soap)', 'sólidos translúcidos (cera, leche, jabón)'],
 
   'viewport.gpuWhy.PROGRAMS': ['a node material too large for the graphics card', 'un material de nodos demasiado grande para la tarjeta'],
-  'viewport.gpuWhy.PATTERNS': ['wood and fabric, and their nodes', 'madera y tela, y sus nodos'],
   'viewport.gpuWhy.EFFECTS': ['ambient effects', 'efectos de ambiente'],
   'viewport.gpuWhy.SECTION': ['the section view', 'la vista de sección'],
   'viewport.gpuWhy.WEATHER': ['rain, dust and snow on the parts', 'lluvia, polvo y nieve en las piezas'],

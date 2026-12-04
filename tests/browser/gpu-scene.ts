@@ -73,7 +73,7 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -89,7 +89,7 @@ interface Staged {
   bevelMm?: number;
 }
 /** The app's own scene of those parts, framed, as the engine that runs programs gets it. */
-function staged(parts: Staged[], size: [number, number] = [320, 200]): RsbScene {
+function staged(parts: Staged[], size: [number, number] = [320, 200], lamp = 0, alone = false): RsbScene {
   let s: ProjectState = createInitialState();
   parts.forEach((p, i) => {
     // A hair over the floor: a face lying in it would be the floor's or the part's by the last bit.
@@ -106,7 +106,15 @@ function staged(parts: Staged[], size: [number, number] = [320, 200]): RsbScene 
   s = reduce(s, { type: 'camera/frame' });
   const cam = s.camera.cameras[s.camera.active];
   s = reduce(s, { type: 'camera/set', id: cam.id, patch: { fstop: 64 } } as Action);
-  return projectScene(s, { width: size[0], height: size[1], maxSamples: 64, maxSeconds: 0, textures: true, programs: true }).scene;
+  const { scene } = projectScene(s, { width: size[0], height: size[1], maxSamples: 64, maxSeconds: 0, textures: true, programs: true });
+  // G8: a small lamp up and to the left, `lamp` mm away, beside the studio's soft boxes (or `alone`, under a dim world): a
+  // highlight narrow enough to show which way a grain runs.
+  if (alone) {
+    scene.lights = [];
+    scene.environment.strength *= 0.03;
+  }
+  if (lamp > 0) scene.lights.push(light({ kind: 1, position: [-0.5 * lamp, -0.6 * lamp, lamp], direction: [0.4, 0.48, -0.78], up: [0, 0, 1], sizeX: 0.08 * lamp, power: 3e-5 * lamp * lamp }));
+  return scene;
 }
 const example = (key: string) => () => exampleGraph(key, key === 'PLASTIC_LABEL' ? registerLabelImage() : null)!;
 /** The dusty glass with thin walls: shadow rays cross it, and run its program where they do. */
@@ -402,6 +410,74 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       { kind: 'CYLINDER', params: { radius: 40, height: 60 }, at: [105, 0, 30], material: 'INOX', graph: output('weighed'), bevelMm: 8 },
       { kind: 'STEPS', params: { width: 130, depth: 150, height: 90, steps: 4 }, at: [10, -150, 45], turn: [0, 0, 215], material: 'ABS_MATTE', graph: output('edged') },
     ]),
+  /** G8: the catalogue's woods: rings with pores and knots on a board (pine), streaks (ebony), bamboo's strips and nodes, fibreboard's speckle, a walnut ball. */
+  woods: () =>
+    staged([
+      { kind: 'BOX', params: { width: 260, depth: 140, height: 36 }, at: [0, 30, 18], turn: [0, 0, 12], material: 'PINE' },
+      { kind: 'CYLINDER', params: { radius: 34, height: 90 }, at: [-70, 20, 81], material: 'BAMBOO' },
+      { kind: 'BOX', params: { width: 70, depth: 60, height: 60 }, at: [60, 40, 66], turn: [0, 0, -20], material: 'EBONY' },
+      { kind: 'SPHERE', params: { radius: 34 }, at: [-20, -95, 34], material: 'WALNUT' },
+      { kind: 'TORUS', params: { radius: 34, tube: 14 }, at: [95, -85, 14], material: 'MDF' },
+    ]),
+  /** G8: the catalogue's cloths: a plain weave, two twills, satin, canvas, a knit and felt, their threads' relief and their sheen. */
+  cloths: () =>
+    staged([
+      { kind: 'BOX', params: { width: 90, depth: 70, height: 50 }, at: [-110, 40, 25], turn: [0, 0, 15], material: 'LINEN' },
+      { kind: 'CYLINDER', params: { radius: 36, height: 80 }, at: [0, 50, 40], material: 'DENIM' },
+      { kind: 'SPHERE', params: { radius: 38 }, at: [105, 40, 38], material: 'SATIN' },
+      { kind: 'BOX', params: { width: 70, depth: 60, height: 40 }, at: [-120, -80, 20], turn: [0, 0, -10], material: 'CANVAS' },
+      { kind: 'TORUS', params: { radius: 34, tube: 15 }, at: [-25, -85, 15], material: 'KNIT' },
+      { kind: 'SPHERE', params: { radius: 30 }, at: [60, -90, 30], material: 'FELT' },
+      { kind: 'CYLINDER', params: { radius: 26, height: 50 }, at: [130, -75, 25], material: 'TWILL' },
+    ]),
+  /** G8: the patterns as nodes: the editor's wood of two noises, an old wear over an oak and over a linen (each is its Wood or Fabric node under the wear's layers). */
+  grains: () =>
+    staged([
+      { kind: 'BOX', params: { width: 120, depth: 90, height: 60 }, at: [-90, 20, 30], turn: [0, 0, 20], material: 'OAK', graph: example('WOOD_TWO_NOISES') },
+      { kind: 'CYLINDER', params: { radius: 40, height: 90 }, at: [40, 30, 45], material: 'OAK', wear: WORN },
+      { kind: 'SPHERE', params: { radius: 38 }, at: [-20, -95, 38], material: 'LINEN', wear: WORN },
+      { kind: 'BOX', params: { width: 70, depth: 60, height: 50 }, at: [120, -60, 25], turn: [0, 0, -15], material: 'PINE', wear: { ...WORN, amount: 0.5 } },
+    ]),
+  /** G8: the woods from close, where their relief and their knots are wider than a pixel: a small pine board (its knots and their cracks), an oak block (its pores), bamboo (its bundles and a node), streaked ebony; under a small lamp, for the grain's highlight. */
+  woodgrain: () =>
+    staged(
+      [
+        { kind: 'BOX', params: { width: 70, depth: 44, height: 8 }, at: [0, 8, 4], turn: [0, 0, 10], material: 'PINE' },
+        { kind: 'BOX', params: { width: 22, depth: 18, height: 14 }, at: [-20, 10, 15], turn: [0, 0, -15], material: 'OAK' },
+        { kind: 'CYLINDER', params: { radius: 9, height: 22 }, at: [14, 14, 19], turn: [90, 0, 30], material: 'BAMBOO' },
+        { kind: 'SPHERE', params: { radius: 9 }, at: [-4, -24, 9], material: 'EBONY' },
+        { kind: 'CYLINDER', params: { radius: 8, height: 12 }, at: [24, -22, 6], material: 'WALNUT' },
+      ],
+      [320, 200],
+      160,
+    ),
+  /** G8: the cloths from close, where a thread is three pixels: each weave's pattern, the knit's stitches, felt, and the sheen across the threads under a small lamp. */
+  weaves: () =>
+    staged(
+      [
+        { kind: 'BOX', params: { width: 9, depth: 7, height: 5 }, at: [-11, 4, 2.5], turn: [0, 0, 15], material: 'LINEN' },
+        { kind: 'CYLINDER', params: { radius: 3.6, height: 8 }, at: [0, 5, 4], material: 'DENIM' },
+        { kind: 'SPHERE', params: { radius: 3.8 }, at: [10.5, 4, 3.8], material: 'SATIN' },
+        { kind: 'BOX', params: { width: 7, depth: 6, height: 4 }, at: [-12, -8, 2], turn: [0, 0, -10], material: 'CANVAS' },
+        { kind: 'TORUS', params: { radius: 3.4, tube: 1.5 }, at: [-2.5, -8.5, 1.5], material: 'KNIT' },
+        { kind: 'SPHERE', params: { radius: 3 }, at: [6, -9, 3], material: 'FELT' },
+        { kind: 'CYLINDER', params: { radius: 2.6, height: 5 }, at: [13, -7.5, 2.5], material: 'TWILL' },
+      ],
+      [320, 200],
+      40,
+    ),
+  /** G8: the sheen along a grain: satin, denim and a pine with nothing but a small lamp over them, whose highlight each stretches its own way. */
+  sheen: () =>
+    staged(
+      [
+        { kind: 'SPHERE', params: { radius: 30 }, at: [-36, 0, 30], material: 'SATIN' },
+        { kind: 'CYLINDER', params: { radius: 22, height: 70 }, at: [30, 10, 22], turn: [90, 0, 40], material: 'PINE' },
+        { kind: 'SPHERE', params: { radius: 20 }, at: [18, -50, 20], material: 'DENIM' },
+      ],
+      [320, 200],
+      260,
+      true,
+    ),
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });

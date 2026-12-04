@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 217 files: 215 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 219 files: 217 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 37 versions, 30 of the versions with new screenshots; the screenshots are spread over 94 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 37 versions, 30 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -36,6 +36,14 @@ From newest to oldest: Unreleased and 37 versions, 30 of the versions with new s
 
 <a id="c-gpu-project-wear"></a><img src="ui/gpu-project-wear.png" width="480" alt="The app in Full mode: the example bottle with a metallic paint body, a gold cap and a plastic base, all three with an old wear: patina, pale patches and dirt; the meter reads GPU and the name of the card."><br>
 `gpu-project-wear.png` · `d59c1ce` · An old wear on the body, the cap and the base of the example, on the GPU (`tools/gpu-project-check.mjs --only wear`).
+
+#### G8 · Wood and fabric on the GPU
+
+<a id="c-gpu-patterns"></a><img src="ui/gpu-patterns.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A pine board with a bamboo cylinder, an ebony block, a walnut ball and a fibreboard ring on it; seven parts in linen, denim, satin, canvas, knit, felt and twill; an oak block of two noises and three worn parts of oak, linen and pine; the woods from close, the pine's knots with rings round them; the cloths from close, the denim's diagonal and the knit's stitches; a satin ball, a pine cylinder and a denim ball under one small lamp, each highlight stretched its own way. The first two columns look the same; the third is noise."><br>
+`gpu-patterns.png` · `663745a` · The six scenes of G8, the GPU against the engine (`tools/gpu-check.mjs --only woods,cloths,grains,woodgrain,weaves,sheen --sheet`): wood and fabric as materials and as nodes, from product distance and from close.
+
+<a id="c-gpu-project-wood"></a><img src="ui/gpu-project-wood.png" width="480" alt="The app in Full mode: the example bottle with a pine body, a walnut cap and a worn bamboo base; the meter reads GPU and the name of the card."><br>
+`gpu-project-wood.png` · `663745a` · Pine, walnut and a worn bamboo on the example, in Full mode on the GPU (`tools/gpu-project-check.mjs --only wood`).
 
 ### v0.2.1 · 2026-12-04
 
@@ -1213,6 +1221,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-programs.png`](#c-gpu-programs) · Unreleased · G7
 - [`gpu-project-tyre.png`](#c-gpu-project-tyre) · Unreleased · G7
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · Unreleased · G7
+- [`gpu-patterns.png`](#c-gpu-patterns) · Unreleased · G8
+- [`gpu-project-wood.png`](#c-gpu-project-wood) · Unreleased · G8
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10

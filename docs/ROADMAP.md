@@ -8587,8 +8587,8 @@ first glass or image put on a part waited for its shader.
 card did not render): *everything must be able to run on the GPU when it is
 chosen; it is the first priority*. This phase is the material programs (M3b):
 the node materials, and with them the wear of every material (E7, E7b), which
-is a graph over it. The rest of what the card does not do is G8 to G14,
-below, in the order they will be done.
+is a graph over it. The rest of what the card does not do is G8 (done) and
+G9 to G14, below, in the order they will be done.
 
 **Done.** The programs run on the card as they are: **an interpreter in the
 shader** (`render/gpu/wgsl-programs.ts`, ported from `program/interp.rs`
@@ -8644,9 +8644,11 @@ Controls (`--controls`): without `PROGRAMS` `graphs2` is 23 % away, without
 broken on purpose once, and put back: without `ROUND` `worn` is 5.5 % away
 (1024 samples), without `NEAR` 12.8 %, with another seed in the noises
 27.6 %; without `EDGE` `outputs` is 40.6 % away, without `CAVITY` 8.5 %.
-Speed: the tyres, 4096 samples of 320 × 200, in 1.1 s against 36 s of `rt`
-with every core (31 times); the wear in 5.9 s against 81 s (14 times); the
-example at 1920 × 1080, 1,022 to 1,051 million samples a second, as before.
+Speed (measured again in G8 with nothing else running: the first figures
+were taken beside the test suite and were twice as flattering): the tyres,
+4096 samples of 320 × 200, in 1.2 s against 20.2 s of `rt` with every core
+(17 times); the wear in 6.0 s against 44.3 s (7 times); the example at
+1920 × 1080, 1,022 to 1,052 million samples a second, as before.
 Compiling for the first time a shader with programs took 2 to 3 s, with
 `SEE_PROGRAMS` 5 to 7 s, the one with everything 6 to 8 s (6 before). In the
 built app (`tools/gpu-project-check.mjs`): the old tyre on the example's
@@ -8685,8 +8687,8 @@ it), `tests/g1-gpu.test.ts` (the gaps), and `tyres`, `worn` and `outputs` in
 
 **What did not fit the plan.**
 
-- **Wood and fabric**, as families and as nodes, stay the CPU's: a wear over
-  an oak is its Wood node. G8.
+- **Wood and fabric**, as families and as nodes, stayed the CPU's: a wear
+  over an oak is its Wood node. Done in G8.
 - The shadow rays of a part whose program reads its edges do not have the
   table of what is across a part sent as a mesh per face (the engine's do
   not either, by another way: its `at_shadow` has no bevel setup); the GPU
@@ -8703,16 +8705,102 @@ at every edit of a node: 1.5 to 6 s on this machine each time. The program
 as data costs a loop and a switch per instruction and nothing when a node
 changes.
 
-## G8 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
+## G8 · Wood and fabric on the GPU — **Fable** — done
+
+**What.** The second part of *everything on the GPU* (G7): the procedural
+wood and cloth of E6, as the families of the catalogue (`PATN`) and as the
+Wood and Fabric nodes of a graph (M3c), which is also what a wear over an oak
+or a linen is.
+
+**Done.** `render/gpu/wgsl-patterns.ts` is `pattern.rs` `sample_at` in the
+shader, from the page's own port of it (`core/patterns.ts`, which is pinned
+to the engine bit by bit), operation by operation: the gradient noise over
+its permutation (now in the tables, after the engine's), the rings and their
+wander, strips, speckle and streaks, bamboo's bundles and nodes, the pores
+and their band, the knots (the grain that flows round them, their end
+grain, bark and crack), the five weaves, the knit and the felt, the threads'
+twist, the relief of both and the grain their highlight is stretched along.
+
+- **Where a pattern lies** is worked out in TypeScript, once a part
+  (`render/gpu/patterns.ts`, `pattern.rs` `place`): the wood's frame from the
+  mesh's box, the cloth's from its corner, and the knots where their axis
+  crosses the part squarely (`core/knots.ts`, which the Fast preview already
+  used). A placement is five vec4 and four a knot, after the programs.
+- **A material's own pattern** (`PatternSetup::apply`) tints the material at
+  the hit, tilts the normal by its relief and gives the shading frame its
+  tangent, before the images, as the engine does.
+- **The Wood and Fabric instructions** of a program (the eight left by G7)
+  read the same 25 numbers from the program's constants and the placement of
+  the part they are on; a run samples a pattern once however many of its
+  outputs are read, and tells its grain.
+- **Gaps.** `PATTERNS` is gone: no pattern is the CPU's. One feature more of
+  the shader, `PATTERNS`.
+- **A cross check, number by number** (`tools/gpu-check.mjs --cross`,
+  `tests/browser/gpu-cross.ts`). A picture averages a thread or a pore away:
+  swapping a twill for a plain weave, or dropping the wood's relief, changed
+  no block of 8 × 8 pixels. So the shader has a second entry point, `probe`,
+  that runs a program or a pattern at given points away from any picture,
+  and the page compares each number with its reference interpreter
+  (`ProgramRunner`, `sampleAt`). It covers G7's programs too.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, six new
+scenes: the woods, the cloths, the patterns as nodes and under a wear, the
+woods and the cloths from close, and the sheen of three of them under one
+small lamp): means within 0.02 %, blocks of 8 × 8 pixels within 0.20–0.32 %
+RMS. The 27 scenes of before, as they were. Control: without `PATTERNS`
+`woods` is 5 % away. **The cross check** (4000 points each, the 52 programs
+and patterns of the twelve scenes that have them): mean differences of 1e-10
+to 1e-5; the worst number 0.017 off (a satin's roughness on the line between
+two threads); at most 0.17 % of a pattern's numbers more than 0.001 off (the
+knit). Broken on purpose once, and put back: a twill woven as a plain weave
+(42 % of its numbers off), the wood's relief dropped, the knots dropped, the
+edges of a smoothstep swapped in the interpreter, a thousandth more in the
+skew of the simplex noise: each fails the cross check, and the first two
+changed no picture. The frame along the grain is the picture's own: without
+it `sheen` is 2.6 % away (0.23 % with it). Speed, with nothing else running:
+4096 samples of 320 × 200 of the woods in 1.2 s against 12.6 s of `rt` with
+every core, the cloths in 1.1 s against 13.0 s, the patterns under a wear in
+3.4 s against 27.7 s; the example at 1920 × 1080, 1,052 million samples a
+second against 37.5 (28 times). A shader with patterns compiles in 2.5 s the
+first time (4.3 s with programs too). In the built app
+(`tools/gpu-project-check.mjs`): a pine body, a walnut cap and a worn bamboo
+base, and a denim body, a satin cap and a knit base, within 0.7 levels of
+255 of the CPU's in the worst cell.
+
+**Found on the way.**
+
+- **G7's times were taken on a busy machine** (the test suite was running
+  beside `rt`): its 31 and 14 times are, with nothing else running, **17
+  times for the tyres (1.2 s against 20.2 s) and 7 for the wear (6.0 s
+  against 44.3 s)**. They are corrected in G7's text and in the changelog.
+- The pictures cannot see a thread: see *A cross check*, above.
+
+Tests: `tests/g8-gpu-patterns.test.ts` (9: the numbers, the placements and
+their records, the scene of a pattern and of a program's), the cross check
+of six scenes and the pictures of three more in
+`tests/g1-gpu-browser.test.ts` (21 pass on Windows with Chrome's software
+adapter), `tests/g7-gpu-programs.test.ts` (the shader has a case for every
+instruction now). Captures `docs/ui/gpu-patterns.png`,
+`docs/ui/gpu-project-wood.png`.
+
+**What did not fit the plan.**
+
+- Nothing of the engine's wood or cloth is left for the CPU. A fabric's fuzz
+  is not in the scene the engines get (`io/rsb.ts`: *the fuzz is not
+  drawn*), so there is none to port.
+- The knots are placed in double precision by the page's port and in single
+  by the engine: the same knots, to a few thousandths of a millimetre.
+- AMD, Intel and the desktop's own window are still not tried.
+
+## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
-the engine scene by scene as G1 to G7 were (`tools/gpu-check.mjs`), with its
-gap of `gpuGaps` gone at the end.
+the engine scene by scene as G1 to G8 were (`tools/gpu-check.mjs`), with its
+gap of `gpuGaps` gone at the end. (G8, wood and fabric, is done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
-| **G8** | Wood and fabric: the patterns of E6 as families (`PATN`) and as nodes (`WOOD*`, `CLOTH*`): rings, knots, the weave thread by thread | `PATTERNS` |
 | **G9** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` |
 | **G10** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES`, `LIGHTS`, `INSTANCE_FLAGS` |
 | **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |

@@ -9,6 +9,8 @@ import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
+import { NOISE_PERMUTATION } from '../../core/patterns';
+import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
@@ -40,7 +42,8 @@ export interface GpuScene {
   render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number };
   /** G5: the texture images. */
   images?: GpuImage[];
-  patterns?: unknown[];
+  /** G8: the materials' wood and cloth (src/io/rsb.ts `RsbPattern`). */
+  patterns?: GpuPattern[];
   effects?: unknown[];
   /** G7: the materials' programs (src/io/rsb.ts `RsbProgram`). */
   programs?: { material: number; bytes: Uint8Array }[];
@@ -71,7 +74,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'MEDIA' | 'PROGRAMS' | 'PATTERNS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
+export type GpuGap = 'MEDIA' | 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
 
 /** The most lights a point chooses among by what each sends to it (light.rs `MAX_LOCAL_LIGHTS`, the environment counted). */
 const MAX_LIGHTS = 64;
@@ -85,6 +88,13 @@ function plateOf(s: GpuScene): NonNullable<GpuScene['bitmaps']>[number] | null {
 
 const NO_IMAGES: GpuImage[] = [];
 const imagesOf = (s: GpuScene): GpuImage[] => s.images ?? NO_IMAGES;
+
+/** G8: the pattern the engine draws of a material (pattern.rs `PatternSetup::new`): its first one, on what does not emit and has no program. */
+function patternOf(s: GpuScene, material: number, programs: (GpuProgram | null)[]): GpuPattern | null {
+  if (programs[material] || s.materials[material]?.kind === MATERIAL_EMISSIVE) return null;
+  const p = s.patterns?.find((x) => x.material === material);
+  return p && isPatternKind(p.kind) && p.scaleMm > 0 && Number.isFinite(p.scaleMm) ? p : null;
+}
 
 /** G7: the program of each material that has one the engine runs. */
 const programsFor = (s: GpuScene): (GpuProgram | null)[] => programsOf(s.programs, s.materials.map((m) => ({ emissive: m.kind === MATERIAL_EMISSIVE, bevelMm: m.bevelMm })));
@@ -111,12 +121,10 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   s.materials.forEach((m, i) => {
     if (!used.has(i)) return;
     if (isClear(m, imagesOf(s)) && !isThin(m) && (m.scatterMm ?? 0) > 0) out.add('MEDIA');
-    // G7: the programs run on the card, but for their Wood and Fabric nodes and one with more registers than the shader has.
-    if (programs[i]?.patterns) out.add('PATTERNS');
+    // G7: the programs run on the card, but for one with more registers than the shader has.
     if (programs[i]?.tooBig) out.add('PROGRAMS');
   });
   if (unreadablePrograms(s.programs, s.materials.length)) out.add('PROGRAMS');
-  if (some(s.patterns)) out.add('PATTERNS');
   if (some(s.effects)) out.add('EFFECTS');
   if (s.section) out.add('SECTION');
   if (some(s.wetParts) || some(s.wetFalling) || s.wetFloor) out.add('WEATHER');
@@ -241,7 +249,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 22;
+export const SURFACE_VEC4 = 23;
 
 interface Axes {
   centre: Vec;
@@ -301,6 +309,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     0, 0, 0, NO_EMITTER, // G4: the light it emits, and its place among the lights: packScene
     -1, 0, 0, 0, // G5: where its mesh's own texture coordinates are; G7: its program, its mesh's UV sets: packScene
     0, 0, 0, 1, // G7: its mesh's bends, and the scale of its transform: packScene
+    0, 0, 0, 0, // G8: its patterns' placements, and its material's own pattern (its numbers, its kind): packScene
   ];
 }
 
@@ -548,6 +557,8 @@ export interface GpuFeatures {
   /** G7: some material has a program; light goes without turning through some surface with one (its shadow rays run it). */
   PROGRAMS: boolean;
   SEE_PROGRAMS: boolean;
+  /** G8: some part has a wood or a cloth, its material's or its program's. */
+  PATTERNS: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -744,7 +755,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   // G5: a block for each material whose numbers are needed at a point: one with images, an opacity or (G6) a clear part.
   const blocks: number[] = [];
   const blockOf = s.materials.map((m, i) => {
-    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images) && !programs[i]) return 0;
+    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images) && !programs[i] && !patternOf(s, i, programs)) return 0;
     const own = lightsAt + l.records.length / 4 + blocks.length / 4;
     const absorption = m.absorptionMm ?? 0;
     const solid = isClear(m, images) && m.metallic < 1 && !isThin(m) && absorption > 0;
@@ -769,6 +780,19 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     laidPrograms.push(...programBlock(p, (k) => !!images[k]));
     return own;
   });
+  // G8: the numbers of each material's own pattern, then each part's placements.
+  const laidPatterns: number[] = [];
+  const patternsAt = () => lightsAt + l.records.length / 4 + blocks.length / 4 + laidPrograms.length / 4 + laidPatterns.length / 4;
+  const numbersAt = s.materials.map((_, i) => {
+    const p = usedMaterials.has(i) ? patternOf(s, i, programs) : null;
+    if (!p) return 0;
+    const own = patternsAt();
+    const numbers = patternNumbers(p);
+    while (numbers.length % 4 !== 0) numbers.push(0);
+    laidPatterns.push(...numbers);
+    return own;
+  });
+  let patterned = false;
   let glass = false;
   let passable = false;
   let textures = false;
@@ -834,6 +858,23 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
         const scale = Math.cbrt(Math.abs(det));
         record.splice(84, 4, ...bendsOf.subarray(inst.mesh * 3, inst.mesh * 3 + 3), scale > 0 && Number.isFinite(scale) ? scale : 1);
       }
+      // G8: where its patterns lie on this part: its material's own, or those of its program's Wood and Fabric instructions.
+      const own = patternOf(s, inst.materialId, programs);
+      const placements: number[][] = [];
+      if (own) {
+        const placed = placePattern(s.meshes[inst.mesh], inst.transform, own.kind, patternNumbers(own));
+        if (placed) placements.push(placementRecord(-1, own.kind, placed));
+      }
+      for (const { k, kind } of program?.patterns ?? []) {
+        const placed = placePattern(s.meshes[inst.mesh], inst.transform, kind, program!.decoded.program.consts, k);
+        if (placed) placements.push(placementRecord(k, kind, placed));
+      }
+      if (placements.length > 0) {
+        patterned = true;
+        record[88] = patternsAt();
+        if (own) record.splice(89, 2, numbersAt[inst.materialId], own.kind);
+        laidPatterns.push(placements.length, 0, 0, 0, ...placements.flat());
+      }
     }
     surfaces.push(...record);
   });
@@ -880,12 +921,14 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (map) tables.set(map.table, FIXED_TABLES.length);
   if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
-    width, height, surfaces: Float32Array.from([surfaces, l.records, blocks, laidPrograms].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough },
+    width, height, surfaces: Float32Array.from([surfaces, l.records, blocks, laidPrograms, laidPatterns].flat()), tables, uniforms, plate,
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned },
   };
 }
 
 const FOOTPRINT_SCALE = 0.25;
 
 /** What every scene has of the tables; an environment image's distribution goes after it. */
-const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG]);
+const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG, ...NOISE_PERMUTATION]);
+/** G8: where the patterns' noise has its permutation in them (wgsl.ts). */
+export const PERMUTATION_AT = 2368;

@@ -6,8 +6,9 @@
 // asks for it (tracer.ts), and the others do not pay for it.
 
 import { EDGE_VEC4 } from './edges';
-import { LIGHT_VEC4, SURFACE_VEC4 } from './scene';
+import { LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
+import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
 
 /** The traversal's stack. */
@@ -46,6 +47,8 @@ override GLASS: bool = false;
 // G7: some material has a program; light goes without turning through some surface with one (a varying opacity, a thin wall).
 override PROGRAMS: bool = false;
 override SEE_PROGRAMS: bool = false;
+// G8: some part has a wood or a cloth, its material's own or its program's.
+override PATTERNS: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -805,6 +808,7 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent, scale: 
 }
 
 ${wgslPrograms(SURFACE_VEC4)}
+${wgslPatterns(SURFACE_VEC4, PERMUTATION_AT)}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -1155,6 +1159,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       break;
     }
     var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
+    var grain = vec3f(0.0); var tinted = false;
     if (tf < h.t) {
       if (sc.floor.x == 2.0) { let c = catcher(o, d, tf); return vec4f(sum + through * c.xyz, c.w); }
       x = o + d * tf; x.z = sc.floor.y;
@@ -1179,12 +1184,15 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
         }
       }
-      if (TEXTURES || PASSABLE || GLASS || PROGRAMS) {
+      if (TEXTURES || PASSABLE || GLASS || PROGRAMS || PATTERNS) {
         // G5: the material here.
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
         if (block > 0u) { m = matAt(block); }
       }
       if (PROGRAMS) { prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z); }
+      // G8: the material's own pattern: where its numbers are (0: none), and its kind.
+      var own = vec2f(0.0);
+      if (PATTERNS) { own = surfaces[id * ${SURFACE_VEC4}u + 22u].yz; }
       var foot = Footprint(vec3f(0.0), vec3f(0.0));
       if (block > 0u && (prog > 0u || (TEXTURES && m.images > 0.5))) { let far = offset + h.t; foot = footprintOf(d, far, facing, select(cone + sc.cone.y * far, -1.0, pdf < 0.0)); }
       // G7 (ProgramSetup::apply): a material's program gives the material here, bends the normal and weighs the bevel: with a
@@ -1194,7 +1202,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let varies = PROGRAMS && prog > 0u && (u32(surfaces[prog].w) & 2u) != 0u;
       if (varies) { scale = 0.0; }
       var local: Local;
-      if (PROGRAMS && prog > 0u) { local = localOf(id, t, b, hit, wound); hostAt(id, t, b, hit, wound, d, &local); hostFootprint(foot, &local); }
+      if ((PROGRAMS && prog > 0u) || (PATTERNS && own.x > 0.0)) { local = localOf(id, t, b, hit, wound); hostAt(id, t, b, hit, wound, d, &local); hostFootprint(foot, &local); }
       for (var turn = 0u; turn < 2u; turn++) {
         bent = Bent(x, ns, ng);
         if (scale > 0.0) { bent = bend(id, t, hit, wound, d, bent, scale); }
@@ -1206,6 +1214,32 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         if (!(scale > 0.0)) { break; }
       }
       x = bent.point; ns = bent.normal; ng = bent.geometric;
+      if (PATTERNS && own.x > 0.0 && block > 0u) {
+        // G8 (PatternSetup::apply): the material's wood or cloth colours it here, stretches its highlight along the grain
+        // and tilts the normal by its relief.
+        let kind = u32(own.y);
+        let placed = placementOf(-1.0, kind);
+        if (placed > 0u) {
+          let s = id * ${SURFACE_VEC4}u + 12u;
+          var even = toMesh(host.normal);
+          if (!(dot(even, even) > 0.0)) { even = toMesh(host.wound) * (surfaces[s].w * host.sgn); }
+          var nm = toMesh(ns);
+          if (!(dot(nm, nm) > 0.0)) { nm = even; }
+          let tint = patterned(kind, u32(own.x), 0u, placed, host.p, nm, even);
+          m.base = tint.color;
+          m.roughness = clamp(m.roughness * tint.rough + tint.roughAdd, 0.0, 1.0);
+          if (tint.anisotropy > 0.0) {
+            m.anisotropy = tint.anisotropy;
+            if (tint.grained) { grain = safeUnit(vec3f(dot(surfaces[s + 1u].xyz, tint.grain), dot(surfaces[s + 2u].xyz, tint.grain), dot(surfaces[s + 3u].xyz, tint.grain))); }
+          }
+          if (tint.sloped) {
+            let q = bumped(nm, tint.slope);
+            let n = facingViewer(safeUnit(surfaces[s + 4u].xyz * q.x + surfaces[s + 5u].xyz * q.y + surfaces[s + 6u].xyz * q.z), d);
+            if (finite(n) && dot(n, n) > 0.0) { ns = n; }
+          }
+          tinted = true;
+        }
+      }
       if (PROGRAMS && prog > 0u) {
         if ((u32(surfaces[prog].w) & 1u) != 0u) {
           // The program's normal, back to the world and to the side the ray came from.
@@ -1215,6 +1249,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           if (finite(n) && dot(n, n) > 0.0) { ns = n; }
         }
         m = resolved(m);
+        // G8: a pattern's grain, where the program's anisotropy is above 0.
+        if (PATTERNS && host.grained && m.anisotropy > 0.0) {
+          let s = id * ${SURFACE_VEC4}u + 12u;
+          grain = safeUnit(vec3f(dot(surfaces[s + 1u].xyz, host.grain), dot(surfaces[s + 2u].xyz, host.grain), dot(surfaces[s + 3u].xyz, host.grain)));
+        }
       }
       if (TEXTURES && block > 0u && m.images > 0.5) {
         let look = textured(id, block, m, t, b, hit, wound, ns, d, foot);
@@ -1240,7 +1279,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     if (bounce >= depth) { break; }
     var s = load(id);
-    if ((TEXTURES || GLASS || PROGRAMS) && block > 0u) {
+    if ((TEXTURES || GLASS || PROGRAMS || PATTERNS) && block > 0u) {
       let solid = GLASS && m.transmission > 0.0 && m.thin < 0.5 && m.ior >= 1.0001 && (m.glass > 0.5 || m.metallic < 1.0);
       if (GLASS && m.abbe > 0.0 && solid) {
         // The first dispersive glass chooses the path's channel and its wavelength (dispersion.rs).
@@ -1252,10 +1291,14 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         let b = (m.ior - 1.0) / (m.abbe * (1.0 / (486.1 * 486.1) - 1.0 / (656.3 * 656.3)));
         m.ior = max(1.0, m.ior - b / (587.6 * 587.6) + b / (lambda0 * lambda0));
       }
-      if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0) || (PROGRAMS && prog > 0u)) { s = principled(m, s, outside); }
+      if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0) || (PROGRAMS && prog > 0u) || tinted) { s = principled(m, s, outside); }
     }
     var f = basis(ns);
-    if (s.tangent > 0.5) {
+    // G8 (Tint::frame): a pattern that stretches the roughness along its grain gives the frame its tangent.
+    var along = vec3f(0.0);
+    if (PATTERNS) { along = grain - ns * dot(ns, grain); }
+    if (PATTERNS && dot(along, along) > 1e-12 && m.anisotropy > 0.0) { let g = normalize(along); f = mat3x3f(g, cross(ns, g), ns); }
+    else if (s.tangent > 0.5) {
       var g = cross(s.axis, x - s.centre); g -= ns * dot(ns, g);
       if (dot(g, g) <= 1e-12) { g = s.xAxis - ns * dot(ns, s.xAxis); }
       if (dot(g, g) > 1e-12) { g = normalize(g); f = mat3x3f(g, cross(ns, g), ns); }
@@ -1318,6 +1361,35 @@ fn pixel(u: f32) -> f32 {
     return 0.5 + mix(tables[2048u + i], tables[2049u + i], s - f32(i));
   }
   return u;
+}
+
+/// For the checks (tests/browser/gpu-cross.ts): the programs and the patterns at given points, away from any picture, to be
+/// compared number by number with the reference interpreter. Sixteen vec4 an item of the sums' buffer, read and then written:
+///   a program  (1, where it is, the record of the part whose placements its patterns take, 0), then the nine registers of
+///              the shading point; out: its fifteen outputs, then the grain a pattern told (w: 1 with one)
+///   a pattern  (2, the vec4 its numbers are in, the number they start at, its placement), (the point, its kind), the shading
+///              normal, the normal its projections go by; out: (colour, roughness), (what is added to it, anisotropy,
+///              height, 1 with a grain + 2 with a slope), the grain, the slope
+@compute @workgroup_size(64)
+fn probe(@builtin(global_invocation_id) g: vec3u) {
+  let at = g.x * 16u;
+  if (at + 16u > arrayLength(&sums)) { return; }
+  let head = sums[at];
+  hostless = true; host.foot = false; host.grained = false;
+  if (head.x == 1.0) {
+    host.id = u32(head.z);
+    for (var k = 0u; k < 9u; k++) { rv[k] = sums[at + 1u + k].xyz; }
+    runProgram(u32(head.y));
+    for (var o = 0u; o < 15u; o++) { sums[at + o] = vec4f(programOutput(o), 0.0); }
+    sums[at + 15u] = vec4f(host.grain, select(0.0, 1.0, host.grained));
+  } else if (head.x == 2.0) {
+    let p = sums[at + 1u];
+    let q = patterned(u32(p.w), u32(head.y), u32(head.z), u32(head.w), p.xyz, sums[at + 2u].xyz, sums[at + 3u].xyz);
+    sums[at] = vec4f(q.color, q.rough);
+    sums[at + 1u] = vec4f(q.roughAdd, q.anisotropy, q.height, select(0.0, 1.0, q.grained) + select(0.0, 2.0, q.sloped));
+    sums[at + 2u] = vec4f(q.grain, 0.0);
+    sums[at + 3u] = vec4f(q.slope, 0.0);
+  }
 }
 
 @compute @workgroup_size(${GROUP}, ${GROUP})

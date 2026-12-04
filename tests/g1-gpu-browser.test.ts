@@ -36,7 +36,8 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   });
 
   // G7: the programs: the tyres (noises, a bump, the edges), a wear (the fillets, what is near), an opacity and a bevel that vary.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs'])('%s is the same picture', async (title) => {
+  // G8: wood from close (its knots), the cloths, and the patterns as nodes under a wear.
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
@@ -47,6 +48,15 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     expect(gpu.length).toBe(cpu.length);
     const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
     for (let c = 0; c < 4; c++) expect(Math.abs(mean(gpu, c) / mean(cpu, c) - 1)).toBeLessThan(0.008);
+  }, 180000);
+
+  // G7, G8: what a picture averages away (a thread, a pore, one instruction among a hundred): the shader's own numbers, at
+  // points away from any picture, against the page's reference interpreter, which the engine is pinned to bit by bit.
+  it.each(['graphs', 'graphs2', 'tyres', 'grains', 'woods', 'cloths'])('%s: the shader runs its programs and its patterns to the reference’s numbers', async (name) => {
+    expect(adapter).not.toBeNull();
+    const list = await page.evaluate(([n, k]) => window.gpuCross!(n, k), [name, 600] as const);
+    expect(list.length).toBeGreaterThan(2);
+    for (const c of list) expect([c.what, c.worst <= 0.02, c.off <= 0.005, c.where]).toEqual([c.what, true, true, c.where]);
   }, 180000);
 
   it('a session whose parts another one takes off the card while it reads its HDRI still renders its own', async () => {
