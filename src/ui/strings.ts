@@ -266,8 +266,8 @@ const TABLE = {
   'viewport.gpuCpu': ['The CPU renders this scene. Not on the GPU yet: {list}', 'Esta escena la renderiza la CPU. Aún no en la GPU: {list}'],
   'viewport.gpuWhy.MEDIA': ['translucent solids (wax, milk, soap)', 'sólidos translúcidos (cera, leche, jabón)'],
 
-  'viewport.gpuWhy.PROGRAMS': ['node materials and wear', 'materiales de nodos y desgaste'],
-  'viewport.gpuWhy.PATTERNS': ['wood and fabric', 'madera y tela'],
+  'viewport.gpuWhy.PROGRAMS': ['a node material too large for the graphics card', 'un material de nodos demasiado grande para la tarjeta'],
+  'viewport.gpuWhy.PATTERNS': ['wood and fabric, and their nodes', 'madera y tela, y sus nodos'],
   'viewport.gpuWhy.EFFECTS': ['ambient effects', 'efectos de ambiente'],
   'viewport.gpuWhy.SECTION': ['the section view', 'la vista de sección'],
   'viewport.gpuWhy.WEATHER': ['rain, dust and snow on the parts', 'lluvia, polvo y nieve en las piezas'],

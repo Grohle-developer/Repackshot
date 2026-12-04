@@ -16,6 +16,8 @@
 //   images G5: an image and a height map on the paper, a label on the painted body.
 //   cut    G5: an opacity on the cap and a cut-out on the paper.
 //   glass  G6: a tinted glass body and a crystal cap, a label on the glass.
+//   tyre   G7: the catalogue's old tyre on the body and the new one on the cap: node materials.
+//   wear   G7: an old wear with everything on the painted body, the cap and the base.
 //
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
@@ -111,6 +113,15 @@ const PROJECTS = {
     return dressed(dressed(example(), 'cap', 'CRYSTAL'), 'body', 'GLASS_TINT', { textures: { ...defaultTextures(), labels: [label] } });
   },
   glow: async () => dressed(dressed(example(), 'cap', 'LED_NEUTRAL'), 'collar', 'ABS_GLOSS'),
+  tyre: async () => dressed(dressed(example(), 'body', 'TYRE_OLD'), 'cap', 'TYRE_NEW'),
+  wear: async () => {
+    let s = dressed(example(), 'body', 'PAINT_MET');
+    for (const key of ['body', 'cap', 'base']) {
+      const part = Object.values(s.scene.nodes).find((n) => n.key === key);
+      s = reduce(s, { type: 'material/setWear', id: part.material, patch: { amount: 1, edges: 1, scratches: 0.8, smudges: 0.6, dust: 1, dirt: 1, patina: 0.8, roughVar: 1, dents: 0.5 } });
+    }
+    return s;
+  },
 };
 
 const meter = (page) =>
