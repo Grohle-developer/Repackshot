@@ -7,7 +7,9 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Rendering
 
-- **Node materials and wear on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the materials made of nodes and the wear of every material: the three tyres, the editor's examples, worn edges, dirt between parts, dust. The picture is the CPU's; on the card of the tests it comes out 14 to 30 times faster. Editing a node shows at once: nothing is compiled. Still rendered by the CPU, and the meter says so: wood and fabric (and a wear over them), translucent solids, liquids in their glass, caustics, the lens's optics, panoramas, ambient effects, rain and snow, the section view and IES lights (G7).
+- **Node materials and wear on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the materials made of nodes and the wear of every material: the three tyres, the editor's examples, worn edges, dirt between parts, dust. The picture is the CPU's; on the card of the tests it comes out 7 to 17 times faster than with every core of the CPU. Editing a node shows at once: nothing is compiled (G7).
+- **Wood and fabric on the graphics card.** The woods of the catalogue with their rings, pores and knots, bamboo, and the fabrics thread by thread (plain, twill, satin, canvas, knit, felt) are rendered by the card too, as materials, as Wood and Fabric nodes, and under a wear (G8).
+- Still rendered by the CPU with *GPU* chosen, and the meter says why: translucent solids, liquids in their glass, caustics, the lens's optics, panoramas, ambient effects, rain and snow, the section view and IES lights.
 
 ## v0.2.1 — 2026-12-04
 
