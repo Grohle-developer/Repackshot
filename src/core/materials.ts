@@ -12,6 +12,7 @@ import { newWear } from './wear';
 import { variantMaterials } from './variants';
 import { cloneTextures, defaultTextures, type MaterialTextures } from './textures';
 import { cloneGraph, type MaterialGraph } from './material-graph';
+import { graphOfExample } from './material-examples';
 
 export { defaultTextures } from './textures';
 
@@ -218,6 +219,8 @@ export function instanceFromPreset(id: MaterialId, presetKey: string, partSizeMm
     wear: newWear(preset.key, partSizeMm / 1000) ?? { ...WEAR_PROP_DEFAULTS, drawn: true, around: true },
     textures: defaultTextures(),
     bevelRadiusMm: preset.family === 'EMISSIVE' ? 0 : defaultBevelMm(partSizeMm),
+    // A catalogue material that is a node graph (the tyre) starts in Nodes mode.
+    ...(preset.graph ? { graph: graphOfExample(preset.graph) } : {}),
   };
 }
 

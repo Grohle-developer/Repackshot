@@ -9148,6 +9148,93 @@ script stopped by the policy. Tests: `tests/r2-viewer360.test.ts` (22).
 - *Language of the viewer* is English until it is changed, also in a Spanish
   interface.
 
+## M6 · Tyre materials — **Opus** — done
+
+**What.** A tyre in the materials catalogue that looks like rubber and not
+like a black plastic, asked for by the owner, then three of them: new, used,
+and old and cracked.
+
+**Done.**
+
+- **Three presets**, *Other ▸ Tyre, new / Tyre, used / Tyre, old and
+  cracked* (`TYRE_NEW`, `TYRE_USED`, `TYRE_OLD`), node materials from the
+  start. One recipe (`data/material-graphs.ts` ▸ `TYRE_GRAPHS`) builds the
+  three graphs from what each state has:
+  - **new**: carbon black reflecting about 2 % (linear 0.016 to 0.022,
+    mottled over a centimetre), the mould's stipple as relief (0.02 mm) and
+    roughness 0.36 to 0.46: the soft, leather-like sheen of fresh rubber;
+  - **used**: a little paler (0.022 to 0.031) and matted by the road (0.62
+    to 0.78), the stipple deeper (0.035 mm), a faint brownish bloom of the
+    rubber's waxes and antiozonants in sparse patches, edges scuffed greyer
+    and grooves holding dust (the engine's curvature, 1.5 mm);
+  - **old**: a dry skin (0.025 to 0.035, roughness 0.74 to 0.84), heavy
+    bloom, pale water stains with sharp rims (a narrow band of a noise),
+    worn edges and road dirt, and **ozone crazing**: where either of two
+    noises crosses its middle there is a crack, a quarter of a millimetre
+    wide, near black and 0.3 mm deep in the relief, about a centimetre
+    apart; a fine noise added to both breaks their lines into a jagged run,
+    and a third noise keeps them to the areas that aged most.
+  The index is rubber's, 1.52. A noise's scale is cells per 100 mm of the
+  part, so a tyre and a toy wheel show cracks of the same size.
+- **A catalogue preset can carry a graph.** `MaterialPreset.graph` (an
+  `ExampleGraph`) is built per instance by `instanceFromPreset`; the preset's
+  Simple values are the graph's mean (`flattenGraph`), what an engine without
+  programs and the catalogue thumbnail draw, and what *Simple* mode keeps.
+- Each tyre has its wear (scuffed edges, dust, dirt, a brownish patina) and
+  its cloth (neoprene, 2400 g/m²) entries.
+- `tests/tyre-rsb-dump.test.ts` writes the scenes of the two screenshots
+  (`tyre-materials.png`, `tyre-materials-close.png`) for the native `rt`.
+
+**What did not fit the plan.** Real ozone cracks on a sidewall often run one
+way, across the direction the rubber flexes; the graph has no node that
+stretches a noise along one axis of the part (a *Mapping* with a scale per
+axis would), so the crazing is the even network of a tyre that stood in the
+sun. There is no Voronoi node either: the cracks are the ridges of two
+noises.
+
+**◆ For Fable** (rule 11): whether the three looks read as new, used and old
+at product scale (`tyre-materials.png`) and from close
+(`tyre-materials-close.png`); the numbers to change are in `TYRE_LOOKS`.
+
+## E7c · Painted wear: a brush for dust, dirt and scuffs — **Opus**, decision **Fable** (after E7b)
+
+**What.** Asked for by the owner with the tyres: to paint dust and earth over
+a part with a brush, as a tyre that has been along a dusty track would carry
+it, on top of the procedural wear. A **Brush** tool in the viewport: the
+layer (dust, earth and mud, scuffs, wet), radius in mm, strength, softness,
+*Spray* (the stroke broken up by a noise, so it does not look like a felt
+pen) and an eraser. What is painted belongs to **the part**, not to its
+material: two wheels with one material carry different dirt.
+
+**◆ Where the paint lives (Fable).**
+
+- **(a) A mask image on the UVs** ("a UV brush"): what painting programs do,
+  and it exports as a texture. It needs UVs that do not overlap: primitives
+  and most meshes have them, most CAD imports do not, and its resolution is
+  fixed per part.
+- **(b) Strokes as stamps in the part's space** (point, normal, radius,
+  strength, layer, seed), evaluated by a new engine instruction (`PAINT`)
+  that sums the stamps near the point through a small BVH of the part's
+  stamps. No UVs needed, sharp at any zoom, a few bytes a stamp in the
+  project, one undo step a stroke, deterministic on CPU and GPU.
+- **(c) Vertex weights**: tied to how finely the mesh is cut. A CAD mesh has
+  long thin triangles: rejected.
+- Proposal: **(b)**, with *Bake to image* later for whoever exports the
+  textures.
+
+**The look.** Painted dust and dirt use the recipes of the wear's own layers
+(E7: colour, roughness, breakup), so painted and procedural wear match; a
+*Dusty track* brush preset paints a brownish-grey dust with a spray of mud
+specks.
+
+**Acceptance.** A stroke shows in *Fast* within a frame and in *Full* on the
+next pass; one undo a stroke; saved and opened again; the same pixels on CPU
+and GPU; a project from before opens and looks the same; a part that moves or
+turns keeps its paint where it was painted; a material shared by two parts is
+painted on one only.
+
+**Depends on.** E7b.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

@@ -1,3 +1,4 @@
+import { TYRE_GRAPHS } from './material-graphs';
 import type { MaterialCategoryEntry, MaterialPreset } from './types';
 
 // Material library: the 77 base presets in their order, grouped by category;
@@ -572,6 +573,26 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
     key: 'CARD_BLACK', category: 'OTHER', family: 'SIMPLE',
     label: { es: 'Tarjeta negra', en: 'Black card' },
     params: { baseColor: [0.02, 0.02, 0.02, 1], roughness: 0.9 },
+  },
+  // The tyres, new, used and old: node materials from the start (TYRE_GRAPHS says what is in them and why); their
+  // Simple values are the means of their graphs.
+  {
+    key: 'TYRE_NEW', category: 'OTHER', family: 'SIMPLE',
+    label: { es: 'Neumático nuevo', en: 'Tyre, new' },
+    params: { baseColor: [0.019, 0.0182, 0.0175, 1], roughness: 0.413, ior: 1.52 },
+    graph: TYRE_GRAPHS.TYRE_NEW,
+  },
+  {
+    key: 'TYRE_USED', category: 'OTHER', family: 'SIMPLE',
+    label: { es: 'Neumático usado', en: 'Tyre, used' },
+    params: { baseColor: [0.0269, 0.0259, 0.0243, 1], roughness: 0.711, ior: 1.52 },
+    graph: TYRE_GRAPHS.TYRE_USED,
+  },
+  {
+    key: 'TYRE_OLD', category: 'OTHER', family: 'SIMPLE',
+    label: { es: 'Neumático viejo y agrietado', en: 'Tyre, old and cracked' },
+    params: { baseColor: [0.0324, 0.0305, 0.0276, 1], roughness: 0.816, ior: 1.52 },
+    graph: TYRE_GRAPHS.TYRE_OLD,
   },
 ];
 

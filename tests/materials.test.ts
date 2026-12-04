@@ -13,11 +13,13 @@ import {
   wearTypesFor,
 } from '../src/core/materials';
 import { partsWithMaterial, sharesMaterial } from '../src/core/transform';
+import { flattenGraph } from '../src/core/material-preview';
+import { graphProgram } from '../src/io/rsb';
 import { apply, exampleState, keyIds } from './helpers';
 
 describe('material instances', () => {
-  it('every one of the 92 presets (77, the five set pieces of L6, the ten of E9) makes an instance with wear and bevel', () => {
-    expect(MATERIAL_PRESETS).toHaveLength(92);
+  it('every one of the 95 presets (77, the five set pieces of L6, the ten of E9, the three tyres) makes an instance with wear and bevel', () => {
+    expect(MATERIAL_PRESETS).toHaveLength(95);
     for (const p of MATERIAL_PRESETS) {
       const m = instanceFromPreset('m1', p.key, 100)!;
       expect(m.family).toBe(p.family);
@@ -26,6 +28,39 @@ describe('material instances', () => {
       if (p.family === 'EMISSIVE') expect(m.bevelRadiusMm).toBe(0);
       else expect(m.bevelRadiusMm).toBeCloseTo(0.25, 6);
     }
+  });
+
+  it('the three tyres come as node materials whose Simple values are the means of their graphs, and the engine can run them', () => {
+    const TYRES = ['TYRE_NEW', 'TYRE_USED', 'TYRE_OLD'];
+    const means = TYRES.map((key) => {
+      const m = instanceFromPreset('m1', key, 100)!;
+      expect(m.graph, key).toBeTruthy();
+      expect(graphProgram(m.graph!), key).not.toBeNull();
+      const mean = flattenGraph(m.graph!).params;
+      for (let c = 0; c < 3; c++) expect(m.params.baseColor![c], key).toBeCloseTo(mean.baseColor![c], 3);
+      expect(m.params.roughness, key).toBeCloseTo(mean.roughness!, 2);
+      expect(m.params.ior, key).toBeCloseTo(1.52, 6);
+      // Carbon-black rubber: 1.5 to 4 % reflectance.
+      expect(Math.max(...mean.baseColor!.slice(0, 3)), key).toBeLessThan(0.04);
+      expect(Math.min(...mean.baseColor!.slice(0, 3)), key).toBeGreaterThan(0.015);
+      // Each instance has a graph of its own.
+      expect(instanceFromPreset('m2', key, 100)!.graph, key).not.toBe(m.graph);
+      return mean;
+    });
+    // New is a leather-like satin; use mattes it; age dries and pales it.
+    const [fresh, used, old] = means;
+    expect(fresh.roughness).toBeGreaterThan(0.3);
+    expect(fresh.roughness).toBeLessThan(0.5);
+    expect(used.roughness).toBeGreaterThan(fresh.roughness! + 0.15);
+    expect(old.roughness).toBeGreaterThan(used.roughness! + 0.05);
+    for (let c = 0; c < 3; c++) {
+      expect(used.baseColor![c]).toBeGreaterThan(fresh.baseColor![c]);
+      expect(old.baseColor![c]).toBeGreaterThan(used.baseColor![c]);
+    }
+    // Only the old one is cracked.
+    for (const key of TYRES) expect(instanceFromPreset('m3', key, 100)!.graph!.nodes.some((n) => n.id === 'crack'), key).toBe(key === 'TYRE_OLD');
+    // Every other preset still starts without a graph.
+    for (const p of MATERIAL_PRESETS) if (!TYRES.includes(p.key)) expect(instanceFromPreset('m3', p.key, 100)!.graph, p.key).toBeFalsy();
   });
 
   it('instances do not share arrays with the catalogue', () => {

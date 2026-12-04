@@ -427,7 +427,9 @@ of Cycles: a panel of power P and area A has radiance P / (4 A). `kelvin` or
   (with `REPACKSHOT_SYNC_PRESETS=1`) rewrites the lights and the exposure of
   those types from their sets after one is tuned.
 - **`MaterialPreset`** — category, family (`SIMPLE`, `GLASS`, `WOOD`,
-  `FABRIC`, `EMISSIVE`) and parameters.
+  `FABRIC`, `EMISSIVE`) and parameters; optionally a node graph
+  (`ExampleGraph`, the tyres' of `material-graphs.ts` ▸ `TYRE_GRAPHS`, M6)
+  that each instance is built with, its parameters being the graph's mean.
 - Wear, fuzz, optics, moves, smoothings, sequences,
   Doctor checks, quality and resolution: see their files.
 - **Studio tools (A6)** (`docs/STUDIO-TOOLS.md`): `lenses.json`

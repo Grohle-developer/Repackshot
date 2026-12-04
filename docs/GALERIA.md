@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 212 files: 210 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 214 files: 212 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,17 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 36 versions, 29 of the versions with new screenshots; the screenshots are spread over 92 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 36 versions, 29 of the versions with new screenshots; the screenshots are spread over 93 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.0).
+#### M6 · Tyre materials
+
+<a id="c-tyre-materials"></a><img src="ui/tyre-materials.png" width="480" alt="Three dark rubber rings on a grey floor, left to right: a nearly black one with a soft sheen, a matt one, and a greyer one with brown patches and pale stains."><br>
+`tyre-materials.png` · `603c847` · The three tyres of the catalogue on a ring 630 mm across, as a tyre is: *new*, *used* and *old and cracked*, by the engine (`tests/tyre-rsb-dump.test.ts`, then `rt`).
+
+<a id="c-tyre-materials-close"></a><img src="ui/tyre-materials-close.png" width="480" alt="Three balls 80 mm across, left to right: a black one with a soft sheen and a fine grain, a matt dark grey one, and a greyer one crossed by a jagged network of thin dark cracks."><br>
+`tyre-materials-close.png` · `603c847` · The same three on a ball 80 mm across, sharp from front to back: the mould's stipple in the new one's highlight, the used one's matt skin, and the old one's ozone cracks.
 
 ### v0.2.0 · 2026-12-03
 
@@ -1075,6 +1081,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
+- [`tyre-materials.png`](#c-tyre-materials) · Unreleased · M6
+- [`tyre-materials-close.png`](#c-tyre-materials-close) · Unreleased · M6
 - [`m3b-graphs.png`](#c-m3b-graphs) · v0.1.12 · M3b
 - [`m3b-wood.png`](#c-m3b-wood) · v0.1.12 · M3b
 - [`textures-fast.png`](#c-textures-fast) · v0.1.6 · M2a

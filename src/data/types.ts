@@ -390,7 +390,10 @@ export interface MaterialPreset {
   label: Label;
   category: MaterialCategory;
   family: MaterialFamily;
+  /** Its Simple values: what it is in Simple mode, and for an engine or a view that does not run node materials. */
   params: MaterialParams;
+  /** A material that starts as a node graph (data/material-graphs.ts): it is what the material is, in Nodes mode. */
+  graph?: import('./material-graphs').ExampleGraph;
 }
 
 // ---------------------------------------------------------------------------
