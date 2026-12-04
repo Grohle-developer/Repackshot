@@ -8630,8 +8630,10 @@ shader.
   not read. A program with Wood or Fabric nodes is `PATTERNS` until G8. One
   of another version is skipped, as the engine does.
 - **Two more features of the shader**: `PROGRAMS`, and `SEE_PROGRAMS` for
-  the scenes where a program's opacity varies (only then is the interpreter
-  compiled into the shadow rays as well).
+  the scenes where light goes without turning through a surface with a
+  program (an opacity that varies, a thin wall): only then is the
+  interpreter compiled into the shadow rays as well, which run the program
+  of whatever they cross, as the engine's do.
 
 **Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, five new
 scenes: the three tyres, a wear with everything, the editor's examples but
@@ -8667,8 +8669,13 @@ cells; 256 samples in 3 and 5 s.
 - A part of the check scenes lay exactly in the floor's plane: its face
   there was the floor's or the part's by the last bit, differently on the
   card. They stand 0.2 mm over it, as the other scenes do.
+- The first version ran the program in the shadow rays only where its
+  opacity varies. The engine runs it at whatever a shadow ray crosses: a
+  thin-walled glass with a program had the shadow of its mean (`graphs2`,
+  with such a cylinder, was 0.25 % brighter: under what the check fails at,
+  so a test of the scene's features holds it; it fails with that back).
 
-Tests: `tests/g7-gpu-programs.test.ts` (14: what is worked out of a program,
+Tests: `tests/g7-gpu-programs.test.ts` (15: what is worked out of a program,
 its block, the plan of the levels of detail, the scene's records, the bends
 of a cylinder and of a box, and that the shader has a case for every
 instruction the page compiles: a new opcode fails it until the shader runs

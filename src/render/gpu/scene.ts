@@ -545,7 +545,7 @@ export interface GpuFeatures {
   TEXTURES: boolean;
   PASSABLE: boolean;
   GLASS: boolean;
-  /** G7: some material has a program; some program's opacity is not a constant of 1. */
+  /** G7: some material has a program; light goes without turning through some surface with one (its shadow rays run it). */
   PROGRAMS: boolean;
   SEE_PROGRAMS: boolean;
 }
@@ -813,7 +813,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
       const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images) || !!program?.seeThrough || (isThin(m) && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1)));
-      seeThrough ||= !!program?.seeThrough;
+      // The shadow rays run the program of whatever they cross (integrator `straight_through`): a cut-out, a thin wall.
+      seeThrough ||= through && !!program;
       glass ||= isClear(m, images) || !!program?.transmits;
       passable ||= through;
       textures ||= usesImages(m.textures, images);

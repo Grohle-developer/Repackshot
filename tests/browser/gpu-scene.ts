@@ -5,7 +5,7 @@ import { buildExample } from '../../src/core/example';
 import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core/material-examples';
 import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
-import type { ExampleGraph } from '../../src/data/material-graphs';
+import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { box, cylinder, moved, sphere } from './programs-scene';
@@ -109,6 +109,11 @@ function staged(parts: Staged[], size: [number, number] = [320, 200]): RsbScene 
   return projectScene(s, { width: size[0], height: size[1], maxSamples: 64, maxSeconds: 0, textures: true, programs: true }).scene;
 }
 const example = (key: string) => () => exampleGraph(key, key === 'PLASTIC_LABEL' ? registerLabelImage() : null)!;
+/** The dusty glass with thin walls: shadow rays cross it, and run its program where they do. */
+const thinDust = (): MaterialGraph => {
+  const def = MATERIAL_GRAPHS.find((g) => g.key === 'GLASS_DIRT')!;
+  return graphOfExample({ ...def, nodes: def.nodes.map((n) => (n.type === 'OUTPUT' ? { ...n, params: { ...n.params, thinWalls: true } } : n)) });
+};
 const WORN = { amount: 1, edges: 1, scratches: 1, smudges: 1, dust: 1, dirt: 1, patina: 1, roughVar: 1, dents: 1 };
 
 /** G7: graphs whose outputs are not the usual ones: an opacity that varies (rays pass between wide bands, so that its shadow is bands too), a glow on what is not an emitter, a bevel weighed over the part. */
@@ -379,7 +384,7 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       { kind: 'SPHERE', params: { radius: 40 }, at: [105, 0, 40], material: 'ABS_GLOSS', graph: example('MARBLE') },
       { kind: 'TORUS', params: { radius: 40, tube: 16 }, at: [10, -100, 16], material: 'ABS_MATTE', graph: example('LEATHER') },
     ]),
-  /** G7: the rest of them: glass with dust (a program on a clear solid), checks, the flakes of a metallic paint (a normal map of noise), a glaze, stripes on the mesh's own coordinates. */
+  /** G7: the rest of them: glass with dust (a program on a clear solid, and on a thin wall, whose shadow runs it), checks, the flakes of a metallic paint (a normal map of noise), a glaze, stripes on the mesh's own coordinates. */
   graphs2: () =>
     staged([
       { kind: 'SPHERE', params: { radius: 42 }, at: [-115, 0, 42], material: 'PC_CLEAR', graph: example('GLASS_DIRT') },
@@ -387,6 +392,7 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       { kind: 'CYLINDER', params: { radius: 36, height: 70 }, at: [110, 0, 35], material: 'ABS_GLOSS', graph: example('METALLIC_FLAKES') },
       { kind: 'TORUS', params: { radius: 36, tube: 15 }, at: [-40, -105, 15], material: 'ABS_GLOSS', graph: example('GLAZED_CERAMIC') },
       { kind: 'BOX', params: { width: 60, depth: 50, height: 40 }, at: [70, -100, 20], material: 'ABS_GLOSS', graph: example('STRIPES') },
+      { kind: 'CYLINDER', params: { radius: 30, height: 110 }, at: [-140, -95, 55], material: 'PC_CLEAR', graph: thinDust },
     ]),
   /** G7: an opacity that varies and its shadow, a glow on a plastic, the bevel of a cylinder's rims weighed by a noise (the app's box has its edges modelled round: no bevel shows on it), and steps coloured by their edges and their inner corners. */
   outputs: () =>

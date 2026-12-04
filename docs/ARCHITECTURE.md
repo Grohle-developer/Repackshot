@@ -3774,8 +3774,9 @@ adjustments and files.
   (`bends.ts`, in the edges' buffer: a BVH whose nodes hold the largest
   curvature below, searched as `MeshBends::within`) and what is near (the
   thirteen rays of `surroundings::near`). `SEE_PROGRAMS` compiles the
-  interpreter into the shadow rays too, for the scenes where a program's
-  opacity varies. The Wood and Fabric instructions are G8's.
+  interpreter into the shadow rays too, for the scenes where light goes
+  straight through a surface with a program (an opacity that varies, a thin
+  wall). The Wood and Fabric instructions are G8's.
 - **The bevel** (G3, §5.2 septies): `edges.ts` finds the sharp edges and
   builds their BVH, at the end of the triangles' nodes; `bend` in the
   shader rounds the normal, in the mesh's own space.
@@ -3810,8 +3811,8 @@ Chromium's software adapter), `tools/gpu-check.mjs` (ten scenes against
 `tests/g3-gpu-edges.test.ts`; G4 on: `tools/gpu-check.mjs --controls` (each
 feature switched off must fail its scene) and `tools/gpu-project-check.mjs`
 (real projects in the built app, GPU against CPU). G7:
-`tests/g7-gpu-programs.test.ts` (the programs' blocks, the bends, a case of
-the shader for every instruction).
+`tests/g7-gpu-programs.test.ts` (the programs' blocks, the bends, the shadow
+rays' programs, a case of the shader for every instruction).
 
 ### 5.4 · Natively
 

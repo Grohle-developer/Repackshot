@@ -174,6 +174,27 @@ describe('the scene of a program', () => {
     expect(Math.max(...g.bendsOf)).toBeLessThan(g.edges.length / 4);
   });
 
+  it('the shadow rays run the program of whatever they cross: an opacity that varies, and a thin wall whose opacity does not', () => {
+    const features = (name: string) => {
+      const s = GPU_CASES[name]();
+      return { s, f: packScene(s, packGeometry(geometryJob(s)), null, new Float32Array(34 * 1024)).features };
+    };
+    // The holes of `outputs`.
+    expect(features('outputs').f.SEE_PROGRAMS).toBe(true);
+    // The thin dusty glass of `graphs2`: its opacity is a constant of 1, and light crosses its walls.
+    const { s, f } = features('graphs2');
+    expect(f.SEE_PROGRAMS).toBe(true);
+    const programs = programsOf(s.programs, s.materials.map((m) => ({ emissive: m.kind === 2, bevelMm: m.bevelMm })));
+    expect(programs.some((p) => p?.seeThrough)).toBe(false);
+    // Without that part, nothing with a program is crossed: the solid glass stops the shadow rays.
+    const thin = s.materials.findIndex((m) => (m.flags & 2) !== 0);
+    expect(thin).toBeGreaterThanOrEqual(0);
+    s.instances = s.instances!.filter((i) => i.materialId !== thin);
+    expect(packScene(s, packGeometry(geometryJob(s)), null, new Float32Array(34 * 1024)).features.SEE_PROGRAMS).toBe(false);
+    // The tyres are all there.
+    expect(features('tyres').f.SEE_PROGRAMS).toBe(false);
+  });
+
   it('a part without a bevel whose program reads the edges has them, and its radius stays none', () => {
     const s = GPU_CASES.tyres();
     s.materials.forEach((m) => (m.bevelMm = 0));

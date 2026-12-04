@@ -43,7 +43,7 @@ override TEXTURES: bool = false;
 override PASSABLE: bool = false;
 // G6: some material is clear.
 override GLASS: bool = false;
-// G7: some material has a program; some program's opacity is not a constant of 1 (rays may pass its surface).
+// G7: some material has a program; light goes without turning through some surface with one (a varying opacity, a thin wall).
 override PROGRAMS: bool = false;
 override SEE_PROGRAMS: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
