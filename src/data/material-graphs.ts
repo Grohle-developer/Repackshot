@@ -338,6 +338,207 @@ export const MATERIAL_GRAPHS: readonly ExampleGraph[] = [
   },
 ];
 
+/**
+ * The tyres of the catalogue (materials.ts `TYRE_NEW`, `TYRE_USED`, `TYRE_OLD`): carbon-black rubber in three states,
+ * not examples of the editor. What their numbers come from:
+ *   - colour: carbon black makes a tread compound reflect 2 to 4 % of the light, mottled over a centimetre or so as the
+ *     compound is never perfectly even. Sun and ozone dry the surface of an old one to a greyer, paler skin;
+ *   - skin: the mould leaves a fine stipple, a fraction of a millimetre, as relief and as roughness. A new tyre is a
+ *     soft satin, leather's sheen (roughness about 0.4); road use mattes it (about 0.65); an old one is dry (0.85);
+ *   - bloom: the waxes and antiozonants a tyre carries migrate to the surface and leave a brownish haze in patches,
+ *     rougher where it lies: faint on a used one, heavy and wider on an old one;
+ *   - stains: on an old one, pale tide marks where water dried with the road's dirt in it;
+ *   - cracks: ozone crazing, a network of fine cracks about a centimetre apart (the ridges of two noises, a quarter of
+ *     a millimetre wide and 0.3 mm deep), over the areas that aged most;
+ *   - wear: edges scuffed greyer and rougher, grooves holding road dust (the engine's curvature, 1.5 mm).
+ * The index is rubber's, 1.52. Sizes are millimetres of the part (a noise's scale is cells per 100 mm).
+ */
+interface TyreLook {
+  key: string;
+  label: ExampleGraph['label'];
+  description: ExampleGraph['description'];
+  /** The compound's two ends, linear. */
+  rubber: readonly [Rgb, Rgb];
+  /** Roughness of the clean skin: `base` to `base + skin`. */
+  rough: { base: number; skin: number };
+  /** Height of the mould's stipple, mm. */
+  reliefMm: number;
+  bloom?: { from: number; to: number; amount: number; color: Rgb; rough: number };
+  stains?: { amount: number; color: Rgb };
+  scuff?: { amount: number; color: Rgb };
+  dust?: { amount: number; color: Rgb };
+  cracks?: { depthMm: number; color: Rgb };
+}
+type Rgb = readonly [number, number, number];
+
+const TYRE_LOOKS: readonly TyreLook[] = [
+  {
+    key: 'TYRE_NEW',
+    label: { en: 'Tyre rubber, new', es: 'Caucho de neumático nuevo' },
+    description: {
+      en: 'A new tyre: deep carbon-black rubber with the soft, leather-like sheen of the mould’s fine stipple.',
+      es: 'Un neumático nuevo: caucho negro de humo profundo con el brillo suave, como de cuero, del punteado fino del molde.',
+    },
+    rubber: [
+      [0.016, 0.0155, 0.015],
+      [0.022, 0.021, 0.02],
+    ],
+    rough: { base: 0.36, skin: 0.1 },
+    reliefMm: 0.02,
+  },
+  {
+    key: 'TYRE_USED',
+    label: { en: 'Tyre rubber, used', es: 'Caucho de neumático usado' },
+    description: {
+      en: 'A used tyre: rubber matted by the road, its stipple and mottled compound showing, a faint brownish bloom, scuffed edges and dust in the grooves.',
+      es: 'Un neumático usado: caucho matificado por la carretera, con su punteado y su compuesto moteado a la vista, un leve velo pardo, aristas rozadas y polvo en las ranuras.',
+    },
+    rubber: [
+      [0.022, 0.021, 0.02],
+      [0.031, 0.03, 0.028],
+    ],
+    rough: { base: 0.62, skin: 0.16 },
+    reliefMm: 0.035,
+    bloom: { from: 0.58, to: 0.8, amount: 0.35, color: [0.062, 0.056, 0.048], rough: 0.14 },
+    scuff: { amount: 0.3, color: [0.058, 0.057, 0.055] },
+    dust: { amount: 0.35, color: [0.075, 0.069, 0.06] },
+  },
+  {
+    key: 'TYRE_OLD',
+    label: { en: 'Tyre rubber, old and cracked', es: 'Caucho de neumático viejo y agrietado' },
+    description: {
+      en: 'An old tyre: dry, greyed rubber crazed by ozone, heavy brown bloom, pale water stains, worn edges and road dirt.',
+      es: 'Un neumático viejo: caucho seco y agrisado, cuarteado por el ozono, con mucho velo pardo, manchas claras de agua, aristas gastadas y tierra.',
+    },
+    rubber: [
+      [0.025, 0.024, 0.022],
+      [0.035, 0.033, 0.03],
+    ],
+    rough: { base: 0.74, skin: 0.1 },
+    reliefMm: 0.03,
+    bloom: { from: 0.5, to: 0.72, amount: 0.35, color: [0.07, 0.06, 0.048], rough: 0.08 },
+    stains: { amount: 0.25, color: [0.062, 0.06, 0.056] },
+    scuff: { amount: 0.4, color: [0.07, 0.068, 0.064] },
+    dust: { amount: 0.6, color: [0.1, 0.09, 0.072] },
+    cracks: { depthMm: 0.3, color: [0.005, 0.005, 0.005] },
+  },
+];
+
+/** The graph of one tyre: a colour chain and a roughness chain, each taking the layers the look has, in order. */
+function tyreGraph(t: TyreLook): ExampleGraph {
+  const nodes: ExampleNode[] = [];
+  const links: ExampleLink[] = [];
+  const node = (id: string, type: string, x: number, y: number, params?: ExampleNode['params'], inputs?: ExampleNode['inputs']) =>
+    nodes.push({ id, type, x, y, ...(params ? { params } : {}), ...(inputs ? { inputs } : {}) });
+  const link = (from: string, output: string, to: string, input: string) => links.push([from, output, to, input]);
+  const noise = (id: string, y: number, kind: string, octaves: number, seed: number, scale: number) =>
+    node(id, 'NOISE', 40, y, { kind, octaves, gain: id === 'mottle' ? 0.55 : 0.5, seed }, { scale });
+  const math = (id: string, x: number, y: number, op: string, inputs: ExampleNode['inputs'], clamp = false) =>
+    node(id, 'MATH', x, y, clamp ? { op, clamp } : { op }, inputs);
+
+  noise('skin', 40, 'SIMPLEX', 2, 11, 700);
+  noise('mottle', 230, 'PERLIN', 4, 3, 9);
+  node('rubber', 'RAMP', 260, 230, {
+    stops: [
+      { pos: 0.2, color: t.rubber[0] },
+      { pos: 0.8, color: t.rubber[1] },
+    ],
+  });
+  link('mottle', 'value', 'rubber', 'fac');
+  math('roughSkin', 480, 40, 'MULTIPLY_ADD', { b: t.rough.skin, c: t.rough.base });
+  link('skin', 'value', 'roughSkin', 'a');
+  let color = 'rubber';
+  let rough = 'roughSkin';
+  let x = 700;
+  // A layer: `fac` (a node's value) times `amount` lays `layer` over the colour so far, and adds `dRough` times it to the roughness.
+  const layer = (id: string, fac: readonly [string, string], amount: number, layerColor: Rgb, dRough: number) => {
+    math(`${id}Amount`, x - 220, 1000 + nodes.length * 10, 'MULTIPLY', { b: amount });
+    link(fac[0], fac[1], `${id}Amount`, 'a');
+    node(id, 'MIX', x, 230, undefined, { b: layerColor });
+    link(color, 'color', id, 'a');
+    link(`${id}Amount`, 'value', id, 'fac');
+    color = id;
+    if (dRough !== 0) {
+      math(`${id}Rough`, x, 40, 'MULTIPLY_ADD', { b: dRough });
+      link(fac[0], fac[1], `${id}Rough`, 'a');
+      link(rough, 'value', `${id}Rough`, 'c');
+      rough = `${id}Rough`;
+    }
+    x += 220;
+  };
+
+  if (t.bloom) {
+    noise('bloomNoise', 420, 'PERLIN', 5, 7, 2.5);
+    math('bloomMask', 260, 420, 'SMOOTHSTEP', { b: t.bloom.from, c: t.bloom.to });
+    link('bloomNoise', 'value', 'bloomMask', 'a');
+    layer('bloom', ['bloomMask', 'value'], t.bloom.amount, t.bloom.color, t.bloom.rough);
+  }
+  if (t.stains) {
+    // Tide marks: a narrow band of a noise, so the stains have sharp, wandering rims.
+    noise('stainNoise', 520, 'PERLIN', 4, 31, 5);
+    math('stainMask', 260, 520, 'SMOOTHSTEP', { b: 0.56, c: 0.6 });
+    link('stainNoise', 'value', 'stainMask', 'a');
+    layer('stains', ['stainMask', 'value'], t.stains.amount, t.stains.color, 0.05);
+  }
+  if (t.scuff || t.dust) node('curv', 'CURVATURE', 40, 610, { radiusMm: 1.5 });
+  if (t.scuff) layer('scuff', ['curv', 'edges'], t.scuff.amount, t.scuff.color, 0.1);
+  if (t.dust) layer('dust', ['curv', 'cavities'], t.dust.amount, t.dust.color, 0.18);
+
+  let height: readonly [string, string] = ['skin', 'value'];
+  let distance = t.reliefMm;
+  if (t.cracks) {
+    // Ozone crazing: where either of two noises crosses its middle, a crack (1 on it, 0 off it); only over the areas
+    // a third noise says aged most. A fine noise added to both breaks their lines into a jagged run.
+    noise('jag', 700, 'PERLIN', 1, 24, 90);
+    for (const [id, seed, scale, octaves, y] of [['crackA', 21, 9, 2, 800], ['crackB', 22, 15, 1, 900]] as const) {
+      noise(id, y, 'PERLIN', octaves, seed, scale);
+      math(`${id}Jag`, 260, y, 'MULTIPLY_ADD', { b: 0.08 });
+      link('jag', 'value', `${id}Jag`, 'a');
+      link(id, 'value', `${id}Jag`, 'c');
+      math(`${id}Mid`, 370, y, 'SUBTRACT', { b: 0.54 });
+      link(`${id}Jag`, 'value', `${id}Mid`, 'a');
+      math(`${id}Abs`, 480, y, 'ABSOLUTE', {});
+      link(`${id}Mid`, 'value', `${id}Abs`, 'a');
+      math(`${id}Off`, 700, y, 'SMOOTHSTEP', { b: 0, c: 0.012 });
+      link(`${id}Abs`, 'value', `${id}Off`, 'a');
+    }
+    math('crackOff', 920, 850, 'MINIMUM', {});
+    link('crackAOff', 'value', 'crackOff', 'a');
+    link('crackBOff', 'value', 'crackOff', 'b');
+    math('crackOn', 1140, 850, 'SUBTRACT', { a: 1 });
+    link('crackOff', 'value', 'crackOn', 'b');
+    noise('agedNoise', 1000, 'PERLIN', 3, 23, 3);
+    math('aged', 260, 1000, 'SMOOTHSTEP', { b: 0.45, c: 0.6 });
+    link('agedNoise', 'value', 'aged', 'a');
+    math('crack', 1360, 850, 'MULTIPLY', {});
+    link('crackOn', 'value', 'crack', 'a');
+    link('aged', 'value', 'crack', 'b');
+    layer('cracked', ['crack', 'value'], 1, t.cracks.color, 0.1);
+    // The relief in millimetres: the stipple's, less the cracks' depth.
+    math('stippleMm', 480, 1200, 'MULTIPLY', { b: t.reliefMm });
+    link('skin', 'value', 'stippleMm', 'a');
+    math('reliefMm', 700, 1200, 'MULTIPLY_ADD', { b: -t.cracks.depthMm });
+    link('crack', 'value', 'reliefMm', 'a');
+    link('stippleMm', 'value', 'reliefMm', 'c');
+    height = ['reliefMm', 'value'];
+    distance = 1;
+  }
+  math('roughness', x, 40, 'MULTIPLY_ADD', { b: 1, c: 0 }, true);
+  link(rough, 'value', 'roughness', 'a');
+  node('relief', 'BUMP', x, 610, undefined, { distance, strength: 1 });
+  link(height[0], height[1], 'relief', 'height');
+  node('out', 'OUTPUT', x + 240, 40, undefined, { ior: 1.52, coat: 0 });
+  link(color, 'color', 'out', 'baseColor');
+  link('roughness', 'value', 'out', 'roughness');
+  link('relief', 'normal', 'out', 'normal');
+  return { key: t.key, label: t.label, description: t.description, nodes, links };
+}
+
+/** The three tyres' graphs, by their catalogue key. */
+export const TYRE_GRAPHS: Readonly<Record<'TYRE_NEW' | 'TYRE_USED' | 'TYRE_OLD', ExampleGraph>> = Object.fromEntries(
+  TYRE_LOOKS.map((t) => [t.key, tyreGraph(t)]),
+) as Record<'TYRE_NEW' | 'TYRE_USED' | 'TYRE_OLD', ExampleGraph>;
+
 export function exampleGraphDef(key: string): ExampleGraph | undefined {
   return MATERIAL_GRAPHS.find((g) => g.key === key);
 }

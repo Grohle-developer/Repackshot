@@ -256,7 +256,8 @@ describe('Simple and Nodes', () => {
 
   it('the minimal graph of every catalogue material gives the engine the colour the material gives it (a denim stays blue)', () => {
     for (const p of MATERIAL_PRESETS) {
-      const m = instanceFromPreset('m1', p.key, 120)!;
+      // Its Simple values (the tyre is a graph from the start: the minimal graph is of what it is in Simple mode).
+      const { graph: _own, ...m } = instanceFromPreset('m1', p.key, 120)!;
       const engine = materialToRsb(m).baseColor;
       const nodes = materialToRsb({ ...m, graph: minimalGraph(m) }).baseColor;
       // M3c: a wood's or a fabric's graph is its pattern, whose mean over the sphere's points is its own mean colour

@@ -296,9 +296,9 @@ describe('light setups', () => {
 });
 
 describe('materials', () => {
-  it('has 7 categories and 92 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c)', () => {
+  it('has 7 categories and 95 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres)', () => {
     expect(MATERIAL_CATEGORIES.map((c) => c.key)).toEqual(CATEGORIES);
-    expect(MATERIAL_PRESETS).toHaveLength(92);
+    expect(MATERIAL_PRESETS).toHaveLength(95);
     expect(unique(MATERIAL_PRESETS.map((m) => m.key))).toBe(true);
   });
 
@@ -311,7 +311,7 @@ describe('materials', () => {
       FABRIC: 11,
       GLASS: 7,
       EMISSIVE: 14,
-      OTHER: 18,
+      OTHER: 21,
     });
   });
 
@@ -436,7 +436,7 @@ describe('wear catalogue', () => {
 
   it('only overrides wear of existing material presets', () => {
     // 28, L6's five set pieces and E9's four liquids (none of them wears).
-    expect(Object.keys(WEAR_PRESET_OVERRIDES)).toHaveLength(37);
+    expect(Object.keys(WEAR_PRESET_OVERRIDES)).toHaveLength(40);
     for (const k of Object.keys(WEAR_PRESET_OVERRIDES)) expect(materialPreset(k), k).toBeDefined();
     for (const k of WEAR_PAINTED) expect(materialPreset(k), k).toBeDefined();
     expect([...WEAR_PAINTED]).toEqual(['CAR_PAINT', 'PAINT_MET']);

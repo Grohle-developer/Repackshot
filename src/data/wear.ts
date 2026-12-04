@@ -207,6 +207,13 @@ export const WEAR_PRESET_OVERRIDES: Readonly<Record<string, WearPatch>> = {
   LEATHER: { edges: 0.35, smudges: 0.35, dirt: 0.3, patina: 0.15, roughVar: 0.45,
     patinaColor: [0.05, 0.03, 0.02, 1] },
   RUBBER: { edges: 0.15, dust: 0.1, patina: 0.2, roughVar: 0.4, patinaColor: [0.38, 0.38, 0.38, 1] },
+  // A tyre ages scuffed, with road dust on it and in its grooves, and its rubber browns (the antiozonants' bloom).
+  TYRE_NEW: { edges: 0.25, dust: 0.3, dirt: 0.45, patina: 0.3, roughVar: 0.35, scratches: 0, smudges: 0.1,
+    patinaColor: [0.3, 0.25, 0.2, 1] },
+  TYRE_USED: { edges: 0.25, dust: 0.3, dirt: 0.45, patina: 0.3, roughVar: 0.35, scratches: 0, smudges: 0.1,
+    patinaColor: [0.3, 0.25, 0.2, 1] },
+  TYRE_OLD: { edges: 0.25, dust: 0.3, dirt: 0.45, patina: 0.3, roughVar: 0.35, scratches: 0, smudges: 0.1,
+    patinaColor: [0.3, 0.25, 0.2, 1] },
   CERAMIC: { edges: 0.1, smudges: 0.15, patina: 0.05, patinaColor: [0.45, 0.4, 0.32, 1] },
   PAPER: { edges: 0.3, dirt: 0.3, patina: 0.2, roughVar: 0.4, scratches: 0,
     patinaColor: [0.55, 0.42, 0.25, 1] },
