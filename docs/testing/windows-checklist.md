@@ -6,7 +6,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 267.
+267. [ ] **Tyres.** Open the example, select the *Body* and open the catalogue's *Other* category: *Tyre, new*, *Tyre, used* and *Tyre, old and cracked* are there, each with its thumbnail. Give the body each in turn, in *Full* mode: the new one is nearly black with a soft sheen, the used one matt, the old one greyer with brown patches and pale stains; zoom in close on the old one: thin dark cracks, a centimetre or so apart. The material's mode is *Nodes*, and the node editor shows its graph. Switch it to *Simple*: it asks first, as it does for any graph; accept: the colour and roughness stay about the same, without the detail; *Ctrl+Z* gives the nodes back. Render one image with the old tyre on the *GPU* and one on the *CPU*: the same picture.
 
 ## v0.2.0
 

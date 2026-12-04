@@ -54,7 +54,7 @@ not a requirement.
    shadow, caustics, quality, and a light rig suited to the
    typical reflectance of that category.
 3. **Materials.** Choose the level (model, group, part, faces) and click
-   or drag a material from the catalogue (86 presets in 7 categories). If
+   or drag a material from the catalogue (95 presets in 7 categories). If
    the target already has different materials, an inventory is offered to ask.
    Edit parameters with photographer's names. Add wear.
 4. **Light.** Choose a light setup from the catalogue (95 in 10 styles: the 16 sets of
@@ -723,7 +723,9 @@ A material **instance**: `id`, `name`, `preset` (origin key or
 `null` if it is its own), `family`, `category`, `params` (those of the catalogue,
 all editable), `wear` (the wear fields), `textures` (the
 image textures and the labels: below), `bevelRadiusMm` and, in
-*Nodes* mode, `graph` (a node graph: below).
+*Nodes* mode, `graph` (a node graph: below). A catalogue preset may bring a
+graph of its own (the three tyres, M6): the instance starts in *Nodes* mode,
+and the preset's Simple values are the graph's mean.
 
 **Image textures** (phase M2a, `src/core/textures.ts`). `textures`
 has six **slots**, each empty or with an image: `color`,
