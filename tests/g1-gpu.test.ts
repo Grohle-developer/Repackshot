@@ -115,7 +115,6 @@ describe('what is the GPU’s', () => {
 
 
     ['PROGRAMS', 'what is not a material program', (s) => void (s.programs = [{ material: 0, bytes: new Uint8Array(4) }])],
-    ['PATTERNS', 'a wood', (s) => void (s.patterns = [{} as never])],
     ['EFFECTS', 'a dust in the air', (s) => void (s.effects = [{} as never])],
     ['SECTION', 'a section', (s) => void (s.section = { normal: [0, 0, 1], distance: 0, cap: true })],
     ['WEATHER', 'a wet part', (s) => void (s.wetParts = [{} as never])],
@@ -165,7 +164,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -232,8 +231,9 @@ describe('the buffers', () => {
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
-      expect(p.tables.length).toBe(2048 + 256 + 64 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
+      // G8: the noise's permutation, twice, after the engine's tables.
+      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
       expect(p.uniforms.length).toBe(14 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);

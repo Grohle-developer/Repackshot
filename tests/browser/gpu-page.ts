@@ -6,6 +6,7 @@ import { writeRsb } from '../../src/io/rsb';
 import { gpuGaps } from '../../src/render/gpu/scene';
 import { GpuTracer, type GpuSession } from '../../src/render/gpu/tracer';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
+import { crossScene, type Crossed } from './gpu-cross';
 import { GPU_CASES, GPU_CONTROLS } from './gpu-scene';
 
 const base64 = (b: Uint8Array): string => {
@@ -21,6 +22,8 @@ declare global {
     gpuRun?: (name: string, samples: number, size: [number, number] | null, without?: (keyof GpuFeatures)[], everything?: boolean) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; begin: number; rsb: string }>;
     /** G4: the sums of `hdri` begun alone, and begun while another session puts other parts in the place of its own, which were on the card. */
     gpuTogether?: (software: boolean) => Promise<{ alone: string; together: string }>;
+    /** G7, G8: the programs and the patterns of a scene, the shader's numbers against the reference's, at `count` points each. */
+    gpuCross?: (name: string, count: number) => Promise<Crossed[]>;
     gpuCases?: string[];
     gpuControls?: Record<string, string>;
   }
@@ -71,5 +74,15 @@ window.gpuTogether = async (software) => {
   const together = await sum(mine);
   two.dispose();
   return { alone, together };
+};
+window.gpuCross = async (name, count) => {
+  const adapter = (await navigator.gpu.requestAdapter())!;
+  const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits;
+  const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize } });
+  try {
+    return await crossScene(device, GPU_CASES[name](), count);
+  } finally {
+    device.destroy();
+  }
 };
 window.gpuReady = true;

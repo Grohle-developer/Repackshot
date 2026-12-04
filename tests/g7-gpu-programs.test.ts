@@ -1,11 +1,10 @@
 // G7, the material programs of the GPU tracer, without a graphics card: what is worked out of a program once is the
 // engine's (program/shade.rs `Prepared::new`, program/interp.rs `Runner::new`), its block is what the shader's
-// interpreter reads, the bends of a mesh are its curvature, and the shader runs every instruction the page compiles
-// but the ones of another phase. What it draws: tools/gpu-check.mjs (tyres, worn, graphs, graphs2, outputs) and
+// interpreter reads, the bends of a mesh are its curvature, and the shader runs every instruction the page compiles. What it draws: tools/gpu-check.mjs (tyres, worn, graphs, graphs2, outputs) and
 // tests/g1-gpu-browser.test.ts.
 
 import { describe, expect, it } from 'vitest';
-import { exampleGraph, graphOfExample } from '../src/core/material-examples';
+import { graphOfExample } from '../src/core/material-examples';
 import { encodeProgram, OP, WORDS, type Program } from '../src/core/material-program';
 import { TYRE_GRAPHS } from '../src/data/material-graphs';
 import { graphProgram } from '../src/io/rsb';
@@ -27,7 +26,7 @@ describe('what a program is to the tracer', () => {
   it('a tyre bends the normal, keeps the bevel whole, is all there, and only the used and the old ones read the edges', () => {
     for (const key of ['TYRE_NEW', 'TYRE_USED', 'TYRE_OLD'] as const) {
       const p = one(tyre(key));
-      expect([key, p.normal, p.bevel, p.seeThrough, p.rounded, p.emissionVaries, p.patterns, p.tooBig]).toEqual([key, true, 1, false, false, false, false, false]);
+      expect([key, p.normal, p.bevel, p.seeThrough, p.rounded, p.emissionVaries, p.patterns.length, p.tooBig]).toEqual([key, true, 1, false, false, false, 0, false]);
       expect([key, p.curvature]).toEqual([key, key !== 'TYRE_NEW']);
     }
   });
@@ -67,10 +66,8 @@ describe('what a program is to the tracer', () => {
     expect(gpuGaps(s)).toEqual(['PROGRAMS']);
   });
 
-  it('a Wood node is another phase’s, and a program with more registers than the shader has is the CPU’s', () => {
+  it('a program with more registers than the shader has is the CPU’s', () => {
     const s = GPU_CASES.plastics();
-    s.programs = [{ material: 0, bytes: bytesOf(graphProgram(exampleGraph('WOOD_TWO_NOISES')!)!) }];
-    expect(gpuGaps(s)).toEqual(['PATTERNS']);
     const big = tyre('TYRE_NEW');
     s.programs = [{ material: 0, bytes: bytesOf({ ...big, nF: GPU_F_REGISTERS + 1 }) }];
     expect(gpuGaps(s)).toEqual(['PROGRAMS']);
@@ -80,7 +77,7 @@ describe('what a program is to the tracer', () => {
     expect(gpuGaps(s)).toEqual([]);
     // A material no part wears does not count.
     s.materials.push({ ...s.materials[0] });
-    s.programs = [{ material: s.materials.length - 1, bytes: bytesOf(graphProgram(exampleGraph('WOOD_TWO_NOISES')!)!) }];
+    s.programs = [{ material: s.materials.length - 1, bytes: bytesOf({ ...big, nF: GPU_F_REGISTERS + 1 }) }];
     expect(gpuGaps(s)).toEqual([]);
   });
 
@@ -293,12 +290,11 @@ describe('the bends of a mesh', () => {
 });
 
 describe('the shader', () => {
-  it('runs every instruction the page compiles, but the Wood and Fabric ones', () => {
-    const later: number[] = [OP.WOOD, OP.WOODR, OP.WOODH, OP.WOODN, OP.CLOTH, OP.CLOTHR, OP.CLOTHH, OP.CLOTHN];
+  it('runs every instruction the page compiles (G8: the Wood and Fabric ones too)', () => {
     for (const [name, code] of Object.entries(OP)) {
       if (code === OP.NOP) continue;
       const there = new RegExp(`case (\\d+u, )*${code}u[,:]`).test(WGSL);
-      expect([name, there]).toEqual([name, !later.includes(code)]);
+      expect([name, there]).toEqual([name, true]);
     }
     expect(WGSL).toContain(`case ${OP_MAPLOD}u:`);
     expect(WGSL).toContain(`rf: array<f32, ${GPU_F_REGISTERS}>`);

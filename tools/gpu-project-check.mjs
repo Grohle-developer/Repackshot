@@ -18,6 +18,8 @@
 //   glass  G6: a tinted glass body and a crystal cap, a label on the glass.
 //   tyre   G7: the catalogue's old tyre on the body and the new one on the cap: node materials.
 //   wear   G7: an old wear with everything on the painted body, the cap and the base.
+//   wood   G8: a pine body (its knots) and a walnut cap, an old wear on a bamboo base (its Wood node under the wear).
+//   cloth  G8: a denim body, a satin cap and a knit base.
 //
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
@@ -114,6 +116,12 @@ const PROJECTS = {
   },
   glow: async () => dressed(dressed(example(), 'cap', 'LED_NEUTRAL'), 'collar', 'ABS_GLOSS'),
   tyre: async () => dressed(dressed(example(), 'body', 'TYRE_OLD'), 'cap', 'TYRE_NEW'),
+  wood: async () => {
+    const s = dressed(dressed(dressed(example(), 'body', 'PINE'), 'cap', 'WALNUT'), 'base', 'BAMBOO');
+    const part = Object.values(s.scene.nodes).find((n) => n.key === 'base');
+    return reduce(s, { type: 'material/setWear', id: part.material, patch: { amount: 1, edges: 1, scratches: 0.8, smudges: 0.6, dust: 1, dirt: 1, patina: 0.8, roughVar: 1, dents: 0.5 } });
+  },
+  cloth: async () => dressed(dressed(dressed(example(), 'body', 'DENIM'), 'cap', 'SATIN'), 'base', 'KNIT'),
   wear: async () => {
     let s = dressed(example(), 'body', 'PAINT_MET');
     for (const key of ['body', 'cap', 'base']) {

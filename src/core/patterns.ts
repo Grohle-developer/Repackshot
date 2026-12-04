@@ -92,6 +92,9 @@ const PERM: Uint8Array = (() => {
   return t;
 })();
 
+/** G8: the permutation, twice (512 entries), as the GPU tracer's tables carry it. */
+export const NOISE_PERMUTATION: Readonly<Uint8Array> = PERM;
+
 /** The first eight entries of the permutation (pinned in rt-core's noise tests). */
 export const PERM_FIRST: readonly number[] = Array.from(PERM.subarray(0, 8));
 

@@ -28,8 +28,19 @@ struct Host {
   foot: bool, dx: vec3f, dy: vec3f, duv: array<vec2f, 4>,
   // The last curvature measured: its radius (below 0: none), the convexity and the concavity.
   measured: f32, convex: f32, concave: f32,
+  // G8: the direction (the part's space) the first pattern a run sampled stretches the roughness along.
+  grained: bool, grain: vec3f,
 }
 var<private> host: Host;
+/// The checks' probe runs a program away from any part (wgsl.ts \`probe\`): it measures nothing, as the reference without a host.
+var<private> hostless: bool;
+/// G8: the last pattern a run sampled (its numbers, kind, point and normal), which the other outputs of the same node read again.
+var<private> lastPattern: Patterned;
+var<private> lastSet: bool;
+var<private> lastK: u32;
+var<private> lastKind: u32;
+var<private> lastP: vec3f;
+var<private> lastN: vec3f;
 fn pc(k: u32) -> f32 { return surfaces[progConsts + (k >> 2u)][k & 3u]; }
 fn pc3(k: u32) -> vec3f { return vec3f(pc(k), pc(k + 1u), pc(k + 2u)); }
 
@@ -245,6 +256,7 @@ fn toMesh(n: vec3f) -> vec3f {
 }
 /// BevelSetup::curvature: the convexity and the concavity of the part at the hit within a radius, from its sharp edges.
 fn measure(radius: f32) -> vec2f {
+  if (hostless) { return vec2f(0.0); }
   if (host.measured == radius) { return vec2f(host.convex, host.concave); }
   host.measured = radius; host.convex = 0.0; host.concave = 0.0;
   let b = surfaces[host.id * ${SV}u + 12u];
@@ -295,7 +307,7 @@ fn bendMost(node: u32, p: vec3f, r: f32) -> f32 {
 fn roundedAt(radius: f32) -> f32 {
   let v = surfaces[host.id * ${SV}u + 21u];
   let r = radius / v.w;
-  if (!(host.outside && r > 0.0 && r < FAR) || v.x == 0.0) { return 0.0; }
+  if (hostless || !(host.outside && r > 0.0 && r < FAR) || v.x == 0.0) { return 0.0; }
   let n = toMesh(host.normal); let p = host.p;
   let own = u32(host.triangle);
   var best = turnWithin(edges[u32(v.z) + (own >> 2u)][own & 3u], r);
@@ -330,7 +342,7 @@ fn roundedAt(radius: f32) -> f32 {
 const RING = array<vec2f, 8>(vec2f(1.0, 0.0), vec2f(0.70710678, 0.70710678), vec2f(0.0, 1.0), vec2f(-0.70710678, 0.70710678), vec2f(-1.0, 0.0), vec2f(-0.70710678, -0.70710678), vec2f(0.0, -1.0), vec2f(0.70710678, -0.70710678));
 /// surroundings.rs \`near\`: how close something is to the surface at the hit, within a radius: thirteen fixed directions.
 fn nearAt(radius: f32) -> f32 {
-  if (!(radius > 0.0 && radius < FAR)) { return 0.0; }
+  if (hostless || !(radius > 0.0 && radius < FAR)) { return 0.0; }
   let own = toMesh(host.normal);
   if (!(dot(own, own) > 0.0)) { return 0.0; }
   let s = host.id * ${SV}u + 12u;
@@ -354,6 +366,7 @@ fn runProgram(at: u32) {
   let head = surfaces[at];
   progConsts = at + u32(head.y); progOutputs = at + u32(head.z);
   for (var i = 0u; i < 32u; i++) { lods[i] = -1.0; }
+  lastSet = false; host.grained = false;
   let count = u32(head.x);
   for (var pcAt = 0u; pcAt < count; pcAt++) {
     let i0 = surfaces[at + 1u + 2u * pcAt]; let i1 = surfaces[at + 2u + 2u * pcAt];
@@ -465,6 +478,29 @@ fn runProgram(at: u32) {
         let n0 = rv[a]; let t = tangentAround(n0, rv[5]);
         rv[d] = unitOr(n0 - (t * rf[b] + cross(n0, t) * rf[c]), n0);
       }
+      case 130u, 131u, 132u, 133u, 140u, 141u, 142u, 143u: {
+        // G8, the Wood and Fabric nodes: the pattern of the 25 constants at k, where the part has it placed; its colour, its
+        // roughness over the one given, its height, or the normal tilted by its relief. One that draws nothing gives none.
+        let code = u32(i0.x); let kind = select(2u, 1u, code < 140u);
+        var found = false;
+        if (PATTERNS) {
+          let placed = placementOf(i1.y, kind);
+          if (placed > 0u) {
+            found = true;
+            if (!(lastSet && lastK == k && lastKind == kind && all(lastP == rv[a]) && all(lastN == rv[b]))) {
+              lastPattern = patterned(kind, progConsts, k, placed, rv[a], rv[b], rv[b]);
+              lastSet = true; lastK = k; lastKind = kind; lastP = rv[a]; lastN = rv[b];
+              if (lastPattern.grained && !host.grained) { host.grained = true; host.grain = lastPattern.grain; }
+            }
+          }
+        }
+        switch (code % 10u) {
+          case 0u: { rv[d] = select(vec3f(0.0), lastPattern.color, found); }
+          case 1u: { rf[d] = select(rf[c], rf[c] * lastPattern.rough + lastPattern.roughAdd, found); }
+          case 2u: { rf[d] = select(0.0, lastPattern.height, found); }
+          default: { var n = rv[b]; if (found && lastPattern.sloped) { n = bumped(rv[b], lastPattern.slope); } rv[d] = n; }
+        }
+      }
       default: {}
     }
   }
@@ -529,7 +565,7 @@ fn hostAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, l: ptr<
   var n = ng;
   if (t.n0.w > 0.5) { let q = t.n0.xyz * b.x + t.n1.xyz * b.y + t.n2.xyz * b.z; if (dot(q, q) > 1e-12) { n = normalize(q); if (dot(n, d) > 0.0) { n = -n; } } }
   host.normal = n; host.ng = ng;
-  host.foot = false; host.measured = -1.0;
+  host.foot = false; host.measured = -1.0; host.grained = false;
 }
 /// shade.rs \`lod_footprint\`: the ray's footprint in the part's space.
 fn hostFootprint(f: Footprint, l: ptr<function, Local>) {
