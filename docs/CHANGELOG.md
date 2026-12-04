@@ -5,6 +5,12 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.2.0 — 2026-12-03
+
+### Environment
+
+- **Eight HDRIs ready to use.** *Environment ▸ HDRI file* now has a library of eight panoramas that come with the app: two studios of hard and soft light, a white studio with a window, a loft, a hall with tall windows, an empty room, a midday sky and a sunset. One click puts one on, as *Load HDRI…* does, and it is saved in the project. They are from Poly Haven, CC0: free for any use, commercial included. Each preview names its author.
+
 ### 360° viewer
 
 - **A 360° viewer for a web page.** The render window has a third mode, *360° viewer*: the product from 24, 36, 72 or any number of views, at one or several heights, packed as a ZIP with a small page that turns it by dragging, touch, wheel or keys, zooms and goes full screen. When it is small enough it also comes as a single HTML file. The product turns under fixed lights, or the camera goes round it. The page asks nothing of any other address, tracks nobody, works with the keyboard and a screen reader, and speaks English or Spanish. After the export, the code to paste in the page is ready to copy (R2).
