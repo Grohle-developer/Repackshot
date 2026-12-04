@@ -3,7 +3,8 @@
 
 import { buildExample } from '../../src/core/example';
 import { createInitialState, reduce } from '../../src/core/store';
-import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, projectScene, type RsbLight, type RsbMaterial, type RsbScene } from '../../src/io/rsb';
+import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
+import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { box, cylinder, moved, sphere } from './programs-scene';
 
 const GLOSSY = 1;
@@ -36,6 +37,79 @@ function base(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}, 
 const RED = { baseColor: [0.6, 0.08, 0.05], roughness: 0.45 } as Partial<RsbMaterial>;
 const WHITE = { baseColor: [0.8, 0.8, 0.8], roughness: 0.6 } as Partial<RsbMaterial>;
 const MIXED = [RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE] as Partial<RsbMaterial>[];
+
+/** A Radiance file of a panorama: `at` of each pixel's centre, u from the left and v from the top. */
+export function hdrFile(w: number, h: number, at: (u: number, v: number) => number[]): Uint8Array {
+  const head = [...`#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${h} +X ${w}\n`].map((c) => c.charCodeAt(0));
+  const out = new Uint8Array(head.length + w * h * 4);
+  out.set(head);
+  for (let i = 0; i < w * h; i++) {
+    const c = at(((i % w) + 0.5) / w, (Math.floor(i / w) + 0.5) / h);
+    const e = Math.ceil(Math.log2(Math.max(...c, 1e-30) * 1.001));
+    out.set([...c.map((v) => Math.floor((v / 2 ** e) * 256)), e + 128], head.length + i * 4);
+  }
+  return out;
+}
+
+/** A room with a warm lamp, a window and a dark floor, each of its own colour. */
+const ROOM = (u: number, v: number): number[] => {
+  if (Math.hypot((u - 0.62) * 2, v - 0.3) < 0.035) return [160, 120, 70];
+  if (u > 0.2 && u < 0.32 && v > 0.25 && v < 0.5) return [3, 5, 8];
+  return v > 0.5 ? [0.1 + 0.1 * u, 0.08, 0.06] : [0.35, 0.3 + 0.3 * v, 0.2 + 0.4 * u];
+};
+
+/** A background image of 8 bits: a check of three colours with a slope in it. */
+function plateImage(width: number, height: number): RsbScene['bitmaps'][number] {
+  const data = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i++) {
+    const [x, y] = [i % width, Math.floor(i / width)];
+    const odd = (Math.floor((x * 8) / width) + Math.floor((y * 5) / height)) % 2;
+    data.set(odd ? [230, (200 * x) / width, 40, 255] : [30, 90, (250 * y) / height, 255], i * 4);
+  }
+  return { format: 1, width, height, data };
+}
+
+/** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass' };
+
+/** An image of `channels` bytes a pixel, rows from the top. */
+function image(width: number, height: number, channels: number, colorSpace: number, at: (x: number, y: number) => number[]): RsbImage {
+  const data = new Uint8Array(width * height * channels);
+  for (let i = 0; i < width * height; i++) data.set(at(i % width, Math.floor(i / width)).slice(0, channels), i * channels);
+  return { width, height, channels, colorSpace, data };
+}
+const check = (x: number, y: number, n: number): boolean => (Math.floor(x / n) + Math.floor(y / n)) % 2 === 0;
+const IMAGES: (() => RsbImage)[] = [
+  /** 0: a colour, of odd sides, different at each corner. */
+  () => image(77, 53, 3, 0, (x, y) => (check(x, y, 9) ? [250 - 2 * x, 60, 3 * y + 60] : [40, 180, 60 + 2 * x])),
+  /** 1: grey, data. */
+  () => image(64, 64, 1, 1, (x, y) => [check(x, y, 16) ? 255 : 60 + 2 * y]),
+  /** 2: a tangent-space normal map: round bumps. */
+  () =>
+    image(64, 64, 3, 1, (x, y) => {
+      const [a, b] = [((x % 32) - 15.5) / 16, (15.5 - (y % 32)) / 16];
+      const r2 = a * a + b * b;
+      const n = r2 < 0.9 ? [a * 0.8, b * 0.8, Math.sqrt(1 - 0.64 * r2)] : [0, 0, 1];
+      return n.map((v) => Math.round((v * 0.5 + 0.5) * 255));
+    }),
+  /** 3: a height. */
+  () => image(128, 96, 1, 1, (x, y) => [Math.round(127 + 60 * Math.sin(x / 6) + 60 * Math.cos(y / 7))]),
+  /** 4: a label: rounded, with a soft edge, and its own colours. */
+  () => image(96, 64, 4, 0, (x, y) => [check(x, y, 8) ? 235 : 30, y * 3, 200 - x, Math.round(255 * Math.min(1, Math.max(0, 30 - Math.hypot(Math.max(0, Math.abs(x - 47.5) - 18), y - 31.5)) / 4))]),
+  /** 5: fine lines, far smaller than a pixel where they are seen. */
+  () => image(512, 512, 3, 0, (x, y) => (x % 4 < 2 ? [240, 240, 240] : y % 8 < 4 ? [200, 20, 20] : [10, 10, 60])),
+];
+/** The six slots (colour, roughness, metal, normal, alpha, emission) with the given ones; `size` across a projection, mm. */
+const textures = (slots: Record<number, Partial<RsbTextureSlot>>, more: Partial<RsbTextures> = {}): RsbTextures => ({ slots: [0, 1, 2, 3, 4, 5].map((k) => ({ ...noTextureSlot(), ...slots[k] })), labels: [], emissionTint: [1, 1, 1], ...more });
+const label = (l: Partial<RsbLabel>): RsbLabel => ({ image: 4, origin: [0, 0, 0], u: [1, 0, 0], v: [0, 0, 1], normal: [0, -1, 0], widthMm: 50, heightMm: 34, depthMm: 30, roughness: 0.4, coat: 0, relief: 0, ...l });
+
+/** `base` with images: the box and the cylinder have their own texture coordinates. */
+function pictured(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}): RsbScene {
+  const s = base(materials, patch);
+  const b = box([-55, -45, 0], [55, 45, 40]);
+  s.meshes[0] = { ...s.meshes[0], uvs: b.uv, uvs2: b.uv.map((v, i) => (i % 2 ? v * 2 : 1 - v)) };
+  return { ...s, textures: true, images: IMAGES.map((f) => f()) };
+}
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
@@ -95,6 +169,112 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     ];
     return s;
   },
+  /** G4: an HDRI, turned, seen through the exterior factor; the world is all the light. */
+  hdri: () => {
+    const s = base(MIXED, { lights: [], environment: { ...defaultEnvironment(), kind: 3, hdriMap: 0, strength: 1.3, rotationDeg: 40 }, bitmaps: [{ format: 16, width: 0, height: 0, data: hdrFile(256, 128, ROOM) }] });
+    return { ...s, camera: { ...s.camera, exterior: 0.6, focalMm: 24 } };
+  },
+  /** G4: the sky of a low sun, with its sun light. */
+  sky: () => {
+    const s = base(MIXED, { lights: [light({ kind: 2, direction: [0.6, 0.5, -0.45], angleDeg: 0.53, power: 1.5, color: [1, 0.85, 0.7], flags: GLOSSY | CAMERA })], environment: { ...defaultEnvironment(), kind: 2, strength: 1, sunAzimuthDeg: -140, sunElevationDeg: 30, skyTurbidity: 4 } });
+    return { ...s, camera: { ...s.camera, focalMm: 24 } };
+  },
+  /** G4: a background image that fills the picture, its frame a part of it, under a catcher; a wide HDRI lights. */
+  plate: () =>
+    base(MIXED, {
+      lights: [],
+      floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] },
+      environment: { ...defaultEnvironment(), kind: 3, hdriMap: 1, backgroundMode: 3, backplateMap: 0, backplateFit: 0, backplateRect: [0.1, 0.05, 0.9, 0.95] },
+      bitmaps: [plateImage(90, 120), { format: 16, width: 0, height: 0, data: hdrFile(1030, 515, ROOM) }],
+    }),
+  /** G4: the whole background image, the background colour on its sides. */
+  fit: () => base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] }, environment: { ...defaultEnvironment(), backgroundMode: 3, backgroundColor: [0.3, 0.1, 0.2], backplateMap: 0, backplateFit: 1 }, bitmaps: [plateImage(90, 120)] }),
+  /** G4: parts that emit: a ball and a box sampled as lights (turned and scaled), and a cylinder that is not. */
+  emitters: () => {
+    const s = base([{ kind: 2, flags: 1, emission: [1, 0.6, 0.3], emissionPower: 3 }, { kind: 2, flags: 0, emission: [0.2, 0.5, 1], emissionPower: 0.4 }, WHITE, { kind: 2, flags: 1, emission: [0.5, 1, 0.6], emissionPower: 6 }], { lights: [], environment: { ...defaultEnvironment(), strength: 0.3 } });
+    s.instances![0].transform = [0.5, 0.3, 0, -20, -0.2, 0.6, 0, 60, 0, 0, 1.5, 0.2];
+    s.instances![1].transform = at(40, 40, 0.2);
+    return s;
+  },
+  /** G5: the slots and the projections: the mesh's own coordinates with a turn (colour, roughness), a cylinder (colour, metal), a sphere with a normal map, a box projection with a height. */
+  images: () =>
+    pictured([
+      { ...WHITE, textures: textures({ 0: { image: 0, rotationDeg: 25, repeat: [1.5, 1.2], offset: [0.1, 0.3] }, 1: { image: 1, uvSet: 1, flags: 1 } }) },
+      { baseColor: [0.9, 0.8, 0.6], roughness: 0.35, metallic: 1, coat: 0.5, textures: textures({ 0: { image: 0, projection: 3, sizeMm: 60, wrap: 2 }, 2: { image: 1, projection: 3, sizeMm: 80, channel: 0 } }) },
+      { ...RED, roughness: 0.3, textures: textures({ 0: { image: 0, projection: 4, sizeMm: 90 }, 3: { image: 2, projection: 4, sizeMm: 40, strength: 0.9, repeat: [4, 3] } }) },
+      { baseColor: [0.7, 0.7, 0.75], roughness: 0.25, textures: textures({ 0: { image: 0, projection: 1, sizeMm: 30 }, 3: { image: 3, projection: 1, sizeMm: 30, flags: 4, strength: 1.2 } }) },
+    ]),
+  /** G5: the level of detail: lines finer than a pixel, seen straight, at a slant and in a mirror; a planar projection held at its edges. */
+  mipmaps: () => {
+    const lines = { ...WHITE, textures: textures({ 0: { image: 5, projection: 1, sizeMm: 45 } }) };
+    return pictured([lines, { baseColor: [0.95, 0.95, 0.95], metallic: 1, roughness: 0.05, anisotropy: 0.4, textures: textures({ 1: { image: 1, projection: 3, sizeMm: 50 } }) }, { baseColor: [0.9, 0.9, 0.9], metallic: 1, roughness: 0 }, { ...WHITE, textures: textures({ 0: { image: 0, projection: 2, axis: 1, sizeMm: 25, wrap: 1 } }) }]);
+  },
+  /** G5: labels: two over each other on a box, with a coat and a paper edge; one around a metal cylinder; one on a bevelled, turned and scaled part. */
+  labels: () => {
+    const s = pictured([
+      { ...RED, bevelMm: 4, textures: textures({}, { labels: [label({ origin: [-12, -45, 20], relief: 1, coat: 0.8, roughness: 0.2 }), label({ origin: [14, -45, 16], u: [0.8, 0, 0.6], v: [-0.6, 0, 0.8], relief: 0.5 })] }) },
+      { baseColor: [0.95, 0.8, 0.5], metallic: 1, roughness: 0.2, textures: textures({}, { labels: [label({ origin: [0, -30, 40], widthMm: 55, heightMm: 36, depthMm: 40, roughness: 0.6 })] }) },
+      { ...WHITE, textures: textures({}, { labels: [label({ origin: [0, 0, 0], u: [0.8, 0.6, 0], v: [0, 0, 1], normal: [0.6, -0.8, 0], depthMm: 100 })] }) },
+    ]);
+    s.instances![0].transform = [0.9, -0.2, 0, 0, 0.25, 1.1, 0, 0, 0, 0, 1.2, 0.2];
+    return s;
+  },
+  /** G5: what is not all there, and its shadow: an opacity, an alpha image that cuts, one that thins, over a floor and under a soft box, a spot and the world. */
+  cutouts: () =>
+    pictured(
+      [
+        { ...RED, opacity: 0.4 },
+        { ...WHITE, textures: textures({ 4: { image: 1, projection: 3, sizeMm: 60, flags: 2, cutoff: 0.7 } }) },
+        { ...WHITE, baseColor: [0.2, 0.5, 0.8], textures: textures({ 4: { image: 1, projection: 1, sizeMm: 40, channel: 4 } }) },
+      ],
+      { lights: [{ ...KEY, flags: GLOSSY | CAMERA }, light({ kind: 4, position: [0, -260, 260], direction: [0, 0.7, -0.71], sizeX: 40, spreadDeg: 60, angleDeg: 8, power: 3 })] },
+    ),
+  /** G5: the same over the shadow catcher, cut out, with an image that glows and an emitter whose image makes it vary. */
+  glowing: () =>
+    pictured(
+      [
+        { ...RED, textures: textures({ 5: { image: 0, strength: 1.5, sizeMm: 40 } }, { emissionTint: [1, 0.6, 0.3] }) },
+        { kind: 2, flags: 1, emission: [1, 1, 1], emissionPower: 2, textures: textures({ 0: { image: 0, projection: 3, sizeMm: 70 } }) },
+        { ...WHITE, opacity: 0.5 },
+      ],
+      { floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.4, 0.4, 0.4] } },
+    ),
+  /** G6: clear glass, a tinted block that absorbs, a thin wall around nothing, a frosted ball. */
+  glass: () =>
+    base([
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.52, baseColor: [0.4, 0.75, 0.6], absorptionMm: 40 },
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.5, flags: 2, baseColor: [0.95, 0.7, 0.4] },
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.52, baseColor: [1, 1, 1] },
+      { kind: 1, transmission: 1, roughness: 0.45, ior: 1.5, baseColor: [0.8, 0.9, 1] },
+    ], { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] }),
+  /** G6: the rest of it: half clear plastic with a coat, a crystal that disperses, frosted thin walls, an index that matches the air; a part wound the other way and a mirrored one; cut out over the catcher. */
+  glasses: () => {
+    const s = base(
+      [
+        { baseColor: [0.8, 0.3, 0.2], transmission: 0.6, roughness: 0.2, ior: 1.46, coat: 1, coatRoughness: 0.1 },
+        { kind: 1, transmission: 1, roughness: 0.3, ior: 1.5, flags: 2, coat: 0.5, baseColor: [0.7, 0.8, 0.95] },
+        { kind: 1, transmission: 1, roughness: 0, ior: 1.7, abbe: 25, baseColor: [1, 1, 1] },
+        { kind: 1, transmission: 1, roughness: 0.6, anisotropy: 0.5, ior: 1.5, absorptionMm: 20, baseColor: [0.9, 0.7, 0.5], opacity: 0.8 },
+      ],
+      { lights: [{ ...KEY, sizeX: 500, sizeY: 400 }], floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.3, 0.35, 0.4] } },
+    );
+    const m = s.meshes[2];
+    // The same ball wound inwards, its normals still outwards.
+    s.meshes[2] = { ...m, indices: Array.from(m.indices, (_, i) => m.indices[i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i]) };
+    s.instances![0].transform = [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0.2];
+    return s;
+  },
+  /** G6: glass with images: a label on a bottle of glass, an alpha that cuts it, a colour on a thin wall and its shadow, a metal whose image uncovers glass; bevels. */
+  bottle: () =>
+    pictured(
+      [
+        { kind: 1, transmission: 1, roughness: 0.02, ior: 1.5, absorptionMm: 60, baseColor: [0.7, 0.85, 0.8], bevelMm: 3, textures: textures({}, { labels: [label({ origin: [0, -45, 20], relief: 1 })] }) },
+        { kind: 1, transmission: 1, roughness: 0, ior: 1.5, flags: 2, baseColor: [1, 1, 1], textures: textures({ 0: { image: 0, projection: 3, sizeMm: 80 } }, { labels: [label({ origin: [0, -30, 40], widthMm: 40, heightMm: 26, depthMm: 40 })] }) },
+        { baseColor: [0.9, 0.8, 0.6], metallic: 1, transmission: 1, roughness: 0.15, ior: 1.5, textures: textures({ 2: { image: 1, projection: 1, sizeMm: 50 } }) },
+        { kind: 1, transmission: 1, roughness: 0.3, ior: 1.5, absorptionMm: 20, baseColor: [0.4, 0.5, 0.9], textures: textures({ 1: { image: 1, projection: 1, sizeMm: 40 }, 3: { image: 3, projection: 1, sizeMm: 30, flags: 4, strength: 0.8 } }) },
+      ],
+      { lights: [{ ...KEY, sizeX: 500, sizeY: 400 }] },
+    ),
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });

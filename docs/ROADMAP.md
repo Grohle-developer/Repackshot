@@ -8433,6 +8433,154 @@ re-recorded.
   and wear, wood and fabric, HDRI and sky, emissive parts, caustics, media,
   the lens's optics, *Finish by Noise* and pass files: **G4** onwards.
 
+## G4 · The environment and the emitting parts on the GPU — **Opus** — done
+
+**What.** What lights a product shot beside the lights: the HDRI, the sky,
+the background image and the parts that emit, which kept their scenes on the
+CPU.
+
+**Done.** `render/gpu/environment.ts` ports `environment.rs` `Map` and
+`bitmap.rs` `Distribution2D`: the image is a texture of floats on the card,
+its distribution goes after the engine's tables. The HDRI is read by the
+app's own readers in a worker (`io/hdri-worker.ts`), at the engine's size
+(4096 wide at most), once while it is the same; the sky is `core/sky.ts`'s
+image, the engine's bit by bit. The background image (and the gradient,
+which is one) is placed as `Backplate::lookup` does. An emitting part is a
+light more, chosen by its flux and distance and sampled by its triangles,
+with the same multiple importance sampling on what hits it.
+
+**Specialised shaders.** What only some scenes need is behind an `override`
+constant of the shader (`ENV_MAP`, `PLATE`, `EMIT`). Each set of them that a
+scene asks for is a pipeline, compiled the first time (1 to 1.4 s here; the
+browser keeps it for later starts) and kept: the scenes without them pay
+nothing.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, five new
+scenes): means within 0.03 %, blocks of 8 × 8 pixels within 0.12–0.40 % RMS
+(0.20–0.84 % with 1024: noise). The twelve of before, as they were. Control
+(`tools/gpu-check.mjs --controls`): without each constant its scene fails
+(blocks 21 %, 58 % and 290 %). Speed of the example at 1920 × 1080: 1,059
+million samples a second before and 1,077 after. In the built app
+(`tools/gpu-project-check.mjs`: projects opened by hand, as a person does):
+an HDRI with a background image, the sky and a cap that glows, the worst of
+the view's 1,728 cells within 0.8 levels of 255 of the CPU's.
+
+Tests: `tests/g1-gpu.test.ts` (the distribution, the emitters' records, the
+gaps), `plate` in `tests/g1-gpu-browser.test.ts`, and there two sessions at
+once: while one read its HDRI the other took its parts off the card, and it
+rendered the other's (fails with the first version of this phase back).
+Capture `docs/ui/gpu-environment.png`.
+
+**What did not fit the plan.**
+
+- **Caustics** stay the CPU's, and *Automatic* turns them on with a part
+  that emits (or a small light, such as a sun) beside glass or polished
+  metal: those scenes are still the CPU's, and the meter says so.
+- What is left of each gap is what no scene of the app has: an HDRI that is
+  not a file, a background image over 8192 pixels (the size every card
+  takes). A glow on a material that is not an emitter was a gap and is not:
+  the engine does not draw it either.
+- A scene that asks for a new set of features shows the last picture while
+  its shader compiles.
+
+◆ The HDRI on the card is in full floats (128 MB for 4096 × 2048), exact,
+rather than a packed format of a quarter of it.
+
+## G5 · Images, labels and opacity on the GPU — **Opus** — done
+
+**What.** The image textures and labels of M2 and the opacity of E5 and N1:
+what a packaged product has.
+
+**Done.** `render/gpu/textures.ts` makes the engine's pyramids
+(`texture/image.rs`, byte by byte) in the worker, kept on the card while the
+images are the same, and a block of numbers for each material that needs them
+at a point. In the shader: the five projections with their gradients, the
+footprint of the camera's rays and the path's cone after, the trilinear
+reads, the six slots (normal and height maps included), the labels with
+their finish and their paper edge, and the principled surface worked out at
+the point (the energy tables' means, the joint norm). A surface that is not
+all there lets a ray by with its chance, keeping the density and the distance
+of the last vertex, and shadow rays cross up to 32 of them. The lights moved
+to the buffer of the surfaces: the eighth place is the texels'.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, five new
+scenes): means within 0.01 %, blocks of 8 × 8 pixels within 0.10–0.38 % RMS
+(0.19–0.83 % with 1024). Controls: without `TEXTURES` `images` is 83 % away,
+without `PASSABLE` `cutouts` 35 %. Speed of the example at 1920 × 1080, eight
+runs each on a busy machine: about 1,000 million samples a second with this
+phase and with G3's shader, the runs 5 % apart from each other. In the built
+app (`tools/gpu-project-check.mjs`): an image and a height map on the paper
+with a label on the body, and a cut-out on the paper under a cap of 40 % opacity, within
+1.1 levels of 255 of the CPU's in the worst cell.
+
+Tests: `tests/g5-gpu-textures.test.ts` (7), `labels` in
+`tests/g1-gpu-browser.test.ts`. Captures `docs/ui/gpu-textures.png`,
+`docs/ui/gpu-images.png`.
+
+**What did not fit the plan.**
+
+- **The shader's compilation.** The first version called the image read in
+  fifteen places, which the driver's compiler writes out whole: 25 s. With
+  one place in loops it is 3 to 6 s here (2 s the plain one), the first time
+  a kind of scene is shown after an update of the app or of the driver; the
+  browser keeps it after. The view shows the last picture meanwhile.
+- The images are in a buffer, 4 bytes a texel with the pyramid: one of
+  8192 × 8192 takes 340 MB of the card.
+- A metal with transmission under an image or a label stays the CPU's: what
+  the image uncovers is glass.
+
+## G6 · Glass on the GPU — **Opus** — done
+
+**What.** The clear materials: what a bottle, a lens or a screen is made of.
+
+**Done.** The clear part of `bsdf.rs` in the shader: smooth and rough,
+reflected and refracted with the exact Fresnel, the energy of its rough lobe
+given back (`CLEAR_IN` and `CLEAR_OUT`, in a file of their own that only the
+scenes with glass load), thin walls with their straight way, the coat on the
+outside only, half clear plastics. Absorption by Beer and Lambert inside a
+solid, the dispersion of crystal (a channel and a wavelength for each path),
+the outside of a mirrored part and of a mesh wound inwards. Shadow rays are
+stopped by solids and cross thin walls, as the engine's. With it, the images
+and labels of G5 on glass, and a metal whose image uncovers it.
+
+**The wait for a shader.** A shader that does more draws the same picture
+(only the environment's image has to match), so a scene whose own is being
+compiled gets one that is there, and its own from the next pass on. The app
+compiles the two with everything in the background after its first scene.
+
+**Measured** (NVIDIA RTX 5070 Ti, 4096 samples against `rt`, three new
+scenes): means within 0.04 %, blocks of 8 × 8 pixels within 0.24–0.47 % RMS
+(0.53–0.92 % with 1024). Controls: without `GLASS` `glass` is 44 % away, and
+the shader with everything gives `plastics`, `lens` and `hdri` as their own
+does. The 22 scenes of before, as they were. Speed of the example at
+1920 × 1080, six runs each with the CPU busy with other work: 779 to 988
+million samples a second with G3's shader, 800 to 985 with this one: no
+difference outside the noise. `glass` at that size: about 195. Compiling a
+set of features for the first time took 1.6 s (the plain one) to 6 s (all).
+In the built app (`tools/gpu-project-check.mjs`) a body of tinted glass with
+a label and a crystal cap is within 1.5 levels of 255 of the CPU's in the
+worst of the view's 1,728 cells.
+
+Tests: `tests/g1-gpu.test.ts` (the clear lobe's tables against the Rust, the
+outside of a part, the gaps), `glass` and `coats with everything` in
+`tests/g1-gpu-browser.test.ts`. Captures `docs/ui/gpu-glass.png`,
+`docs/ui/gpu-project-glass.png`.
+
+**What did not fit the plan.**
+
+- **Caustics** are the CPU's, and *Automatic* turns them on when glass or
+  polished metal meets a small light, a sun or a part that emits: those
+  scenes with glass stay on the CPU, and the meter says so. Under soft boxes
+  the card renders them. It is the gap worth most for glass.
+- **Scattering media** (wax, milk, soap, natural polypropylene) and **nested
+  liquids** stay the CPU's.
+- AMD, Intel and the launcher's own window are still not tried.
+- Wood and cloth, node materials and wear: not started.
+
+◆ The background compilation costs up to 12 s of one thread the first time
+the app runs after an update (the browser keeps the result); without it the
+first glass or image put on a part waited for its shader.
+
 ## O5 · Focus stacking — **Opus** — done
 
 **What.** What a product photographer does with a macro lens: several shots at

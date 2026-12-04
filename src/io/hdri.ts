@@ -373,6 +373,24 @@ export async function decodeHdri(bytes: Uint8Array, format: ImageFormat): Promis
   throw new ImageFileError('FORMAT', 'an HDRI is a .hdr or .exr file');
 }
 
+/** Widest panorama the engine keeps (rt-core bitmap.rs `MAX_LINEAR_WIDTH`). */
+export const ENGINE_HDRI_WIDTH = 4096;
+
+/** G4: the HDRI of a file as the engine keeps it, for the GPU tracer. */
+export async function decodeEnvironment(bytes: Uint8Array, format: 'HDR' | 'EXR'): Promise<HdrPixels> {
+  return previewPixels(await decodeHdri(bytes, format), ENGINE_HDRI_WIDTH);
+}
+
+/** G4: the same in a worker of its own (hdri-worker.ts), over with the file: a big panorama takes seconds and the window must not wait. */
+export function decodeInWorker(spawn: () => Worker, bytes: Uint8Array, format: 'HDR' | 'EXR'): Promise<HdrPixels> {
+  const worker = spawn();
+  return new Promise<HdrPixels>((done, failed) => {
+    worker.onmessage = ({ data }: MessageEvent<HdrPixels | { error: string }>) => ('error' in data ? failed(new Error(data.error)) : done(data));
+    worker.onerror = (e) => failed(new Error(e.message || 'the HDRI worker failed'));
+    worker.postMessage({ bytes, format });
+  }).finally(() => worker.terminate());
+}
+
 /** Reads an HDRI (.hdr, .exr) into the registry: the file's bytes for the engine, a smaller linear copy for the preview. */
 export async function loadHdri(name: string, bytes: Uint8Array, id = nextImageId('hdri')): Promise<ImageRef> {
   const format = imageFormatOf(name);

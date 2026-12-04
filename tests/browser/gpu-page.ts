@@ -1,10 +1,12 @@
 // The page of the GPU tracer's checks (tools/gpu-check.mjs): renders the scenes of gpu-scene.ts on the graphics card and
 // hands out the sums, and each scene as the engine's file, for the reference.
 
+import { decodeEnvironment } from '../../src/io/hdri';
 import { writeRsb } from '../../src/io/rsb';
 import { gpuGaps } from '../../src/render/gpu/scene';
-import { GpuTracer } from '../../src/render/gpu/tracer';
-import { GPU_CASES } from './gpu-scene';
+import { GpuTracer, type GpuSession } from '../../src/render/gpu/tracer';
+import type { GpuFeatures } from '../../src/render/gpu/scene';
+import { GPU_CASES, GPU_CONTROLS } from './gpu-scene';
 
 const base64 = (b: Uint8Array): string => {
   let s = '';
@@ -16,27 +18,58 @@ declare global {
   interface Window {
     gpuReady?: boolean;
     gpuOpen?: (software: boolean) => Promise<string | null>;
-    gpuRun?: (name: string, samples: number, size: [number, number] | null) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; rsb: string }>;
+    gpuRun?: (name: string, samples: number, size: [number, number] | null, without?: (keyof GpuFeatures)[], everything?: boolean) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; begin: number; rsb: string }>;
+    /** G4: the sums of `hdri` begun alone, and begun while another session puts other parts in the place of its own, which were on the card. */
+    gpuTogether?: (software: boolean) => Promise<{ alone: string; together: string }>;
     gpuCases?: string[];
+    gpuControls?: Record<string, string>;
   }
 }
 
 let tracer: GpuTracer | null = null;
 window.gpuCases = Object.keys(GPU_CASES);
+window.gpuControls = GPU_CONTROLS;
 window.gpuOpen = async (software) => {
-  tracer = await GpuTracer.open({ software });
+  tracer = await GpuTracer.open({ software, decode: decodeEnvironment });
   return tracer?.name ?? null;
 };
-window.gpuRun = async (name, samples, size) => {
+window.gpuRun = async (name, samples, size, without = [], everything = false) => {
+  Object.assign(tracer!, { without, everything });
   const scene = GPU_CASES[name]();
   if (size) [scene.render.width, scene.render.height] = size;
   // The reference writes linear light with the exposure on: none.
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
+  const start = performance.now();
   const session = await tracer!.begin(scene);
   const t0 = performance.now();
   const r = (await session.pass(samples))!;
   const seconds = (performance.now() - t0) / 1000;
   session.end();
-  return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, rsb: base64(writeRsb(scene)) };
+  return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, begin: (t0 - start) / 1000, rsb: base64(writeRsb(scene)) };
+};
+window.gpuTogether = async (software) => {
+  // The HDRI takes longer to read than the other parts to be made ready.
+  const open = async () => (await GpuTracer.open({ software, decode: async (...of) => (await new Promise((r) => setTimeout(r, 1500)), decodeEnvironment(...of)) }))!;
+  const small = (name: string) => {
+    const s = GPU_CASES[name]();
+    Object.assign(s.render, { width: 48, height: 36 });
+    return s;
+  };
+  const sum = async (session: GpuSession) => {
+    const r = (await session.pass(4))!;
+    session.end();
+    return base64(new Uint8Array(r.sum.slice().buffer));
+  };
+  const one = await open();
+  const alone = await sum(await one.begin(small('hdri'), 'a'));
+  one.dispose();
+  const two = await open();
+  // `flat` has the same parts.
+  (await two.begin(small('flat'), 'a')).end();
+  const [mine, other] = await Promise.all([two.begin(small('hdri'), 'a'), two.begin(small('bevels'), 'b')]);
+  other.end();
+  const together = await sum(mine);
+  two.dispose();
+  return { alone, together };
 };
 window.gpuReady = true;

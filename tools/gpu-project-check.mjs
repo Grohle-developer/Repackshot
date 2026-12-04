@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+// Browser check of the GPU phases from G4 on in the built app, on this computer's graphics card: real projects, opened as a
+// person opens them, whose Full view the card must render whole, with the CPU's picture.
+//
+//   npm run engine:build && npm run build && npx vite preview --port 4401 --strictPort
+//   node tools/gpu-project-check.mjs --url http://localhost:4401 [--only hdri] [--shots out]
+//
+// Each project is the app's example changed through the store's own state and written with `serializeProject`. It is opened
+// with Open project, rendered on CPU and then on GPU (Settings ▸ Render engine ▸ Render with): with GPU the meter must name
+// the card and no reason for the CPU, and the mean brightness of the view be within 1 % of the CPU's, with all but a few of
+// its 48 × 36 cells within 12 levels. The first GPU view's seconds are written down (its shader is compiled then).
+//
+//   hdri   G4: the fixture's HDRI lights, a background image in the frame.
+//   sky    G4: the sky, seen.
+//   glow   G4: the cap of the example emits, over a plastic collar (an emitter and a chrome turn the caustics on, which are the CPU's).
+//   images G5: an image and a height map on the paper, a label on the painted body.
+//   cut    G5: an opacity on the cap and a cut-out on the paper.
+//   glass  G6: a tinted glass body and a crystal cap, a label on the glass.
+//
+// Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
+
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import { createServer } from 'vite';
+import { png } from './texture-fixtures.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const opt = (name, fallback) => {
+  const i = args.indexOf(`--${name}`);
+  return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+};
+const URL_ = opt('url', 'http://localhost:4401');
+const SHOTS = resolve(ROOT, opt('shots', 'out'));
+const OUT = join(ROOT, 'out', 'gpu-project-check');
+mkdirSync(SHOTS, { recursive: true });
+mkdirSync(OUT, { recursive: true });
+if (!process.env.REPACKSHOT_CHROMIUM) throw new Error('set REPACKSHOT_CHROMIUM to a Chromium with WebGPU');
+
+const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false } });
+const load = (path) => server.ssrLoadModule(path);
+const { buildExample } = await load('/src/core/example.ts');
+const { createInitialState, reduce } = await load('/src/core/store.ts');
+const { serializeProject } = await load('/src/io/project.ts');
+const { loadBackplate, loadHdri } = await load('/src/io/hdri.ts');
+const { instanceFromPreset } = await load('/src/core/materials.ts');
+const { registerImage } = await load('/src/core/images.ts');
+const { defaultMapping, defaultTextures, newSlot } = await load('/src/core/textures.ts');
+
+/** A picture of four colours with a slope, as a PNG and as its pixels. */
+function picture(w, h) {
+  const rgba = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const [x, y] = [i % w, Math.floor(i / w)];
+    rgba.set([x < w / 2 ? 190 : 60, Math.round((150 * y) / h) + 40, y < h / 2 ? 170 : 70, 255], i * 4);
+  }
+  return { rgba, png: png(w, h, 4, (x, y) => rgba.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)) };
+}
+
+const example = () => {
+  const s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({}), replace: true });
+  return reduce(s, { type: 'camera/frame' });
+};
+/** The example with another material, `preset` changed by `patch`, on its part `key` (base, body, label, collar, cap). */
+const dressed = (s, key, preset, patch = {}) => {
+  const part = Object.values(s.scene.nodes).find((n) => n.key === key);
+  const made = instanceFromPreset(part.material, preset, 121);
+  return { ...s, materials: { ...s.materials, [part.material]: { ...made, ...patch, params: { ...made.params, ...patch.params } } } };
+};
+
+/** An image of a material, from its pixels. */
+function texture(id, w, h, at) {
+  const bytes = png(w, h, 4, at);
+  const rgba8 = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) rgba8.set(at(i % w, Math.floor(i / w)), i * 4);
+  return registerImage(id, `${id}.png`, { format: 'PNG', bytes, width: w, height: h, channels: 4, rgba8 });
+}
+const CHECK = () => texture('check', 128, 64, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? [200, 60 + y, 40, 255] : [240, 235, 220, 255]);
+const WAVES = () => texture('waves', 64, 64, (x, y) => { const v = Math.round(128 + 60 * Math.sin(x / 4) * Math.cos(y / 5)); return [v, v, v, 255]; });
+const LABEL = () => texture('label', 120, 80, (x, y) => [30 + x, 120, 200 - y, Math.hypot(Math.max(0, Math.abs(x - 60) - 20), y - 40) < 36 ? 255 : 0]);
+/** Out of the bottle towards its first camera. */
+const FRONT = [Math.cos((-125 * Math.PI) / 180), Math.sin((-125 * Math.PI) / 180), 0];
+
+const PROJECTS = {
+  hdri: async () => {
+    const s = example();
+    const hdri = await loadHdri('studio.hdr', new Uint8Array(readFileSync(join(ROOT, 'tests/fixtures/studio.hdr'))), 'hdri:check');
+    const p = picture(160, 120);
+    const backplate = await loadBackplate('plate.png', p.png, async () => ({ width: 160, height: 120, rgba: p.rgba }), 'plate:check');
+    return { ...s, environment: { ...s.environment, kind: 'HDRI', hdri, rotationDeg: 70, background: 'BACKPLATE', backplate, backplateFit: 'FILL' } };
+  },
+  sky: async () => {
+    const s = example();
+    return { ...s, environment: { ...s.environment, kind: 'SKY', background: 'ENVIRONMENT' } };
+  },
+  images: async () => {
+    const map = { ...defaultMapping(40), projection: 'CYLINDRICAL' };
+    const s = dressed(example(), 'label', 'PAPER', { textures: { ...defaultTextures(), mapping: { ...map, sizeMm: 190, repeat: [6, 3] }, color: newSlot('color', CHECK()), normal: { ...newSlot('normal', WAVES()), height: true, strength: 0.4 } } });
+    const label = { id: 'l1', image: LABEL(), origin: FRONT.map((v, i) => (i === 2 ? 74 : 28 * v)), normal: FRONT, uAxis: [-FRONT[1], FRONT[0], 0], widthMm: 26, rotationDeg: 0, depthMm: 12, roughness: 0.5, coat: 0.3, relief: 1 };
+    return dressed(s, 'body', 'PAINT_MET', { textures: { ...defaultTextures(), labels: [label] } });
+  },
+  cut: async () => {
+    const map = { ...defaultMapping(190), projection: 'CYLINDRICAL', repeat: [6, 3] };
+    const s = dressed(example(), 'label', 'PAPER', { textures: { ...defaultTextures(), mapping: map, alpha: { ...newSlot('alpha', CHECK()), channel: 'G', cutout: true, cutoff: 0.7 } } });
+    return dressed(s, 'cap', 'ABS_GLOSS', { params: { opacity: 0.4 } });
+  },
+  glass: async () => {
+    const label = { id: 'l1', image: LABEL(), origin: FRONT.map((v, i) => (i === 2 ? 74 : 28 * v)), normal: FRONT, uAxis: [-FRONT[1], FRONT[0], 0], widthMm: 26, rotationDeg: 0, depthMm: 12, roughness: 0.5, coat: 0, relief: 0.3 };
+    return dressed(dressed(example(), 'cap', 'CRYSTAL'), 'body', 'GLASS_TINT', { textures: { ...defaultTextures(), labels: [label] } });
+  },
+  glow: async () => dressed(dressed(example(), 'cap', 'LED_NEUTRAL'), 'collar', 'ABS_GLOSS'),
+};
+
+const meter = (page) =>
+  page.evaluate(() => {
+    const el = document.querySelector('.ov-bl');
+    const d = el.dataset;
+    return { gpu: d.gpu, why: d.gpuWhy, samples: Number(d.samples), seconds: Number(d.seconds), text: el.innerText.replace(/\s+/g, ' ') };
+  });
+const samples = (page, n) => page.waitForFunction((k) => Number(document.querySelector('.ov-bl')?.dataset.scale) === 1 && Number(document.querySelector('.ov-bl')?.dataset.samples) >= k, n, { timeout: 240000 });
+async function choose(page, value) {
+  const list = page.locator('.sw [data-row="engine.device"] select');
+  if (!(await page.locator('.sw').count())) await page.keyboard.press('Control+Comma');
+  await page.locator('#sw-opt-engine').click();
+  await list.waitFor({ timeout: 10000 });
+  await list.selectOption(value);
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Escape');
+}
+const cells = (page) =>
+  page.evaluate(() => {
+    const c = [...document.querySelectorAll('.vp-canvas-host canvas')].find((x) => x.getAttribute('aria-hidden') === 'true');
+    const { data, width: w, height: h } = c.getContext('2d').getImageData(0, 0, c.width, c.height);
+    const sum = new Float64Array(48 * 36);
+    const n = new Float64Array(48 * 36);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = Math.floor((y * 36) / h) * 48 + Math.floor((x * 48) / w);
+      const i = (y * w + x) * 4;
+      sum[k] += (data[i] + data[i + 1] + data[i + 2]) / 3;
+      n[k]++;
+    }
+    const grid = [...sum].map((s, k) => s / n[k]);
+    return { grid, mean: grid.reduce((a, b) => a + b, 0) / grid.length };
+  });
+
+const results = {};
+let failed = 0;
+const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+try {
+  const only = opt('only', '');
+  for (const [name, make] of Object.entries(PROJECTS)) {
+    if (only && !only.split(',').includes(name)) continue;
+    const file = join(OUT, `${name}.repack`);
+    writeFileSync(file, Buffer.from(await serializeProject(await make()).arrayBuffer()));
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    await context.addInitScript(() => {
+      for (const n of ['showSaveFilePicker', 'showOpenFilePicker']) Object.defineProperty(window, n, { value: undefined, configurable: true });
+    });
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => (m.type() === 'error' || /gpu:/.test(m.text())) && !m.text().startsWith('Failed to load resource') && errors.push(m.text()));
+    await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`);
+    await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
+    const chooser = page.waitForEvent('filechooser', { timeout: 30000 });
+    await page.locator('canvas[aria-label="viewport"]').focus();
+    await page.keyboard.press('Control+o');
+    await (await chooser).setFiles(file);
+    await page.waitForFunction(() => document.querySelectorAll('.tree-name').length > 2, null, { timeout: 60000 });
+    if ((await page.evaluate(() => document.querySelector('.ov-bl')?.dataset.mode)) !== 'full') await page.keyboard.press('Control+Shift+R');
+    await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.mode === 'full', null, { timeout: 90000 });
+    await choose(page, 'CPU');
+    await samples(page, 128);
+    const cpu = await cells(page);
+    await choose(page, 'GPU');
+    const t0 = Date.now();
+    await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.gpu || document.querySelector('.ov-bl')?.dataset.gpuWhy, null, { timeout: 60000 });
+    const first = (Date.now() - t0) / 1000;
+    await samples(page, 200);
+    await page.waitForTimeout(2500);
+    const m = await meter(page);
+    const gpu = await cells(page);
+    await page.screenshot({ path: join(SHOTS, `gpu-project-${name}.png`) });
+    const diff = gpu.grid.map((v, k) => Math.abs(v - cpu.grid[k])).sort((a, b) => b - a);
+    const over = diff.filter((v) => v > 12).length;
+    const ok = m.gpu !== '' && m.why === '' && Math.abs(gpu.mean / cpu.mean - 1) < 0.01 && over <= 8 && errors.length === 0;
+    if (!ok) failed++;
+    results[name] = { ok, meter: m, firstSeconds: first, mean: [cpu.mean, gpu.mean], worst: diff.slice(0, 3), over, errors };
+    console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${JSON.stringify(results[name])}`);
+    await context.close();
+  }
+} finally {
+  await browser.close();
+  await server.close();
+  writeFileSync(join(ROOT, 'out', 'gpu-project-check.json'), JSON.stringify(results, null, 1));
+}
+process.exit(failed ? 1 : 0);

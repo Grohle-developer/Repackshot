@@ -4,7 +4,9 @@
 // the desktop stays usable: the work of each is set by what the one before took.
 
 import type { BvhReply, BvhRequest } from './bvh-worker';
-import { geometryJob, packGeometry, packScene, type GeometryJob, type GpuScene, type PackedGeometry } from './scene';
+import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
+import { packImages, type GpuImage } from './textures';
+import { geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
 import { GROUP, WGSL } from './wgsl';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
@@ -17,6 +19,9 @@ const COPY_DST = 0x8;
 const UNIFORM = 0x40;
 const STORAGE = 0x80;
 const MAP_MODE_READ = 0x1;
+const TEXTURE_COPY_DST = 0x2;
+const TEXTURE_BINDING = 0x4;
+const COMPUTE = 0x4;
 
 /** What every pixel has: the sums of its samples. */
 export interface GpuSums {
@@ -34,40 +39,91 @@ export interface GpuSession {
   end(): void;
 }
 
-/** The parts of a scene on the card, shared by the sessions that use them. */
-interface HeldGeometry {
-  key: string;
-  bounds: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf'>;
-  nodes: GPUBuffer;
-  tris: GPUBuffer;
-  edges: GPUBuffer;
+/** Something on the card that sessions share. */
+interface Held {
   users: number;
   /** Another one took its place: freed with its last user. */
   old: boolean;
+  free(): void;
 }
+
+/** One user less. */
+function release(h: Held): void {
+  if (--h.users <= 0 && h.old) h.free();
+}
+
+/** Another takes its place. */
+function retire(h: Held | null): void {
+  if (!h) return;
+  h.old = true;
+  h.users++;
+  release(h);
+}
+
+/** The parts of a scene on the card. */
+interface HeldGeometry extends Held {
+  key: string;
+  bounds: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf'>;
+  nodes: GPUBuffer;
+  tris: GPUBuffer;
+  edges: GPUBuffer;
+}
+
+/** G4: the environment's image on the card (`map` null: a black one). */
+interface HeldEnvironment extends Held {
+  key: unknown;
+  map: EnvMap | null;
+  texture: GPUTexture;
+}
+
+/** G5: the texture images on the card. */
+interface HeldImages extends Held {
+  key: string;
+  texels: GPUBuffer;
+}
+
+/** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
+const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
+
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
   lost = false;
+  /** G4, for the checks: features the shader is compiled without, whatever the scene asks (a picture that must then differ). */
+  without: readonly (keyof GpuFeatures)[] = [];
+  /** G6, for the checks: the shader with everything, as a scene whose own is being compiled gets it. */
+  everything = false;
   private held: HeldGeometry | null = null;
   private worker: Worker | null = null;
   private jobs = new Map<number, { done(r: BvhReply): void; failed(e: Error): void }>();
   private jobSeq = 0;
   private packing: { key: string; made: Promise<PackedGeometry> } | null = null;
+  private images: HeldImages | null = null;
+  private environment: HeldEnvironment | null = null;
+  private reading: { key: unknown; made: Promise<EnvMap | null> } | null = null;
+  /** A pipeline for each set of features the scenes have asked for. */
+  private readonly pipelines = new Map<string, Promise<GPUComputePipeline>>();
+  /** G6: those that are compiled. */
+  private readonly ready = new Map<string, { on: readonly (keyof GpuFeatures)[]; pipeline: GPUComputePipeline }>();
+  private warmed = false;
 
   private constructor(
     private readonly device: GPUDevice,
-    private readonly pipeline: GPUComputePipeline,
+    private readonly layout: GPUBindGroupLayout,
+    private readonly module: GPUShaderModule,
     /** The graphics card, as the browser names it. */
     readonly name: string,
     /** Starts render/gpu/bvh-worker.ts; null: the BVH is made in this thread. */
     private readonly spawn: (() => Worker) | null,
+    private readonly decode: DecodeHdri | null,
+    private readonly warms: boolean,
   ) {
     void device.lost.then(() => (this.lost = true));
   }
 
   /** A tracer on this computer's graphics card, or null: no WebGPU, no card (a software adapter is the CPU's work, slower), or a shader it refuses. */
-  static async open(opts: { software?: boolean; spawn?: () => Worker } = {}): Promise<GpuTracer | null> {
+  static async open(opts: { software?: boolean; spawn?: () => Worker; decode?: DecodeHdri; warm?: boolean } = {}): Promise<GpuTracer | null> {
     const gpu = typeof navigator === 'undefined' ? undefined : navigator.gpu;
     if (!gpu) return null;
     try {
@@ -76,13 +132,68 @@ export class GpuTracer {
       // Big models and big images: as much as the card binds.
       const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits;
       const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize } });
-      const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: device.createShaderModule({ code: WGSL }), entryPoint: 'main' } });
+      const buffer = (binding: number, type: GPUBufferBindingType): GPUBindGroupLayoutEntry => ({ binding, visibility: COMPUTE, buffer: { type } });
+      const image = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: COMPUTE, texture: { sampleType: 'unfilterable-float' } });
+      const layout = device.createBindGroupLayout({
+        entries: [...[0, 1, 2, 3, 4, 9].map((b) => buffer(b, 'read-only-storage')), buffer(5, 'storage'), buffer(8, 'storage'), buffer(6, 'uniform'), buffer(7, 'uniform'), image(10), image(11)],
+      });
       const i = adapter.info;
-      return new GpuTracer(device, pipeline, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null);
+      const tracer = new GpuTracer(device, layout, device.createShaderModule({ code: WGSL }), i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null, opts.warm ?? false);
+      await tracer.pipeline({});
+      return tracer;
     } catch (err) {
       console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
+  }
+
+  /** The shader for a scene with `features`, compiled the first time one asks for it. */
+  private pipeline(features: Partial<GpuFeatures>): Promise<GPUComputePipeline> {
+    const on = this.features(features);
+    const key = on.join();
+    let p = this.pipelines.get(key);
+    if (!p) {
+      const constants = Object.fromEntries(on.map((f) => [f, 1]));
+      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint: 'main', constants } });
+      this.pipelines.set(key, p);
+      p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
+    }
+    return p;
+  }
+
+  private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP')) && !this.without.includes(k));
+  }
+
+  /**
+   * G6: the shader of a scene if it is compiled, or one that does more: the same picture, a little slower. (What a scene
+   * does not use it says in its records; only the environment's image has to be there when the shader reads one.)
+   */
+  private compiled(features: Partial<GpuFeatures>): GPUComputePipeline | null {
+    const on = this.features(features);
+    const own = this.ready.get(on.join());
+    if (own || this.without.length > 0) return own?.pipeline ?? null;
+    for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP')) return r.pipeline;
+    return null;
+  }
+
+  /** G6: the shaders with everything, compiled meanwhile once the first scene is on the card, so that a glass or an image put on a part does not wait for its own. */
+  private async warm(): Promise<void> {
+    if (this.warmed || !this.warms) return;
+    this.warmed = true;
+    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true };
+    try {
+      await this.pipeline(all);
+      await this.pipeline({ ...all, ENV_MAP: true });
+    } catch {
+      // A scene that asks for them will say so.
+    }
+  }
+
+  private texture(width: number, height: number, format: GPUTextureFormat, data: ArrayBufferView<ArrayBuffer> | null, bytesPerPixel: number): GPUTexture {
+    const t = this.device.createTexture({ size: [width, height], format, usage: TEXTURE_BINDING | TEXTURE_COPY_DST });
+    if (data) this.device.queue.writeTexture({ texture: t }, data, { bytesPerRow: width * bytesPerPixel }, [width, height]);
+    return t;
   }
 
   /** Throws when the card has no buffer of `bytes`. */
@@ -91,18 +202,26 @@ export class GpuTracer {
     if (bytes > Math.min(maxStorageBufferBindingSize, maxBufferSize)) throw new Error(`the scene needs a buffer of ${Math.ceil(bytes / 2 ** 20)} MB`);
   }
 
-  private release(g: HeldGeometry): void {
-    if (--g.users > 0 || !g.old) return;
-    g.nodes.destroy();
-    g.tris.destroy();
-    g.edges.destroy();
-  }
 
   /** The parts of a scene with their BVH, made in the worker when there is one. */
   private async pack(job: GeometryJob, meshKey: string): Promise<PackedGeometry> {
     if (!this.spawn) return packGeometry(job);
+    const r = await this.ask(this.spawn, (id) => ({ id, meshKey, job }));
+    if (!('geometry' in r)) throw new Error('the worker answered something else');
+    return r.geometry;
+  }
+
+  /** G5: the images with their pyramids. */
+  private async packImages(images: GpuImage[]): Promise<Uint32Array<ArrayBuffer>> {
+    if (!this.spawn) return packImages(images);
+    const r = await this.ask(this.spawn, (id) => ({ id, images }));
+    if (!('texels' in r)) throw new Error('the worker answered something else');
+    return r.texels;
+  }
+
+  private ask(spawn: () => Worker, request: (id: number) => BvhRequest): Promise<BvhReply> {
     if (!this.worker) {
-      this.worker = this.spawn();
+      this.worker = spawn();
       this.worker.onmessage = ({ data }: MessageEvent<BvhReply>) => {
         this.jobs.get(data.id)?.done(data);
         this.jobs.delete(data.id);
@@ -115,11 +234,10 @@ export class GpuTracer {
       };
     }
     const id = ++this.jobSeq;
-    const r = await new Promise<BvhReply>((done, failed) => {
+    return new Promise<BvhReply>((done, failed) => {
       this.jobs.set(id, { done, failed });
-      this.worker!.postMessage({ id, meshKey, job } satisfies BvhRequest);
+      this.worker!.postMessage(request(id));
     });
-    return r.geometry;
   }
 
   /** The scene's parts on the card: the ones that are there when they are the same, else `p`'s. */
@@ -133,15 +251,53 @@ export class GpuTracer {
         this.device.queue.writeBuffer(b, 0, data);
         return b;
       };
-      if (g) {
-        g.old = true;
-        g.users++;
-        this.release(g);
-      }
-      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi, edgesOf: p.edgesOf }, nodes: put(p.nodes), tris: put(p.tris), edges: put(p.edges), users: 0, old: false };
+      retire(g);
+      const [nodes, tris, edges] = [put(p.nodes), put(p.tris), put(p.edges)];
+      g = this.held = { key, bounds: { lo: p.lo, hi: p.hi, edgesOf: p.edgesOf, uvsOf: p.uvsOf }, nodes, tris, edges, users: 0, old: false, free: () => [nodes, tris, edges].forEach((b) => b.destroy()) };
     }
     g.users++;
     return g;
+  }
+
+  /** G5: the images on the card: the ones that are there when they are the same, else `texels`. */
+  private imagesOn(key: string, texels: Uint32Array<ArrayBuffer> | null): HeldImages {
+    let h = this.images;
+    if (!h || key === '' || h.key !== key) {
+      if (!texels) throw new Error('no images');
+      this.fits(texels.byteLength);
+      retire(h);
+      const buffer = this.device.createBuffer({ size: texels.byteLength, usage: STORAGE | COPY_DST });
+      this.device.queue.writeBuffer(buffer, 0, texels);
+      h = this.images = { key, texels: buffer, users: 0, old: false, free: () => buffer.destroy() };
+    }
+    h.users++;
+    return h;
+  }
+
+  /** G4: a scene's environment image, read once however many sessions ask for it. */
+  private async readEnvironment(key: unknown, scene: GpuScene): Promise<{ map: EnvMap | null }> {
+    let reading = this.reading;
+    if (!reading || reading.key !== key) reading = this.reading = { key, made: makeEnvMap(scene, this.decode) };
+    try {
+      return { map: await reading.made };
+    } finally {
+      if (this.reading === reading) this.reading = null;
+    }
+  }
+
+  /** G4: that image on the card: the one that is there when it is the same, else `made`. */
+  private environmentOn(key: unknown, made: { map: EnvMap | null } | null): HeldEnvironment {
+    let e = this.environment;
+    if (!e || e.key !== key) {
+      if (!made) throw new Error('no environment image');
+      const { map } = made;
+      retire(e);
+      const texture = this.texture(map?.width ?? 1, map?.height ?? 1, 'rgba32float', map?.rgba ?? null, 16);
+      // The pixels are on the card: what is kept is what `packScene` reads.
+      e = this.environment = { key, map: map && { ...map, rgba: new Float32Array(0) }, texture, users: 0, old: false, free: () => texture.destroy() };
+    }
+    e.users++;
+    return e;
   }
 
   /** Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit. */
@@ -150,23 +306,35 @@ export class GpuTracer {
     const pixels = scene.render.width * scene.render.height;
     this.fits(pixels * 16);
     const geometryOf = geometryJob(scene);
-    const key = `${meshKey}|${JSON.stringify(geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k], ...i.transform]))}`;
+    const key = `${meshKey}|${JSON.stringify([geometryOf.uvs.indexOf(true) < 0 ? 0 : geometryOf.uvs, geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k], ...i.transform])])}`;
     const same = () => meshKey !== '' && this.held?.key === key;
+    const lit = hasEnvMap(scene) ? envKey(scene) : null;
     let packed: PackedGeometry | null = null;
-    if (!same()) {
-      // A view that moves while a big model is being made ready asks for the same parts again: they are made once.
-      if (meshKey === '' || this.packing?.key !== key) this.packing = { key, made: this.pack(geometryOf, meshKey) };
-      const { made: making } = this.packing;
-      try {
-        packed = await making;
-      } finally {
-        if (this.packing?.made === making) this.packing = null;
-      }
-      // Another session may have put them on the card meanwhile.
-      if (same()) packed = null;
+    let image: { map: EnvMap | null } | null = null;
+    const pictures = scene.images ?? [];
+    const pictureKey = imagesKey(meshKey);
+    let texels: Uint32Array<ArrayBuffer> | null = null;
+    // G6: a file of its own, for the scenes with glass only.
+    const clear = hasGlass(scene) ? (await import('./glass-tables')).glassTables() : undefined;
+    // What is not on the card is made ready. While it waits for one thing another session may put something else in the
+    // place of what was there: it looks again after each, and from the last look on nothing waits.
+    for (;;) {
+      if (this.lost) throw new Error('the graphics card was lost');
+      if (!packed && !same()) {
+        // A view that moves while a big model is being made ready asks for the same parts again: they are made once.
+        if (meshKey === '' || this.packing?.key !== key) this.packing = { key, made: this.pack(geometryOf, meshKey) };
+        const { made: making } = this.packing;
+        try {
+          packed = await making;
+        } finally {
+          if (this.packing?.made === making) this.packing = null;
+        }
+      } else if (lit !== null && !image && this.environment?.key !== lit) image = await this.readEnvironment(lit, scene);
+      else if (pictures.length > 0 && !texels && (pictureKey === '' || this.images?.key !== pictureKey)) texels = await this.packImages(pictures);
+      else break;
     }
-    if (this.lost) throw new Error('the graphics card was lost');
-    const made: GPUBuffer[] = [];
+    if (same()) packed = null;
+    const made: (GPUBuffer | GPUTexture)[] = [];
     const buffer = (size: number, usage: number) => {
       const b = d.createBuffer({ size, usage });
       made.push(b);
@@ -180,12 +348,18 @@ export class GpuTracer {
     // The scopes open and close in one go: two sessions may begin at once.
     d.pushErrorScope('validation');
     d.pushErrorScope('out-of-memory');
-    let geo: HeldGeometry;
+    let geo: HeldGeometry | null = null;
+    let env: HeldEnvironment | null = null;
+    let held: HeldImages | null = null;
+    const letGo = () => [geo, env, held].forEach((h) => h && release(h));
     try {
       geo = this.geometry(key, packed);
+      if (lit !== null) env = this.environmentOn(lit, image);
+      if (pictures.length > 0) held = this.imagesOn(pictureKey, texels);
     } catch (err) {
       void d.popErrorScope();
       void d.popErrorScope();
+      letGo();
       throw err;
     }
     let over = false;
@@ -193,16 +367,26 @@ export class GpuTracer {
       if (over) return;
       over = true;
       made.splice(0).forEach((b) => b.destroy());
-      this.release(geo);
+      letGo();
     };
-    const p = packScene(scene, geo.bounds);
+    const p = packScene(scene, geo.bounds, env?.map, clear);
+    const texture = (...of: Parameters<GpuTracer['texture']>) => {
+      const t = this.texture(...of);
+      made.push(t);
+      return t;
+    };
+    const none = env && p.plate ? null : texture(1, 1, 'rgba8unorm', null, 4);
+    const plate = p.plate ? texture(p.plate.width, p.plate.height, 'rgba8unorm', p.plate.data as Uint8Array<ArrayBuffer>, 4) : none!;
     const sums = buffer(pixels * 16, STORAGE | COPY_SRC);
     const lum2 = buffer(pixels * 4, STORAGE | COPY_SRC);
     const out = buffer(pixels * 20, MAP_READ | COPY_DST);
     const job = buffer(16, UNIFORM | COPY_DST);
     const group = d.createBindGroup({
-      layout: this.pipeline.getBindGroupLayout(0),
-      entries: [geo.nodes, geo.tris, filled(p.surfaces, STORAGE), filled(p.lights, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job, lum2, geo.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
+      layout: this.layout,
+      entries: [
+        ...[geo.nodes, geo.tris, filled(p.surfaces, STORAGE), held?.texels ?? buffer(4, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job, lum2, geo.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
+        ...[env?.texture ?? none!, plate].map((t, k) => ({ binding: 10 + k, resource: t.createView() })),
+      ],
     });
     const [memory, validation] = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
     const fault = memory ?? validation;
@@ -210,14 +394,34 @@ export class GpuTracer {
       // What is on the card may be what does not fit: nothing of it is used again.
       if (this.held === geo) this.held = null;
       geo.old = true;
+      if (env) {
+        if (this.environment === env) this.environment = null;
+        env.old = true;
+      }
+      if (held) {
+        if (this.images === held) this.images = null;
+        held.old = true;
+      }
       end();
       throw new Error(fault.message || 'out of memory');
+    }
+    let pipeline: GPUComputePipeline;
+    try {
+      const own = this.pipeline(p.features);
+      own.catch(() => {});
+      pipeline = this.compiled(p.features) ?? (await own);
+      void this.warm();
+    } catch (err) {
+      end();
+      throw err;
     }
     // The work of a dispatch, in pixel samples: grows or shrinks towards the target.
     let work = 1 << 18;
     let done = 0;
     const pass = async (total: number, stopped?: () => boolean): Promise<GpuSums | null> => {
       const last = done + total;
+      // Its own shader may be there by now.
+      pipeline = this.compiled(p.features) ?? pipeline;
       while (done < last) {
         const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
         const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));
@@ -228,7 +432,7 @@ export class GpuTracer {
           d.queue.writeBuffer(job, 0, new Uint32Array([done, count, scene.render.seed >>> 0, row]));
           const e = d.createCommandEncoder();
           const c = e.beginComputePass();
-          c.setPipeline(this.pipeline);
+          c.setPipeline(pipeline);
           c.setBindGroup(0, group);
           // A whole number of groups: the last band's extra rows are out of the image and do nothing.
           c.dispatchWorkgroups(Math.ceil(p.width / GROUP), Math.ceil(h / GROUP));
