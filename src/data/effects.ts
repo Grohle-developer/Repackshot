@@ -194,8 +194,11 @@ export const EFFECT_PRESETS: readonly EffectPreset[] = [
     key: 'RAIN',
     code: 3,
     label: { en: 'Rain', es: 'Lluvia' },
-    intent: { en: 'Falling drops as short streaks of water, slanted by the wind.', es: 'Gotas que caen como estelas cortas de agua, inclinadas por el viento.' },
-    values: { ...BASE, density: 20_000, sizeMm: 1.2, sizeVar: 0.4, shape: 'CAPSULE', chaos: 0.05, turbulenceScaleMm: 300, windSpeed: 1, fallSpeed: 6.5, fallVar: 0.2, streak: 0.012, tintVar: 0, shadows: false },
+    intent: { en: 'Falling raindrops, each with its round body and its tip, slanted by the wind.', es: 'Gotas de lluvia que caen, cada una con su cuerpo redondo y su punta, inclinadas por el viento.' },
+    // Drops, not streaks (the owner, 2026-12-11: rain looked like sticks, then like fat drops): 1.6 mm across ± 40 %,
+    // as raindrops are (1 to 2 mm), slim, their tip 2.6 body radii away and 0.12 of one wide; twice as many as the
+    // streaks were, since each covers less. `streak` is kept for whoever chooses the capsule.
+    values: { ...BASE, density: 40_000, sizeMm: 1.6, sizeVar: 0.4, shape: 'DROP', dropTail: 2.6, dropTip: 0.12, shapeVar: 0.3, chaos: 0.05, turbulenceScaleMm: 300, windSpeed: 1, fallSpeed: 6.5, fallVar: 0.2, streak: 0.012, tintVar: 0, shadows: false },
     material: { kind: 'GLASS', baseColor: [1, 1, 1], roughness: 0, ior: 1.33, transmission: 1, absorptionMm: 0, thin: false, forward: 0, forwardG: 0 },
   },
   {
