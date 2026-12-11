@@ -17,6 +17,10 @@ pub enum Kind {
     WindowsPortable,
     /// `Repackshot-<v>-linux-x64-portable.tar.gz`.
     LinuxPortable,
+    /// P12: `Repackshot-<v>-windows-arm64-setup.exe`, for an installed copy on Windows on ARM.
+    ArmSetup,
+    /// P12: `Repackshot-<v>-windows-arm64-portable.zip`.
+    ArmPortable,
 }
 
 impl Kind {
@@ -26,6 +30,8 @@ impl Kind {
             Kind::Setup => "windows-x64-setup.exe",
             Kind::WindowsPortable => "windows-x64-portable.zip",
             Kind::LinuxPortable => "linux-x64-portable.tar.gz",
+            Kind::ArmSetup => "windows-arm64-setup.exe",
+            Kind::ArmPortable => "windows-arm64-portable.zip",
         };
         format!("Repackshot-{tag}-{tail}")
     }
@@ -33,14 +39,16 @@ impl Kind {
     /// The executable the package holds.
     pub fn exe_name(self) -> &'static str {
         match self {
-            Kind::Setup | Kind::WindowsPortable => "repackshot.exe",
+            Kind::Setup | Kind::WindowsPortable | Kind::ArmSetup | Kind::ArmPortable => {
+                "repackshot.exe"
+            }
             Kind::LinuxPortable => "repackshot",
         }
     }
 
     /// A portable package is unpacked; the installer is run.
     pub fn portable(self) -> bool {
-        self != Kind::Setup
+        !matches!(self, Kind::Setup | Kind::ArmSetup)
     }
 }
 
@@ -301,6 +309,14 @@ mod tests {
             Kind::LinuxPortable.package_name("0.2.0"),
             "Repackshot-0.2.0-linux-x64-portable.tar.gz"
         );
+        assert_eq!(
+            Kind::ArmSetup.package_name("0.2.0"),
+            "Repackshot-0.2.0-windows-arm64-setup.exe"
+        );
+        assert_eq!(
+            Kind::ArmPortable.package_name("0.2.0"),
+            "Repackshot-0.2.0-windows-arm64-portable.zip"
+        );
         // packaging/release.mjs and src/core/updates.ts spell them the same way.
         let release = include_str!("../../../../../packaging/release.mjs");
         let updates = include_str!("../../../../../src/core/updates.ts");
@@ -308,6 +324,8 @@ mod tests {
             "windows-x64-setup.exe",
             "windows-x64-portable.zip",
             "linux-x64-portable.tar.gz",
+            "windows-arm64-setup.exe",
+            "windows-arm64-portable.zip",
         ] {
             assert!(release.contains(tail), "{tail}");
             assert!(updates.contains(tail), "{tail}");

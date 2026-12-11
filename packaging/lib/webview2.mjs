@@ -29,6 +29,9 @@ export const WEBVIEW2_SDK = {
   nupkgSha256: '56f7f4b8bf9aee4b8efefbbdd4f67d5f74ebd1b100ed0806da71bf76af481aa9',
   dll: 'runtimes/win-x64/native/WebView2Loader.dll',
   dllSha256: '3426dcc55fdfb8b5e7ac623cf33b4ccf283fbf68a0c5a65bddfdb4d749a8abee',
+  // P12: the same package's loader for Windows on ARM (PE machine 0xAA64).
+  arm64Dll: 'runtimes/win-arm64/native/WebView2Loader.dll',
+  arm64DllSha256: '4f48cb32d34298c86cca2108057eea0d900b5e422575e926e8086318a0b9cbf0',
   licence: 'LICENSE.txt',
 };
 
@@ -97,19 +100,23 @@ function fetchPackage(cacheDir) {
   return cached;
 }
 
-/** The pinned WebView2Loader.dll (x64) and the SDK's licence text. */
-export function webview2Loader(cacheDir) {
+/** Where the loader of `arch` (`x64`, or `arm64` for Windows on ARM) is in the package, and its pinned SHA-256. */
+const loaderOf = (arch) => (arch === 'arm64' ? { path: WEBVIEW2_SDK.arm64Dll, sha: WEBVIEW2_SDK.arm64DllSha256 } : { path: WEBVIEW2_SDK.dll, sha: WEBVIEW2_SDK.dllSha256 });
+
+/** The pinned WebView2Loader.dll of `arch` (`x64` or `arm64`) and the SDK's licence text. */
+export function webview2Loader(cacheDir, arch = 'x64') {
   const nupkg = fetchPackage(cacheDir);
-  const entries = unzipEntries(readFileSync(nupkg), [WEBVIEW2_SDK.dll, WEBVIEW2_SDK.licence]);
-  const dll = entries.get(WEBVIEW2_SDK.dll);
+  const want = loaderOf(arch);
+  const entries = unzipEntries(readFileSync(nupkg), [want.path, WEBVIEW2_SDK.licence]);
+  const dll = entries.get(want.path);
   const licence = entries.get(WEBVIEW2_SDK.licence)?.toString('utf8');
-  if (!dll || !licence) throw new Error(`Microsoft.Web.WebView2 ${WEBVIEW2_SDK.version}: ${WEBVIEW2_SDK.dll} or ${WEBVIEW2_SDK.licence} missing`);
-  if (sha256(dll) !== WEBVIEW2_SDK.dllSha256) throw new Error(`WebView2Loader.dll: sha256 ${sha256(dll)}, expected ${WEBVIEW2_SDK.dllSha256}`);
+  if (!dll || !licence) throw new Error(`Microsoft.Web.WebView2 ${WEBVIEW2_SDK.version}: ${want.path} or ${WEBVIEW2_SDK.licence} missing`);
+  if (sha256(dll) !== want.sha) throw new Error(`WebView2Loader.dll (${arch}): sha256 ${sha256(dll)}, expected ${want.sha}`);
   return { dll, licence };
 }
 
-/** The section of THIRD-PARTY-NOTICES.txt for the loader (Windows packages only). */
-export function webview2Notice(licence) {
+/** The section of THIRD-PARTY-NOTICES.txt for the loader of `arch` (Windows packages only). */
+export function webview2Notice(licence, arch = 'x64') {
   const rule = '='.repeat(78);
-  return `${rule}\nWebView2Loader.dll (Microsoft.Web.WebView2 ${WEBVIEW2_SDK.version}, Windows only), next to repackshot.exe\n${rule}\nhttps://www.nuget.org/packages/Microsoft.Web.WebView2/${WEBVIEW2_SDK.version}\nsha256 ${WEBVIEW2_SDK.dllSha256}\n\n${licence.trim()}\n`;
+  return `${rule}\nWebView2Loader.dll (Microsoft.Web.WebView2 ${WEBVIEW2_SDK.version}, Windows only), next to repackshot.exe\n${rule}\nhttps://www.nuget.org/packages/Microsoft.Web.WebView2/${WEBVIEW2_SDK.version}\nsha256 ${loaderOf(arch).sha}\n\n${licence.trim()}\n`;
 }

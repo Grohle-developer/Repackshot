@@ -761,7 +761,7 @@ fn an_installed_copy_starts_the_verified_installer_silently_when_the_launcher_ha
     if !have_tools() {
         return;
     }
-    let f = Fixture::start("update-installer", Mode::Installed);
+    let f = Fixture::start("update-installer", Mode::Installed(Kind::Setup));
     let before = snapshot(&f.app);
     // The "installer" writes what it was started with; the real one is NSIS (it does not run here).
     let setup = "#!/bin/sh\necho \"$@\" > \"$(dirname \"$0\")/installer-ran.txt\"\n";

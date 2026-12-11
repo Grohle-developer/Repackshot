@@ -20,10 +20,22 @@
 ; Built by packaging/release.mjs:
 ;   makensis -WX -INPUTCHARSET UTF8 -DVERSION=0.1.0 -DVERSION4=0.1.0.0
 ;     -DSTAGE=<files> -DOUTFILE=<setup.exe> -DICON=<repackshot.ico>
-;     -DLICENSE_TXT=<LICENSE as UTF-8 with BOM> packaging/windows/installer.nsi
+;     -DLICENSE_TXT=<LICENSE as UTF-8 with BOM> [-DTARGET=x86-unicode -DARCH=arm64]
+;     packaging/windows/installer.nsi
+;
+; P12, Windows on ARM: the same script installs the ARM64 build (-DARCH=arm64). NSIS has no ARM64 stub,
+; so that installer is an x86 program (-DTARGET=x86-unicode), which every Windows on ARM runs; it refuses
+; to install on a computer that is not ARM64. Everything it touches is the user's (%LOCALAPPDATA%, HKCU),
+; which Windows does not redirect for an x86 program.
 
-; 64-bit, like the application (which needs x64 Windows anyway); Unicode.
-Target amd64-unicode
+; By default 64-bit, like the x64 application; Unicode.
+!ifndef TARGET
+  !define TARGET amd64-unicode
+!endif
+!ifndef ARCH
+  !define ARCH x64
+!endif
+Target ${TARGET}
 ManifestDPIAware true
 ManifestSupportedOS all
 SetCompressor /SOLID lzma
@@ -52,6 +64,7 @@ RequestExecutionLevel user
 !include "nsDialogs.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "x64.nsh"
 !insertmacro GetParameters
 !insertmacro GetOptions
 
@@ -108,6 +121,8 @@ LangString SecDesktop ${LANG_ENGLISH} "Desktop shortcut"
 LangString SecDesktop ${LANG_SPANISH} "Acceso directo en el escritorio"
 LangString ProjectFileType ${LANG_ENGLISH} "Repackshot project"
 LangString ProjectFileType ${LANG_SPANISH} "Proyecto de Repackshot"
+LangString NotArm ${LANG_ENGLISH} "This installer is for Windows on ARM computers (Snapdragon and others). On this computer, use the x64 installer (windows-x64-setup.exe)."
+LangString NotArm ${LANG_SPANISH} "Este instalador es para ordenadores con Windows en ARM (Snapdragon y otros). En este ordenador, usa el instalador x64 (windows-x64-setup.exe)."
 LangString OpenRepackshot ${LANG_ENGLISH} "Open Repackshot"
 LangString OpenRepackshot ${LANG_SPANISH} "Abrir Repackshot"
 LangString CloseFirst ${LANG_ENGLISH} "Repackshot is running. Close its window, then press Retry."
@@ -156,6 +171,13 @@ FunctionEnd
 
 Function .onInit
   !insertmacro MUI_LANGDLL_DISPLAY
+  ; P12: the ARM64 build runs only on Windows on ARM.
+  !if "${ARCH}" == "arm64"
+    ${IfNot} ${IsNativeARM64}
+      MessageBox MB_ICONSTOP|MB_OK "$(NotArm)" /SD IDOK
+      Abort
+    ${EndIf}
+  !endif
 FunctionEnd
 
 ; `setup.exe /S /LAUNCH` (what the application runs to update itself): start the application when the

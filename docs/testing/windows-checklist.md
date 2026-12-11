@@ -6,7 +6,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 272.
+272. [ ] **Windows on ARM.** On a Windows on ARM computer (a Snapdragon laptop, for instance), install `windows-arm64-setup.exe`. It installs without complaint, and Repackshot opens in its own window. In *Settings ▸ Render engine ▸ Render with* ▸ *CPU*, the viewport meter reads *Native* with the number of threads and *NEON*. Render the example at 640 × 360 for 30 seconds with this version and with the x64 one (`windows-x64-setup.exe`, emulated), and record both sample counts. On an x64 computer, run `windows-arm64-setup.exe`: it must refuse, saying it is for Windows on ARM, and install nothing. Record: the computer's model, both sample counts and the meter's exact line.
 
 ## v0.2.3
 

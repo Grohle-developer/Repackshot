@@ -51,7 +51,9 @@ npm run engine:build && npm run build
 mkdir -p packaging/android/build-assets && cp -r dist packaging/android/build-assets/app
 # The native engine (optional: without it the app renders with the page's engine).
 rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
-CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C link-self-contained=yes -C target-feature=+crt-static"   cargo build --manifest-path engine/Cargo.toml --release -p rt-app --target aarch64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld \
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C link-self-contained=yes -C target-feature=+crt-static" \
+  cargo build --manifest-path engine/Cargo.toml --release -p rt-app --target aarch64-unknown-linux-musl
 cargo build --manifest-path engine/Cargo.toml --release -p rt-app --target x86_64-unknown-linux-musl
 mkdir -p packaging/android/build-jni/arm64-v8a packaging/android/build-jni/x86_64
 cp engine/target/aarch64-unknown-linux-musl/release/repackshot packaging/android/build-jni/arm64-v8a/librepackshot.so
