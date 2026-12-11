@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.2.4 — 2026-12-11
+
 ### Desktop
 
 - **Windows on ARM.** New packages for Windows on ARM computers (Snapdragon laptops and others), `windows-arm64-setup.exe` and `windows-arm64-portable.zip`. Repackshot runs on them natively instead of as an emulated x64 program, and renders with the processor's NEON instructions. A copy updates to its own processor's package. To move an x64 copy on an ARM computer to the ARM64 one, install it once.

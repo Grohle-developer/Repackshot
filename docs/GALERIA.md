@@ -22,11 +22,17 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 39 versions, 32 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 40 versions, 32 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.3).
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.4).
+
+### v0.2.4 · 2026-12-11
+
+Windows on ARM packages (P12).
+
+No new screenshots in this version; what it brought and has no screenshot is in “No screenshot”.
 
 ### v0.2.3 · 2026-12-11
 
@@ -1399,6 +1405,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 | Version | Phase | What is missing |
 | --- | --- | --- |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
+| v0.2.4 | P12 | **Windows on ARM**: the ARM64 package on a Snapdragon laptop, its meter reading *Native · NEON* (there is no ARM computer here). |
 | v0.1.29 | P7 | The **Linux package** (`.deb`): it has no window of its own; the application, the menu entry and the icon are those of the portable. |
 | v0.1.29 | P9 | The **Android app on a device**: the system's file picker and the toast of a file saved to Downloads (the capture is the interface at a tablet's size in Chromium). |
 | v0.1.29 | P8 | **repackshot-cli** and its **MCP server**: a terminal and an assistant's conversation, not the interface (`docs/CLI.md`). |
