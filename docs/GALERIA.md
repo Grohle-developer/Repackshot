@@ -22,9 +22,15 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 38 versions, 31 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 39 versions, 32 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.3).
+
+### v0.2.3 · 2026-12-11
+
+Rain as drops (S3); the Android app renders with the native engine (P11).
 
 #### S3 · Rain and dust on the set and on the lens
 
@@ -1308,7 +1314,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-cap.png`](#c-cloth-cap) · v0.1.28 · S9
 - [`cloth-cusick.png`](#c-cloth-cusick) · v0.1.28 · S9
 - [`ambient-section.png`](#c-ambient-section) · v0.1.6 · S4a
-- [`rain-drops.png`](#c-rain-drops) · Unreleased · S3
+- [`rain-drops.png`](#c-rain-drops) · v0.2.3 · S3
 - [`ambient-gallery.png`](#c-ambient-gallery) · v0.1.6 · S4a
 
 ### Interiors
