@@ -68,13 +68,15 @@ pub fn extract(kind: Kind, archive: &Path, dest: &Path, tar: Option<&Path>) -> R
         return Err(format!("{} is there already", dest.display()));
     }
     let result = match kind {
-        Kind::Setup => Err("the installer is run, not unpacked".to_string()),
-        Kind::WindowsPortable => zip::extract(archive, dest, zip::Limits::default())
-            .map(|_| ())
-            .map_err(|e| match e {
-                zip::ZipError::Io(io) => describe("writing the new version", &io),
-                other => other.to_string(),
-            }),
+        Kind::Setup | Kind::ArmSetup => Err("the installer is run, not unpacked".to_string()),
+        Kind::WindowsPortable | Kind::ArmPortable => {
+            zip::extract(archive, dest, zip::Limits::default())
+                .map(|_| ())
+                .map_err(|e| match e {
+                    zip::ZipError::Io(io) => describe("writing the new version", &io),
+                    other => other.to_string(),
+                })
+        }
         Kind::LinuxPortable => match tar {
             Some(tar) => extract_tar(tar, archive, dest),
             None => Err("there is no tar on this computer to unpack the update with".into()),

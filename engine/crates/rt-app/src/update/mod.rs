@@ -65,8 +65,9 @@ pub const PACKAGED: &str =
 /// What kind of copy this is, and so how it is updated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Installed by the Windows installer: it is run again, silently, to replace the program.
-    Installed,
+    /// Installed by the Windows installer (of this processor's package): it is run again,
+    /// silently, to replace the program.
+    Installed(Kind),
     /// A portable folder: unpacked and swapped in place.
     Portable(Kind),
     /// Neither (a build run from a development folder, another system or processor): it says why.
@@ -74,17 +75,29 @@ pub enum Mode {
 }
 
 impl Mode {
-    /// The mode of a copy by what is known of it. Only x86-64 packages exist; an installed copy has
+    /// The mode of a copy by what is known of it. The packages are for x86-64 computers, and for
+    /// Windows on ARM (P12): a copy updates to its own processor's package. An installed copy has
     /// the installer's `uninstall.exe` beside the program; a portable one has `portable.txt` (the data
     /// folder is then `data/` beside it, which `--data-dir` would override).
     pub fn of(os: &str, arch: &str, portable: bool, has_uninstaller: bool) -> Mode {
+        if arch == "aarch64" && os == "windows" {
+            return match (portable, has_uninstaller) {
+                (true, _) => Mode::Portable(Kind::ArmPortable),
+                (false, true) => Mode::Installed(Kind::ArmSetup),
+                (false, false) => Mode::Unsupported(
+                    "this copy is neither installed nor portable (no uninstall.exe or portable.txt beside the program)",
+                ),
+            };
+        }
         if arch != "x86_64" {
-            return Mode::Unsupported("there are packages for x86-64 computers only");
+            return Mode::Unsupported(
+                "there are packages for x86-64 computers and Windows on ARM only",
+            );
         }
         match (os, portable, has_uninstaller) {
             ("windows", true, _) => Mode::Portable(Kind::WindowsPortable),
             ("linux", true, _) => Mode::Portable(Kind::LinuxPortable),
-            ("windows", false, true) => Mode::Installed,
+            ("windows", false, true) => Mode::Installed(Kind::Setup),
             ("windows" | "linux", false, false) => Mode::Unsupported(
                 "this copy is neither installed nor portable (no uninstall.exe or portable.txt beside the program)",
             ),
@@ -108,8 +121,7 @@ impl Mode {
     /// The package that updates a copy of this mode.
     pub fn kind(self) -> Option<Kind> {
         match self {
-            Mode::Installed => Some(Kind::Setup),
-            Mode::Portable(kind) => Some(kind),
+            Mode::Installed(kind) | Mode::Portable(kind) => Some(kind),
             Mode::Unsupported(_) => None,
         }
     }
@@ -117,7 +129,7 @@ impl Mode {
     /// The word `GET /api/update` gives.
     pub fn word(self) -> Option<&'static str> {
         match self {
-            Mode::Installed => Some("installer"),
+            Mode::Installed(_) => Some("installer"),
             Mode::Portable(_) => Some("portable"),
             Mode::Unsupported(_) => None,
         }
@@ -526,7 +538,7 @@ impl Updater {
         // 4. Ready for what this kind of copy does.
         self.set_phase(job, Phase::Installing);
         match self.cfg.mode {
-            Mode::Installed => Ok(Finish::Installer { setup: file }),
+            Mode::Installed(_) => Ok(Finish::Installer { setup: file }),
             Mode::Portable(kind) => {
                 let dest = self.cfg.exe_dir.join(portable::update_dir_name(&req.tag));
                 let _ = std::fs::remove_dir_all(&dest);
@@ -778,15 +790,29 @@ mod tests {
             Mode::of("linux", "x86_64", true, false),
             Mode::Portable(Kind::LinuxPortable)
         );
-        assert_eq!(Mode::of("windows", "x86_64", false, true), Mode::Installed);
+        assert_eq!(
+            Mode::of("windows", "x86_64", false, true),
+            Mode::Installed(Kind::Setup)
+        );
+        // P12: Windows on ARM updates to its own packages.
+        assert_eq!(
+            Mode::of("windows", "aarch64", true, false),
+            Mode::Portable(Kind::ArmPortable)
+        );
+        assert_eq!(
+            Mode::of("windows", "aarch64", false, true),
+            Mode::Installed(Kind::ArmSetup)
+        );
+        assert_eq!(Mode::Installed(Kind::ArmSetup).kind(), Some(Kind::ArmSetup));
         for (os, arch, portable, uninstaller) in [
             // Neither installed nor portable.
             ("windows", "x86_64", false, false),
             ("linux", "x86_64", false, false),
             ("linux", "x86_64", false, true),
+            ("windows", "aarch64", false, false),
             // Another processor or system: there is no package.
-            ("windows", "aarch64", true, false),
             ("linux", "aarch64", true, false),
+            ("windows", "x86", true, false),
             ("macos", "x86_64", true, false),
             ("macos", "aarch64", false, false),
         ] {
@@ -798,7 +824,7 @@ mod tests {
                 "{os} {arch} {portable} {uninstaller}"
             );
         }
-        assert_eq!(Mode::Installed.kind(), Some(Kind::Setup));
+        assert_eq!(Mode::Installed(Kind::Setup).kind(), Some(Kind::Setup));
         assert_eq!(
             Mode::Portable(Kind::LinuxPortable).kind(),
             Some(Kind::LinuxPortable)

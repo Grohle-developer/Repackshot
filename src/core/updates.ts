@@ -198,7 +198,8 @@ export interface UpdateTarget {
   android?: boolean;
 }
 
-export type PackageKind = 'WINDOWS_SETUP' | 'WINDOWS_PORTABLE' | 'LINUX_PORTABLE' | 'ANDROID_APK';
+/** P12: `WINDOWS_ARM64_*` are the packages of Windows on ARM (added keys: the others keep theirs). */
+export type PackageKind = 'WINDOWS_SETUP' | 'WINDOWS_PORTABLE' | 'LINUX_PORTABLE' | 'ANDROID_APK' | 'WINDOWS_ARM64_SETUP' | 'WINDOWS_ARM64_PORTABLE';
 
 /** The file name packaging/release.mjs gives each package of a version. */
 export function packageName(version: string, kind: PackageKind): string {
@@ -211,6 +212,10 @@ export function packageName(version: string, kind: PackageKind): string {
       return `Repackshot-${version}-linux-x64-portable.tar.gz`;
     case 'ANDROID_APK':
       return `Repackshot-${version}-android-tablet.apk`;
+    case 'WINDOWS_ARM64_SETUP':
+      return `Repackshot-${version}-windows-arm64-setup.exe`;
+    case 'WINDOWS_ARM64_PORTABLE':
+      return `Repackshot-${version}-windows-arm64-portable.zip`;
   }
 }
 
@@ -219,8 +224,12 @@ export function packageFor(target: UpdateTarget): PackageKind | null {
   // One APK for every Android tablet.
   if (target.android) return 'ANDROID_APK';
   if (!target.desktop) return null;
-  // Only x64 packages are built.
-  if (target.arch !== undefined && !['x86_64', 'x64', 'amd64'].includes(target.arch.toLowerCase())) return null;
+  // x64 packages, and Windows on ARM's own (P12): a copy updates to its own processor's package.
+  const arch = target.arch?.toLowerCase();
+  if (arch !== undefined && ['aarch64', 'arm64'].includes(arch)) {
+    return target.os === 'windows' ? (target.portable ? 'WINDOWS_ARM64_PORTABLE' : 'WINDOWS_ARM64_SETUP') : null;
+  }
+  if (arch !== undefined && !['x86_64', 'x64', 'amd64'].includes(arch)) return null;
   if (target.os === 'windows') return target.portable ? 'WINDOWS_PORTABLE' : 'WINDOWS_SETUP';
   if (target.os === 'linux') return 'LINUX_PORTABLE';
   return null;

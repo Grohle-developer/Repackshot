@@ -6,6 +6,8 @@
 //   out/release/repackshot_<v>_amd64.deb          (Debian, Ubuntu, Mint, Pop!_OS…)
 //   out/release/Repackshot-<v>-android-tablet.apk  (P9: Android 10+ tablets; with an Android SDK)
 //   out/release/Repackshot-<v>-windows-x64-setup.exe
+//   out/release/Repackshot-<v>-windows-arm64-portable.zip   (P12: Windows on ARM, with llvm-mingw)
+//   out/release/Repackshot-<v>-windows-arm64-setup.exe
 //   out/release/SHA256SUMS.txt
 //
 // Steps: check the tools; build the engine for the browser (npm run
@@ -25,6 +27,7 @@
 //
 // Options: --skip-build (reuse dist/ and the engine builds), --no-installer,
 // --linux-only (the Linux portable and the .deb, without mingw-w64 or NSIS),
+// --no-windows-arm (no Windows on ARM packages, P12: they need llvm-mingw),
 // --no-android. The APK is built when ANDROID_HOME (or ANDROID_SDK_ROOT) names
 // an Android SDK and `gradle` is on the PATH (packaging/android/README.md); it
 // is signed with REPACKSHOT_ANDROID_KEYSTORE and its passwords when they are
@@ -66,6 +69,38 @@ const LINUX = 'x86_64-unknown-linux-musl';
 const ANDROID_ARM = 'aarch64-unknown-linux-musl';
 const args = new Set(process.argv.slice(2));
 const linuxOnly = args.has('--linux-only');
+/**
+ * P12: Windows on ARM, cross-built with llvm-mingw (clang, lld and mingw-w64's ARM64 libraries), static CRT. Its
+ * tools by absolute path when LLVM_MINGW names the toolchain's folder: llvm-mingw has its own x86_64-w64-mingw32-*
+ * too, and the x64 build keeps the system's mingw-w64.
+ */
+const WIN_ARM = 'aarch64-pc-windows-gnullvm';
+const winArm = !linuxOnly && !args.has('--no-windows-arm');
+const llvmMingw = (tool) => (process.env.LLVM_MINGW ? join(process.env.LLVM_MINGW, 'bin', `aarch64-w64-mingw32-${tool}`) : `aarch64-w64-mingw32-${tool}`);
+/**
+ * The Windows packages: x64, and ARM64 for Windows on ARM (P12), each with its own build, loader, names and
+ * installer stub. NSIS has no ARM64 stub: ARM64's installer is an x86 program, which every Windows on ARM runs.
+ */
+const WINDOWS = [
+  { arch: 'x64', target: WIN, env: {}, portable: 'windows-x64-portable.zip', setup: 'windows-x64-setup.exe', nsis: 'amd64-unicode' },
+  ...(winArm
+    ? [
+        {
+          arch: 'arm64',
+          target: WIN_ARM,
+          env: {
+            CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER: llvmMingw('clang'),
+            CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: '-C target-feature=+crt-static',
+            // rt-app's build.rs: the icon and version information.
+            WINDRES: llvmMingw('windres'),
+          },
+          portable: 'windows-arm64-portable.zip',
+          setup: 'windows-arm64-setup.exe',
+          nsis: 'x86-unicode',
+        },
+      ]
+    : []),
+];
 
 function run(cmd, argv, opts = {}) {
   console.log(`$ ${cmd} ${argv.join(' ')}`);
@@ -83,8 +118,9 @@ function checkTools() {
   const missing = [];
   if (output('cargo', ['--version']) === null) missing.push('cargo (Rust)');
   const targets = output('rustup', ['target', 'list', '--installed']) ?? '';
-  for (const t of [...(linuxOnly ? [] : [WIN]), LINUX, 'wasm32-unknown-unknown']) if (!targets.split('\n').includes(t)) missing.push(`rustup target ${t}`);
+  for (const t of [...(linuxOnly ? [] : [WIN]), ...(winArm ? [WIN_ARM] : []), LINUX, 'wasm32-unknown-unknown']) if (!targets.split(/\r?\n/).includes(t)) missing.push(`rustup target ${t}`);
   if (!linuxOnly && output('x86_64-w64-mingw32-gcc', ['--version']) === null) missing.push('x86_64-w64-mingw32-gcc (mingw-w64)');
+  if (winArm && output(llvmMingw('clang'), ['--version']) === null) missing.push('aarch64-w64-mingw32-clang (llvm-mingw: set LLVM_MINGW to its folder; or --no-windows-arm)');
   if (!linuxOnly && !args.has('--no-installer') && output('makensis', ['-VERSION']) === null) missing.push('makensis (NSIS 3)');
   if (missing.length) throw new Error(`missing tools:\n  ${missing.join('\n  ')}`);
   if (!linuxOnly && output('x86_64-w64-mingw32-windres', ['--version']) === null) console.warn('warning: x86_64-w64-mingw32-windres not found: repackshot.exe gets no icon or version information');
@@ -121,8 +157,8 @@ function cargoBuild(target, env = {}) {
 }
 
 /** `rt`, the command line renderer, for a target. */
-function cargoBuildRt(target) {
-  run('cargo', ['build', '--manifest-path', join(ENGINE, 'Cargo.toml'), '--release', '-p', 'rt-cli', '--bin', 'rt', '--target', target]);
+function cargoBuildRt(target, env = {}) {
+  run('cargo', ['build', '--manifest-path', join(ENGINE, 'Cargo.toml'), '--release', '-p', 'rt-cli', '--bin', 'rt', '--target', target], { env: { ...process.env, ...env } });
   return join(ENGINE, 'target', target, 'release', target.includes('windows') ? 'rt.exe' : 'rt');
 }
 
@@ -216,62 +252,66 @@ function mib(path) {
   return `${(statSync(path).size / 1048576).toFixed(1)} MiB`;
 }
 
-/** The Windows portable and installer; returns the packages written. */
+/** The Windows portables and installers, x64 and (P12) ARM64; returns the packages written. */
 function windows(icon, notices, licence, mtime) {
   const artifacts = [];
-  // The loader of the Windows window (WebView2), pinned by SHA-256, and its licence for the notices.
-  const webview2 = webview2Loader(join(ROOT, 'out', 'cache'));
-  const loaderDll = join(BUILD, 'webview2', 'WebView2Loader.dll');
-  mkdirSync(join(BUILD, 'webview2'), { recursive: true });
-  writeFileSync(loaderDll, webview2.dll);
-  const exe = cargoBuild(WIN, { REPACKSHOT_ICON: icon.ico });
-  const rtExe = cargoBuildRt(WIN);
-  const winNotices = { text: notices.text + crlf(`\n${webview2Notice(webview2.licence)}`) };
+  for (const w of WINDOWS) {
+    // The loader of the Windows window (WebView2) for this processor, pinned by SHA-256, and its licence.
+    const webview2 = webview2Loader(join(ROOT, 'out', 'cache'), w.arch);
+    const loaderDll = join(BUILD, `webview2-${w.arch}`, 'WebView2Loader.dll');
+    mkdirSync(join(BUILD, `webview2-${w.arch}`), { recursive: true });
+    writeFileSync(loaderDll, webview2.dll);
+    const exe = cargoBuild(w.target, { ...w.env, REPACKSHOT_ICON: icon.ico });
+    const rtExe = cargoBuildRt(w.target, w.env);
+    const winNotices = { text: notices.text + crlf(`\n${webview2Notice(webview2.licence, w.arch)}`) };
 
-  // Windows portable.
-  const winDir = join(BUILD, 'windows', NAME);
-  stage(winDir, {
-    'repackshot.exe': exe,
-    'rt.exe': rtExe,
-    ...cliFiles(true),
-    'WebView2Loader.dll': loaderDll,
-    'portable.txt': { text: crlf('Portable mode: Repackshot keeps its data in the "data" folder next to repackshot.exe.\nDelete this file to keep it in %LOCALAPPDATA%\\Repackshot instead.\n') },
-    LICENSE: licence,
-    'THIRD-PARTY-NOTICES.txt': winNotices,
-    'README.txt': { text: readme('windows') },
-  }, mtime);
-  const winZip = join(OUT, `${NAME}-windows-x64-portable.zip`);
-  writeFileSync(winZip, zip(collect(winDir, NAME), mtime));
-  artifacts.push(winZip);
-
-  // Windows installer.
-  if (!args.has('--no-installer')) {
-    const instDir = join(BUILD, 'installer');
-    stage(instDir, {
+    // Windows portable.
+    const winDir = join(BUILD, `windows-${w.arch}`, NAME);
+    stage(winDir, {
       'repackshot.exe': exe,
+      'rt.exe': rtExe,
+      ...cliFiles(true),
       'WebView2Loader.dll': loaderDll,
-      'repack-file.ico': icon.fileIco,
+      'portable.txt': { text: crlf('Portable mode: Repackshot keeps its data in the "data" folder next to repackshot.exe.\nDelete this file to keep it in %LOCALAPPDATA%\\Repackshot instead.\n') },
       LICENSE: licence,
       'THIRD-PARTY-NOTICES.txt': winNotices,
-      'README.txt': { text: readme('windows', false) },
-      'licence.txt': { text: `\uFEFF${crlf(readFileSync(licence, 'utf8'))}` },
-    }, mtime, false);
-    const setup = join(OUT, `${NAME}-windows-x64-setup.exe`);
-    const v4 = [...VERSION.split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0), 0].join('.');
-    run('makensis', [
-      '-V2',
-      '-WX',
-      '-INPUTCHARSET',
-      'UTF8',
-      `-DVERSION=${VERSION}`,
-      `-DVERSION4=${v4}`,
-      `-DSTAGE=${instDir}`,
-      `-DOUTFILE=${setup}`,
-      `-DICON=${icon.ico}`,
-      `-DLICENSE_TXT=${join(instDir, 'licence.txt')}`,
-      join(ROOT, 'packaging', 'windows', 'installer.nsi'),
-    ]);
-    artifacts.push(setup);
+      'README.txt': { text: readme('windows') },
+    }, mtime);
+    const winZip = join(OUT, `${NAME}-${w.portable}`);
+    writeFileSync(winZip, zip(collect(winDir, NAME), mtime));
+    artifacts.push(winZip);
+
+    // Windows installer.
+    if (!args.has('--no-installer')) {
+      const instDir = join(BUILD, `installer-${w.arch}`);
+      stage(instDir, {
+        'repackshot.exe': exe,
+        'WebView2Loader.dll': loaderDll,
+        'repack-file.ico': icon.fileIco,
+        LICENSE: licence,
+        'THIRD-PARTY-NOTICES.txt': winNotices,
+        'README.txt': { text: readme('windows', false) },
+        'licence.txt': { text: `﻿${crlf(readFileSync(licence, 'utf8'))}` },
+      }, mtime, false);
+      const setup = join(OUT, `${NAME}-${w.setup}`);
+      const v4 = [...VERSION.split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0), 0].join('.');
+      run('makensis', [
+        '-V2',
+        '-WX',
+        '-INPUTCHARSET',
+        'UTF8',
+        `-DVERSION=${VERSION}`,
+        `-DVERSION4=${v4}`,
+        `-DSTAGE=${instDir}`,
+        `-DOUTFILE=${setup}`,
+        `-DICON=${icon.ico}`,
+        `-DLICENSE_TXT=${join(instDir, 'licence.txt')}`,
+        `-DTARGET=${w.nsis}`,
+        `-DARCH=${w.arch}`,
+        join(ROOT, 'packaging', 'windows', 'installer.nsi'),
+      ]);
+      artifacts.push(setup);
+    }
   }
   return artifacts;
 }

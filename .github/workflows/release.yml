@@ -76,7 +76,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_VERSION }}
-          targets: wasm32-unknown-unknown, x86_64-pc-windows-gnu, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl
+          targets: wasm32-unknown-unknown, x86_64-pc-windows-gnu, x86_64-unknown-linux-musl, aarch64-unknown-linux-musl, aarch64-pc-windows-gnullvm
 
       - name: Packaging tools (mingw-w64 with windres, NSIS 3, musl)
         run: |
@@ -84,6 +84,18 @@ jobs:
           sudo apt-get install -y --no-install-recommends mingw-w64 nsis musl-tools
           makensis -VERSION
           x86_64-w64-mingw32-windres --version | head -1
+
+      # P12: Windows on ARM. llvm-mingw (clang, lld and mingw-w64 for ARM64; a build tool, nothing of it ships
+      # but mingw-w64's static runtime, as in the x64 build), pinned by SHA-256. Not on the PATH: it has its own
+      # x86_64-w64-mingw32-gcc, and the x64 build stays with Ubuntu's mingw-w64; release.mjs finds it by LLVM_MINGW.
+      - name: llvm-mingw for Windows on ARM
+        run: |
+          curl -fsSL --retry 3 -o /tmp/llvm-mingw.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64.tar.xz
+          echo "a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b  /tmp/llvm-mingw.tar.xz" | sha256sum -c
+          sudo mkdir -p /opt/llvm-mingw
+          sudo tar xf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1
+          echo LLVM_MINGW=/opt/llvm-mingw >> "$GITHUB_ENV"
+          /opt/llvm-mingw/bin/aarch64-w64-mingw32-clang --version | head -1
 
       # P9: the Android tablet app. The runner has an Android SDK (ANDROID_HOME); Java 17 and Gradle are set here.
       - uses: actions/setup-java@v4

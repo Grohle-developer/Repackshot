@@ -62,7 +62,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown, wasm32-wasip1, aarch64-unknown-linux-gnu, riscv64gc-unknown-linux-gnu, x86_64-pc-windows-gnu
+          targets: wasm32-unknown-unknown, wasm32-wasip1, aarch64-unknown-linux-gnu, riscv64gc-unknown-linux-gnu, x86_64-pc-windows-gnu, aarch64-pc-windows-gnullvm
 
       - uses: actions/setup-node@v4
         with:
@@ -438,6 +438,10 @@ jobs:
       # compiling and lint-clean on every push. Linking the .exe is the release's job.
       - name: Cross-check Windows (x86_64-pc-windows-gnu)
         run: cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
+
+      # P12: the Windows on ARM packages (aarch64-pc-windows-gnullvm, linked by llvm-mingw in the release).
+      - name: Cross-check Windows on ARM (aarch64-pc-windows-gnullvm)
+        run: cargo clippy --workspace --all-targets --target aarch64-pc-windows-gnullvm -- -D warnings
 
       - name: Render the example scene
         run: |

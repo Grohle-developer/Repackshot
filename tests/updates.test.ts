@@ -268,6 +268,20 @@ describe('the package for this computer', () => {
     expect(pickAsset(RELEASE_020, win(false))?.url).toContain('/download/v0.2.0/');
   });
 
+  it('Windows on ARM (P12) gets its own ARM64 packages; an x64 copy, emulated there, keeps the x64 ones', () => {
+    const arm = (portable: boolean) => ({ desktop: true, os: 'windows', arch: 'aarch64', portable });
+    expect(packageFor(arm(false))).toBe('WINDOWS_ARM64_SETUP');
+    expect(packageFor(arm(true))).toBe('WINDOWS_ARM64_PORTABLE');
+    expect(packageFor({ ...arm(true), arch: 'ARM64' })).toBe('WINDOWS_ARM64_PORTABLE');
+    expect(packageName('0.2.4', 'WINDOWS_ARM64_SETUP')).toBe('Repackshot-0.2.4-windows-arm64-setup.exe');
+    expect(packageName('0.2.4', 'WINDOWS_ARM64_PORTABLE')).toBe('Repackshot-0.2.4-windows-arm64-portable.zip');
+    const withArm = { ...RELEASE_020, assets: [...RELEASE_020.assets, { ...RELEASE_020.assets[0], name: 'Repackshot-0.2.0-windows-arm64-setup.exe' }] };
+    expect(pickAsset(withArm, arm(false))?.name).toBe('Repackshot-0.2.0-windows-arm64-setup.exe');
+    expect(pickAsset(withArm, win(false))?.name).toBe(SETUP);
+    // Linux on ARM has no package.
+    expect(packageFor({ desktop: true, os: 'linux', arch: 'aarch64', portable: true })).toBeNull();
+  });
+
   it('another system, another architecture or a package that was not published get the release page', () => {
     expect(pickAsset(RELEASE_020, { desktop: true, os: 'macos', arch: 'aarch64', portable: false })).toBeNull();
     expect(pickAsset(RELEASE_020, { desktop: true, os: 'windows', arch: 'aarch64', portable: false })).toBeNull();

@@ -12440,7 +12440,7 @@ slow ones of a big.LITTLE processor included; how many to use is for the
 measurements on the tablet to say. The graphics card still renders through
 WebGPU in the page where the WebView has it.
 
-## P12 · Windows on ARM: a native desktop build — **Opus**
+## P12 · Windows on ARM: a native desktop build — **Opus** — done (a real ARM laptop pending)
 
 **What.** The other half of the owner's request of 2026-12-11: on a
 Snapdragon laptop the desktop version runs today as x64 under emulation. A
@@ -12451,6 +12451,68 @@ the NEON path of `rt-core` included; the installer picks it on ARM64.
 **Acceptance.** The meter of a Snapdragon laptop reads *Native · NEON*; the
 same scene and seed give the same pixels as on x64 (rule 8b); the package is
 built by `npm run release` beside the x64 one.
+
+**Decision (the session lead, recorded in *Judgement calls*): cross-built
+from Linux with llvm-mingw**, not on a Windows runner with MSVC. The release
+keeps one Linux runner that builds everything, as since P2; MSVC's ARM64
+libraries would need a Windows ARM job and its own artefact hand-over.
+`aarch64-pc-windows-gnullvm` is Rust's tier-2 target for exactly this
+toolchain. llvm-mingw (mstorsjo, Apache-2.0 with LLVM exception and the
+mingw-w64 licences) is a build tool like mingw-w64 is for x64: it is
+downloaded pinned by SHA-256, and only its static runtime ends up in the
+`.exe`, which imports nothing but Windows' own DLLs.
+
+**Done.**
+
+- **The build** (`packaging/release.mjs`): a table `WINDOWS` with x64 and
+  ARM64, each with its target, its environment, its package names and its
+  installer stub. ARM64: `aarch64-pc-windows-gnullvm`, linker and `windres`
+  from llvm-mingw by absolute path (`LLVM_MINGW`: llvm-mingw has its own
+  `x86_64-w64-mingw32-*`, and the x64 build keeps Ubuntu's mingw-w64),
+  `+crt-static` (no `libunwind.dll`). `repackshot.exe` gets its icon and
+  version information as on x64. `--no-windows-arm` skips it for a local
+  build without llvm-mingw.
+- **WebView2**: the pinned NuGet package already carries the ARM64 loader;
+  it is pinned by SHA-256 too (`packaging/lib/webview2.mjs`), and the notices
+  of each package name its own.
+- **The installer** (`installer.nsi`): the same script with `-DARCH=arm64`.
+  NSIS has no ARM64 stub, so that installer is an x86 program
+  (`-DTARGET=x86-unicode`), which every Windows on ARM runs; it touches only
+  the user's folders and keys, which Windows does not redirect for an x86
+  program. It refuses to install on a computer that is not ARM64
+  (`IsNativeARM64`), in English and Spanish.
+- **Updates** (P5): a copy updates to its own processor's package. The
+  launcher (`update/mod.rs`, `Mode::Installed(Kind)`, `Kind::ArmSetup` and
+  `ArmPortable`) and the page (`core/updates.ts`, `WINDOWS_ARM64_SETUP` and
+  `WINDOWS_ARM64_PORTABLE`, added keys) name
+  `Repackshot-<v>-windows-arm64-setup.exe` and `-portable.zip`. An x64 copy
+  emulated on ARM keeps updating to x64: moving to ARM64 is installing it
+  once.
+- **CI**: `engine.yml` runs clippy for `aarch64-pc-windows-gnullvm` beside
+  the x64 Windows check; `release.yml` installs the target and llvm-mingw.
+
+Tests: the launcher's (`the_mode_follows_what_the_copy_is`, the package
+names, which `release.mjs` and `core/updates.ts` must spell the same) and
+the page's (`tests/updates.test.ts`: ARM64 Windows gets its packages, an x64
+copy keeps x64's, Linux on ARM has none). Checked by hand: the cross build
+from WSL with the release's own environment (a PE32+ ARM64 GUI program with
+its icon and version, importing only Windows' DLLs); clippy of the whole
+workspace for the target, clean; both installers compiled by NSIS 3.09 with
+`-WX`, x64 as before and ARM64 as an x86 program; the ARM64 WebView2 loader
+read from the pinned package (PE machine `0xAA64`). **The same pixels on
+ARM** (rule 8b): the tests of `rt-core`, `rt-cli`, `rt-post`, `rt-sky`,
+`rt-sim` and `rt-phys` (the pinned hashes of every kind of scene, on the
+NEON path) pass for `aarch64-unknown-linux-musl` under `qemu-aarch64`, the
+same NEON code the Windows and Android builds run. Until now CI only
+compiled for aarch64; running them stays a manual step (24 minutes under
+emulation). `rt-app`'s own tests do not run there: they start helper
+programs, which qemu without `binfmt` cannot.
+
+What did not fit the plan: **nothing ran on Windows on ARM**. This computer
+is x64, so the launcher, the WebView2 window, the installer's check and an
+update are unchecked until an ARM laptop runs a release (Windows checklist
+272). The installer of one processor does not install the other's package:
+the person picks the download (the release notes say which).
 
 ## Q1 · Section view — **Sonnet** — done
 
@@ -17910,6 +17972,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's: since **G3** (the rounded edges), every scene it does whole.
 - **G7 to G14** · Everything on the GPU (the owner, 2026-12-04: *the first priority is that everything can run on the GPU when it is chosen*). In the order of G8 to G14's table, by what keeps most scenes on the CPU. The material programs (**G7, done**) run as data through an interpreter in the shader, not as a shader compiled per graph: editing a node compiles nothing.
 - **Rain as drops** (the owner, 2026-12-11: *rain still looks like sticks*, then *drops are never that fat*). The *Rain* preset (S4a) drew capsules of 1.2 mm a 12 ms streak long: 78 mm at its 6.5 m/s. It draws S3's drop now, the size raindrops are: 1.6 mm across ± 40 %, its tip 2.6 body radii away and 0.12 of one wide, 40 000 a cubic metre. An effect added before keeps its values (rule: an old project looks as it did). Screenshot `docs/ui/rain-drops.png`.
+- **Windows on ARM is cross-built from Linux with llvm-mingw** (P12, the session lead, 2026-12-11). Not MSVC on a Windows ARM runner: the release keeps its single Linux runner, `aarch64-pc-windows-gnullvm` is Rust's target for this toolchain, llvm-mingw is pinned by SHA-256 and kept off the PATH so the x64 build does not change, and the `.exe` imports only Windows' DLLs. The ARM64 installer is NSIS's x86 stub (NSIS has no ARM64 one), and it refuses to run on a computer that is not ARM64.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
 - **S3c** · Drops and dust on the parts: rain that settles, runs and drips over the meshes, snow, the wet mark on the material and dust per part (S3b, “S3c”); and a warning when the engine lacks bit 7 and the scene's glass would come out clean. **Done in part**: the warning (and the bit 8 one) and everything that happens on still parts, in the engine and in *Fast*; drops through the air, dust motes, moving parts and the studio floor, **S3d** (see S3c and S3d, after S3b). **Done in part**: see S3c; the rest, S3d.
 - **S3d** · What remains of drops and dust on the parts: dripping and splashes that fall through the air, dust motes, dynamic parts getting wet, the studio floor, finer samples on the set, the drops' part id and the meter text (S3c, “S3d”). **Done in part**: the meter text, the drops' part id in the passes and the dripping and splashes that fall through the air (in the simulation, the engine and *Fast*); the dust motes, moving parts, the studio floor and the set's fine samples, **S3e** (see S3d and S3e, after S3c).
