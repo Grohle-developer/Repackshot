@@ -5,6 +5,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.2.3 — 2026-12-11
+
 ### Ambient effects
 
 - **Rain falls as drops, not as sticks.** The *Rain* effect now draws raindrops: 1 to 2 mm across, slim, each with its round body and its tip, slanted by the wind. A rain added before keeps its look; to change it, choose *Shape ▸ Drop* in its *Advanced* section (S3).

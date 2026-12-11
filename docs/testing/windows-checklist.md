@@ -1,10 +1,18 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 269) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 271) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
+
+Nothing yet: the next points start at 272.
+
+## v0.2.3
+
+For rain as drops (S3) and the native engine in the Android app (P11).
+
+**The checklists of v0.1.2 to v0.2.2 still apply in full** (points 1 to 269). In addition:
 
 270. [ ] **Rain as drops.** Open the example in *Full* mode and add *Ambient ▸ Rain*: small drops fall around the bottle, not streaks. Zoom in close to the cap: each drop has a round body and a thin tip pointing up, against its fall. Open a project saved by v0.2.2 with rain in it: its rain is still streaks.
 271. [ ] **The native engine in the Android app.** On an Android tablet (ARM, a Snapdragon for instance), install the APK of this version over the previous one and open the app. Your projects and library are still there. With *Settings ▸ Render engine ▸ Render with* ▸ *CPU*, the viewport meter reads *Native* with the number of threads and *NEON*, not the browser engine. Render the example at 640 × 360 for 30 seconds with that version and with the previous one, and record both sample counts. Import a model, save a render (it goes to *Downloads/Repackshot*) and check for updates: all three work as before. Record: the tablet's model, Android version, both sample counts, and the meter's exact line. If the meter does not say *Native*, run `adb logcat -s Repackshot` while opening the app and attach the lines that start with `engine:`.

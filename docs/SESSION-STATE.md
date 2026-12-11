@@ -288,6 +288,14 @@ after each *commit* (or the lead does).
    - Every pull request merged with its local CI green.
    - Public notes in `docs/release-notes/v0.2.2.md`; the Windows checklist is points 268 and 269 (**the next one starts at 270**).
 
+4zf. **Release v0.2.3** (2026-12-11; the same six *assets*). The owner's requests of that day: rain that looks like rain, and tablets and ARM devices that render with the native engine:
+   - **S3**: the *Rain* preset draws drops (1.6 mm ± 40 %, slim, with a tip), not 78 mm capsules; an effect added before keeps its values.
+   - **P11**: the Android app carries the launcher, static for ARM64 (NEON) and x86_64, starts it beside the page (`Engine.java`) and renders with it; the page keeps its origin and calls it across origins (`--host android`, CORS to the app's origin alone).
+   - Not run on an Android device here: checked on a JVM against the real launcher and under `qemu-aarch64`. **P12** (Windows on ARM) is planned: the launcher and `rt` already build for `aarch64-pc-windows-msvc`.
+   - graphify's code graph of the repository is local (`graphify-out/`, ignored).
+   - Every pull request merged with its local CI green.
+   - Public notes in `docs/release-notes/v0.2.3.md`; the Windows checklist is points 270 and 271 (**the next one starts at 272**).
+
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload
