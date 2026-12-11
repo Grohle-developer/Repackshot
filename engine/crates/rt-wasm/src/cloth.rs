@@ -107,6 +107,7 @@ mod tests {
 
     #[test]
     fn a_cloth_through_the_registry_is_the_native_one() {
+        let _guard = crate::test_serial();
         let world = crate::phys::new(&cloth_world().to_bytes());
         assert_ne!(world, 0);
         let h = new(&cloth_parity_spec().to_bytes());

@@ -135,6 +135,7 @@ mod tests {
 
     #[test]
     fn parts_through_the_registry_are_the_native_ones() {
+        let _guard = crate::test_serial();
         let h = new(&parts_spec().to_bytes());
         assert_ne!(h, 0);
         let len = layout(h).unwrap();
