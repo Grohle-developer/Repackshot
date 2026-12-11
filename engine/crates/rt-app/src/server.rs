@@ -9,7 +9,10 @@
 //! * every `/api/*` request must carry `X-Repackshot-Token` with this launch's random 128-bit
 //!   token (401 otherwise); a custom header cannot be sent cross-origin without a CORS preflight,
 //!   which this server never grants (it sends no CORS header at all);
-//! * an `/api/*` request with an `Origin` that is not the app's own is refused (403);
+//! * an `/api/*` request with an `Origin` that is not the app's own is refused (403); the one
+//!   exception is the Android app's launcher (P11), which also answers its app's page, served from
+//!   the APK under [`ANDROID_ORIGIN`]: to that origin alone it grants CORS (the token is still
+//!   needed, and the app hands it only to its own page);
 //! * the token reaches the page only in the window URL's fragment, which browsers never send to
 //!   a server nor put in `Referer`; the page keeps it in `sessionStorage`.
 //!
@@ -48,6 +51,31 @@ pub const LONG_POLL: Duration = Duration::from_secs(1);
 pub const FRAME_WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long any other write may block.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// P11: the origin of the Android app's page (its assets, under Android's own name for them): the
+/// one foreign origin a launcher started with `--host android` answers.
+pub const ANDROID_ORIGIN: &str = "https://appassets.androidplatform.net";
+
+/// P11: the routes of what only the desktop launcher does: the system's dialogs and the files chosen
+/// in them, the AI runtime and its models, updating the application, opening a folder in the file
+/// manager, the command line. Inside the Android app the app does these by itself, or they are not there.
+fn desktop_only(parts: &[&str]) -> bool {
+    matches!(
+        parts.first().copied(),
+        Some(
+            "dialog"
+                | "files"
+                | "projects"
+                | "open-url"
+                | "ai"
+                | "update"
+                | "models"
+                | "pending-models"
+                | "open-folder"
+                | "automation"
+        )
+    )
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -92,6 +120,10 @@ pub struct App {
     /// The project file passed on the command line, until a window asks for it
     /// (`/api/startup-project`); None when no file was passed, and once it was given.
     open_file: Mutex<Option<std::path::PathBuf>>,
+    /// P11: what runs the launcher. Inside the Android app the system's dialogs, the AI runtime,
+    /// the updater, the models and the command line are not there (`/api/info` does not offer them,
+    /// and their routes answer 404 `not-on-this-host`).
+    pub host: crate::cli::Host,
     last_alive: Mutex<Instant>,
     hardware: Mutex<Option<Hardware>>,
     connections: AtomicUsize,
@@ -129,6 +161,52 @@ impl App {
         cached.clone().unwrap_or_default()
     }
 
+    /// P11: the request's origin when it is the Android app's page and this launcher is that app's.
+    fn cors_origin<'r>(&self, req: &'r Request) -> Option<&'r str> {
+        if self.host != crate::cli::Host::Android {
+            return None;
+        }
+        req.header("origin").filter(|o| *o == ANDROID_ORIGIN)
+    }
+
+    /// P11: the answer to the Android app page's CORS preflight of an API call (it carries no
+    /// token: the call that follows does). `None` for anything else.
+    pub fn preflight(&self, req: &Request) -> Option<Response> {
+        if req.method != "OPTIONS" || !req.path.starts_with("/api/") {
+            return None;
+        }
+        let host = req.header("host").unwrap_or("");
+        let own = host.eq_ignore_ascii_case(&format!("127.0.0.1:{}", self.port))
+            || host.eq_ignore_ascii_case(&format!("localhost:{}", self.port));
+        let origin = self.cors_origin(req).filter(|_| own)?;
+        Some(
+            Response::empty(204)
+                .with("Access-Control-Allow-Origin", origin)
+                .with(
+                    "Access-Control-Allow-Methods",
+                    "GET, HEAD, POST, PUT, DELETE",
+                )
+                .with(
+                    "Access-Control-Allow-Headers",
+                    "X-Repackshot-Token, Content-Type",
+                )
+                .with("Access-Control-Allow-Private-Network", "true")
+                .with("Access-Control-Max-Age", "600")
+                .with("Vary", "Origin"),
+        )
+    }
+
+    /// P11: an answer to the Android app's page says it may read it.
+    pub fn allow_origin(&self, req: &Request, response: Response) -> Response {
+        match self.cors_origin(req) {
+            Some(origin) if req.path.starts_with("/api/") => response
+                .with("Access-Control-Allow-Origin", origin)
+                .with("Access-Control-Expose-Headers", "*")
+                .with("Vary", "Origin"),
+            _ => response,
+        }
+    }
+
     /// Refuses a request from a foreign host, origin or without the token.
     pub fn check(&self, req: &Request) -> Result<(), Response> {
         let host = req.header("host").unwrap_or("");
@@ -149,7 +227,7 @@ impl App {
                         .strip_prefix("http://")
                         .is_some_and(|o| o.eq_ignore_ascii_case(h))
                 });
-                if !own {
+                if !own && self.cors_origin(req).is_none() {
                     return Err(Response::error(403, "origin", "foreign origin"));
                 }
             }
@@ -176,6 +254,14 @@ impl App {
             .any(|p| p.is_empty() || *p == "." || *p == "..")
         {
             return api(Response::error(400, "bad-path", "empty, . or .. segment"));
+        }
+        // P11: what the Android app does by itself, or what is not there.
+        if self.host == crate::cli::Host::Android && desktop_only(&parts) {
+            return api(Response::error(
+                404,
+                "not-on-this-host",
+                "the Android app does not offer this",
+            ));
         }
         // Dialogs and the files chosen in them (files.rs).
         if let Some(r) = crate::files::route(self, req, &parts, body) {
@@ -377,46 +463,55 @@ impl App {
             .into_iter()
             .map(|i| json::string(i.name()));
         let p = &self.paths;
+        let android = self.host == crate::cli::Host::Android;
+        // P11: what only the desktop offers; the Android app's page goes without it, as in a browser.
+        let desktop = |o: json::Object, key: &str, version: f64| {
+            if android {
+                o
+            } else {
+                o.num(key, version)
+            }
+        };
+        let base = json::Object::new()
+            .str("app", "repackshot")
+            .str("host", if android { "android" } else { "desktop" })
+            .str("version", &app_version())
+            .str("engineVersion", &engine_version())
+            // What the engine reads beyond the plain RSB (rt_core::FEATURES; bit 0, M2b:
+            // the texture data; bit 1, M3b: the material programs; bit 2, Q1: the section
+            // view; bit 3, L5: IES lights; bit 4, K3: the interior cameras; bit 5, M3c: the
+            // pattern nodes of a program; bit 6, S3: the drops and the front glass; bit 7,
+            // S3b: the front glass laid out drop by drop; bit 14, S7: the nested dielectrics).
+            .num("features", f64::from(rt_core::FEATURES))
+            .num("threads", self.engine.threads() as f64)
+            .str("isa", self.engine.isa().name())
+            .raw("simd", &json::array(simd))
+            .str("os", std::env::consts::OS)
+            .str("arch", std::env::consts::ARCH)
+            .str("dataDir", &p.data_dir.to_string_lossy())
+            .str("modelsDir", &p.models().to_string_lossy())
+            .str("logsDir", &p.logs().to_string_lossy())
+            .str("resultsDir", &p.results().to_string_lossy())
+            .bool("portable", p.portable)
+            .opt_str("browser", lock(&self.browser).as_deref())
+            .raw("window", &crate::platform::report_json())
+            .num("pid", f64::from(std::process::id()));
+        // The dialogs and file API of files.rs (version 1).
+        let o = desktop(base, "filesApi", 1.0);
+        // The AI runtime API of ai/mod.rs (version 1).
+        let o = desktop(o, "aiApi", 1.0);
+        // The AI post-processing pipeline of ai/post.rs (`/api/ai/post`, version 1).
+        let o = desktop(o, "aiPost", 1.0);
+        // X7: a remote API in place of the local runtime, and its keys (`/api/ai/apikeys`).
+        let o = desktop(o, "aiRemote", 1.0);
+        // Updating from inside the application (`/api/update/*`, version 1), and whether this
+        // launcher was started by an update (`--after-update`).
+        let o = desktop(o, "updateApi", 1.0);
+        // P8: `GET /api/automation` (the command line, `rt` and Node.js of this copy).
+        let o = desktop(o, "automationApi", 1.0);
         Response::json(
             200,
-            json::Object::new()
-                .str("app", "repackshot")
-                .str("version", &app_version())
-                .str("engineVersion", &engine_version())
-                // What the engine reads beyond the plain RSB (rt_core::FEATURES; bit 0, M2b:
-                // the texture data; bit 1, M3b: the material programs; bit 2, Q1: the section
-                // view; bit 3, L5: IES lights; bit 4, K3: the interior cameras; bit 5, M3c: the
-                // pattern nodes of a program; bit 6, S3: the drops and the front glass; bit 7,
-                // S3b: the front glass laid out drop by drop; bit 14, S7: the nested dielectrics).
-                .num("features", f64::from(rt_core::FEATURES))
-                .num("threads", self.engine.threads() as f64)
-                .str("isa", self.engine.isa().name())
-                .raw("simd", &json::array(simd))
-                .str("os", std::env::consts::OS)
-                .str("arch", std::env::consts::ARCH)
-                .str("dataDir", &p.data_dir.to_string_lossy())
-                .str("modelsDir", &p.models().to_string_lossy())
-                .str("logsDir", &p.logs().to_string_lossy())
-                .str("resultsDir", &p.results().to_string_lossy())
-                .bool("portable", p.portable)
-                .opt_str("browser", lock(&self.browser).as_deref())
-                .raw("window", &crate::platform::report_json())
-                .num("pid", f64::from(std::process::id()))
-                // The dialogs and file API of files.rs (version 1).
-                .num("filesApi", 1.0)
-                // The AI runtime API of ai/mod.rs (version 1).
-                .num("aiApi", 1.0)
-                // The AI post-processing pipeline of ai/post.rs (`/api/ai/post`, version 1).
-                .num("aiPost", 1.0)
-                // X7: a remote API in place of the local runtime, and its keys (`/api/ai/apikeys`).
-                .num("aiRemote", 1.0)
-                // Updating from inside the application (`/api/update/*`, version 1), and whether this
-                // launcher was started by an update (`--after-update`).
-                .num("updateApi", 1.0)
-                // P8: `GET /api/automation` (the command line, `rt` and Node.js of this copy).
-                .num("automationApi", 1.0)
-                .bool("afterUpdate", self.update.after_update())
-                .build(),
+            o.bool("afterUpdate", self.update.after_update()).build(),
         )
     }
 
@@ -835,7 +930,7 @@ fn serve_connection(app: &App, stream: TcpStream) {
         let head = req.method == "HEAD";
         let mut keep = req.keep_alive() && !app.stopping.load(Ordering::Relaxed);
         let mut body = (&mut reader).take(req.content_length);
-        let response = match app.check(&req) {
+        let response = match app.preflight(&req).map_or_else(|| app.check(&req), Err) {
             Err(r) => r,
             Ok(()) => {
                 if req
@@ -848,6 +943,7 @@ fn serve_connection(app: &App, stream: TcpStream) {
                 app.route(&req, &mut body)
             }
         };
+        let response = app.allow_origin(&req, response);
         // Whatever the handler left of the body is drained (or the connection closed).
         let left = body.limit();
         if left > 0 && (left > (1 << 20) || io::copy(&mut body, &mut io::sink()).is_err()) {
@@ -900,6 +996,8 @@ pub struct Options {
     /// A project file passed on the command line (`.repack` or `.repack.json`): the page reads it
     /// once at startup from `/api/startup-project` and opens it (a double-click in the file manager).
     pub open_file: Option<std::path::PathBuf>,
+    /// P11: what runs the launcher (the desktop, or the Android app).
+    pub host: crate::cli::Host,
 }
 
 /// A running server.
@@ -954,6 +1052,7 @@ impl Server {
             },
             update,
             open_file: Mutex::new(options.open_file.map(|p| crate::handoff::absolute(&p))),
+            host: options.host,
             last_alive: Mutex::new(Instant::now()),
             hardware: Mutex::new(None),
             connections: AtomicUsize::new(0),
@@ -961,8 +1060,10 @@ impl Server {
             frame_write_timeout_ms: AtomicU64::new(FRAME_WRITE_TIMEOUT.as_millis() as u64),
         });
         app.dialogs.set_cache_dir(app.paths.data_dir.join("cache"));
-        // What the installer chose to download with the models (phase U10).
-        app.ai.start_pending_runtime(&app.paths.pending_models());
+        // What the installer chose to download with the models (phase U10); no installer on Android.
+        if app.host == crate::cli::Host::Desktop {
+            app.ai.start_pending_runtime(&app.paths.pending_models());
+        }
         let shared = Arc::clone(&app);
         let handle = std::thread::spawn(move || {
             for stream in listener.incoming() {

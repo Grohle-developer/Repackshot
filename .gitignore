@@ -41,6 +41,7 @@ public/vendor/
 public/licences/
 # The Android tablet app's build (P9): the interface copied in, Gradle's output.
 packaging/android/build-assets/
+packaging/android/build-jni/
 packaging/android/.gradle/
 packaging/android/build/
 packaging/android/app/build/

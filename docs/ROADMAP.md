@@ -12365,6 +12365,93 @@ itself is built and run for the first time by the release (Windows checklist
 Windows portable registers nothing (it is a folder, not an installation); the
 Android app does not take a `.repack` from a file manager yet.
 
+## P11 · Android: the native engine — **Opus** — done (a real tablet pending)
+
+**What.** Owner's request (2026-12-11): on a Snapdragon tablet the app
+renders only on the processor, through the page's WebAssembly engine; the
+Rust engine, which is faster than wasm on the same cores, should render
+there instead. Part of tuning tablets and ARM devices in general (P12 is the
+Windows ARM64 desktop).
+
+**Acceptance.** The APK carries the launcher built for the tablet's
+processor, starts it beside the page and renders with it: the meter reads
+*Native · N threads · NEON* on an ARM tablet. Everything else stays as in
+P9 and P9b: the page's origin and therefore its projects, library and
+settings, the file picker, saving to *Downloads/Repackshot*, updates. Without
+the engine (it did not start, or an APK without it) the page renders with
+its own, as before.
+
+**Done.**
+
+- **The launcher on Android** (`engine/crates/rt-app`): `--serve-only
+  --host android` (`cli.rs`). `/api/info` says `"host":"android"` and leaves
+  out what the app does by itself or what is not there (dialogs and files,
+  the AI runtime and post-processing, updates, the command line); their
+  routes answer 404 `not-on-this-host` (`server.rs` `desktop_only`). No update
+  clean-up at start, and the launcher stops when its standard input closes
+  (the app is gone). The page stays at the app's origin
+  (`https://appassets.androidplatform.net`) and calls the launcher at
+  `http://127.0.0.1:<port>` across origins: that launcher, and only it,
+  grants CORS to that one origin (`ANDROID_ORIGIN`: the preflight, with
+  `Access-Control-Allow-Private-Network`, and the calls, which still need the
+  token). The desktop launcher still grants no origin.
+- **The build** (`packaging/release.mjs`): `aarch64-unknown-linux-musl`,
+  static, linked by Rust's own `rust-lld` with musl's own start files (no
+  NDK, no C toolchain), and the Linux `x86_64` build for x86 tablets, both
+  as `librepackshot.so` under `jniLibs/<abi>/`. Android installs these in
+  the app's native library folder, the one place an app may run a program
+  from (`extractNativeLibs`, `useLegacyPackaging`). `release.yml` installs
+  the target.
+- **The app** (`Engine.java`): starts the launcher when the activity starts,
+  with its data in the app's own `files/engine/`, reads its first line (the
+  address and the token), and hands both to its page only, through
+  `RepackshotAndroid.engine()` (it waits up to 4 s for a launcher still
+  starting). Closing its input when the activity ends stops it; if it is
+  still there 2 s later it is ended. A network security configuration
+  allows plain HTTP to `127.0.0.1` alone.
+- **The page** (`src/io/native.ts` `connectAndroidEngine`,
+  `src/io/platform.ts`): a `Platform` now has an `engine` beside its
+  `native`. On the desktop both are the launcher; inside the Android app
+  `native` stays null (the web platform, with everything it does there) and
+  `engine` is the app's launcher, which only the engine start and the lens
+  check use. Only a loopback address with a port and a 32-digit token are
+  taken, and only from a launcher that says `host: android`.
+
+Tests: `tests/server.rs` (the routes and `/api/info` of both hosts, the
+preflight, the CORS of the app's origin and the refusal of any other, and
+none at all from the desktop launcher), `cli.rs` (the flag, and its refusal
+without `--serve-only`), `tests/platform.test.ts` (the seam with the app's
+engine; the bridge's answer taken only as it should be). Each fails with its
+part taken out. `Engine.java` was compiled with stubs of the three Android
+classes it uses and run on a JVM against the real launcher: the address in
+about 100 ms, `/api/info` answering `host: android`, and the process gone
+after `stop()`. The ARM64 launcher ran under `qemu-aarch64` as the app
+starts it: `isa: neon`, `arch: aarch64`, the preflight 204, a desktop route
+404, and its end when its input closed.
+
+What did not fit the plan: **nothing ran on Android** here (no SDK, emulator
+or tablet), so three things are unchecked until the owner's tablet runs a
+release (Windows checklist 271): that Android lets the app run its program
+(it should: this is how apps ship programs since Android 10), that the
+WebView lets the https page call `http://127.0.0.1` (Chromium counts
+loopback as a secure origin, so it is not mixed content), and how much faster
+it is than the wasm engine on a Snapdragon. The launcher uses every core, the
+slow ones of a big.LITTLE processor included; how many to use is for the
+measurements on the tablet to say. The graphics card still renders through
+WebGPU in the page where the WebView has it.
+
+## P12 · Windows on ARM: a native desktop build — **Opus**
+
+**What.** The other half of the owner's request of 2026-12-11: on a
+Snapdragon laptop the desktop version runs today as x64 under emulation. A
+Windows ARM64 package (`aarch64-pc-windows-gnullvm`, or `-msvc` if the
+release's runner has its linker) with the launcher and `rt` built for it,
+the NEON path of `rt-core` included; the installer picks it on ARM64.
+
+**Acceptance.** The meter of a Snapdragon laptop reads *Native · NEON*; the
+same scene and seed give the same pixels as on x64 (rule 8b); the package is
+built by `npm run release` beside the x64 one.
+
 ## Q1 · Section view — **Sonnet** — done
 
 **What.** A cutting plane by click + axis, by two points, or animated as one more

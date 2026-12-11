@@ -8,6 +8,7 @@ import { defaultSettings, migrateDoc } from '../src/core/settings';
 import { emptyLibrary } from '../src/core/library';
 import type { ResultMeta } from '../src/core/results';
 import { choosePlatform } from '../src/io/platform';
+import { connectAndroidEngine } from '../src/io/native';
 import { LauncherKeyValue, MIGRATION_DOC, thumbName } from '../src/io/platform-desktop';
 import type { BrowserStorage } from '../src/io/platform-web';
 import { exportLibrary } from '../src/io/library';
@@ -220,6 +221,58 @@ describe('the platform seam picks the launcher when it answers', () => {
     expect(p.settings.initial.doc.settings['general.lang']).toBe('es');
     expect(p.storage.kind).toBe('browser');
     expect(touched).toContain('window.localStorage');
+  });
+
+  it('inside the Android app (P11) its launcher only renders: everything else is the web platform’s', async () => {
+    const l = fakeLauncher();
+    (l.client.info as { host?: string }).host = 'android';
+    const p = await choosePlatform({ native: null, androidEngine: l.client });
+    expect(p.kind).toBe('web');
+    // The desktop's services stay off (dialogs, folders, its settings), the app's own saver and updater stay on.
+    expect(p.native).toBeNull();
+    expect(p.engine).toBe(l.client);
+    expect(p.dialogs(() => undefined)).toBeNull();
+    expect(p.storage.kind).toBe('browser');
+    expect(touched).toContain('window.localStorage');
+    expect(l.calls).toEqual([]);
+    // The desktop launcher is both; the web, neither.
+    const d = fakeLauncher();
+    d.docs.set(MIGRATION_DOC, JSON.stringify({ from: 'browser' }));
+    const desk = await choosePlatform({ native: d.client, androidEngine: l.client });
+    expect(desk.native).toBe(d.client);
+    expect(desk.engine).toBe(d.client);
+    expect((await choosePlatform({ native: null, androidEngine: null })).engine).toBeNull();
+  });
+
+  it('the page finds the Android app’s engine through the app’s bridge, at loopback only, with its token', async () => {
+    const token = '0123456789abcdef0123456789abcdef';
+    const asked: string[] = [];
+    const fetchFn = async (input: string, init?: RequestInit) => {
+      asked.push(`${input} ${new Headers(init?.headers).get('X-Repackshot-Token')}`);
+      return new Response(JSON.stringify({ app: 'repackshot', host: input.includes(':5001') ? 'desktop' : 'android', threads: 8, isa: 'neon' }), { status: 200 });
+    };
+    const bridge = (answer: unknown) => ({ RepackshotAndroid: { engine: () => (typeof answer === 'string' ? answer : JSON.stringify(answer)) } });
+    const c = await connectAndroidEngine(bridge({ url: 'http://127.0.0.1:5000', token }), fetchFn);
+    expect(c?.info.isa).toBe('neon');
+    expect(asked).toEqual([`http://127.0.0.1:5000/api/info ${token}`]);
+    // Its calls go to the launcher, not to the page's own origin.
+    await c!.request('/api/hardware');
+    expect(asked[1]).toBe(`http://127.0.0.1:5000/api/hardware ${token}`);
+    // Anything else is not the app's engine: no bridge, an app from before it, nothing started, another address,
+    // a malformed token, a launcher that is not the app's.
+    for (const win of [
+      {},
+      { RepackshotAndroid: {} },
+      bridge(''),
+      bridge('{'),
+      bridge({ url: 'http://evil.example:5000', token }),
+      bridge({ url: 'http://127.0.0.1:5000/x', token }),
+      bridge({ url: 'https://127.0.0.1:5000', token }),
+      bridge({ url: 'http://127.0.0.1:5000', token: 'x' }),
+      bridge({ url: 'http://127.0.0.1:5001', token }),
+    ]) {
+      expect(await connectAndroidEngine(win, fetchFn)).toBeNull();
+    }
   });
 });
 

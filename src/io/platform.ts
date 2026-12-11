@@ -24,7 +24,7 @@ import type { DesktopDialogs } from './desktop-files';
 import type { FilesService, HandleStore } from './files';
 import type { LoadResult, SaveStatus } from './library';
 import type { ModelStore } from './model-store';
-import { connectNative, type NativeClient, type PendingModels } from './native';
+import { connectAndroidEngine, connectNative, type NativeClient, type PendingModels } from './native';
 import type { StorageUsage } from './native-store';
 import type { KeyValue } from './prefs';
 import type { ProjectFilesService } from './project-file';
@@ -94,6 +94,11 @@ export interface Platform {
   readonly kind: 'web' | 'desktop';
   /** The launcher's client in its window; null on the web. */
   readonly native: NativeClient | null;
+  /**
+   * The launcher whose engine renders (P11): the desktop's, or the one the Android tablet app starts beside its
+   * page, which is otherwise the web platform (the browser's storage, pickers and the app's own saver). Null on the web.
+   */
+  readonly engine: NativeClient | null;
   /** The settings document as it was at start, and where it goes. */
   readonly settings: {
     readonly initial: { doc: SettingsDoc; migrated: boolean };
@@ -135,12 +140,21 @@ export interface Platform {
 export interface PlatformDeps {
   /** The launcher's client (tests); by default `connectNative()` (io/native.ts). */
   native?: NativeClient | null | Promise<NativeClient | null>;
+  /** The Android app's engine (tests); by default `connectAndroidEngine()` (io/native.ts). */
+  androidEngine?: NativeClient | null | Promise<NativeClient | null>;
   /** The browser's storage the web platform and the one migration use (tests pass doubles). */
   browser?: BrowserApis;
 }
 
-/** The platform this page runs on: the desktop when the launcher answers, the web otherwise. Call it once, early. */
+/**
+ * The platform this page runs on: the desktop when the launcher answers, the web otherwise (with the launcher's engine
+ * when it runs inside the Android app). Call it once, early.
+ */
 export async function choosePlatform(deps: PlatformDeps = {}): Promise<Platform> {
   const native = await (deps.native !== undefined ? deps.native : connectNative());
-  return native ? desktopPlatform(native, deps.browser) : webPlatform(deps.browser);
+  if (native) return desktopPlatform(native, deps.browser);
+  // Inside the Android app its launcher is only the engine: everything else stays the page's own.
+  const engine = await (deps.androidEngine !== undefined ? deps.androidEngine : connectAndroidEngine());
+  const web = webPlatform(deps.browser);
+  return engine ? { ...web, engine } : web;
 }

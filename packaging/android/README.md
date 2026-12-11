@@ -11,6 +11,18 @@ Requirements on the tablet: Android 10 or later and an up-to-date Android System
 WebGL 2 and wasm SIMD). It asks for nothing when installed; the first update from inside the app asks once to let
 Repackshot install apps.
 
+## The native engine
+
+From phase P11 the APK also carries the desktop launcher, built static for the tablet's processor, as
+`lib/<abi>/librepackshot.so` (`arm64-v8a` and `x86_64`). It is a program, not a JNI library: Android installs it in
+the app's native library folder, the one place an app may run a program from. `Engine.java` starts it when the
+activity starts (`--serve-only --host android`, its data in the app's `files/engine/`), and the page renders with it
+in place of its own wasm engine. The page stays at its own origin and reaches the engine at `http://127.0.0.1:<port>`
+with a token the app hands only to its page (`RepackshotAndroid.engine()`); that launcher grants CORS to the app's
+origin alone, and the network security configuration allows plain HTTP to `127.0.0.1` alone. The launcher stops when
+the app does (its standard input closes). If it is missing or does not start, the page renders with its own engine,
+as before; `adb logcat -s Repackshot` shows its `engine:` lines, and its own log is in `files/engine/logs/`.
+
 ## Updating from inside the app
 
 *Settings ▸ Updates* (and the notice at startup) works as on the desktop: the page asks GitHub for the latest release
@@ -37,8 +49,17 @@ later. By hand, from the repository's root:
 ```bash
 npm run engine:build && npm run build
 mkdir -p packaging/android/build-assets && cp -r dist packaging/android/build-assets/app
+# The native engine (optional: without it the app renders with the page's engine).
+rustup target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl
+CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS="-C link-self-contained=yes -C target-feature=+crt-static"   cargo build --manifest-path engine/Cargo.toml --release -p rt-app --target aarch64-unknown-linux-musl
+cargo build --manifest-path engine/Cargo.toml --release -p rt-app --target x86_64-unknown-linux-musl
+mkdir -p packaging/android/build-jni/arm64-v8a packaging/android/build-jni/x86_64
+cp engine/target/aarch64-unknown-linux-musl/release/repackshot packaging/android/build-jni/arm64-v8a/librepackshot.so
+cp engine/target/x86_64-unknown-linux-musl/release/repackshot packaging/android/build-jni/x86_64/librepackshot.so
 gradle -p packaging/android assembleRelease -PrepackshotVersion=$(node -p "require('./package.json').version")
 ```
+
+The ARM64 build needs no NDK and no cross compiler: Rust links it with its own `rust-lld` and musl's start files.
 
 The APK is `packaging/android/app/build/outputs/apk/release/app-release.apk`.
 
