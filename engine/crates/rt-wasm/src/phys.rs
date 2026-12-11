@@ -144,6 +144,7 @@ mod tests {
 
     #[test]
     fn a_world_through_the_registry_is_the_native_one() {
+        let _guard = crate::test_serial();
         let bytes = drop_scene().to_bytes();
         let h = new(&bytes);
         assert_ne!(h, 0);

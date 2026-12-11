@@ -356,8 +356,7 @@ function android(x64) {
   rmSync(assets, { recursive: true, force: true });
   mkdirSync(assets, { recursive: true });
   cpSync(join(ROOT, 'dist'), join(assets, 'app'), { recursive: true });
-  const installed = (output('rustup', ['target', 'list', '--installed']) ?? '').split('
-');
+  const installed = (output('rustup', ['target', 'list', '--installed']) ?? '').split(/\r?\n/);
   if (!installed.includes(ANDROID_ARM)) throw new Error(`missing tools: rustup target ${ANDROID_ARM} (the Android app's engine)`);
   const arm = cargoBuild(ANDROID_ARM, {
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: 'rust-lld',

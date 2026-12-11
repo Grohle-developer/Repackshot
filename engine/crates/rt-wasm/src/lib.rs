@@ -205,6 +205,17 @@ pub fn error_message() -> Vec<u8> {
     registry().error.as_bytes().to_vec()
 }
 
+/// The registry (and its last error) is process-wide state: every test that touches it, in any
+/// module, runs one at a time. Without it one test's good load cleared the error another had just
+/// made, between that test's call and its look at the message.
+#[cfg(test)]
+pub(crate) fn test_serial() -> std::sync::MutexGuard<'static, ()> {
+    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Forgets a scene. Returns [`STATUS_OK`] or [`STATUS_BAD_HANDLE`].
 pub fn scene_free(handle: u32) -> u32 {
     let mut reg = registry();
@@ -812,13 +823,9 @@ mod tests {
     use crate::ffi::*;
     use rt_core::math::Vec3;
     use rt_core::render::{render_tile_albedo, render_tile_photons};
-    use std::sync::Mutex;
-
-    /// The registry is process-wide state: tests that touch it run one at a time.
-    static SERIAL: Mutex<()> = Mutex::new(());
-
+    /// The registry is process-wide state: tests that touch it run one at a time ([`test_serial`]).
     fn serial() -> MutexGuard<'static, ()> {
-        SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+        crate::test_serial()
     }
 
     /// Copies `bytes` into wasm-style memory obtained from `rt_alloc`.

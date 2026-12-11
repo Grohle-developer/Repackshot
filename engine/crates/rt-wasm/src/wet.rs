@@ -103,6 +103,7 @@ mod tests {
 
     #[test]
     fn a_pane_through_the_registry_is_the_native_one() {
+        let _guard = crate::test_serial();
         let h = new(&wet_spec().to_bytes());
         assert_ne!(h, 0);
         assert!(step(h, WET_STEPS));
