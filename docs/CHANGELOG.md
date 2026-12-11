@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Ambient effects
+
+- **Rain falls as drops, not as sticks.** The *Rain* effect now draws raindrops: 1 to 2 mm across, slim, each with its round body and its tip, slanted by the wind. A rain added before keeps its look; to change it, choose *Shape ▸ Drop* in its *Advanced* section (S3).
+
 ### Android
 
 - The Android app renders with the native engine, the same Rust engine as the desktop version, built for the tablet's processor (NEON on ARM), in place of the page's WebAssembly engine. Projects, library, saving and updates stay as they were. Where the engine cannot start, the app renders with the page's engine as before.

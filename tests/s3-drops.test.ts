@@ -88,7 +88,7 @@ describe('S3: the payloads of the engine', () => {
 
 describe('S3: drops and mixes of the ambient effects', () => {
   it('a new effect has the default drop, no variation and its mix off; S4b payloads keep their 200 bytes', () => {
-    const s = withEffect('RAIN');
+    const s = withEffect('SNOW');
     const e = s.effects[0];
     expect([e.dropTail, e.dropTip, e.shapeVar]).toEqual([DROP_TAIL, DROP_TIP, 0]);
     expect(e.shapeMix).toEqual(DEFAULT_MIX);
@@ -96,7 +96,22 @@ describe('S3: drops and mixes of the ambient effects', () => {
     const f = effectFxam(s, e, 0, 100_000);
     expect(hasS3Fields(f)).toBe(false);
     expect(fxamPayload(f)).toHaveLength(FXAM_BYTES);
-    expect(f.shape).toBe(2);
+    expect(f.shape).toBe(1);
+  });
+
+  it('rain falls as drops (2026-12-11), and an engine without drops gets spheres of them, as before S3', () => {
+    const s = withEffect('RAIN');
+    const e = s.effects[0];
+    // Raindrops are 1 to 2 mm across, and slimmer than the default drop.
+    expect([e.shape, e.dropTail, e.dropTip, e.shapeVar, e.sizeMm]).toEqual(['DROP', 2.6, 0.12, 0.3, 1.6]);
+    expect(e.dropTip).toBeLessThan(DROP_TIP);
+    const f = effectFxam(s, e, 0, 100_000);
+    expect(f.shape).toBe(3);
+    expect(hasS3Fields(f)).toBe(true);
+    expect(f.dropTail).toBeCloseTo(2.6, 6);
+    const old = effectFxam(s, e, 0, 100_000, false);
+    expect(old.shape).toBe(0);
+    expect(hasS3Fields(old)).toBe(false);
   });
 
   it('the Water drops preset is drops of clear water, and the catalogue keeps its keys', () => {

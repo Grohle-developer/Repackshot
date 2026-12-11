@@ -49,7 +49,10 @@ describe('the catalogue of effects', () => {
     }
     // What the brief names: rain is water as glass, the dust cloud has its envelope, bubbles rise, confetti has tints.
     expect(effectPreset('RAIN')!.material!.kind).toBe('GLASS');
-    expect(effectPreset('RAIN')!.values!.shape).toBe('CAPSULE');
+    // Rain is drops, not streaks (2026-12-11): slim ones, of the size raindrops are.
+    expect(effectPreset('RAIN')!.values!.shape).toBe('DROP');
+    expect(effectPreset('RAIN')!.values!.dropTail).toBe(2.6);
+    expect(effectPreset('RAIN')!.values!.sizeMm).toBeLessThanOrEqual(2);
     expect(effectPreset('DUST_CLOUD')!.values!.cloudRadius).toBeGreaterThan(0);
     expect(effectPreset('BUBBLES')!.values!.gravity).toBeLessThan(0);
     expect(effectPreset('CONFETTI')!.values!.palette.length).toBeGreaterThan(1);
@@ -64,7 +67,7 @@ describe('effects through the store', () => {
     const [e] = store.get().effects;
     expect(e.id).toBe('fx1');
     expect(e.preset).toBe('RAIN');
-    expect(e.shape).toBe('CAPSULE');
+    expect(e.shape).toBe('DROP');
     expect(store.get().meta.dirty).toBe(true);
     store.undo();
     expect(store.get().effects).toEqual([]);
@@ -169,7 +172,7 @@ describe('what the engine gets', () => {
 
   it('the FXAM fields are in the engine units: mm, mm/s, the strength from the chaos and the scale, the flags', () => {
     const s = added(exampleState(), 'RAIN');
-    const e: AmbientEffect = { ...s.effects[0], wind: [1, -0.5, 0.25], energy: 0.3, chaos: 0.5, turbulenceScaleMm: 200, turbulenceSpeed: 0.1, camera: true, reflections: false, shadows: true, time: 1.5, seed: 9 };
+    const e: AmbientEffect = { ...s.effects[0], shape: 'CAPSULE', wind: [1, -0.5, 0.25], energy: 0.3, chaos: 0.5, turbulenceScaleMm: 200, turbulenceSpeed: 0.1, camera: true, reflections: false, shadows: true, time: 1.5, seed: 9 };
     const f = effectFxam(s, e, 7, 1_000_000);
     expect(f.kind).toBe(3);
     expect(f.materialId).toBe(7);
