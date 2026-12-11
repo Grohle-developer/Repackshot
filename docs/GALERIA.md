@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 219 files: 217 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 220 files: 218 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,10 @@ From newest to oldest: Unreleased and 38 versions, 31 of the versions with new s
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.2).
+#### S3 · Rain and dust on the set and on the lens
+
+<a id="c-rain-drops"></a><img src="ui/rain-drops.png" width="480" alt="Three pictures of the example bottle in the rain, in a dark studio: lit from behind, the small drops glow at their rims; lit from the side, they are fine specks; from close, each drop has a round body and a thin tip pointing up."><br>
+`rain-drops.png` · `73942f9` · The *Rain* preset as drops: backlit, lit from the side and from close (`tests/rain-drops-dump.test.ts`, then `rt`).
 
 ### v0.2.2 · 2026-12-04
 
@@ -1305,6 +1308,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-cap.png`](#c-cloth-cap) · v0.1.28 · S9
 - [`cloth-cusick.png`](#c-cloth-cusick) · v0.1.28 · S9
 - [`ambient-section.png`](#c-ambient-section) · v0.1.6 · S4a
+- [`rain-drops.png`](#c-rain-drops) · Unreleased · S3
 - [`ambient-gallery.png`](#c-ambient-gallery) · v0.1.6 · S4a
 
 ### Interiors

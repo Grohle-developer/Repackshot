@@ -66,7 +66,7 @@ describe('FXAM: the engine layout', () => {
 
   it('writes the effect in the engine units and at most the cap', () => {
     let s = withEffects('RAIN');
-    s = apply(s, { type: 'effect/set', id: 'fx1', patch: { amountMode: 'COUNT', count: 5000, wind: [2, 0, 0] } });
+    s = apply(s, { type: 'effect/set', id: 'fx1', patch: { amountMode: 'COUNT', count: 5000, wind: [2, 0, 0], shape: 'CAPSULE' } });
     const capped = readRsb(writeRsb(projectScene(s, { ...view, particleCap: 1200 }).scene)).effects![0];
     expect(capped.count).toBe(1200);
     const e = readRsb(writeRsb(projectScene(s, { ...view, particleCap: 100_000 }).scene)).effects![0];

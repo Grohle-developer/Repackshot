@@ -6,7 +6,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 270.
+270. [ ] **Rain as drops.** Open the example in *Full* mode and add *Ambient ▸ Rain*: small drops fall around the bottle, not streaks. Zoom in close to the cap: each drop has a round body and a thin tip pointing up, against its fall. Open a project saved by v0.2.2 with rain in it: its rain is still streaks.
 
 ## v0.2.2
 

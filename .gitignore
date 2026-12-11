@@ -45,3 +45,5 @@ packaging/android/.gradle/
 packaging/android/build/
 packaging/android/app/build/
 packaging/android/local.properties
+# graphify's knowledge graph of the repository (each person builds their own)
+graphify-out/
