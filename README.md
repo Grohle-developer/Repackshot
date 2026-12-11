@@ -25,7 +25,7 @@
 
 A free, source-available **KeyShot-style 3D product renderer**, free for
 noncommercial use (see [License](#license)), that runs in the
-browser and, later, on the desktop: import a model, pick a product type,
+browser, on the desktop and on tablets: import a model, pick a product type,
 paint materials, pick a light setup, render. Written **from scratch as a
 clean-room implementation**: a TypeScript interface with no framework and a
 **render engine in Rust with zero dependencies**, compiled to WebAssembly
@@ -38,7 +38,28 @@ selection, and photographer's language everywhere. And around one more
 idea: an interface in **black and white only**, so the only colour on
 screen is the image.
 
-![studio](docs/ui/dark-studio.png) ![materials](docs/ui/light-materials.png)
+### Made with Repackshot
+
+Final renders of a real product project, the ROVEON Terra Aero-Core
+cooler bag on a gravel bike: its fabrics woven thread by thread, the
+exterior scenes lit by Poly Haven HDRIs (CC0) and a studio shot,
+rendered by Repackshot's own engine.
+
+<p align="center">
+  <img src="docs/media/showcase/terra-handlebar.jpg" width="49%" alt="The cream and sage cooler bag mounted behind the handlebar of a green gravel bike, in a sunny field, its stitched woven fabric, louvred vent and solar lid in sharp focus.">
+  <img src="docs/media/showcase/terra-bike.jpg" width="49%" alt="The whole gravel bike on a country road, the bag on its front rack, with soft daylight and the meadow behind out of focus.">
+  <img src="docs/media/showcase/terra-front.jpg" width="49%" alt="A close-up of the bag's front: the vent behind its sage frame, the stitched seams, the fabric's weave and the twin pull tabs.">
+  <img src="docs/media/showcase/terra-studio.jpg" width="49%" alt="The bag alone in a light grey studio, three-quarter view, with its solar panel on top and the side pocket with its logo.">
+</p>
+
+### The interface
+
+The same project open in the application: the view converging on the
+graphics card in *Full* mode (dark theme), and the fabric catalogue open
+on the bag's body (light theme).
+
+![The interface in dark theme with the bike project in Full mode on the GPU](docs/ui/dark-studio.png)
+![The interface in light theme with the fabric catalogue open on the bag](docs/ui/light-materials.png)
 ![animation](docs/ui/animation-timeline.png)
 
 ## What it does
@@ -122,10 +143,12 @@ today.
 
 ## Requirements
 
-- A current browser (Chromium, Firefox or Safari) for the interface.
+- Windows 10 or 11 (x64 or ARM64), Linux (x64), Android 10 or later, or a
+  current browser (Chromium, Firefox or Safari).
 - To build: Node 22 and a stable Rust toolchain
   ([rustup](https://rustup.rs)) with the `wasm32-unknown-unknown` target.
-- No GPU is needed by the engine; the preview viewport uses WebGL.
+- No GPU is needed by the engine; the preview viewport uses WebGL, and a
+  graphics card with WebGPU can render too.
 
 ## Build
 
@@ -161,32 +184,33 @@ interface in Chromium.
 
 ## Status
 
-**Alpha, under construction.** Built today:
+**Alpha, released.** Version 0.2.4 (December 2026), [downloads on the releases page](https://github.com/Grohle-developer/Repackshot/releases/latest):
 
-- The documentation that drives the project: `CLAUDE.md`,
-  [`docs/ROADMAP.md`](docs/ROADMAP.md) (phases, and which model executes
-  each one), [`docs/SPEC.md`](docs/SPEC.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
-  [`docs/UI.md`](docs/UI.md). Documentation is in Spanish; code and
-  comments in English; the interface in both.
-- The catalogues (studios, setups, materials, wear, lenses, animation
-  presets, Doctor checks) with their photometry and 99 tests.
-- The render engine in Rust: SIMD wide BVH, a Sobol / Owen path tracer
-  with physically based materials, area lights and sun with MIS, studio
-  dome, floor and shadow catcher, tone curves; deterministic across
-  platforms; 182 tests, cross-compiled to ARM64, RISC-V and wasm.
-- **The engine runs in the browser**: a pool of Web Workers renders the
-  viewport in **Full** mode and every Render, with byte-exact parity with
-  the native `rt` command line; **Fast** mode keeps a rasterised preview
-  for editing.
-- The interface: importers for glTF, OBJ, STL, FBX, 3DM, 3MF, PLY, DAE
-  and USD, the move tool and part operations, the user library; 561 tests.
+- **Where it runs.** Windows on x64 and on ARM (installer and portable, in
+  its own WebView2 window), Linux (portable and `.deb`), Android tablets
+  (with the native engine for ARM64 and x86_64), and any current browser.
+- **The engine.** The Rust path tracer renders natively on every core on
+  the desktop and the tablet (AVX2, SSE2 or NEON), and in WebAssembly
+  workers in the browser, with the same pixels everywhere. The graphics
+  card renders the viewport and the renders through WebGPU when you choose
+  it, node materials, wear, wood and fabric included; what it does not
+  render yet, the meter says and the processor renders.
+- **The product.** Importers for STEP, IGES, glTF, OBJ, STL, FBX, 3DM, 3MF,
+  PLY, DAE and USD; product types and light setups; a materials catalogue
+  with a node editor, procedural wear, wood, woven fabric and tyres; a
+  traced lens and panoramas; ambient effects (rain, snow, dust); the
+  Animation, Physics (rigid bodies, cloth, liquids) and Video workspaces;
+  the render queue; optional AI post-processing; and a command line and MCP
+  server for automated renders.
+- **The checks.** About 1,400 engine tests and 3,700 interface tests run
+  on every merge.
 
-See the milestones in `docs/ROADMAP.md`: **v0.1** import, product types,
-materials, light setups and the Rust path tracer rendering in the viewport
-and from the command line; **v0.2** glass and emitters, wood and fabric,
-place by reflection, bright field, sky, HDRI, CAD-face selection, queue and
-passes; **v0.3** visible wear, textures and labels, animation and video,
-STEP, native batches, desktop build.
+Everything is documented in English:
+[`docs/ROADMAP.md`](docs/ROADMAP.md) (what is done and what comes next,
+phase by phase), [`docs/CHANGELOG.md`](docs/CHANGELOG.md),
+[`docs/SPEC.md`](docs/SPEC.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+[`docs/UI.md`](docs/UI.md) and the screenshots in
+[`docs/GALERIA.md`](docs/GALERIA.md).
 
 ## Clean-room rules
 
