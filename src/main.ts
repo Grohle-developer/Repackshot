@@ -132,6 +132,8 @@ const guards = installGuards(window, import.meta.env.PROD);
 // speak of a browser.
 const platform = await choosePlatform();
 const nativeReady = Promise.resolve(platform.native);
+// The launcher whose engine renders: the desktop's, or the Android app's (P11), which offers nothing else.
+const engineReady = Promise.resolve(platform.engine);
 platform.native?.startHeartbeat();
 setStringsPlatform(platform.kind);
 // Repackshot's own window (P3c, WebView2): known at once, before the interface decides on beforeunload.
@@ -397,9 +399,9 @@ async function engineLensCheck(cam: CameraState): Promise<LensCheck> {
       // The module trapped: nothing to say of this lens (never a crash of the page).
       return { state: 'none' };
     }
-  } else if (platform.native) {
+  } else if (platform.engine) {
     try {
-      const res = await platform.native.request('/api/lens/info', { method: 'POST', body: rsb as Uint8Array<ArrayBuffer>, headers: { 'Content-Type': 'application/octet-stream' } });
+      const res = await platform.engine.request('/api/lens/info', { method: 'POST', body: rsb as Uint8Array<ArrayBuffer>, headers: { 'Content-Type': 'application/octet-stream' } });
       const text = await res.text();
       if (res.ok) {
         const info = parseLensInfo(text);
@@ -537,7 +539,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
     old.dispose();
   }
   ui.set({ engine: 'LOADING', engineInfo: null });
-  const native = await nativeReady;
+  const native = await engineReady;
   if (gen !== engineGen) return;
   const simdOk = simdSupported();
   if (native && cfg.backend !== 'WASM') {
@@ -631,7 +633,7 @@ function configureEngine(cfg: EngineConfig): void {
   tracer?.setWhileRender(cfg.whileRender);
   tracer?.setPixelFilter(cfg.pixelFilter);
   if (tracer && !(tracer instanceof NativeEngine)) void applyDevice(tracer, cfg.device);
-  void nativeReady.then((native) => {
+  void engineReady.then((native) => {
     const backend = native && cfg.backend !== 'WASM' ? 'native' : 'wasm';
     // The native engine's threads are the launcher's (--threads): only the backend restarts it.
     const needs = !poolCfg || poolCfg.backend !== backend || (backend === 'wasm' && (poolCfg.threads !== cfg.threads || poolCfg.simd !== cfg.simd)) || (backend === 'native' && poolCfg.gpu !== (cfg.device !== 'CPU'));

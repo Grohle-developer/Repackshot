@@ -153,6 +153,7 @@ export function webPlatform(over: BrowserApis = {}): Platform {
   return {
     kind: 'web',
     native: null,
+    engine: null,
     settings: {
       initial: loadSettingsDoc(kv),
       save: (doc) => void saveSettingsDoc(doc, kv),

@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <!-- The interface and the engine are inside the APK. The network is for what the person asks of it: looking
-         for a new version and downloading it (Settings ▸ Updates), and a model by API if they set one up. -->
+         for a new version and downloading it (Settings ▸ Updates), and a model by API if they set one up; and for
+         the page to reach the native engine, which listens on this device's loopback only (P11). -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Updating from inside the app: Android's installer asks the person before it replaces the app; from
          Android 12, not again once the app has updated itself. -->
@@ -13,6 +14,8 @@
 
     <application
         android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"

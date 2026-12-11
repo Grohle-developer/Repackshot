@@ -5,6 +5,7 @@
 // (`RepackshotAndroid`, which the page's downloadBlob uses: renders, projects and exports go to Downloads/Repackshot),
 // links that leave the app (the system browser), a renderer that is restarted if Android stops it, and updating the
 // app from inside it (Updater.java: the one thing the app uses the network for, besides what the page itself asks).
+// P11: the native engine (Engine.java), started beside the page, which renders with it when it is there.
 
 package app.repackshot;
 
@@ -58,6 +59,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout root;
     private Updater updater;
+    private Engine engine;
     private ValueCallback<Uri[]> pending;
     private long backAt;
     /** When the page's renderer last went, and how many times in a row within a minute. */
@@ -84,6 +86,9 @@ public class MainActivity extends Activity {
         });
         setContentView(root);
         updater = new Updater(this);
+        // Started first: by the time the page asks for it, it is listening.
+        engine = new Engine(this);
+        engine.start();
         if (chromiumMajor() < MIN_CHROMIUM) {
             Toast.makeText(this, R.string.no_webview, Toast.LENGTH_LONG).show();
         }
@@ -122,6 +127,12 @@ public class MainActivity extends Activity {
         } catch (RuntimeException e) {
             return 0;
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        engine.stop();
+        super.onDestroy();
     }
 
     @Override
@@ -295,6 +306,15 @@ public class MainActivity extends Activity {
                 this.out = out;
                 this.name = name;
             }
+        }
+
+        /**
+         * P11: the native engine's address and token for this page (src/io/native.ts `connectAndroidEngine`), as
+         * JSON; empty when there is none. Waits a moment for a launcher that is still starting.
+         */
+        @JavascriptInterface
+        public String engine() {
+            return engine.answer(4000);
         }
 
         // Updating from inside the app (src/io/android-update.ts); each answers a JSON text.

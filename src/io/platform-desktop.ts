@@ -301,6 +301,7 @@ export async function desktopPlatform(native: NativeClient, over: BrowserApis = 
   return {
     kind: 'desktop',
     native,
+    engine: native,
     settings: {
       initial: loadSettingsDoc(kv),
       save: (doc, opts) => {

@@ -12,6 +12,7 @@ USAGE:
     repackshot [--port N] [--data-dir DIR] [--app-dir DIR] [--threads N] [--window KIND]
                [--after-update] [PROJECT.repack]
     repackshot --serve-only [--port N] [--data-dir DIR] [--app-dir DIR] [--threads N]
+               [--host android]
     repackshot --hardware <file.ini> [--device gpu|cpu]
     repackshot --shortcut-id <file.lnk>
     repackshot --version | --help
@@ -36,6 +37,10 @@ OPTIONS:
         PROJECT.repack      a project file to open at startup (a double-click in the file
                             manager passes it here; anything else is an unknown argument)
         --serve-only        no window: print the URL (with its token) and serve until stopped
+        --host android      with --serve-only: the launcher runs inside the Android app (P11),
+                            whose page calls it from the app's own origin: it renders, and
+                            offers no system dialogs, AI runtime, updates or command line (the
+                            app has its own), and it stops when its standard input closes
         --hardware <file>   detect the computer, apply the AI model recommendation and write
                             an INI file (UTF-16) for the installer, then exit
         --device <gpu|cpu>  with --hardware: recommend for this device instead of the
@@ -65,6 +70,19 @@ pub struct RunOptions {
     pub after_update: bool,
     /// A project file passed on the command line (`.repack` or `.repack.json`), to open at startup.
     pub open_file: Option<PathBuf>,
+    /// P11: what runs the launcher (`--host`).
+    pub host: Host,
+}
+
+/// P11: what the launcher runs in: the desktop (its window, or a browser's), or the Android app,
+/// which shows the page in its WebView and has its own file picker, saving and updates.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Host {
+    /// Windows, Linux: the launcher owns the window and the system's dialogs.
+    #[default]
+    Desktop,
+    /// The Android app (`--host android`, with `--serve-only`).
+    Android,
 }
 
 /// A parsed command line.
@@ -127,6 +145,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 };
             }
             "--window" => opts.window = window(&value(&mut it, arg)?)?,
+            "--host" => {
+                let v = value(&mut it, arg)?;
+                opts.host = match v.as_str() {
+                    "android" => Host::Android,
+                    _ => return Err(format!("--host expects android, got '{v}'")),
+                };
+            }
             "--data-dir" => opts.data_dir = Some(PathBuf::from(value(&mut it, arg)?)),
             "--app-dir" => opts.app_dir = Some(PathBuf::from(value(&mut it, arg)?)),
             "--hardware" => hardware = Some(PathBuf::from(value(&mut it, arg)?)),
@@ -170,6 +195,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     if device.is_some() {
         return Err("--device goes with --hardware".into());
     }
+    if opts.host == Host::Android && !opts.serve_only {
+        return Err("--host android goes with --serve-only (the app shows the page)".into());
+    }
     Ok(Command::Run(opts))
 }
 
@@ -203,6 +231,17 @@ mod tests {
                 window: WindowChoice::Auto,
                 after_update: false,
                 open_file: None,
+                host: Host::Desktop,
+            }))
+        );
+        // P11: inside the Android app.
+        assert_eq!(
+            p(&["--serve-only", "--host", "android", "--data-dir", "d"]),
+            Ok(Command::Run(RunOptions {
+                serve_only: true,
+                data_dir: Some("d".into()),
+                host: Host::Android,
+                ..RunOptions::default()
             }))
         );
         assert_eq!(
@@ -261,6 +300,10 @@ mod tests {
             &["--hardware", "x", "--window=browser"],
             &["--hardware", "x", "--after-update"],
             &["--after-update=1"],
+            // P11: only with --serve-only, and only android.
+            &["--host", "android"],
+            &["--serve-only", "--host", "ios"],
+            &["--serve-only", "--host"],
         ] {
             assert!(p(bad).is_err(), "{bad:?}");
         }

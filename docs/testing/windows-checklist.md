@@ -6,7 +6,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 270.
+271. [ ] **The native engine in the Android app.** On an Android tablet (ARM, a Snapdragon for instance), install the APK of this version over the previous one and open the app. Your projects and library are still there. With *Settings ▸ Render engine ▸ Render with* ▸ *CPU*, the viewport meter reads *Native* with the number of threads and *NEON*, not the browser engine. Render the example at 640 × 360 for 30 seconds with that version and with the previous one, and record both sample counts. Import a model, save a render (it goes to *Downloads/Repackshot*) and check for updates: all three work as before. Record: the tablet's model, Android version, both sample counts, and the meter's exact line. If the meter does not say *Native*, run `adb logcat -s Repackshot` while opening the app and attach the lines that start with `engine:`.
 
 ## v0.2.2
 

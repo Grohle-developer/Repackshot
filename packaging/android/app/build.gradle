@@ -10,6 +10,9 @@ def code = parts[0] * 10000 + parts[1] * 100 + parts[2]
 
 // The interface: a folder holding app/ (dist/ copied by release.mjs), packed as the APK's assets.
 def assetsDir = (project.findProperty('repackshotAssets') ?: "${rootDir}/build-assets").toString()
+// P11: the native engine (the launcher, built static by release.mjs), one folder per ABI holding librepackshot.so.
+// Without it the app renders with the page's own engine.
+def jniDir = (project.findProperty('repackshotJni') ?: "${rootDir}/build-jni").toString()
 
 android {
     namespace 'app.repackshot'
@@ -26,6 +29,16 @@ android {
 
     sourceSets {
         main.assets.srcDirs = [assetsDir]
+        main.jniLibs.srcDirs = [jniDir]
+    }
+
+    // The engine is a program Android runs from the app's native library folder: installed as a file, not
+    // read from inside the APK. It is a static program, not a JNI library, so nothing strips or links it.
+    packaging {
+        jniLibs {
+            useLegacyPackaging true
+            keepDebugSymbols += ['**/librepackshot.so']
+        }
     }
 
     // A release key from the environment (CI secrets); without one, the debug key: installs, but a later

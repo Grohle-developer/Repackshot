@@ -45,9 +45,11 @@ pub fn start(
     token: String,
     threads: usize,
     open_file: Option<std::path::PathBuf>,
+    host: crate::cli::Host,
 ) -> io::Result<Server> {
     let options = || crate::server::Options {
         open_file: open_file.clone(),
+        host,
         ..crate::server::Options::default()
     };
     if requested != 0 {

@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Android
+
+- The Android app renders with the native engine, the same Rust engine as the desktop version, built for the tablet's processor (NEON on ARM), in place of the page's WebAssembly engine. Projects, library, saving and updates stay as they were. Where the engine cannot start, the app renders with the page's engine as before.
+
 ## v0.2.2 — 2026-12-04
 
 ### Rendering

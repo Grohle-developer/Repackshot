@@ -62,6 +62,8 @@ const cliFiles = (win) =>
     : { 'repackshot-cli': { text: '#!/bin/sh\nexec node "$(dirname "$(readlink -f "$0")")/cli/repackshot-cli.mjs" "$@"\n' } };
 const WIN = 'x86_64-pc-windows-gnu';
 const LINUX = 'x86_64-unknown-linux-musl';
+/** P11: the launcher inside the Android app, for ARM tablets: static (musl), linked by Rust's own linker (no NDK). */
+const ANDROID_ARM = 'aarch64-unknown-linux-musl';
 const args = new Set(process.argv.slice(2));
 const linuxOnly = args.has('--linux-only');
 
@@ -336,8 +338,13 @@ function debian({ bin, rt, icon, notices, licence, mtime }) {
   return pkg;
 }
 
-/** The Android tablet app (P9): the interface in a WebView, built with Gradle when an SDK is at hand; or null. */
-function android() {
+/**
+ * The Android tablet app (P9): the interface in a WebView, built with Gradle when an SDK is at hand; or null. P11: with
+ * the launcher beside it as the native engine (Android installs it as `librepackshot.so` among the app's native
+ * libraries, the one place an app may run a program from): the static ARM64 build for tablets, and `x64` (the Linux
+ * build) for x86 ones.
+ */
+function android(x64) {
   if (args.has('--no-android')) return null;
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
   if (!sdk || output('gradle', ['--version']) === null) {
@@ -349,7 +356,20 @@ function android() {
   rmSync(assets, { recursive: true, force: true });
   mkdirSync(assets, { recursive: true });
   cpSync(join(ROOT, 'dist'), join(assets, 'app'), { recursive: true });
-  run('gradle', ['--no-daemon', '-p', project, 'assembleRelease', `-PrepackshotVersion=${VERSION}`, `-PrepackshotAssets=${assets}`]);
+  const installed = (output('rustup', ['target', 'list', '--installed']) ?? '').split('
+');
+  if (!installed.includes(ANDROID_ARM)) throw new Error(`missing tools: rustup target ${ANDROID_ARM} (the Android app's engine)`);
+  const arm = cargoBuild(ANDROID_ARM, {
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: 'rust-lld',
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS: '-C link-self-contained=yes -C target-feature=+crt-static',
+  });
+  const jni = join(project, 'build-jni');
+  rmSync(jni, { recursive: true, force: true });
+  for (const [abi, bin] of [['arm64-v8a', arm], ['x86_64', x64]]) {
+    mkdirSync(join(jni, abi), { recursive: true });
+    copyFileSync(bin, join(jni, abi, 'librepackshot.so'));
+  }
+  run('gradle', ['--no-daemon', '-p', project, 'assembleRelease', `-PrepackshotVersion=${VERSION}`, `-PrepackshotAssets=${assets}`, `-PrepackshotJni=${jni}`]);
   const apk = join(OUT, `${NAME}-android-tablet.apk`);
   copyFileSync(join(project, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), apk);
   return apk;
@@ -405,7 +425,7 @@ async function main() {
   artifacts.push(debian({ bin, rt, icon, notices, licence, mtime }));
 
   // Android tablets.
-  const apk = android();
+  const apk = android(bin);
   if (apk) artifacts.push(apk);
 
   // AppImage, when the tool is at hand.

@@ -12,6 +12,8 @@ use crate::server::{app_version, engine_version, App};
 use std::io::Write;
 use std::process::Child;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Heartbeat silence after which the application ends.
@@ -85,10 +87,13 @@ pub fn run(opts: RunOptions) -> Result<(), String> {
     // What an earlier update left beside the program (the old files, the unpacked package). Only the
     // launcher that serves does this: a second launch that hands over to a running one must not delete
     // what an update of that one is downloading.
-    crate::update::start_cleanup(
-        paths.exe_dir.clone(),
-        paths.data_dir.join("cache").join("update"),
-    );
+    // The Android app updates itself.
+    if opts.host == crate::cli::Host::Desktop {
+        crate::update::start_cleanup(
+            paths.exe_dir.clone(),
+            paths.data_dir.join("cache").join("update"),
+        );
+    }
 
     if let Some(file) = &opts.open_file {
         crate::log!("opening {}", file.display());
@@ -101,6 +106,7 @@ pub fn run(opts: RunOptions) -> Result<(), String> {
         token.clone(),
         opts.threads,
         opts.open_file.clone(),
+        opts.host,
     )
     .map_err(|e| format!("cannot listen on 127.0.0.1:{}: {e}", opts.port))?;
     let port = server.port();
@@ -116,9 +122,24 @@ pub fn run(opts: RunOptions) -> Result<(), String> {
     if opts.serve_only {
         println!("{}", server.app.url());
         let _ = std::io::stdout().flush();
+        // P11: inside the Android app, the app holds this launcher's standard input; when the app
+        // is gone (closed, or stopped by Android) the input ends and so does the launcher.
+        let parent_gone = Arc::new(AtomicBool::new(false));
+        if opts.host == crate::cli::Host::Android {
+            let gone = Arc::clone(&parent_gone);
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                gone.store(true, Ordering::Release);
+            });
+        }
         // No window to close: an update that is ready stops this launcher by itself, and the
         // new version starts (`Updater::finish`) when this one has let go of its port.
         while !server.app.update.exit_requested() {
+            if parent_gone.load(Ordering::Acquire) {
+                crate::log!("closing: the app that started this launcher is gone");
+                server.stop();
+                return Ok(());
+            }
             std::thread::sleep(Duration::from_millis(100));
         }
         crate::log!("closing: an update is ready");

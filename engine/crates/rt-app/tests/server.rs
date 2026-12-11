@@ -807,3 +807,134 @@ fn startup_project_serves_the_file_passed_on_the_command_line() {
     );
     assert_eq!(gone.api("GET", "/api/startup-project", b"").status, 404);
 }
+
+#[test]
+fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
+    // P11: the desktop launcher offers its dialogs, AI runtime, updates and command line.
+    let desktop = TestServer::start("host-desktop", 1);
+    let info = desktop.api("GET", "/api/info", b"").text();
+    assert!(info.contains("\"host\":\"desktop\""), "{info}");
+    for key in [
+        "filesApi",
+        "aiApi",
+        "aiPost",
+        "aiRemote",
+        "updateApi",
+        "automationApi",
+    ] {
+        assert!(info.contains(&format!("\"{key}\":1")), "{key}: {info}");
+    }
+    // Inside the Android app: the app has its own file picker, saving and updates, and no AI runtime
+    // or command line is there; the page goes without them, as in a browser.
+    let options = rt_app::server::Options {
+        host: rt_app::cli::Host::Android,
+        ..rt_app::server::Options::default()
+    };
+    let t = TestServer::start_with_options("host-android", 1, options, |_| {});
+    let info = t.api("GET", "/api/info", b"").text();
+    assert!(info.contains("\"host\":\"android\""), "{info}");
+    assert!(info.contains("\"features\":"), "{info}");
+    for key in [
+        "filesApi",
+        "aiApi",
+        "aiPost",
+        "aiRemote",
+        "updateApi",
+        "automationApi",
+    ] {
+        assert!(!info.contains(&format!("\"{key}\"")), "{key}: {info}");
+    }
+    for (method, path) in [
+        ("POST", "/api/dialog/open"),
+        ("PUT", "/api/files?dir=downloads&name=a.png"),
+        ("GET", "/api/projects/last"),
+        ("POST", "/api/open-url"),
+        ("GET", "/api/ai/status"),
+        ("GET", "/api/update/status"),
+        ("GET", "/api/models"),
+        ("GET", "/api/pending-models"),
+        ("POST", "/api/open-folder"),
+        ("GET", "/api/automation"),
+    ] {
+        let r = t.api(method, path, b"{}");
+        assert_eq!((path, r.status), (path, 404));
+        assert!(
+            r.text().contains("not-on-this-host"),
+            "{path}: {}",
+            r.text()
+        );
+    }
+    // What it is there for: the engine, the page's state and its heartbeat.
+    let rsb = empty_scene(4, 16, 9);
+    let id = job_id(&t, "/api/render?kind=final&mesh=e&full=1", &rsb);
+    assert!(id > 0);
+    assert_eq!(t.api("POST", "/api/alive", b"").status, 204);
+    assert_eq!(t.api("GET", "/api/hardware", b"").status, 200);
+
+    // The app's page stays at its own origin (its storage with it) and calls this launcher across
+    // origins: its preflight is granted, and so are its calls, which still need the token.
+    let app = rt_app::server::ANDROID_ORIGIN;
+    let pre = t.raw(
+        "OPTIONS",
+        "/api/render?kind=final",
+        &[
+            ("Origin", app),
+            ("Access-Control-Request-Method", "POST"),
+            ("Access-Control-Request-Headers", "x-repackshot-token"),
+        ],
+        b"",
+    );
+    assert_eq!(pre.status, 204);
+    assert_eq!(pre.header("access-control-allow-origin"), Some(app));
+    assert!(pre
+        .header("access-control-allow-headers")
+        .is_some_and(|h| h.contains("X-Repackshot-Token")));
+    assert_eq!(
+        pre.header("access-control-allow-private-network"),
+        Some("true")
+    );
+    let info = t.raw(
+        "GET",
+        "/api/info",
+        &[("Origin", app), ("X-Repackshot-Token", TOKEN)],
+        b"",
+    );
+    assert_eq!(info.status, 200);
+    assert_eq!(info.header("access-control-allow-origin"), Some(app));
+    assert_eq!(
+        t.raw("GET", "/api/info", &[("Origin", app)], b"").status,
+        401
+    );
+    // Any other origin is refused, preflight included.
+    for origin in [
+        "https://evil.example",
+        "http://appassets.androidplatform.net",
+    ] {
+        let r = t.raw(
+            "GET",
+            "/api/info",
+            &[("Origin", origin), ("X-Repackshot-Token", TOKEN)],
+            b"",
+        );
+        assert_eq!((origin, r.status), (origin, 403));
+        assert_eq!(r.header("access-control-allow-origin"), None);
+        let pre = t.raw("OPTIONS", "/api/info", &[("Origin", origin)], b"");
+        assert_ne!(pre.status, 204, "{origin}");
+        assert_eq!(pre.header("access-control-allow-origin"), None);
+    }
+    // The desktop launcher grants no origin at all.
+    let r = desktop.raw(
+        "GET",
+        "/api/info",
+        &[("Origin", app), ("X-Repackshot-Token", TOKEN)],
+        b"",
+    );
+    assert_eq!(r.status, 403);
+    assert_eq!(r.header("access-control-allow-origin"), None);
+    assert_ne!(
+        desktop
+            .raw("OPTIONS", "/api/info", &[("Origin", app)], b"")
+            .status,
+        204
+    );
+}

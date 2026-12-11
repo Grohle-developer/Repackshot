@@ -74,6 +74,8 @@ export interface NativeInfo {
   /** What draws the window and why (P3c): `{kind: webview2|browser|default|none, detail, reason}`; null with --serve-only. */
   window?: { kind: string; detail: string | null; reason: string | null } | null;
   pid: number;
+  /** P11: where the launcher runs: `android` inside the tablet app (only the engine is offered), else the desktop. */
+  host?: 'desktop' | 'android';
   /** The dialogs and file API (files.rs), version 1; absent in a launcher without them. */
   filesApi?: number;
   /** The AI runtime API (ai/mod.rs, X3b), version 1; absent in a launcher without it. */
@@ -501,4 +503,32 @@ export function connectNative(
       return null;
     }
   })();
+}
+
+/**
+ * P11: the native engine the Android tablet app starts beside its page. The page stays at the app's own origin (its
+ * storage, saver and updates as before) and calls the launcher at `http://127.0.0.1:<port>` across origins; the app
+ * hands its address and token to its own page only (`RepackshotAndroid.engine()`: `{"url","token"}` as JSON, or an
+ * empty text while there is none). Null in a browser, on the desktop, in an app from before it, or when the engine did
+ * not start or does not answer: the page renders with its own engine then.
+ */
+export async function connectAndroidEngine(win: unknown = globalThis, fetchImpl?: FetchFn): Promise<NativeClient | null> {
+  const bridge = (win as { RepackshotAndroid?: { engine?: unknown } } | null)?.RepackshotAndroid;
+  if (!bridge || typeof bridge.engine !== 'function') return null;
+  try {
+    const text = String((bridge.engine as () => unknown).call(bridge) ?? '');
+    if (!text) return null;
+    const { url, token } = JSON.parse(text) as { url?: unknown; token?: unknown };
+    // Only the app's own launcher on this device: loopback, a port, nothing else.
+    if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(url)) return null;
+    if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) return null;
+    const base = fetchImpl ?? ((input: string, init?: RequestInit) => fetch(input, init));
+    const fetchFn: FetchFn = (path, init) => base(url + path, init);
+    const res = await fetchFn('/api/info', { headers: { 'X-Repackshot-Token': token }, cache: 'no-store' });
+    if (!res.ok) return null;
+    const info = (await res.json()) as NativeInfo;
+    return info && info.app === 'repackshot' && info.host === 'android' ? new NativeClient(token, info, fetchFn) : null;
+  } catch {
+    return null;
+  }
 }

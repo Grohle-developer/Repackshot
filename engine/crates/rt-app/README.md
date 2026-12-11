@@ -39,6 +39,7 @@ the own window and DXGI for the graphics cards (`src/platform/`).
 ```text
 repackshot [--port N] [--data-dir DIR] [--app-dir DIR] [--threads N] [--window webview2|browser|auto] [--after-update]
 repackshot --serve-only [...]           no window: writes the URL with the token and serves until stopped
+repackshot --serve-only --host android  P11: the Android app's engine (only the engine; stops when its input closes)
 repackshot --hardware <f.ini> [--device gpu|cpu]   writes the installer's INI and exits
 repackshot --shortcut-id <f.lnk>        Windows: writes the AppUserModelID into a shortcut to repackshot.exe and exits
 repackshot --version | --help
@@ -184,7 +185,11 @@ Edge or Chromium `--app` window, and the *Leave site?* `beforeunload` dialog whe
   matching; constant-time comparison). A custom header cannot be sent from another
   origin without a CORS *preflight*, and this server **sends no CORS header**.
 - **`Origin`**: an `/api/*` with an `Origin` that is not `http://127.0.0.1:<port>` or
-  `http://localhost:<port>` is rejected (403).
+  `http://localhost:<port>` is rejected (403). The one exception (P11): a launcher started with
+  `--host android` also answers its app's page at `https://appassets.androidplatform.net`, and to
+  that origin alone it grants CORS (the preflight, with `Access-Control-Allow-Private-Network`,
+  and the calls, which still need the token). Its `/api/info` says `"host":"android"` and leaves
+  out what the app does itself; those routes answer 404 `not-on-this-host`.
 - The token travels to the page in the URL **fragment** of the window
   (`http://127.0.0.1:<port>/#token=<hex>`), which the browser never sends to the server or puts in
   `Referer`; the page stores it in `sessionStorage` and removes it from the address bar
