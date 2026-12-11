@@ -1,10 +1,18 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 271) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 272) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
+
+Nothing yet: the next points start at 273.
+
+## v0.2.4
+
+For the Windows on ARM packages (P12).
+
+**The checklists of v0.1.2 to v0.2.3 still apply in full** (points 1 to 271). In addition:
 
 272. [ ] **Windows on ARM.** On a Windows on ARM computer (a Snapdragon laptop, for instance), install `windows-arm64-setup.exe`. It installs without complaint, and Repackshot opens in its own window. In *Settings ▸ Render engine ▸ Render with* ▸ *CPU*, the viewport meter reads *Native* with the number of threads and *NEON*. Render the example at 640 × 360 for 30 seconds with this version and with the x64 one (`windows-x64-setup.exe`, emulated), and record both sample counts. On an x64 computer, run `windows-arm64-setup.exe`: it must refuse, saying it is for Windows on ARM, and install nothing. Record: the computer's model, both sample counts and the meter's exact line.
 

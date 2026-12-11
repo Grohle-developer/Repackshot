@@ -296,6 +296,12 @@ after each *commit* (or the lead does).
    - Every pull request merged with its local CI green.
    - Public notes in `docs/release-notes/v0.2.3.md`; the Windows checklist is points 270 and 271 (**the next one starts at 272**).
 
+4zg. **Release v0.2.4** (2026-12-11; eight *assets*: the six of before and the two of Windows on ARM). The owner's order: merge P12 and release every package, without the local CI for the version commit:
+   - **P12**: `windows-arm64-setup.exe` and `windows-arm64-portable.zip`, cross-built from Linux with llvm-mingw (pinned, off the PATH); the ARM64 installer is NSIS's x86 stub and refuses a computer that is not ARM64; a copy updates to its own processor's package.
+   - The engine's tests pass for aarch64 under `qemu-aarch64`; nothing ran on a Windows on ARM computer.
+   - Before it, #136: `release.mjs` did not parse (a heredoc broke a line of P11), and a race in the `rt-wasm` tests; `tests/scripts-parse.test.ts` parses every script of packaging/ and tools/.
+   - Public notes in `docs/release-notes/v0.2.4.md`; the Windows checklist is point 272 (**the next one starts at 273**).
+
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload
