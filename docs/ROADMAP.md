@@ -18720,6 +18720,27 @@ captures; `npm run qa` and the engine's gates green.
    v0.3.
 8. **K4** → **K5**, **K6**, **K7**, **K8**: interiors and furniture, v0.4.
 9. **H1** at the close of each version.
-10. **G9** → **G14** (everything on the GPU), then **Y1** → **Y9**
-    (deliverables and daily work), one phase per pull request. **Y10** →
-    **Y13** after them, with lower priority. **E7c** where it fits.
+10. From v0.2.5 to the end of the roadmap, as the owner reviewed it
+    (2026-12-12), one phase per pull request:
+    1. **G9** → **G14**: everything on the GPU (the owner's first priority).
+       **E13** (MNEE) follows **G13**, since both are about light through
+       glass.
+    2. **M4**: metals with their edge tint, and the realism layer of the
+       catalogue. It is brought forward because it improves every metal for
+       little cost.
+    3. **L1** and **L2** are closed. For L1, *Place highlight* (W1) already
+       does the reflection placement; what is left (the clear field, the
+       editable lights) is listed and done, or marked as superseded. For L2,
+       `tools/setup-thumbs.mjs` exists; what is left are the material
+       spheres and the `--check`. **L3** waits for the owner's eye on the
+       contact sheet.
+    4. **Y1** → **Y9**: deliverables and daily work.
+    5. **N3** (camera walk), with medium priority.
+    6. **M5** (thread-by-thread weave and real fuzz).
+    7. **E8** (`rt` renders whole projects; `--bench`): the base of Y13.
+    8. **K2**, **K4** → **K7**: interiors and furniture.
+    9. **Y10** → **Y13**, with lower priority. **E7c** (the brush on the UVs)
+       is done together with **Y10** (the UV editor), since they share the
+       unwrap and the canvas.
+    10. **X1** and **X3d** wait for the external models they depend on.
+    11. **H1** at the close of each version.
