@@ -534,3 +534,68 @@ pub fn grid_weights(
     }
     out
 }
+
+impl Profile {
+    /// G11: the profile's six numbers as the GPU's shader reads them: the kind, `k`, `eps2`, `two_sigma2`, `e_lo`, `e_hi`.
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        out.extend_from_slice(&[
+            self.kind as f32,
+            self.k,
+            self.eps2,
+            self.two_sigma2,
+            self.e_lo,
+            self.e_hi,
+        ]);
+    }
+}
+
+impl Iris {
+    /// G11: `blades, apothem, arc_radius` and the normals' pairs, 18 of them (zeros past the blades): 39 numbers.
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        out.extend_from_slice(&[self.blades as f32, self.apothem, self.arc_radius]);
+        for k in 0..18 {
+            let (x, y) = self.normals.get(k).copied().unwrap_or((0.0, 0.0));
+            out.extend_from_slice(&[x, y]);
+        }
+    }
+}
+
+impl Pupil {
+    /// G11: the pupil as the GPU's shader reads it. First the kind (0 a disc, 1 a fan of equal triangles, 2 a fan with its
+    /// cumulative areas, 3 a picture) and the profile's six numbers (a picture: zeros). A fan: the vertices' count, the
+    /// cumulative areas' count, the vertices (x, y), the cumulative areas. A picture: its width and height, the turn's sine
+    /// and cosine, the marginal distribution (`height + 1`), the conditional ones (`height` rows of `width + 1`).
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        match self {
+            Pupil::Disc { profile } => {
+                out.push(0.0);
+                profile.gpu_block(out);
+            }
+            Pupil::Fan {
+                vertices,
+                cdf,
+                profile,
+            } => {
+                out.push(if cdf.is_empty() { 1.0 } else { 2.0 });
+                profile.gpu_block(out);
+                out.extend_from_slice(&[vertices.len() as f32, cdf.len() as f32]);
+                for v in vertices {
+                    out.extend_from_slice(&[v.0, v.1]);
+                }
+                out.extend_from_slice(cdf);
+            }
+            Pupil::Grid(g) => {
+                out.push(3.0);
+                out.extend_from_slice(&[0.0; 6]);
+                out.extend_from_slice(&[
+                    g.width as f32,
+                    g.height as f32,
+                    g.rotation.0,
+                    g.rotation.1,
+                ]);
+                out.extend_from_slice(&g.marginal);
+                out.extend_from_slice(&g.conditional);
+            }
+        }
+    }
+}

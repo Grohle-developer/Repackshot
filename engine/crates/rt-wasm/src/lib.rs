@@ -347,6 +347,20 @@ pub fn scene_glass(handle: u32) -> Option<Vec<u8>> {
     Some(words.iter().flat_map(|w| w.to_le_bytes()).collect())
 }
 
+/// G11: the camera of scene `handle` prepared for the GPU's shader (`rt_core::optics::gpu_camera_block`: the traced
+/// lens's focusing, stop and pupil bounds, the thin lens's pupil, the filters' tables, the front glass's drops), as
+/// little-endian `f32` numbers; empty for a camera with none of it; `None` for a bad handle.
+pub fn scene_camera_gpu(handle: u32) -> Option<Vec<u8>> {
+    let reg = registry();
+    let loaded = handle
+        .checked_sub(1)
+        .and_then(|i| reg.scenes.get(i as usize))
+        .and_then(Option::as_ref)?;
+    let scene = &loaded.scene;
+    let block = rt_core::optics::gpu_camera_block(&scene.camera, scene.glass.as_ref());
+    Some(block.iter().flat_map(|v| v.to_le_bytes()).collect())
+}
+
 /// F1, focus with a click: the chief ray of image point `(u, v)` of scene `handle` (0 to 1 over the
 /// image, `v` down) and the front-most part it meets, as the [`rt_core::focus::PICK_FLOATS`]
 /// floats of [`rt_core::focus::Pick::to_floats`]; `None` for a bad handle. A scene of only a

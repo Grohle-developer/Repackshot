@@ -28,7 +28,11 @@ interface GpuLabel {
 }
 
 export interface GpuScene {
-  camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown };
+  camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown;
+    /** K3, a panorama's fields of view across the image's width and height, degrees (src/io/rsb.ts `fovXDeg`, `fovYDeg`; absent: 360 and 180). */
+    fovXDeg?: number; fovYDeg?: number;
+    /** G11: the camera prepared by the engine for the card (rt-core `optics::gpu_camera_block`, read by camera.ts): the traced lens's focusing and pupil bounds, the pupil, the filters' tables, the front glass's drops. Absent: not asked of the engine (a lens or a pane is then `LENS`); empty: the camera has none of it. */
+    gpu?: Float32Array };
   materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
@@ -79,7 +83,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'EMPTY';
+export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'EMPTY';
 
 /** The widest and tallest background image every card with WebGPU takes. */
 const MAX_PLATE = 8192;
@@ -174,6 +178,11 @@ function mediumRecords(s: GpuScene, used: ReadonlySet<number>): { records: numbe
 }
 const radianceOf = (m: GpuScene['materials'][number]): V3 => v3(m.emission).map((v) => Math.max(0, v * m.emissionPower)) as V3;
 
+/** K3: the projection, 1 equirectangular or 2 fisheye; any other value is the standard camera, as the engine reads it. */
+const panoramic = (c: GpuScene['camera']): boolean => c.projection === 1 || c.projection === 2;
+/** True when the camera's rays go through its lens: not orthographic and not a panorama (`Camera::through_lens`). */
+const throughLens = (c: GpuScene['camera']): boolean => !c.ortho && !panoramic(c);
+
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
 export function gpuGaps(s: GpuScene): GpuGap[] {
   const out = new Set<GpuGap>();
@@ -189,8 +198,8 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   if (s.section) out.add('SECTION');
   if (some(s.wetParts) || some(s.wetFalling) || s.wetFloor) out.add('WEATHER');
   if (s.render.causticPhotons > 0) out.add('CAUSTICS');
-  if (s.camera.lens || s.camera.glass) out.add('LENS');
-  if (s.camera.projection) out.add('PANORAMA');
+  // G11: a panorama is the card's; so is a lens or a front glass, with the camera as the engine prepared it (the traced lens's focusing is its own).
+  if (((s.camera.lens && throughLens(s.camera)) || (s.camera.glass && !panoramic(s.camera))) && !s.camera.gpu) out.add('LENS');
   if (unreadHdri(s)) out.add('ENVIRONMENT');
   const plate = plateOf(s);
   if (plate && (plate.format !== BITMAP_RGBA8 || Math.max(plate.width, plate.height) > MAX_PLATE)) out.add('BACKPLATE');
@@ -675,6 +684,12 @@ export interface GpuFeatures {
   IES: boolean;
   /** G10: some part is hidden to the camera (`INST.flags` bit 2): the camera's rays step over it. */
   HIDDEN: boolean;
+  /** G11: the camera is a panorama (equirectangular or a fisheye). */
+  PANORAMA: boolean;
+  /** G11: the camera has a lens (the enhanced thin lens or a traced one, with or without filters). */
+  LENS: boolean;
+  /** G11: the camera has a front glass with drops or dust on it. */
+  PANE: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -1018,43 +1033,56 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const aspect = width / height;
   const sensorW = aspect >= 1 ? c.sensorMm : c.sensorMm * aspect;
   const sensorH = aspect >= 1 ? c.sensorMm / aspect : c.sensorMm;
-  const lens = !c.ortho && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
+  // K3: a panorama ignores the orthographic flag, the focal length, the sensor and the aperture (`Camera::panoramic`).
+  const pano = panoramic(c);
+  const ortho = c.ortho && !pano;
+  const lens = !ortho && !pano && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
+  const fovX = (pano ? (c.fovXDeg ?? 360) : 0) * RAD_F32;
   const depth = s.render.maxDepth === 0 ? DEFAULT_DEPTH : s.render.maxDepth;
   const plate = plateOf(s);
   // As the engine: a background image that is not there is the colour, a mode it does not know the environment.
   const mode = s.environment.backgroundMode;
   const background = mode === BACKGROUND_BACKPLATE ? (plate ? mode : BACKGROUND_COLOR) : mode === BACKGROUND_COLOR || mode === BACKGROUND_TRANSPARENT ? mode : 0;
   const placing = envPlacing(s);
-  const pixel = c.ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
+  // CameraCone (texture/shade.rs): a panorama's pixel is its field of view over the width, as an angle, with a focal length of 1.
+  const pixel = pano ? fovX / width : ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
+  const block = c.gpu ?? new Float32Array(0);
+  const blockAt = FIXED_TABLES.length + (map?.table.length ?? 0);
+  const parts = block.length > 0 ? block[1] : 0;
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
-    ...forward, c.ortho ? 1 : 0,
-    ...right, c.ortho ? c.orthoWidth : sensorW,
-    ...up, c.ortho ? c.orthoWidth / aspect : sensorH,
+    ...forward, ortho ? 1 : 0,
+    ...right, ortho ? c.orthoWidth : sensorW,
+    ...up, ortho ? c.orthoWidth / aspect : sensorH,
     c.focalMm, c.focusDist, c.exterior ?? 1, s.render.pixelFilter,
     ...l.env,
     ...v3(s.environment.backgroundColor).map((v) => Math.max(0, v)), background,
     s.floor.mode, s.floor.z, depth, s.render.clampIndirect,
     l.count, l.envWeight, width, height,
     placing.scale, Math.sin(placing.rotationDeg * DEG), Math.cos(placing.rotationDeg * DEG), 0,
-    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, FIXED_TABLES.length + (map?.table.length ?? 0),
+    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, blockAt + block.length,
     ...(plate ? platePlacing(s, plate) : [1, 0, 1, 0]),
     plate?.width ?? 0, plate?.height ?? 0, s.environment.backplateFit === BACKPLATE_FIT ? 1 : 0, 0,
     // CameraCone (texture/shade.rs), a quarter of a pixel.
-    pixel, c.ortho ? 0 : (FOOTPRINT_SCALE * pixel) / Math.max(1e-3, c.focalMm), c.ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
+    pixel, ortho ? 0 : (FOOTPRINT_SCALE * pixel) / (pano ? 1 : Math.max(1e-3, c.focalMm)), ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
+    // G11: the panorama's projection and fields of view, and where the camera's block starts (0: none).
+    pano ? c.projection! : 0, fovX, pano ? (c.fovYDeg ?? 180) * RAD_F32 : 0, block.length > 0 ? blockAt : 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + (glass ? clearTables!.length : 0));
+  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? clearTables!.length : 0));
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
+  tables.set(block, blockAt);
   if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
     width, height, surfaces: Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0 },
   };
 }
 
 const FOOTPRINT_SCALE = 0.25;
+/** `fmath::DEG_TO_RAD`. */
+const RAD_F32 = Math.fround(Math.PI / 180);
 
 /** What every scene has of the tables; an environment image's distribution goes after it. */
 const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG, ...NOISE_PERMUTATION]);

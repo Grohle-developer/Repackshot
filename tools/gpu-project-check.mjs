@@ -20,6 +20,10 @@
 //   wear   G7: an old wear with everything on the painted body, the cap and the base.
 //   wood   G8: a pine body (its knots) and a walnut cap, an old wear on a bamboo base (its Wood node under the wear).
 //   cloth  G8: a denim body, a satin cap and a knit base.
+//   lens   G11: the thin lens wide open, seven curved blades, a bright ring, a little chromatic aberration.
+//   traced G11: a catalogue lens (a double Gauss) traced through its surfaces, with a gold diffusion in front.
+//   fisheye G11: a fisheye panorama from the camera's place.
+//   rain   G11: rain and dust on the front glass, the lens stopped down so that they read.
 //
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
@@ -52,6 +56,8 @@ const { loadBackplate, loadHdri } = await load('/src/io/hdri.ts');
 const { instanceFromPreset } = await load('/src/core/materials.ts');
 const { registerImage } = await load('/src/core/images.ts');
 const { defaultMapping, defaultTextures, newSlot } = await load('/src/core/textures.ts');
+const { normalizeOptics } = await load('/src/core/optics.ts');
+const { newTracedLens } = await load('/src/core/traced-lens.ts');
 
 /** A picture of four colours with a slope, as a PNG and as its pixels. */
 function picture(w, h) {
@@ -87,7 +93,15 @@ const LABEL = () => texture('label', 120, 80, (x, y) => [30 + x, 120, 200 - y, M
 /** Out of the bottle towards its first camera. */
 const FRONT = [Math.cos((-125 * Math.PI) / 180), Math.sin((-125 * Math.PI) / 180), 0];
 
+/** The example's active camera with `patch`. */
+const camera = (s, patch) => ({ ...s, camera: { ...s.camera, cameras: { ...s.camera.cameras, [s.camera.active]: { ...s.camera.cameras[s.camera.active], ...patch } } } });
+
 const PROJECTS = {
+  lens: async () => camera(example(), { fstop: 1.4, optics: normalizeOptics({ blades: 7, roundness: 0.3, profile: 'ringBright', profileParam: 0.5, caAmount: 0.5 }) }),
+  traced: async () => camera(example(), { fstop: 2.8, optics: normalizeOptics({ traced: newTracedLens('double_gauss_normal'), filters: [{ type: 'DIFFUSION_GOLD', grade: 0.5, tint: null, angleDeg: 0, points: 6 }] }) }),
+  tracedPlain: async () => camera(example(), { fstop: 2.8, optics: normalizeOptics({ traced: newTracedLens('double_gauss_normal') }) }),
+  fisheye: async () => camera(example(), { projection: 'FISHEYE' }),
+  rain: async () => camera(example(), { fstop: 11, optics: normalizeOptics({ frontGlass: { on: true, drops: 0.2, dropSizeMm: 7, dust: 0.05, seed: 3, distanceMm: 0 } }) }),
   hdri: async () => {
     const s = example();
     const hdri = await loadHdri('studio.hdr', new Uint8Array(readFileSync(join(ROOT, 'tests/fixtures/studio.hdr'))), 'hdri:check');

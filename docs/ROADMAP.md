@@ -9050,19 +9050,275 @@ old gaps as an example. Capture `docs/ui/gpu-lights.png`.
 - `tools/gpu-project-check.mjs` (a real project in the built app) was not run
   for IES lights; AMD, Intel and the desktop's own window are still not tried.
 
+## G11 · The camera left on the GPU — **Opus** — done
+
+**What.** The fifth part of *everything on the GPU* (G7): the camera. The
+panoramas (K3), the lens (the thin lens of O1, the traced lens of O2 to O4,
+the effect filters of O3a) and the front glass (S3, S3b), so that `PANORAMA`
+is gone from `GpuGap` and `LENS` stays for exactly one case, below.
+
+**Done.**
+
+- **Panoramas** (`wgsl-camera.ts` `panorama`; `scene.ts` `packScene`). The
+  equirectangular and the equidistant fisheye are `Camera::panorama_dir` in
+  `f32`: the longitude `(u − ½)·fov_x` towards the right and the latitude
+  `(½ − v)·fov_y` towards `up`; the fisheye's angle `θ = √(x² + y²)` from the
+  axis, `y` over the aspect, turned towards `(x, y)`, and a sample past 180°
+  brings nothing (black, and the alpha of a ray that meets nothing). A
+  panorama ignores the orthographic flag, the focal length, the sensor and the
+  aperture (`Camera::panoramic`); a projection the engine does not know is the
+  standard camera. The texture cone of a panorama is its field of view over the
+  width (`CameraCone::new`).
+- **The camera as the engine prepares it** (`rt-core` `optics::gpu_camera_block`,
+  exported by `rt-wasm` as `rt_scene_camera_gpu_len/copy`; `render/gpu/camera.ts`;
+  `io/rsb.ts` `cameraGpuRsb`). A traced lens is focused, its stop sized and its
+  pupil bounds (32 bins, and a 9 × 9 grid with a tilt) traced once for each
+  camera; the thin lens's pupil, the filters' tables and the pane's drops are
+  worked out once too. That is the engine's own code (the same that gives the
+  interface its lens numbers, rule 10), so the card does not repeat it: the
+  page's rt.wasm reads a scene with only the camera in it and hands the numbers
+  over as `f32`, a header of parts and then each part (`Pupil`, `Iris`, `Profile`,
+  `Filter`, `TracedLens`, `Tilt` and `FrontGlass` each write their own with a
+  `gpu_block`). They go in the tables between the environment's and the clear
+  lobe's, and `main.ts` asks for them once for each camera (the last answer is
+  kept). A scene whose camera has a lens or a pane and no block, because the
+  module is not there or does not have the export, is the `LENS` gap: the CPU's.
+- **The thin lens** (`lensSample`, `pupilPoint`, `thinRay`). `Lens::sample_lens`:
+  the point of the pupil (a disc with its profile's inverse CDF, a fan of equal
+  triangles or of arcs by their areas, a picture by its marginal and conditional
+  distributions, turned), the swirl, the cat's eye (a sample outside the second
+  disc is black but traces its ray), the chromatic aberration by bands (the band
+  of a sample is `(index + offset of the pixel) mod 3`, so that three consecutive
+  samples are the three bands, and they share the point of the pupil and the
+  filters' draws as `PixelSampler::strata` has them do; scale and shift of the
+  pupil per band, one channel times three), the squeeze, the shift of the sensor
+  and the tilt by the hinge rule.
+- **The traced lens** (`tracedSample`, `lensTrace`, `lensChief`). `TracedLens::sample`
+  in `f32`: the film point (the artistic breathing and distortion), the rectangle
+  of the pupil's bounds (the two bins around the height, joined; with a tilt the
+  four nodes of its grid), the point in it (the swirl turning it), the real trace
+  through every surface from the rear (spheres by the stable root, planes,
+  aspheres by Newton, cylinders, mirrors; the index ratio of each band; Snell's
+  law and the total internal reflection; the aspheric plate of the spherical
+  aberration override), the rims and the iris at the stop (the inscribed circle
+  and the circumradius short cuts, the blades and their arcs, the central
+  obstruction), the weight `area · cos⁴θ / z² / normaliser` with the lens's colour
+  per band, the cosine at a tilted sensor, the artistic vignetting; a sample the
+  lens stops weighs nothing and keeps its unclipped ray, one that misses a surface
+  or reflects inside takes the chief ray for its coverage; the image desqueezed by
+  an anamorphic lens's squeeze. The coatings are in the colour of the lens and the
+  bands' indices, which the engine worked out.
+- **The effect filters** (`filterScatter`). `Filter::scatter`: with the filter's
+  probability a ray is turned by an angle drawn from its PSF (the inverse CDF
+  tables of the diffusions, the glimmer, the soft, the net, the star and the
+  streak; the lines, with their width; the 4096 sparkles of a glimmer by their
+  shares) and weighs its colour (the tint on the lines and on the diffusion's
+  tail by its share there). Up to three, in order. They are not an image filter
+  shared with the CPU: they scatter the camera ray, so they are the tracer's.
+- **The front glass** (`crossPane`). `FrontGlass::cross`: the pane's dust (the grid
+  of motes at the point where the ray meets the pane), then each drop the ray
+  meets (the grid of drops along the ray's footprint, the nearest by its entry,
+  at most 4 one after the other): into the dome with Snell and the Fresnel
+  transmittance or through the base, inside up to 8 bounces by total internal
+  reflection, out through the dome; what leaves back through the base or bounces
+  more brings nothing. A ray the pane bends gives its new screen position to the
+  background image. The drops are what the engine laid out (scattered and merged,
+  or given drop by drop by the simulation of S3b), with their grids.
+- **Gaps.** `PANORAMA` is gone from `GpuGap`. `LENS` stays for exactly one case: a
+  lens or a pane the engine has not prepared for the card (`camera.gpu` absent).
+  The meter's string says that now. Three more features of the shader, `PANORAMA`,
+  `LENS` and `PANE` (`GpuFeatures`), behind `override`: a scene without them is the
+  same shader as before.
+
+**Measured** (the same card as G10, reported as NVIDIA Blackwell, against `rt` with
+all its threads, 4096 samples, scenes of 240 x 180 unless said, `tools/gpu-check.mjs`):
+
+| Scene | What it has | Means | 8 x 8 blocks RMS (p99) | GPU | `rt` |
+| --- | --- | --- | --- | --- | --- |
+| `equirect` | the whole sphere (360 deg by 180 deg) from inside the scene (320 x 160) | 0.01 % | 0.16 % (0.42 %) | 0.7 s | 6.1 s |
+| `panoramaPart` | 220 deg by 100 deg from a camera that looks down and aside (264 x 120) | 0.01 % | 0.13 % (0.48 %) | 0.6 s | 4.1 s |
+| `fisheye` | a fisheye of 150 deg across a 4:3 frame | 0.01 % | 0.12 % (0.40 %) | 0.7 s | 5.1 s |
+| `fisheyeFull` | a fisheye of 330 deg: its corners see nothing | 0.00 % | 0.20 % (0.60 %) | 0.8 s | 6.2 s |
+| `iris` | six curved blades turned, a bright ring, an obstruction, cat's eye, swirl, f/1.4 | 0.06 % | 1.31 % (7.67 %) | 0.9 s | 9.8 s |
+| `squeeze` | a squeeze of 1.6, a bright centre, a shift, a tilt of 12 deg about a slanted axis, f/1.2 focused near | 0.03 % | 0.53 % (0.48 %) | 0.8 s | 9.2 s |
+| `fringe` | chromatic aberration by bands at its most, a swirl, a cat's eye, an apodized pupil | 0.09 % | 1.39 % (1.44 %) | 0.9 s | 8.7 s |
+| `mask` | a picture (an asymmetric cross) as the aperture, turned | 0.03 % | 1.00 % (3.35 %) | 0.9 s | 9.7 s |
+| `traced` | a catalogue triplet at 50 mm f/2.8 | 0.05 % | 0.89 % (3.17 %) | 1.0 s | 9.9 s |
+| `tracedWide` | an inverted telephoto at 20 mm: the corner's bounds, falloff, distortion | 0.14 % | 1.88 % (5.19 %) | 0.7 s | 7.9 s |
+| `tracedFisheye` | a fisheye of 180 deg at 8 mm | 0.12 % | 1.70 % (5.90 %) | 0.8 s | 9.8 s |
+| `tracedAnamorphic` | the anamorphic adapter (cylinders, a squeeze) over a double Gauss | 0.04 % | 0.84 % (2.26 %) | 1.1 s | 10.6 s |
+| `tracedTilt` | a double Gauss tilted 6 deg with a shift (the plane of focus leans) | 0.05 % | 1.06 % (4.45 %) | 1.1 s | 9.8 s |
+| `tracedMirror` | a mirror lens: reflecting surfaces and a central obstruction | 0.02 % | 0.66 % (2.02 %) | 1.2 s | 10.7 s |
+| `tracedFringe` | a single meniscus lens: strong chromatic and spherical aberration | 0.04 % | 0.71 % (2.81 %) | 1.0 s | 9.6 s |
+| `tracedOverrides` | the artistic overrides, a swirl, an iris of seven blades at the stop, a coating | 0.03 % | 0.93 % (3.11 %) | 1.1 s | 10.8 s |
+| `filters` | a gold diffusion and a six-pointed star | 0.03 % | 0.79 % (2.64 %) | 1.0 s | 11.1 s |
+| `filters2` | a glimmer, a streak and a net in one stack | 0.08 % | 1.40 % (6.23 %) | 1.0 s | 11.6 s |
+| `filters3` | a black diffusion and a soft filter before a traced lens | 0.04 % | 1.35 % (5.13 %) | 1.0 s | 11.9 s |
+| `drops` | rain and dust on the pane at f/16 | 0.01 % | 0.46 % (1.40 %) | 1.0 s | 10.2 s |
+| `dropsTraced` | the pane before a traced lens at f/11 | 0.09 % | 1.40 % (2.33 %) | 1.0 s | 11.4 s |
+| `dropsLaid` | a pane given drop by drop (S3b), with dust | 0.02 % | 1.54 % (6.53 %) | 1.0 s | 10.9 s |
+| `dropsPlate` | the pane over a background image | 0.02 % | 0.61 % (2.18 %) | 0.5 s | 6.5 s |
+| `tracedExample` | the app's example through a traced lens and a filter, in a viewport that is not the frame's shape (390 x 318) | 0.01 % | 0.74 % (3.49 %) | 1.1 s | 16.3 s |
+| `dropsOrtho` | the pane under an orthographic camera (200 x 200) | 0.01 % | 0.32 % (1.39 %) | 0.5 s | 6.0 s |
+| `tracedMacro` | a macro lens with a floating focus, close up | 0.02 % | 0.85 % (3.84 %) | 1.0 s | 12.5 s |
+
+The 45 scenes of before and their controls, as they were (means within 0.15 %,
+blocks within 1.7 %); the example at 1920 x 1080 at 1,076 million samples a second
+against 37.8 of `rt` (G10: 1,072 against 37.0). Controls: the shader without
+`PANORAMA` draws `equirect` 31 % to 50 % away (blocks 70 %), without `LENS` `iris`
+18 % to 19 % (blocks 110 %), without `PANE` `drops` 20 % to 23 % (blocks 156 %). The
+speed is 7 to 13 times `rt`'s on these: small scenes. In the built app
+(`tools/gpu-project-check.mjs`, the card against the CPU in the Full view of real
+projects): `lens` (seven curved blades, a bright ring, a little chromatic
+aberration), `traced` (a double Gauss with a gold diffusion), `tracedPlain`,
+`fisheye` and `rain` (drops and dust on the front glass) name the card, give no
+reason for the CPU, and match its mean to 0.1 % with no cell more than 12 levels
+away; the first view takes 3 to 5 seconds (the shader is compiled then).
+
+The picture the filters give on the card is grainier than the CPU's around small
+bright lights, at any sample count (see *What did not fit*): the means and the
+blocks agree, the grain is not in them.
+
+**Broken on purpose, each caught, and put back byte for byte** (4096 samples):
+
+| Break | Where it showed | Means | Blocks RMS |
+| --- | --- | --- | --- |
+| refraction sign (index ratio inverted) at one element of a traced lens | `traced`, `tracedWide` | 10.8 % to 21.1 % | 108.9 % to 241.8 % |
+| the pupil's clamp dropped (no rim or iris stops a ray) | `tracedWide`, `tracedMirror`, `tracedOverrides` | 45.2 % to 93.9 % | 71.4 % to 101.5 % |
+| the iris's central obstruction dropped (traced) | `tracedMirror` | 39.0 % | 32.3 % |
+| the three bands' colours swapped (red and blue), traced | `traced`, `tracedFringe` | 0.8 % to 1.3 % | 6.8 % to 10.8 % |
+| the bands' pupil scale swapped (thin lens CA) | `fringe` | 0.1 % | 6.5 % |
+| the bands' shift sign flipped (thin lens CA) | `fringe` | 0.2 % | 7.7 % |
+| panorama: the longitude mirrored | `equirect`, `panoramaPart` | 0.0 % | 46.0 % to 62.5 % |
+| panorama: the latitude flipped | `equirect`, `panoramaPart` | 0.0 % | 55.4 % to 100.2 % |
+| fisheye: the vertical axis flipped | `fisheye`, `fisheyeFull` | 0.0 % to 0.0 % | 71.1 % to 85.0 % |
+| fisheye: a sample past 180 degrees brings light | `fisheyeFull` | 2.9 % | 10.5 % |
+| thin lens tilt: the hinge's side flipped | `squeeze` | 0.0 % | 309.8 % |
+| traced lens tilt: the turn taken the other way | `tracedTilt` | 9.0 % | 400.1 % |
+| anamorphic squeeze not undone (thin lens pupil) | `squeeze` | 0.0 % | 16.3 % |
+| anamorphic image not desqueezed (traced) | `tracedAnamorphic` | 18.3 % | 306.8 % |
+| the sensor's shift ignored | `squeeze`, `tracedTilt` | 4.0 % to 22.0 % | 217.3 % to 1300.3 % |
+| the cat's eye clips too little | `iris`, `fringe` | 6.6 % to 18.8 % | 18.8 % to 115.3 % |
+| the swirl's turn dropped (thin lens) | `iris`, `fringe` | 0.2 % to 0.3 % | 2.8 % to 7.0 % |
+| the pupil's central obstruction dropped (thin lens) | `iris` | 1.2 % | 22.8 % |
+| the ring-bright profile's inverse changed | `iris` | 10.0 % | 98.6 % |
+| the picture's pupil flipped vertically | `mask` | 4.5 % | 168.4 % |
+| the lens's artistic vignetting dropped (traced) | `tracedOverrides` | 27.8 % | 68.9 % |
+| the swirl's Jacobian dropped (traced) | `tracedOverrides` | 3.6 % | 8.8 % |
+| the filters' second lobe always chosen (lines) | `filters2` | 2.2 % | 27.0 % |
+| the streak's lines' axes swapped | `filters2` | 0.2 % | 5.6 % |
+| the diffusion's halation tint dropped | `filters` | 1.4 % | 1.4 % |
+| the filters not applied after a traced lens's samples | `filters3` | 12.6 % | 95.8 % |
+| glass: a ray enters a drop's base with the inverted index | `drops`, `dropsLaid` | 7.3 % to 15.3 % | 20.8 % to 57.2 % |
+| glass: the dust lets everything through | `drops`, `dropsLaid` | 3.0 % to 7.8 % | 17.6 % to 45.1 % |
+| glass: the drops' ball centre on the other side of the pane | `drops`, `dropsLaid` | 4.8 % to 10.6 % | 99.3 % to 254.2 % |
+| glass: the pane's distance halved | `drops`, `dropsTraced` | 4.6 % to 11.6 % | 10.6 % to 141.7 % |
+| glass: the Fresnel loss where a ray leaves a drop dropped | `drops`, `dropsLaid` | 1.3 % to 1.4 % | 2.9 % to 3.1 % |
+| glass: the pane's rays that bounce inside a drop end at the first bounce | `drops` | 0.8 % | 2.4 % |
+| glass: the screen position of a bent ray not updated (background image) | `dropsPlate` | 2.0 % | 30.1 % |
+
+The three last rows were broken twice: the first scenes (a squeeze on a scene
+that was nearly in focus, a pane over the parts only, and the Fresnel loss on
+the dome's side, which a camera ray never enters: it comes in by the base) did
+not catch them, and the scenes were changed (`squeeze` focused near and at f/1.2,
+`dropsPlate`, the exit's Fresnel) until they did. The rest of the breaks are those
+of the table. Each was restored with `git checkout` of its file and `git diff`
+empty, and the whole run is `tools/gpu-check.mjs` with `GPU_CHECK_REFCACHE=1`
+(the references of scenes that have not changed are kept).
+
+One switch of the shader was left unbroken for the picture to tell: that the
+three bands of a group share the point of their pupil and the filters' draws.
+It is a correlation, not a mean (the same pitfall as G10's probabilities): the
+colour noise of a blur changes, the picture does not, and no scene can fail on
+it. The unit test pins the lattice's two generators.
+
+**Found on the way.**
+
+- **A random point of the pupil is noisier than the engine's.** The engine takes
+  the lens's two numbers from the pixel's Sobol points; the card's numbers are a
+  hashed generator. Through a wide lens the blocks of a scene of out-of-focus
+  lights were 2.5 % to 6 % at 4096 samples with the means within 0.1 %: noise, and
+  more of it than the check's 2 %. The pupil's point now comes from a rank-1
+  lattice (the two generators of the golden ratio in 32 bits) shifted at random for
+  each pixel, indexed by the sample, or by the group of three with bands: the same
+  scenes give 0.4 % to 1.4 %. The rest of the shader's numbers are as they were.
+- **A bright disc seen out of focus is the noise of any check.** The edge of a
+  small light's bokeh is a step of 50 or more against a picture of 0.2: with
+  the lights of the first scenes the blocks were 10 % on a lens that agreed to 0.05 %
+  in the mean, and four times the samples halved them. The scenes' lights are
+  dimmer (`glow`) and the ones in focus dimmer still; the means were what said
+  the lens was right while the blocks were noise (16384 samples: 3.46 % to 1.67 %).
+- **The camera's block sat in the way of the clear lobe's tables.** `grid.w`
+  starts the clear lobe's energy in the tables (G6) and the block is before it,
+  so the uniform has `blockAt + length`; a scene with glass and a lens got
+  the lobe's table from the lens's numbers until a test pinned it
+  (`tests/g11-gpu-camera.test.ts`).
+- **A shader built while another is being broken on purpose is not the shader.**
+  The first run of the real projects in the built app showed a traced lens 21 %
+  too bright with rings in its background: the page had been built while a break was
+  applied in the working tree. Built again, the same projects match to 0.1 %.
+- **A traced lens's samples are in a banded group of three**, and the filters after
+  it draw from the group's numbers, so a lens with a filter is the one case where
+  the card's draws are per group, not per sample (`filters3`).
+
+**What did not fit the plan.**
+
+- **The filters' connections to the lights are not on the card**
+  (`Lens::connection`, `Lens::crossed_weight`, `Filter::connect`, `mis_weight`): a
+  camera sample is connected through the filter's PSF to a light the camera
+  sees, weighed against the scattering lobe by lobe. It lowers the noise around
+  small bright lights; the mean is the same without it (the engine says so:
+  `with_connections(false)`). On the card the halos and rays of the filters are the
+  same on average and noisier around small bright lights: at 4096 samples the
+  blocks of the scenes with filters agree to 0.8 % to 1.4 % and the means to 0.1 %,
+  but one looks at a grain in them that the CPU's picture does not have. It is
+  not a gap (the picture is right); it is the first thing for a later phase.
+- **The preparation is the engine's, not a port.** Focusing a traced lens, sizing its
+  stop for the f-number, tracing the 32 bins of its pupil bounds (and the grid of a
+  tilt, whose angle is solved with real rays) and the filters' tables are some
+  1,500 lines of Rust whose answers the interface already shows (rule 10). The card
+  takes them from rt.wasm once for each camera instead of repeating them in
+  TypeScript, so a lens or a pane needs the module (there is no render without
+  it): without the export `LENS` stays, the CPU's. The shader does the tracing,
+  the sampling and the weighing, which are the per-sample work.
+- **The camera's own numbers are not the card's per sample**: the three bands'
+  stratification, the pupil's lattice and the filters' draws are the card's, not
+  the Sobol numbers of the engine (as in every phase since G1: the same image
+  on average).
+- The exact passes (the circle of confusion, click-to-focus) are the engine's;
+  the passes of the image are G14.
+- `tools/gpu-project-check.mjs` was run for the thin lens (`lens`), a traced lens
+  with a filter (`traced`, `tracedPlain`), a fisheye and rain on the front glass, in
+  the built app: all five match the CPU's mean to 0.1 % and name the card.
+  AMD, Intel and the desktop's own window are still not tried.
+- A panorama under the shadow catcher (a fisheye's black corners over a
+  transparent background) is the one case of the corners' alpha the scenes do
+  not cover: the shader gives 0 where the engine's empty ray meets nothing, 1 on
+  an opaque background.
+
+Tests: `tests/g11-gpu-camera.test.ts` (22: the gaps, the uniforms of a panorama,
+the block between the environment's and the clear lobe's tables, the engine's block
+read from the real rt.wasm for every kind of camera and its parts checked against
+what the engine says elsewhere, the shader's constants pinned to the engine's),
+`rt-core` `the_gpu_block_of_a_camera_holds_what_the_shader_reads`,
+`tests/g1-gpu-browser.test.ts` (the pictures and the controls on Chrome's software
+adapter, the camera prepared by the page's own rt.wasm), the cases of
+`tests/g1-gpu.test.ts` that took the old gaps as an example. Capture
+`docs/ui/gpu-camera.png`.
+
 ## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
 the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
 gap of `gpuGaps` gone at the end. (G8, wood and fabric, G9, what is inside
-a solid, and G10, the lights left, are done: above.)
+a solid, G10, the lights left, and G11, the camera, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
 | **G9** — **done** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` (both gone) |
 | **G10** — **done** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES` (but a profile that does not read), `LIGHTS` (gone), `INSTANCE_FLAGS` (but the one-sided part) |
-| **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |
+| **G11** — **done** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA` (gone), `LENS` (but a camera the engine has not prepared for the card) |
 | **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
 | **G13** | Caustics: the photon map on the card | `CAUSTICS` |
 | **G14** | What an image asks for: Finish by Noise by blocks, the passes (alpha, albedo, normal, depth, shadow, reflection, light groups) | `ADAPTIVE`, `PASSES` |

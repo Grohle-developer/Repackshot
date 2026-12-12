@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 221 files: 219 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 222 files: 220 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 96 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 97 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-What is inside a solid, and the lights left, on the graphics card (G9, G10).
+What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11).
+
+#### G11 · The camera on the GPU
+
+<a id="c-gpu-camera"></a><img src="ui/gpu-camera.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. The inside of a studio as a whole-sphere panorama; a 330 degree fisheye whose corners see nothing; a red box, a gold cylinder and two balls through a thin lens wide open with a six-bladed iris and out-of-focus lights; the same through a wide traced lens with its falloff; the same with a gold diffusion and a six-pointed star around the lights; and through a pane with rain and dust on it. The first two columns look the same, but in the filters' row, where the GPU's picture is grainier around the lights; the third column is noise."><br>
+`gpu-camera.png` · `7f537df` · Six of the scenes of G11, the GPU against the engine (`tools/gpu-check.mjs --only equirect,fisheyeFull,iris,tracedWide,filters,drops --sheet`): a panorama, a fisheye, the thin lens, a traced lens, the effect filters and the front glass. The filters' row shows what is not on the card yet: the same halos and rays, grainier around the lights.
 
 #### G10 · The lights left on the GPU
 
@@ -1260,6 +1265,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
+- [`gpu-camera.png`](#c-gpu-camera) · Unreleased · G11
 - [`gpu-lights.png`](#c-gpu-lights) · Unreleased · G10
 - [`gpu-media.png`](#c-gpu-media) · Unreleased · G9
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1

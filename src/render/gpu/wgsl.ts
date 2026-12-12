@@ -8,6 +8,7 @@
 import { EDGE_VEC4 } from './edges';
 import { LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
+import { wgslCamera } from './wgsl-camera';
 import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
 
@@ -34,6 +35,7 @@ struct Scene {
   plate: vec4f,    // G4, the background image: from the picture to it, u × x + y, v × z + w
   plateAt: vec4f,  // G4: its width and height, and whether the background colour is around it
   cone: vec4f,     // G5, the camera's pixel for the texture reads: its size on the sensor, the spread, the width a ray starts with; where the lights start
+  view: vec4f,     // G11, the camera: the panorama's projection (0 none, 1 equirectangular, 2 fisheye), its two fields of view (radians), where the camera's block starts in the tables (0: none)
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -55,6 +57,10 @@ override NESTED: bool = false;
 // G10: some light follows an IES profile; some part is hidden to the camera.
 override IES: bool = false;
 override HIDDEN: bool = false;
+// G11: the camera is a panorama; it has a lens (thin or traced, with or without filters); it has a front glass with something on it.
+override PANORAMA: bool = false;
+override LENS: bool = false;
+override PANE: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -820,6 +826,7 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent, scale: 
 
 ${wgslPrograms(SURFACE_VEC4)}
 ${wgslPatterns(SURFACE_VEC4, PERMUTATION_AT)}
+${wgslCamera()}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -1771,15 +1778,53 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     screen = uv;
     let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
     var o = sc.eye.xyz; var d = sc.forward.xyz;
-    if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
-    else {
+    var weight = vec3f(1.0);
+    var cameraOk = true;
+    camSample = job.sample + k; camPixel = i;
+    let bits = select(0u, blku(1u), sc.view.w > 0.5);
+    if (PANORAMA && sc.view.x > 0.5) {
+      // K3: a pinhole at the camera's position, along the panorama's direction; a fisheye sees nothing past 180 degrees from its axis.
+      let p = panorama(uv);
+      d = p.xyz; cameraOk = p.w > 0.5;
+    } else if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
+    else if (LENS && (bits & 1u) != 0u) {
+      // O1, O2: the lens. The three bands of a banded lens's samples are stratified over the pixel's samples (strata), and share the draws of their group.
+      let banded = blk(7u) > 0.5;
+      var band = 0u;
+      if (banded) {
+        let at = camSample + (mix32((camPixel * 2654435761u) ^ 0x51ed270bu) % 3u);
+        band = at % 3u; lensIdx = at / 3u;
+        grng = mix32(camPixel ^ mix32((at / 3u) ^ mix32(job.seed ^ 0x2545f491u)));
+      } else { lensIdx = camSample; grng = mix32(u32(rnd() * 4294967040.0) ^ 0x68e31da4u); }
+      var lr = lensSample(uv, banded, band);
+      if ((bits & 4u) != 0u) {
+        let fs = blku(4u); let nf = blku(fs);
+        for (var f = 0u; f < nf; f++) { lr = filterScatter(blku(fs + 1u + f), lr); }
+      }
+      o = lr.o; d = lr.d; weight = lr.w;
+    } else {
       d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y);
       if (sc.eye.w > 0.0) {
         let focus = o + d * (sc.optics.y / dot(d, sc.forward.xyz)); let l = disk(rnd2()) * sc.eye.w;
         o += sc.right.xyz * l.x + sc.up.xyz * l.y; d = normalize(focus - o);
       }
     }
-    let c = radiance(o, d);
+    if (PANE && cameraOk && (bits & 8u) != 0u) {
+      // S3: through the front glass, after the lens and its filters; what a mote or the way back stops is dark and opaque.
+      let pane = crossPane(o, d);
+      if (pane.kind == 1u) { total += vec4f(0.0, 0.0, 0.0, 1.0); continue; }
+      if (pane.kind == 2u) {
+        o = pane.o; d = pane.d; weight *= pane.w;
+        if (pane.bent && sc.forward.w < 0.5) {
+          // Where a pinhole at the camera would see the ray now, for the background image.
+          let z = dot(d, sc.forward.xyz);
+          if (z > 1e-6) { let kf = sc.optics.x / z; screen = clamp(vec2f(0.5 + dot(d, sc.right.xyz) * kf / sc.right.w, 0.5 - dot(d, sc.up.xyz) * kf / sc.up.w), vec2f(0.0), vec2f(1.0)); }
+        }
+      }
+    }
+    if (!cameraOk) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); continue; }
+    var c = radiance(o, d);
+    c = vec4f(c.xyz * weight, c.w);
     if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
   }
   sums[i] += total;

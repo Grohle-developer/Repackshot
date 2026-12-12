@@ -603,6 +603,47 @@ impl Filter {
         }
     }
 
+    /// G11: the filter's numbers as the GPU's shader reads them (`scatter`'s tables). A header of 16: the kind, `s`, `second`,
+    /// the lines' count, whether there is a line table, a tail table, a cloud of sparkles (0 or 1 each), the core colour and
+    /// the tinted one (3 each), 2 spare; then the radial table ([`TABLE`]), the tail shares ([`TABLE`] or none), the line
+    /// table ([`TABLE`] or none), the lines (c, s) padded to 8, the sparkles' centres (x, y) and the sum of their shares as
+    /// `scatter`'s `pick` takes it ([`GLIMMER_SPARKLES`] each, or none).
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        out.extend_from_slice(&[
+            self.kind as f32,
+            self.s,
+            self.second,
+            self.lines.len() as f32,
+            f32::from(self.line.is_some()),
+            f32::from(!self.tail.is_empty()),
+            f32::from(self.sparkles.is_some()),
+            self.core[0],
+            self.core[1],
+            self.core[2],
+            self.tinted[0],
+            self.tinted[1],
+            self.tinted[2],
+            0.0,
+            0.0,
+            0.0,
+        ]);
+        out.extend_from_slice(&self.radial.0);
+        out.extend_from_slice(&self.tail);
+        if let Some(line) = &self.line {
+            out.extend_from_slice(&line.0);
+        }
+        for k in 0..8 {
+            let (c, s) = self.lines.get(k).copied().unwrap_or((0.0, 0.0));
+            out.extend_from_slice(&[c, s]);
+        }
+        if let Some(cloud) = &self.sparkles {
+            for c in &cloud.centres {
+                out.extend_from_slice(&[c.0, c.1]);
+            }
+            out.extend_from_slice(&cloud.cdf);
+        }
+    }
+
     /// The scattered fraction.
     pub fn s(&self) -> f32 {
         self.s

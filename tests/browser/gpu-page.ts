@@ -7,7 +7,7 @@ import { gpuGaps } from '../../src/render/gpu/scene';
 import { GpuTracer, type GpuSession } from '../../src/render/gpu/tracer';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { crossScene, type Crossed } from './gpu-cross';
-import { GPU_CASES, GPU_CONTROLS } from './gpu-scene';
+import { GPU_CASES, GPU_CONTROLS, withCamera } from './gpu-scene';
 
 const base64 = (b: Uint8Array): string => {
   let s = '';
@@ -30,6 +30,9 @@ declare global {
 }
 
 let tracer: GpuTracer | null = null;
+/** G11: the page's own rt.wasm, which prepares a camera's lens and glass for the card as the app does (render/gpu/camera.ts). */
+let engine: Promise<WebAssembly.Exports> | null = null;
+const rtWasm = (): Promise<WebAssembly.Exports> => (engine ??= fetch('/engine/rt.wasm').then(async (r) => (await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports));
 window.gpuCases = Object.keys(GPU_CASES);
 window.gpuControls = GPU_CONTROLS;
 window.gpuOpen = async (software) => {
@@ -38,17 +41,19 @@ window.gpuOpen = async (software) => {
 };
 window.gpuRun = async (name, samples, size, without = [], everything = false) => {
   Object.assign(tracer!, { without, everything });
-  const scene = GPU_CASES[name]();
+  let scene = GPU_CASES[name]();
   if (size) [scene.render.width, scene.render.height] = size;
   // The reference writes linear light with the exposure on: none.
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
+  const reference = scene;
+  scene = withCamera(scene, await rtWasm());
   const start = performance.now();
   const session = await tracer!.begin(scene);
   const t0 = performance.now();
   const r = (await session.pass(samples))!;
   const seconds = (performance.now() - t0) / 1000;
   session.end();
-  return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, begin: (t0 - start) / 1000, rsb: base64(writeRsb(scene)) };
+  return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
 };
 window.gpuTogether = async (software) => {
   // The HDRI takes longer to read than the other parts to be made ready.
