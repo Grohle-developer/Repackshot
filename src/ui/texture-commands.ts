@@ -164,6 +164,14 @@ export function togglePlacingTexture(ctx: Ctx): boolean {
   return startPlacingTexture(ctx);
 }
 
+/**
+ * The slot whose own mapping the inspector's mapping fields show and edit: the one the mode is placing, when it has
+ * a mapping of its own; otherwise none, and the fields are the material's shared mapping.
+ */
+export function chosenSlot(state: { materials: Record<string, { textures: MaterialTextures }> }, tool: { material: string; slot: TextureSlotKey } | null, material: string): TextureSlotKey | undefined {
+  return tool && tool.material === material && state.materials[material]?.textures[tool.slot]?.mapping ? tool.slot : undefined;
+}
+
 /** The chip's slot button: the mode moves on to the next mapped slot of the material. */
 export function cycleTextureSlot(ctx: Ctx): void {
   const tool = ctx.ui.get().textureTool;

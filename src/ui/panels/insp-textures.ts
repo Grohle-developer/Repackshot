@@ -130,9 +130,16 @@ function slotRow(ctx: Ctx, sc: Scope, matId: MaterialId, key: TextureSlotKey): H
 
 function mappingBlock(ctx: Ctx, sc: Scope, matId: MaterialId): HTMLElement {
   const { store } = ctx;
-  const m0 = store.get().materials[matId].textures.mapping;
-  const cur = () => store.get().materials[matId]?.textures.mapping;
-  const set = (patch: Partial<TextureMapping>, g?: string) => tx.setMapping(ctx, matId, patch, g);
+  // Y8: the chosen slot is the one the place-by-dragging mode works on (the chip's Next map changes it); when that slot has
+  // its own mapping the fields show and edit it, otherwise the material's shared one.
+  const chosen = (): TextureSlotKey | undefined => tx.chosenSlot(store.get(), ctx.ui.get().textureTool, matId);
+  const cur = () => {
+    const tx0 = store.get().materials[matId]?.textures;
+    const k = chosen();
+    return tx0 && (k ? tx0[k]!.mapping! : tx0.mapping);
+  };
+  const m0 = cur()!;
+  const set = (patch: Partial<TextureMapping>, g?: string) => tx.setMapping(ctx, matId, patch, g, chosen());
   const proj = select(
     TEXTURE_PROJECTIONS.map((p) => ({ value: p, label: t(dyn(`texture.projection.${p}`)) })),
     m0.projection,
@@ -171,9 +178,19 @@ function mappingBlock(ctx: Ctx, sc: Scope, matId: MaterialId): HTMLElement {
   const uvRow = field(t('texture.uvSet'), uvSet.el);
   const sizeRow = field(t('texture.sizeMm'), size.el, fit);
   const sizeNote = h('div', { class: 'note' });
+  const chosenNote = h('div', { class: 'note', 'data-texture-chosen': '', style: 'display:none' });
   sc.watch(
-    () => cur(),
-    (m) => {
+    (s, u) => [u.textureTool, s.materials] as const,
+    () => {
+      const k = chosen();
+      chosenNote.style.display = k ? '' : 'none';
+      chosenNote.textContent = k ? t('texture.chosenOwn', { slot: t(dyn(`texture.slot.${k}`)) }) : '';
+    },
+    (a, b) => a[0] === b[0] && a[1] === b[1],
+  );
+  sc.watch(
+    (_s, u) => [cur(), u.textureTool] as const,
+    ([m]) => {
       if (!m) return;
       proj.set(m.projection);
       axis.set(m.axis);
@@ -191,6 +208,7 @@ function mappingBlock(ctx: Ctx, sc: Scope, matId: MaterialId): HTMLElement {
       sizeNote.style.display = sizeRow.style.display;
       sizeNote.textContent = m.projection === 'CYLINDRICAL' ? t('texture.sizeCylAux') : t('texture.sizeAux');
     },
+    (a, b) => a[0] === b[0],
   );
   // A part without UVs shows nothing with UV: say so.
   const noUv = h('div', { class: 'note', style: 'display:none' }, t('texture.uvMissing'));
@@ -210,6 +228,7 @@ function mappingBlock(ctx: Ctx, sc: Scope, matId: MaterialId): HTMLElement {
     'div',
     { class: 'stack tex-mapping', 'data-texture-mapping': '' },
     h('div', { class: 'subhead' }, t('texture.mapping')),
+    chosenNote,
     field(t('texture.projection'), proj.el),
     noUv,
     axisRow,

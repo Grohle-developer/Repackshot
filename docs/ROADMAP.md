@@ -9986,22 +9986,26 @@ can be remapped like the others.
 
 **What did not fit the plan.**
 
-- **The inspector has no "chosen slot"**, so the mode starts on the first
-  mapped slot and the chip cycles; the inspector's mapping fields still show
-  the material's shared mapping, not a slot's own (as before). There are no
-  procedural pattern slots yet, so "image or pattern" is the image slots.
-- **A turn is read from the horizontal drag** (half a degree a pixel), not
-  from the pointer's angle about the grabbed point on screen, which would
-  need the point projected through the camera. A scale is read from the
-  vertical drag.
+- **There are no procedural pattern slots yet**, so "image or pattern" is
+  the image slots.
 - **Scaling about the point scales a slot's repeat, not `sizeMm`**, so in
   the inspector it appears in *Repeat*; on a cylinder or a sphere it scales
   across the turns, so a non-integer repeat moves the seam, as editing it
   by hand does.
-- **Not driven in a browser here**: the maths and the store are tested; the
-  pointer handling is typed and built but its pixels were not captured
-  (the capture tools do not drive a drag). It is in GALERIA's "No
-  screenshot".
+- **Gestures are read from the pointer's screen position about the grabbed
+  point** (not its path over the surface): Ctrl/Alt+drag turns by the change
+  of the pointer's angle about it and Shift+drag scales by the change of its
+  distance from it, both ignored within 12 px of it. A pinch uses the two
+  fingers' angle and distance.
+- **Review changes.** The inspector's mapping fields follow the chosen slot
+  (the one the mode places; *Next map* changes it): they show and edit its
+  own mapping when it has one, the shared one otherwise
+  (`chosenSlot`). The seam test was checked to fail without the
+  short-way-round fix. `tests/y8-texture-drag-browser.test.ts` drags on the
+  example's Label part in Chromium and checks the inspector's offset and one
+  Ctrl+Z (checked to fail with the pointer handler's write taken out).
+- **No screenshot** (the capture tools do not drive a drag); it is in
+  GALERIA's "No screenshot".
 
 ### First-use guides (owner's request, 2026-12-12) — done
 

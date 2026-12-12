@@ -11,7 +11,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Materials
 
-- **Placing a texture by dragging.** Select a part whose material has an image map and press `T` (or *Place texture* in the texture section): drag on the part and the texture follows the pointer over the surface, `Shift` + drag or the wheel scales it about the point under the pointer, `Ctrl` or `Alt` + drag turns it about that point; on a touch screen one finger moves it and two pinch and twist. It works on any map and any projection (UV, planar, box, cylindrical, spherical); a chip names the map being placed and switches to the material's next one, and says when the material is shared by several parts, which all change. The offset, repeat and rotation in the inspector follow, a drag is one undo step, and `Esc` or `T` leave (Y8).
+- **Placing a texture by dragging.** Select a part whose material has an image map and press `T` (or *Place texture* in the texture section): drag on the part and the texture follows the pointer over the surface, `Shift` + drag (away from or towards the point) or the wheel scales it about the point under the pointer, `Ctrl` or `Alt` + drag turns it about that point the way your hand goes round it; on a touch screen one finger moves it and two pinch and twist. It works on any map and any projection (UV, planar, box, cylindrical, spherical); a chip names the map being placed and switches to the material's next one, and says when the material is shared by several parts, which all change. The offset, repeat and rotation in the inspector follow, a drag is one undo step, and `Esc` or `T` leave (Y8).
 
 ### General
 

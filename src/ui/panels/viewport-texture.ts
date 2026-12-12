@@ -9,7 +9,7 @@
 import { getMesh } from '../../core/meshes';
 import { partMaterials } from '../../core/materials';
 import { selectedNodes, worldMatrix, type NodeId } from '../../core/scene';
-import { baseCoords, dominantAxis, retarget, turnFromDrag, uvAtPoint, zoomFromDrag, zoomFromWheel } from '../../core/texture-drag';
+import { baseCoords, dominantAxis, GESTURE_MIN_RADIUS, distanceZoom, retarget, turnStep, uvAtPoint, zoomFromWheel } from '../../core/texture-drag';
 import { placeLabel, slotMapping, type TextureAxis, type TextureMapping } from '../../core/textures';
 import type { PickResult } from '../ports';
 import { newGesture } from '../components/controls';
@@ -35,6 +35,9 @@ interface Grab {
   /** Pinch: the fingers' distance and angle when it began. */
   d0: number;
   a0: number;
+  /** Scale and turn: the first pointer position outside the dead radius (the reference the distance or the angle is measured from), and the turn so far. */
+  ref: [number, number] | null;
+  turned: number;
 }
 
 /** A wheel notch within this many ms of the last one is the same undo entry. */
@@ -144,7 +147,7 @@ export function viewportTexture(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLEl
       ui.toast(t('texture.place.noUv'));
       return null;
     }
-    return { gesture, kind, m0: cur.m, c0: got.c, boxAxis: got.axis, aspect: cur.aspect, startX: x, startY: y, d0: 1, a0: 0 };
+    return { gesture, kind, m0: cur.m, c0: got.c, boxAxis: got.axis, aspect: cur.aspect, startX: x, startY: y, d0: 1, a0: 0, ref: null, turned: 0 };
   };
 
   // ---- the pointer
@@ -224,12 +227,27 @@ export function viewportTexture(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLEl
         if (!cur) return;
         const r = retarget(g.m0, g.c0, cur.c);
         write({ offset: [round(r.offset[0]), round(r.offset[1])] }, g.gesture);
-      } else if (g.kind === 'scale') {
-        const r = retarget(g.m0, g.c0, g.c0, zoomFromDrag(p.y - g.startY));
-        write({ offset: [round(r.offset[0]), round(r.offset[1])], repeat: r.repeat }, g.gesture);
       } else {
-        const r = retarget(g.m0, g.c0, g.c0, 1, turnFromDrag(p.x - g.startX));
-        write({ offset: [round(r.offset[0]), round(r.offset[1])], rotationDeg: round(r.rotationDeg) }, g.gesture);
+        // Scale: the change in distance from the grabbed point. Turn: the change in angle about it, as the hand moves.
+        const center: [number, number] = [g.startX, g.startY];
+        const at: [number, number] = [p.x, p.y];
+        if (!g.ref) {
+          if (Math.hypot(p.x - g.startX, p.y - g.startY) >= GESTURE_MIN_RADIUS) g.ref = at;
+          return;
+        }
+        if (g.kind === 'scale') {
+          const z = distanceZoom(center, g.ref, at);
+          if (z === null) return;
+          const r = retarget(g.m0, g.c0, g.c0, z);
+          write({ offset: [round(r.offset[0]), round(r.offset[1])], repeat: r.repeat }, g.gesture);
+        } else {
+          const step = turnStep(center, g.ref, at);
+          if (step === null) return;
+          g.turned += step;
+          g.ref = at;
+          const r = retarget(g.m0, g.c0, g.c0, 1, g.turned);
+          write({ offset: [round(r.offset[0]), round(r.offset[1])], rotationDeg: round(r.rotationDeg) }, g.gesture);
+        }
       }
     },
     listen,

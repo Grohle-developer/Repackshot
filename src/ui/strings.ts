@@ -4764,6 +4764,7 @@ const TABLE = {
   'action.placeTexture': ['Place texture (drag to move, scale or turn it)', 'Colocar textura (arrastra para moverla, escalarla o girarla)'],
   'texture.place': ['Place texture', 'Colocar textura'],
   'texture.placeAux': ['Drag on the part to move the texture; Shift scales, Ctrl turns. Key: T.', 'Arrastra sobre la pieza para mover la textura; Mayús la escala, Ctrl la gira. Tecla: T.'],
+  'texture.chosenOwn': ['Showing the own mapping of {slot}, the map being placed.', 'Mostrando el mapeado propio de {slot}, el mapa que se coloca.'],
   'texture.place.none': ['Select a part whose material has an image map to place its texture.', 'Selecciona una pieza cuyo material tenga un mapa de imagen para colocar su textura.'],
   'texture.place.noUv': ['This part has no UVs for the map: use Box, Planar or another projection to place it.', 'Esta pieza no tiene UV para el mapa: usa Caja, Plano u otra proyección para colocarlo.'],
   'viewport.placeTexture': ['Placing {slot} of {material} · drag moves, Shift+drag or wheel scales, Ctrl+drag turns · Esc ends', 'Colocando {slot} de {material} · arrastrar mueve, Mayús+arrastrar o la rueda escala, Ctrl+arrastrar gira · Esc termina'],
@@ -4778,7 +4779,7 @@ const TABLE = {
   ],
   'fug.texture-drag.scale.title': ['Scale and turn', 'Escala y gira'],
   'fug.texture-drag.scale.text': [
-    'Shift+drag or the wheel scales it about the point under the pointer; Ctrl+drag (or Alt) turns it about that point. With two fingers, pinch to scale and twist to turn.',
+    'Shift+drag (away from or towards the point) or the wheel scales it about the point under the pointer; Ctrl+drag (or Alt) turns it about that point, the way your hand goes round it. With two fingers, pinch to scale and twist to turn.',
     'Mayús+arrastrar o la rueda la escala alrededor del punto bajo el puntero; Ctrl+arrastrar (o Alt) la gira alrededor de ese punto. Con dos dedos, pellizca para escalar y gira para rotar.',
   ],
   'fug.texture-drag.leave.title': ['Which map, and leaving', 'Qué mapa, y salir'],

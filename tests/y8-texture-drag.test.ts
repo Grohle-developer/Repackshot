@@ -3,13 +3,13 @@
 // here needs the engine's wasm nor a DOM: the pointer handling (ui/panels/viewport-texture.ts) only feeds this maths.
 
 import { afterEach, describe, expect, it } from 'vitest';
-import { baseCoords, dominantAxis, retarget, turnFromDrag, uvAtPoint, zoomFromDrag, zoomFromWheel, REPEAT_MAX, REPEAT_MIN } from '../src/core/texture-drag';
+import { baseCoords, dominantAxis, distanceZoom, GESTURE_MIN_RADIUS, retarget, turnStep, uvAtPoint, zoomFromWheel, REPEAT_MAX, REPEAT_MIN } from '../src/core/texture-drag';
 import { defaultMapping, newSlot, projectPoint, slotMapping, type TextureMapping, type TextureProjection } from '../src/core/textures';
 import { ACTIONS, actionById, effectiveSpec, remapConflict } from '../src/ui/shortcuts';
 import type { AppServices } from '../src/ui/ports';
 import type { Ctx } from '../src/ui/reactive';
 import { setLang, STRINGS, t, type StringKey } from '../src/ui/strings';
-import { cycleTextureSlot, mappedSlots, partsWith, startPlacingTexture, stopPlacingTexture, togglePlacingTexture } from '../src/ui/texture-commands';
+import { chosenSlot, cycleTextureSlot, mappedSlots, partsWith, startPlacingTexture, stopPlacingTexture, togglePlacingTexture } from '../src/ui/texture-commands';
 import { createUiStore } from '../src/ui/ui-state';
 import { GUIDES, guideKey } from '../src/ui/first-use';
 import { exampleStore } from './helpers';
@@ -151,15 +151,43 @@ describe('scaling and turning about the point under the pointer', () => {
     }
   });
 
-  it('the pointer to the change: up and the wheel away enlarge, to the right turns clockwise', () => {
-    expect(zoomFromDrag(-50)).toBeGreaterThan(1);
-    expect(zoomFromDrag(50)).toBeLessThan(1);
-    expect(zoomFromDrag(0)).toBe(1);
+  it('the wheel: away from you enlarges, towards you shrinks', () => {
     expect(zoomFromWheel(-100)).toBeGreaterThan(1);
     expect(zoomFromWheel(100)).toBeLessThan(1);
-    expect(turnFromDrag(40)).toBeLessThan(0);
   });
-});
+
+  it('a quarter-turn of the pointer around the grabbed point is 90 degrees, the way the hand goes', () => {
+    const c: [number, number] = [200, 150];
+    // On screen (y down): right of the point to above it is counter-clockwise, to below it clockwise.
+    expect(turnStep(c, [240, 150], [200, 110])).toBeCloseTo(90, 9);
+    expect(turnStep(c, [240, 150], [200, 190])).toBeCloseTo(-90, 9);
+    expect(turnStep(c, [240, 150], [160, 150])).toBeCloseTo(180, 9);
+    // Several steps add up to the whole turn; a different radius does not matter.
+    let sum = 0;
+    let at: [number, number] = [240, 150];
+    for (const next of [[220, 120], [200, 90], [150, 80]] as [number, number][]) sum += turnStep(c, at, next)!, (at = next);
+    expect(sum).toBeCloseTo(((Math.atan2(70, -50) * 180) / Math.PI) - 0, 6);
+    // And the image takes it: its rotation grows by the angle, about the point.
+    const m = mapping('PLANAR');
+    expect(retarget(m, [0.1, 0.2], [0.1, 0.2], 1, turnStep(c, [240, 150], [200, 110])!).rotationDeg).toBeCloseTo(m.rotationDeg + 90, 9);
+  });
+
+  it('near the grabbed point the pointer says nothing: no wild spin, no wild zoom', () => {
+    const c: [number, number] = [0, 0];
+    expect(turnStep(c, [GESTURE_MIN_RADIUS - 1, 0], [0, 40])).toBeNull();
+    expect(turnStep(c, [40, 0], [0, GESTURE_MIN_RADIUS - 1])).toBeNull();
+    expect(distanceZoom(c, [GESTURE_MIN_RADIUS - 1, 0], [40, 0])).toBeNull();
+    expect(distanceZoom(c, [40, 0], [3, 3])).toBeNull();
+  });
+
+  it('Shift+drag zooms by the change of distance from the grabbed point', () => {
+    const c: [number, number] = [100, 100];
+    expect(distanceZoom(c, [140, 100], [180, 100])).toBeCloseTo(2, 9);
+    expect(distanceZoom(c, [100, 140], [100, 120])).toBeCloseTo(0.5, 9);
+    // Round the point at the same distance it does not zoom.
+    expect(distanceZoom(c, [140, 100], [100, 60])).toBeCloseTo(1, 9);
+  });
+})
 
 describe('the face a BOX drag works on', () => {
   it('is the axis the normal looks along most', () => {
@@ -242,6 +270,45 @@ describe('a drag is one undo entry', () => {
     const t = store.get().materials[mat].textures;
     expect(slotMapping(t, 'roughness').offset).toEqual([0.4, 0.4]);
     expect(slotMapping(t, 'color')).toEqual(shared);
+  });
+});
+
+describe('the inspector follows the drag', () => {
+  it("shows and edits the chosen slot's own mapping while the mode places it, and the shared one otherwise", () => {
+    const { store, ids, mat, ctx } = setup(['color', 'roughness']);
+    store.dispatch({ type: 'scene/select', ids: [ids.body], mode: 'set' });
+    store.dispatch({ type: 'texture/setMapping', material: mat, slot: 'roughness', patch: { projection: 'PLANAR' }, label: 'own' });
+    const shared0 = store.get().materials[mat].textures.mapping;
+    // The mode on the colour map (shared mapping): the fields are the shared mapping.
+    startPlacingTexture(ctx);
+    expect(chosenSlot(store.get(), ctx.ui.get().textureTool, mat)).toBeUndefined();
+    // Next map: the roughness map, which has its own: the fields are its mapping.
+    cycleTextureSlot(ctx);
+    const slot = chosenSlot(store.get(), ctx.ui.get().textureTool, mat);
+    expect(slot).toBe('roughness');
+    const read = () => {
+      const t0 = store.get().materials[mat].textures;
+      const k = chosenSlot(store.get(), ctx.ui.get().textureTool, mat);
+      return k ? t0[k]!.mapping! : t0.mapping;
+    };
+    const m0 = read();
+    expect(m0.projection).toBe('PLANAR');
+    // A drag on that slot, as the viewport writes it (the slot's own mapping, one gesture).
+    const c0 = baseCoords(m0, [10, 20, 5], [0, 0, 1], ASPECT);
+    const c1 = baseCoords(m0, [31, 4, 5], [0, 0, 1], ASPECT);
+    const r = retarget(m0, c0, c1, 1.5, 30);
+    store.dispatch({ type: 'texture/setMapping', material: mat, slot: 'roughness', patch: r, gesture: 'texture-9', label: 'place' });
+    // What the inspector's offset, repeat and rotation fields read is the dragged mapping, and the shared one is untouched.
+    expect(read().offset).toEqual(r.offset);
+    expect(read().repeat).toEqual(r.repeat);
+    expect(read().rotationDeg).toBe(r.rotationDeg);
+    expect(store.get().materials[mat].textures.mapping).toEqual(shared0);
+    // A field edited there goes to the same slot.
+    store.dispatch({ type: 'texture/setMapping', material: mat, slot: chosenSlot(store.get(), ctx.ui.get().textureTool, mat), patch: { rotationDeg: 5 }, label: 'field' });
+    expect(read().rotationDeg).toBe(5);
+    expect(store.get().materials[mat].textures.mapping.rotationDeg).toBe(shared0.rotationDeg);
+    stopPlacingTexture(ctx);
+    expect(read()).toEqual(store.get().materials[mat].textures.mapping);
   });
 });
 

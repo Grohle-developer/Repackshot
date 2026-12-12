@@ -131,9 +131,28 @@ export function uvAtPoint(mesh: Pick<MeshData, 'positions' | 'indices' | 'uvs' |
   return [u * t[0][0] + v * t[1][0] + w * t[2][0], u * t[0][1] + v * t[1][1] + w * t[2][1]];
 }
 
-/** How a vertical drag of `dy` CSS pixels (up is negative) zooms the image: up enlarges it. */
-export const zoomFromDrag = (dy: number): number => Math.exp(-dy * 0.006);
 /** How a wheel notch (`deltaY` in pixels, down is positive) zooms it: down shrinks it. */
 export const zoomFromWheel = (deltaY: number): number => Math.exp(-Math.max(-300, Math.min(300, deltaY)) * 0.0015);
-/** How a horizontal drag of `dx` CSS pixels turns it: to the right turns it clockwise, as the pointer would. */
-export const turnFromDrag = (dx: number): number => -dx * 0.5;
+
+/** Within this many CSS pixels of the grabbed point the pointer's angle and distance mean nothing: a scale or a turn waits. */
+export const GESTURE_MIN_RADIUS = 12;
+
+/**
+ * How far the pointer turned about the grabbed point on screen (CSS pixels, y down) between two positions, in
+ * degrees counter-clockwise as the eye sees it (-180 to 180), so the texture turns the way the hand moves. Null while
+ * either position is within `GESTURE_MIN_RADIUS` of the point.
+ */
+export function turnStep(center: readonly [number, number], from: readonly [number, number], to: readonly [number, number], minRadius = GESTURE_MIN_RADIUS): number | null {
+  const [ax, ay] = [from[0] - center[0], center[1] - from[1]];
+  const [bx, by] = [to[0] - center[0], center[1] - to[1]];
+  if (Math.hypot(ax, ay) < minRadius || Math.hypot(bx, by) < minRadius) return null;
+  const d = ((Math.atan2(by, bx) - Math.atan2(ay, ax)) * 180) / Math.PI;
+  return wrapDeg(d);
+}
+
+/** The zoom a pointer's change of distance from the grabbed point gives (its distance now over the one it began at), or null within the radius. */
+export function distanceZoom(center: readonly [number, number], from: readonly [number, number], to: readonly [number, number], minRadius = GESTURE_MIN_RADIUS): number | null {
+  const d0 = Math.hypot(from[0] - center[0], from[1] - center[1]);
+  const d1 = Math.hypot(to[0] - center[0], to[1] - center[1]);
+  return d0 < minRadius || d1 < minRadius ? null : d1 / d0;
+}
