@@ -777,7 +777,7 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   /** G11, the thin lens: an iris of six curved blades turned, a bright ring, a central obstruction, the cat's eye and the swirl, small lights out of focus around the frame. */
   iris: () => bokeh({ blades: 6, roundness: 0.35, rotationDeg: 15, profile: 'ringBright', profileParam: 0.6, obstruction: 0.3, catsEye: 0.6, swirl: 0.4 }, 1.4),
   /** G11: an anamorphic squeeze, a bright centre, the shift of the sensor and a tilt of the lens about a slanted axis (the plane of sharp focus leans). */
-  squeeze: () => bokeh({ blades: 0, squeeze: 1.6, profile: 'centreBright', profileParam: 0.7, shiftXMm: 3, shiftYMm: -2, tiltDeg: 12, tiltAxisDeg: 30 }, 1.8),
+  squeeze: () => bokeh({ blades: 0, squeeze: 1.6, profile: 'centreBright', profileParam: 0.7, shiftXMm: 3, shiftYMm: -2, tiltDeg: 12, tiltAxisDeg: 30 }, 1.2, (l) => l, { camera: { focusDist: 320 } as never }),
   /** G11: the chromatic aberration by bands (strong), with a swirl and a cat's eye wide open: coloured rims that grow towards the corner. */
   fringe: () => bokeh({ blades: 5, roundness: 0, caAmount: 1, swirl: 0.8, catsEye: 0.8, profile: 'apodized', profileParam: 0.4 }, 2.4, (l) => l, {}, {}, [RED, WHITE, { baseColor: [0.2, 0.35, 0.7], roughness: 0.8 }, WHITE], 0.15),
   /** G11: a picture as the aperture (a cross with a short arm to the left and one down, so that no flip of it is the same), turned. */
@@ -823,6 +823,19 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const g = { ...glassToRsb({ on: true, drops: 0, dropSizeMm: 3, dust: 0, seed: 1, distanceMm: 30 }), layout: { drops, motes } };
     const s = bokeh({}, 12);
     return { ...s, camera: { ...s.camera, glass: g } };
+  },
+  /** G11, a project as the app writes it: the example seen through a traced lens (a double Gauss at f/2.8) with a gold diffusion in front. */
+  tracedExample: () => {
+    let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
+    s = reduce(s, { type: 'camera/frame' });
+    const cam = s.camera.cameras[s.camera.active];
+    s = { ...s, camera: { ...s.camera, cameras: { ...s.camera.cameras, [s.camera.active]: { ...cam, fstop: 2.8, optics: normalizeOptics({ traced: newTracedLens('double_gauss_normal'), filters: [{ type: 'DIFFUSION_GOLD', grade: 0.5, tint: null, angleDeg: 0, points: 6 }] }) } } } };
+    return projectScene(s, { width: 780, height: 635, maxSamples: 64, maxSeconds: 0, viewport: { viewW: 780, viewH: 635 } }).scene;
+  },
+  /** G11: the same pane over a background image (the picture a bent ray sees is the one in the direction it leaves the drop by). */
+  dropsPlate: () => {
+    const s = pane({ on: true, drops: 0.3, dropSizeMm: 7, dust: 0, seed: 9, distanceMm: 0 }, {}, 16);
+    return { ...s, floor: { mode: 0, z: 0, color: [0, 0, 0] }, environment: { ...defaultEnvironment(), backgroundMode: 3, backplateMap: 0, backplateFit: 0 }, bitmaps: [plateImage(90, 120)] };
   },
   /** The app's example as it opens. */
   example: () => {

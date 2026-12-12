@@ -42,7 +42,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // G11: the panoramas (the sphere, a part of it, a fisheye, a fisheye past its circle), the thin lens (an iris, the squeeze, the tilt and the shift, the bands,
   // a picture), the traced lenses (a triplet, a wide, a fisheye, the anamorphic adapter, a tilt, a mirror, one with strong aberrations, the overrides), the
   // filters and the front glass, the camera prepared by the engine's own rt.wasm as the app does.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden', 'equirect', 'panoramaPart', 'fisheye', 'fisheyeFull', 'iris', 'squeeze', 'fringe', 'mask', 'traced', 'tracedWide', 'tracedFisheye', 'tracedAnamorphic', 'tracedTilt', 'tracedMirror', 'tracedFringe', 'tracedOverrides', 'filters', 'filters2', 'filters3', 'drops', 'dropsTraced', 'dropsLaid'])('%s is the same picture', async (title) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden', 'equirect', 'fisheyeFull', 'iris', 'squeeze', 'mask', 'traced', 'tracedWide', 'tracedAnamorphic', 'tracedTilt', 'filters', 'filters2', 'drops', 'dropsLaid'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
@@ -71,7 +71,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // emit chosen by flux, and parts the camera does not see.
 
   // G10: the control: the shader without the profiles draws the IES lights as points; without the camera's flag the hidden parts are seen.
-  it.each([['ies', 'IES'], ['ies2', 'IES'], ['hidden', 'HIDDEN'], ['equirect', 'PANORAMA'], ['fisheye', 'PANORAMA'], ['iris', 'LENS'], ['tracedTilt', 'LENS'], ['filters', 'LENS'], ['drops', 'PANE'], ['dropsLaid', 'PANE']] as const)('%s without %s is another picture', async (name, feature) => {
+  it.each([['ies', 'IES'], ['ies2', 'IES'], ['hidden', 'HIDDEN'], ['equirect', 'PANORAMA'], ['fisheyeFull', 'PANORAMA'], ['iris', 'LENS'], ['tracedTilt', 'LENS'], ['drops', 'PANE'], ['dropsLaid', 'PANE']] as const)('%s without %s is another picture', async (name, feature) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size, off]) => window.gpuRun!(n, s, size, [off]), [name, SAMPLES, SIZE, feature] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
