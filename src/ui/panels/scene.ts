@@ -470,7 +470,7 @@ function studiosTab(ctx: Ctx, scope: Scope): HTMLElement {
  */
 function variantsTab(ctx: Ctx, scope: Scope): HTMLElement {
   const { store } = ctx;
-  const list = h('div', { class: 'list', 'data-variants': '' });
+  const list = h('div', { class: 'list', 'data-guide': 'variants-list', 'data-variants': '' });
   const promptHost = h('div', { style: 'padding:0 var(--pad) 8px' });
   const renameHost = h('div', { style: 'padding:0 var(--pad) 8px' });
   scope.watch(
@@ -512,7 +512,7 @@ function variantsTab(ctx: Ctx, scope: Scope): HTMLElement {
   );
   const save = h(
     'button',
-    { type: 'button', class: 'btn btn-block', 'data-action': 'variants.save', onclick: () => namePrompt(promptHost, { label: t('variants.savePrompt'), initial: cmd.suggestVariantName(ctx), onSave: (name) => void cmd.saveVariant(ctx, name) }) },
+    { type: 'button', class: 'btn btn-block', 'data-guide': 'variants-save', 'data-action': 'variants.save', onclick: () => namePrompt(promptHost, { label: t('variants.savePrompt'), initial: cmd.suggestVariantName(ctx), onSave: (name) => void cmd.saveVariant(ctx, name) }) },
     icon('plus', 14),
     t('variants.save'),
   );
@@ -521,7 +521,7 @@ function variantsTab(ctx: Ctx, scope: Scope): HTMLElement {
     { class: 'tab-body' },
     h('div', { class: 'side-foot', style: 'border-top:0;border-bottom:1px solid var(--line)' }, save, promptHost),
     h('div', { class: 'side-scroll' }, list, renameHost),
-    h('div', { class: 'side-foot' }, h('p', { class: 'note', 'data-field': 'variants.note' }, t('variants.note'))),
+    h('div', { class: 'side-foot', 'data-guide': 'variants-note' }, h('p', { class: 'note', 'data-field': 'variants.note' }, t('variants.note'))),
   );
 }
 

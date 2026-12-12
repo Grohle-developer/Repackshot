@@ -65,7 +65,7 @@ function head(ctx: Ctx, scope: Scope): HTMLElement {
     zoomFit.toggleAttribute('disabled', z <= 1);
   });
   // "+ Animate Cap…": the wizard with the scene's selection as its target.
-  const animate = h('button', { type: 'button', class: 'btn btn-primary', 'data-anim-animate': '', 'data-tip': t('anim.animateTip'), onclick: () => anim.openWizard(ctx) });
+  const animate = h('button', { type: 'button', class: 'btn btn-primary', 'data-anim-animate': '', 'data-guide': 'anim-animate', 'data-tip': t('anim.animateTip'), onclick: () => anim.openWizard(ctx) });
   scope.watch(
     (s) => anim.animateTargetName(s),
     (name) => animate.replaceChildren(icon('plus', 14), name ? t('anim.animateThis', { name }) : t('anim.animate')),
@@ -74,7 +74,7 @@ function head(ctx: Ctx, scope: Scope): HTMLElement {
   presets.addEventListener('click', () => openMenu(presets, SEQUENCE_PRESETS.map((p) => ({ label: lbl(p.label), run: () => anim.applyPreset(ctx, p.key) }))));
   return h(
     'div',
-    { class: 'anim-head', 'data-tip-keys': t('anim.keys') },
+    { class: 'anim-head', 'data-tip-keys': t('anim.keys'), 'data-guide': 'anim-head' },
     play,
     start,
     end,
@@ -97,7 +97,7 @@ function rows(ctx: Ctx, scope: Scope): HTMLElement {
   const { store, ui } = ctx;
   // The tree holds the focus (its rows are not focusable on their own): `aria-activedescendant` names the row of the
   // animation the properties edit, ↑ ↓ move it, and the other keys are the timeline's.
-  const host = h('div', { class: 'anim-rows', tabindex: 0, role: 'tree', 'aria-multiselectable': 'true', 'aria-label': `${t('anim.tree')} · ${t('anim.keys')}` });
+  const host = h('div', { class: 'anim-rows', tabindex: 0, role: 'tree', 'data-guide': 'anim-rows', 'aria-multiselectable': 'true', 'aria-label': `${t('anim.tree')} · ${t('anim.keys')}` });
   const grid = h('div', { class: 'anim-grid', style: `--tree-w:${TREE_W}px` });
   host.append(grid);
   const playhead = h('div', { class: 'tl-playhead', 'aria-hidden': 'true' }, h('span', { class: 'tl-playhead-cap' }));

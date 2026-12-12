@@ -939,7 +939,7 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
     xyz.forEach((c, k) => c.set(Math.round(f.position[k] * 100) / 100));
   }, shallowEq);
   const pickBtn = (kind: 'reflect' | 'surface', label: string, tip: string, ic: 'reflect' | 'target') => {
-    const b = h('button', { type: 'button', class: 'btn', 'data-tip': tip, 'data-action': `light.${kind}`, onclick: () => (kind === 'reflect' ? ui.set({ pickMode: ui.get().pickMode ? null : { kind: 'reflect', light: id } }) : cmd.pickSurface(ctx, id)) }, icon(ic, 14), label);
+    const b = h('button', { type: 'button', class: 'btn', ...(kind === 'reflect' ? { 'data-guide': 'light-place-reflect' } : {}), 'data-tip': tip, 'data-action': `light.${kind}`, onclick: () => (kind === 'reflect' ? ui.set({ pickMode: ui.get().pickMode ? null : { kind: 'reflect', light: id } }) : cmd.pickSurface(ctx, id)) }, icon(ic, 14), label);
     scope.watch((_s, u) => u.pickMode?.kind === kind, (on) => b.setAttribute('aria-pressed', String(on)));
     return b;
   };

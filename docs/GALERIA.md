@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 224 files: 222 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 225 files: 223 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -27,6 +27,11 @@ From newest to oldest: Unreleased and 41 versions, 32 of the versions with new s
 ### Unreleased
 
 What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12); composition guides in the viewport (Y5); the product page with its variants (Y1); the first-use guides.
+
+#### First-use guides (owner's request, 2026-12-12)
+
+<a id="c-first-use-physics"></a><img src="ui/first-use-physics.png" width="480" alt="The Physics workspace with the example bottle, dimmed, and a card in the middle: step 1 of 6, Start the simulation, with Skip guide, Back, Next and Don't show guides again. The physics bar's transport buttons are ringed."><br>
+`first-use-physics.png` · `4d2c3874` · The first step of the Physics guide, which opens the first time the Physics workspace is entered: the transport bar is ringed and the card says what Start does, with *Next*, *Back*, *Skip guide* and *Don't show guides again*.
 
 #### G12 · The effects on the GPU
 
@@ -1136,6 +1141,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`first-use-physics.png`](#c-first-use-physics) · Unreleased · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
 - [`u15-part-triplets.png`](#c-u15-part-triplets) · v0.1.17 · U15
 - [`primitives-add-menu.png`](#c-primitives-add-menu) · v0.1.4 · U9

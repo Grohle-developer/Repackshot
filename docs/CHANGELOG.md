@@ -15,6 +15,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **The CAD detail says what it costs.** The import sheet shows, under the STEP and IGES quality, about how many triangles, how much memory and how much time the chord and angle you have chosen mean, before the file is read again. It updates as you change the preset or the fields (Y7).
 
+### Interface
+
+- **A short guide the first time you open a feature.** The first time you open the Physics, Video or Animation workspace, the Queue, the render window, the node material editor, the lens editor, the Variants tab, Tune lights or Place by reflection, or the Ambient effects gallery, a short guide points at the real controls and says what they do and the usual flow, in three to six steps with *Next*, *Back* and *Skip* (also `←`, `→` and `Esc`). Each guide shows once, per feature and not per project; *Don't show guides again* turns them all off. *Help ▸ Feature guides* replays any guide, shows them all again, or turns them back on. A control that is not on screen (a folded panel, a small window) is skipped or shown in the middle, never an error. (First-use guides)
+
 ### Rendering
 
 - **Ambient effects, rain, dust and snow, and the section view on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the particles of the ambient effects (dust with its forward glow, snow, rain, drops of every shape, with the sides they are seen from and the minimum size on screen), the rain, dust and snow on the parts, in the air and on the studio floor, and the section view with its capped cut and the studio it leaves whole. The engine prepares the particles, the drops and the solids it caps and the card traces them; a scene it has not prepared stays on the CPU (G12).

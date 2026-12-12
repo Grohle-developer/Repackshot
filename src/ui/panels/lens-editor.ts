@@ -145,10 +145,11 @@ export function lensEditor(ctx: Ctx, scope: Scope): HTMLElement {
     namePrompt(promptHost, { label: t('camera.lensSaveName'), initial: ok.edited?.name ?? '', onSave: (v) => saveEditedToLibrary(ctx, camId, ok, v) });
   });
   const closeBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('common.close'), 'data-tip': t('lensEditor.close'), 'data-kbd': t('key.escape'), onclick: () => closeLensEditor(ctx) }, icon('close'));
+  applyBtn.setAttribute('data-guide', 'le-apply');
   const titleBar = h('div', { class: 'le-titlebar' }, h('span', { class: 'le-title-text' }, t('lensEditor.title')), name.el, h('span', { style: 'flex:1' }), discardBtn, saveBtn, applyBtn, closeBtn);
 
   // ------------------------------------------------------------------ the section
-  const sectionHost = h('div', { class: 'le-section', 'data-le-section': '', role: 'img', 'aria-label': t('lensEditor.section') });
+  const sectionHost = h('div', { class: 'le-section', 'data-guide': 'le-section', 'data-le-section': '', role: 'img', 'aria-label': t('lensEditor.section') });
   sectionHost.addEventListener('click', (e) => {
     const s = (e.target as Element).closest('[data-surface]')?.getAttribute('data-surface');
     const e2 = edited();
@@ -231,7 +232,7 @@ export function lensEditor(ctx: Ctx, scope: Scope): HTMLElement {
   const smallerBtn = tool('lensEditor.smaller', 'lensEditor.sizeAux', 'data-le-smaller', sizeBy(1 / 1.1), 'minus');
   const largerBtn = tool('lensEditor.larger', 'lensEditor.sizeAux', 'data-le-larger', sizeBy(1.1), 'plus');
   const autoBtn = tool('lensEditor.autoAperture', 'lensEditor.autoApertureAux', 'data-le-auto', onElement((e, r) => setElement(e, r.front, { diameter: null }), 'lensEditor.op.autoAperture'));
-  const tools = h('div', { class: 'le-tools', role: 'toolbar', 'aria-label': t('lensEditor.list') }, selectedLabel, addBeforeBtn, addAfterBtn, rotateBtn, deleteBtn, smallerBtn, largerBtn, autoBtn);
+  const tools = h('div', { class: 'le-tools', 'data-guide': 'le-tools', role: 'toolbar', 'aria-label': t('lensEditor.list') }, selectedLabel, addBeforeBtn, addAfterBtn, rotateBtn, deleteBtn, smallerBtn, largerBtn, autoBtn);
 
   // ------------------------------------------------------------------ the list
   const body = h('tbody');
@@ -503,8 +504,8 @@ export function lensEditor(ctx: Ctx, scope: Scope): HTMLElement {
   );
 
   // ------------------------------------------------------------------ the window
-  const main = h('div', { class: 'le-main' }, sectionHost, tools, h('div', { class: 'le-list' }, table));
-  const side = h('div', { class: 'le-side' }, status, promptHost, focusNote, h('div', { class: 'field-label' }, t('camera.lensInfo')), numbers);
+  const main = h('div', { class: 'le-main' }, sectionHost, tools, h('div', { class: 'le-list', 'data-guide': 'le-list' }, table));
+  const side = h('div', { class: 'le-side', 'data-guide': 'le-side' }, status, promptHost, focusNote, h('div', { class: 'field-label' }, t('camera.lensInfo')), numbers);
   const foot = h('div', { class: 'le-foot' }, h('span', { class: 'le-foot-text' }, t('lensEditor.scaleNote')), h('span', { style: 'flex:1' }), h('span', { class: 'le-foot-text' }, t('lensEditor.keys', { undo: kbdText('mod+z') })));
   const win = h('div', { class: 'le', role: 'dialog', 'aria-label': t('lensEditor.title'), tabindex: '-1', 'data-lens-editor': camId }, titleBar, h('div', { class: 'le-body' }, main, side), foot);
   const host = h('div', { class: 'le-mount-inner' }, win);

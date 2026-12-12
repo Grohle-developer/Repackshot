@@ -344,6 +344,8 @@ export function materialEditor(ctx: Ctx, scope: Scope): HTMLElement {
   });
   const frameBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('ge.frame'), 'data-tip': t('ge.frame'), 'data-kbd': 'F', onclick: () => canvas?.frame() }, icon('frame', 16));
   const closeBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('common.close'), 'data-tip': t('ge.close'), 'data-kbd': t('key.escape'), onclick: () => gc.closeMaterialEditor(ctx) }, icon('close'));
+  mode.el.setAttribute('data-guide', 'ge-mode');
+  addBtn.setAttribute('data-guide', 'ge-add');
   const titleBar = h('div', { class: 'me-titlebar' }, h('span', { class: 'me-title-text' }, t('ge.title')), nameEl, mode.el, examplesBtn, addBtn, h('span', { style: 'flex:1' }), frameBtn, closeBtn);
 
   // ------------------------------------------------------------------ canvas and side
@@ -386,7 +388,8 @@ export function materialEditor(ctx: Ctx, scope: Scope): HTMLElement {
     'div',
     'me-canvas-host',
   );
-  const side = h('div', { class: 'me-side' }, h('div', { class: 'me-sphere-box' }, sphere), confirmHost, fastNote, nodePanel(ctx, scope, material, selection, changed));
+  canvasHost.setAttribute('data-guide', 'ge-canvas');
+  const side = h('div', { class: 'me-side', 'data-guide': 'ge-side' }, h('div', { class: 'me-sphere-box' }, sphere), confirmHost, fastNote, nodePanel(ctx, scope, material, selection, changed));
   const keysHint = h('span', { class: 'aux' }, t('ge.keys', { del: kbdText('delete'), dup: kbdText('mod+d'), add: kbdText('shift+a') }));
   const foot = h('div', { class: 'me-foot' }, status, h('span', { style: 'flex:1' }), keysHint);
   const grip = h('div', { class: 'me-grip', 'aria-hidden': 'true' });

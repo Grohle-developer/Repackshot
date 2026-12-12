@@ -104,7 +104,7 @@ export function physicsDrawer(ctx: Ctx, scope: Scope): HTMLElement {
     { class: 'phys', 'aria-label': t('phys.bar') },
     h(
       'div',
-      { class: 'anim-head phys-head', role: 'toolbar', 'aria-label': t('phys.bar') },
+      { class: 'anim-head phys-head', role: 'toolbar', 'aria-label': t('phys.bar'), 'data-guide': 'phys-transport' },
       start,
       pause,
       stop,
@@ -118,7 +118,7 @@ export function physicsDrawer(ctx: Ctx, scope: Scope): HTMLElement {
       liquid,
       state,
     ),
-    h('div', { class: 'phys-lines' }, plan, note),
+    h('div', { class: 'phys-lines', 'data-guide': 'phys-status' }, plan, note),
     // WS5: what the runs left recorded, to play and to render as an animation from here.
     recordingRow(ctx, scope),
     physicsActions(ctx, scope),

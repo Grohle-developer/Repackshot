@@ -411,16 +411,16 @@ function lightSection(ctx: Ctx, scope: Scope): HTMLElement {
   scope.watch((s) => s.studio.modified, (m) => (modified.textContent = m ? t('light.modified') : ''));
 
   const tuneOpen = ui.get().tuneOpen;
-  const tuneHead = h('button', { type: 'button', class: 'section-head', style: 'padding:0;height:28px', 'aria-expanded': String(tuneOpen) }, icon(tuneOpen ? 'chevronDown' : 'chevronRight', 14), h('span', null, t('light.tune')));
+  const tuneHead = h('button', { type: 'button', class: 'section-head', 'data-guide': 'tune-lights', style: 'padding:0;height:28px', 'aria-expanded': String(tuneOpen) }, icon(tuneOpen ? 'chevronDown' : 'chevronRight', 14), h('span', null, t('light.tune')));
   const tuneBody = h('div', { class: 'stack' });
-  const placeBtn = h('button', { type: 'button', class: 'btn', 'data-tip': t('light.placeReflectAux') }, icon('reflect', 14), t('light.placeReflect'));
+  const placeBtn = h('button', { type: 'button', class: 'btn', 'data-guide': 'place-reflect', 'data-tip': t('light.placeReflectAux') }, icon('reflect', 14), t('light.placeReflect'));
   placeBtn.addEventListener('click', () => {
     const s = store.get();
     const sel = s.studio.lights.find((l) => s.selection.ids.includes(l.id)) ?? s.studio.lights.find((l) => l.role === 'KEY') ?? s.studio.lights[0];
     if (sel) ui.set({ pickMode: ui.get().pickMode ? null : { kind: 'reflect', light: sel.id } });
   });
   scope.watch((_s, u) => u.pickMode?.kind === 'reflect', (on) => placeBtn.setAttribute('aria-pressed', String(on)));
-  const resetBtn = h('button', { type: 'button', class: 'btn', onclick: () => store.dispatch({ type: 'studio/resetLights', label: L('undo.resetLights') }) }, t('light.reset'));
+  const resetBtn = h('button', { type: 'button', class: 'btn', 'data-guide': 'reset-lights', onclick: () => store.dispatch({ type: 'studio/resetLights', label: L('undo.resetLights') }) }, t('light.reset'));
   scope.watch((s) => s.studio.modified, (m) => (resetBtn.disabled = !m));
   tuneBody.append(tuneLights(ctx, scope), h('div', { class: 'row' }, placeBtn, resetBtn), h('p', { class: 'note', style: 'margin:0' }, t('light.placeReflectAux')));
   tuneBody.style.display = tuneOpen ? '' : 'none';
