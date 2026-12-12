@@ -19,7 +19,7 @@ import { showConfirmIn } from '../components/widgets';
 import { h, icon } from '../dom';
 import { dyn } from '../names';
 import type { Ctx, Scope } from '../reactive';
-import { ACTIONS, kbdText, SHORTCUT_GROUPS, shortcutGroup } from '../shortcuts';
+import { ACTIONS, actionById, effectiveSpec, kbdText, remapConflict, SHORTCUT_GROUPS, shortcutGroup, ShortcutGroup, specFromEvent, swappedRemap, withRemap } from '../shortcuts';
 import { formatNumber, getLang, isaLabel, t } from '../strings';
 import { blockEl, infoRow, rowLabel, rowShell, settingRow, valueRow, type SettingRowOptions } from './settings-rows';
 import { desktopWindowText } from '../window-host';
@@ -104,41 +104,164 @@ export function folderLabel(name: string): string {
 
 // ------------------------------------------------------------------ Keyboard shortcuts
 
-function shortcutsBlock(_ctx: Ctx, _scope: Scope): HTMLElement {
-  const filter = h('input', { type: 'search', class: 'text-input sw-sc-filter', placeholder: t('set.sc.filter'), 'aria-label': t('set.sc.filter') }) as HTMLInputElement;
-  const body = h('div', { class: 'sw-sc-body' });
-  type Entry = { label: string; keys: string[] };
-  const groups: { id: string; title: string; entries: Entry[] }[] = SHORTCUT_GROUPS.map((g) => ({
+/** What one entry of the shortcuts list knows when it is drawn. */
+interface ShortcutEntry {
+  id: string;
+  label: string;
+  /** The primary shortcut as the person reads it, remaps included; the alternates follow. */
+  primary: string;
+  alts: string[];
+  remapped: boolean;
+}
+
+/** The application's actions as the list shows them, by group: their shortcut in force. */
+function shortcutEntries(map: Readonly<Record<string, string>>): { id: ShortcutGroup; title: string; entries: ShortcutEntry[] }[] {
+  return SHORTCUT_GROUPS.map((g) => ({
     id: g,
     title: t(dyn(`set.sc.group.${g}`)),
-    entries: ACTIONS.filter((a) => a.keys && shortcutGroup(a.id) === g).map((a) => ({ label: t(a.label), keys: [a.keys!, ...(a.altKeys ?? [])].map(kbdText) })),
+    entries: ACTIONS.filter((a) => a.keys !== undefined && shortcutGroup(a.id) === g).map((a) => {
+      const primary = effectiveSpec(a, map)!;
+      return { id: a.id, label: t(a.label), primary, alts: (a.altKeys ?? []).map(kbdText), remapped: a.id in map };
+    }),
   }));
-  groups.push({
-    id: 'windows',
-    title: t('set.sc.group.windows'),
-    entries: [
+}
+
+/**
+ * The shortcuts list (U8): every action with its shortcut in force. Clicking one and pressing a combination
+ * changes it; a combination another action already has is offered to swap, an action's alternate cannot be
+ * taken; each changed entry has its Reset and the row of remaps a Reset all. The last group (the windows' own
+ * keys) is not application actions and is not remappable.
+ */
+function shortcutsBlock(ctx: Ctx, scope: Scope): HTMLElement {
+  const filter = h('input', { type: 'search', class: 'text-input sw-sc-filter', placeholder: t('set.sc.filter'), 'aria-label': t('set.sc.filter') }) as HTMLInputElement;
+  const confirmHost = h('div', { class: 'sw-confirm' });
+  const body = h('div', { class: 'sw-sc-body' });
+  /** The action whose new keys are being pressed, and the entry that will take them; null while none is. */
+  let listening: { id: string; target: string } | null = null;
+
+  const stopListening = (): void => {
+    if (listening === null) return;
+    listening = null;
+    if (typeof window !== 'undefined') window.removeEventListener('keydown', onKeys, true);
+    render();
+  };
+
+  /** On the window (capture): before the Settings window's own Escape and the application's shortcuts. */
+  const onKeys = (e: KeyboardEvent): void => {
+    if (listening === null) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      stopListening();
+      return;
+    }
+    const spec = specFromEvent(e);
+    if (spec === null) return;
+    const id = listening.target;
+    stopListening();
+    applyRemap(id, spec);
+  };
+
+  const startListening = (id: string): void => {
+    listening = { id, target: id };
+    render();
+    if (typeof window !== 'undefined') window.addEventListener('keydown', onKeys, true);
+  };
+
+  /** One combination pressed for one action: kept, swapped with the action that has it, or refused. */
+  const applyRemap = (id: string, spec: string): void => {
+    const map = ctx.ui.get().settings['shortcuts.map'];
+    const conflict = remapConflict(id, spec, map);
+    if (!conflict) {
+      cmd.setSetting(ctx, 'shortcuts.map', withRemap(map, id, spec));
+      return;
+    }
+    const keys = kbdText(spec);
+    const label = t(conflict.other.label);
+    // An alternate (Ctrl/⌘ Y is Redo's) stays with its action whatever moves: no swap, another combination.
+    if (conflict.viaAlternate) {
+      showConfirmIn(confirmHost, { message: t('set.sc.conflictAlt', { keys, label }), options: [] });
+      return;
+    }
+    showConfirmIn(confirmHost, {
+      message: t('set.sc.conflict', { keys, label }),
+      options: [
+        {
+          label: t('set.sc.swap'),
+          primary: true,
+          run: () => {
+            const next = swappedRemap(ctx.ui.get().settings['shortcuts.map'], id, conflict.other.id);
+            if (next) cmd.setSetting(ctx, 'shortcuts.map', next);
+          },
+        },
+      ],
+    });
+  };
+
+  /** The primary shortcut as a button: clicking it listens for the combination that replaces it. */
+  const keyButton = (entry: ShortcutEntry): HTMLElement => {
+    const isListening = listening?.id === entry.id;
+    const btn = h(
+      'button',
+      {
+        type: 'button',
+        class: `sc-key${isListening ? ' is-listening' : ''}`,
+        'aria-label': t('set.sc.remapLabel', { label: entry.label }),
+        'data-tip': t('set.sc.remapLabel', { label: entry.label }),
+      },
+      isListening ? t('set.sc.listening') : h('kbd', null, kbdText(entry.primary)),
+    );
+    btn.addEventListener('click', () => (listening?.id === entry.id ? stopListening() : startListening(entry.id)));
+    return btn;
+  };
+
+  const ddOf = (entry: ShortcutEntry): HTMLElement => {
+    const reset = entry.remapped
+      ? h('button', { type: 'button', class: 'btn-link sc-reset', 'aria-label': t('set.sc.resetOne', { label: entry.label }), 'data-tip': t('set.sc.resetOne', { label: entry.label }) }, t('set.reset'))
+      : null;
+    reset?.addEventListener('click', () => {
+      const a = actionById(entry.id);
+      if (a?.keys) cmd.setSetting(ctx, 'shortcuts.map', withRemap(ctx.ui.get().settings['shortcuts.map'], entry.id, a.keys));
+    });
+    return h('dd', { class: entry.remapped ? 'is-changed' : '' }, keyButton(entry), ...entry.alts.map((k) => h('kbd', null, k)), reset);
+  };
+
+  const render = (): void => {
+    const q = filter.value.trim().toLowerCase();
+    const matches = (label: string, keys: readonly string[]): boolean => !q || label.toLowerCase().includes(q) || keys.some((k) => k.toLowerCase().includes(q));
+    const map = ctx.ui.get().settings['shortcuts.map'];
+    const shown = shortcutEntries(map)
+      .map((g) => ({ ...g, entries: g.entries.filter((e) => matches(e.label, [e.primary, ...e.alts])) }))
+      .filter((g) => g.entries.length > 0);
+    const windows: { label: string; keys: string[] }[] = [
       { label: t('set.sc.rwRender'), keys: [kbdText('enter')] },
       { label: t('set.sc.rwQueue'), keys: [kbdText('shift+enter')] },
       { label: t('set.sc.search'), keys: [kbdText('mod+f')] },
       { label: t('set.sc.close'), keys: [kbdText('escape')] },
-    ],
-  });
-  const render = () => {
-    const q = filter.value.trim().toLowerCase();
-    const shown = groups
-      .map((g) => ({ ...g, entries: g.entries.filter((e) => !q || e.label.toLowerCase().includes(q) || e.keys.some((k) => k.toLowerCase().includes(q))) }))
-      .filter((g) => g.entries.length > 0);
+    ].filter((e) => matches(e.label, e.keys));
     body.replaceChildren(
-      ...(shown.length === 0
+      ...(shown.length === 0 && windows.length === 0
         ? [h('p', { class: 'note' }, t('set.sc.none'))]
-        : shown.map((g) =>
-            h(
-              'div',
-              { class: 'sw-sc-group', 'data-group': g.id },
-              h('h5', { class: 'sw-sc-title aux' }, g.title),
-              h('dl', { class: 'sw-sc-list' }, ...g.entries.flatMap((e) => [h('dt', null, e.label), h('dd', null, ...e.keys.map((k) => h('kbd', null, k)))])),
+        : [
+            ...shown.map((g) =>
+              h(
+                'div',
+                { class: 'sw-sc-group', 'data-group': g.id },
+                h('h5', { class: 'sw-sc-title aux' }, g.title),
+                h('dl', { class: 'sw-sc-list' }, ...g.entries.flatMap((e) => [h('dt', null, e.label), ddOf(e)])),
+              ),
             ),
-          )),
+            ...(windows.length > 0
+              ? [
+                  h(
+                    'div',
+                    { class: 'sw-sc-group', 'data-group': 'windows' },
+                    h('h5', { class: 'sw-sc-title aux' }, t('set.sc.group.windows')),
+                    h('dl', { class: 'sw-sc-list' }, ...windows.flatMap((e) => [h('dt', null, e.label), h('dd', null, ...e.keys.map((k) => h('kbd', null, k)))])),
+                  ),
+                ]
+              : []),
+          ]),
     );
   };
   filter.addEventListener('input', render);
@@ -151,9 +274,26 @@ function shortcutsBlock(_ctx: Ctx, _scope: Scope): HTMLElement {
     }
   });
   render();
-  const list = h('div', { class: 'sw-row is-wide', 'data-row': 'shortcuts.list' }, filter, body);
-  const remap = rowShell('shortcuts.remap', { soon: true, aux: t('set.sc.remapSoon'), control: h('button', { type: 'button', class: 'btn', disabled: true }, rowLabel('shortcuts.remap')) }).el;
-  return blockEl('list', t('set.block.list'), list, remap);
+  scope.watch((_s, u) => u.settings['shortcuts.map'], render);
+  scope.onDispose(stopListening);
+  const list = h('div', { class: 'sw-row is-wide', 'data-row': 'shortcuts.list' }, filter, body, confirmHost);
+  return blockEl('list', t('set.block.list'), list, shortcutsMapRow(ctx, scope));
+}
+
+/** Settings ▸ Shortcuts ▸ Changing shortcuts: the remaps the settings document holds, with their Reset all. */
+function shortcutsMapRow(ctx: Ctx, scope: Scope): HTMLElement {
+  const reset = h('button', { type: 'button', class: 'btn' }, t('set.sc.resetAll'));
+  reset.addEventListener('click', () => cmd.setSetting(ctx, 'shortcuts.map', {}));
+  const parts = rowShell('shortcuts.map', { aux: t('set.shortcuts.map.aux'), control: reset });
+  scope.watch(
+    (_s, u) => u.settings['shortcuts.map'],
+    (map) => {
+      const changed = Object.keys(map).length > 0;
+      reset.disabled = !changed;
+      parts.el.classList.toggle('is-changed', changed);
+    },
+  );
+  return parts.el;
 }
 
 // ------------------------------------------------------------------ Render engine
@@ -647,6 +787,8 @@ export const SECTION_HOOKS: SettingsHooks = {
   },
   blocks: { list: shortcutsBlock },
   rowOptions: {
+    // U8: the interval only means something while the copies are kept.
+    'general.autosaveMinutes': () => ({ visible: (s) => s['general.autosave'] === true }),
     'engine.backend': (ctx) => ({
       // The desktop's launcher or the Android app's (P11): wherever a native engine answered.
       disabledOptions: ctx.ui.get().nativeEngine ? [] : ['NATIVE'],

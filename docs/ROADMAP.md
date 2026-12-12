@@ -8792,16 +8792,144 @@ instruction now). Captures `docs/ui/gpu-patterns.png`,
   by the engine: the same knots, to a few thousandths of a millimetre.
 - AMD, Intel and the desktop's own window are still not tried.
 
+## G9 · What is inside a solid on the GPU — **Opus** — done
+
+**What.** The third part of *everything on the GPU* (G7): the scattering media
+of E9 (wax, soap, milk, juice, translucent plastics: the random walk inside a
+clear solid with `scatterMm` above 0) and the nested solids of S7 (a liquid in
+its glass, by priority), so that `MEDIA` and `NESTED` are no longer gaps of
+`gpuGaps`.
+
+**Done.** `render/gpu/wgsl.ts` has the walk of `medium.rs`, the exit vertex of
+`integrator/mod.rs` and the interior list of `nested.rs`, operation by
+operation, with the engine's own decisions and limits and `f32`:
+
+- **The walk** (`walkMedium`). The hero channel chosen once a walk, the free
+  distance `-ln(1 - ξ) / σt` of that channel, the spectral MIS as running
+  ratios renormalised every step (so a long walk never overflows),
+  Henyey-Greenstein's phase function and its inverse CDF (`phaseHG`,
+  `phaseSample`), Russian roulette on the walk's own weight after 32 events,
+  the cap of 1024 steps a path (past it: straight to the boundary, keeping
+  all but absorption, out by the exit lobe), the boundary's Fresnel from
+  inside deciding between leaving and reflecting back in. `σt`, `σs`, `σa`
+  are `medium.rs` `of` (`mediumOf` in `scene.ts`), with a material's
+  absorption inside them: a scattering solid's block has no plain absorption
+  of its own, as the engine's `medium_of` is skipped when there is a medium.
+- **The exit vertex.** Where a walk that scattered leaves, the vertex is
+  shaded by `Bsdf::medium_exit`: a Lambertian transmission lobe of albedo
+  `η²` and nothing else, for the light sample, its MIS weight and the next
+  direction. No cut-out, floor or light is crossed on the way to it. Its
+  shadow rays (`exitArrives`, `shadow_from_exit`) cross the cut-outs and the
+  thin walls as any shadow ray, and a smooth clear wall of up to 5 mm whose
+  far face is within 15° of the first as if the two refractions cancelled
+  (`farFace`: a liquid in a glass jar sees the lamps through the jar's
+  side). A BSDF sample that crosses such a wall in and out keeps, for MIS,
+  the density and the light selection of the exit vertex (`exitPdf`,
+  `wallId`).
+- **The interior list** (`crossing`, `listPass`, `topMedium`). Four
+  private arrays of eight: the solid's instance, priority, index and material. A
+  surface that does not change the medium (into a solid of lower priority,
+  out of one that is not the top) is crossed straight like a cut-out (at
+  most 64 of them a path); at a true interface the clear part refracts at
+  the ratio of the two indices (`Bsdf::surface_nested`: `s.eta`), and the
+  absorption and the medium inside are those of the list's top.
+- **Records.** A clear solid has two vec4 after the lights (`mediumRecords`:
+  its extinction and anisotropy; its scattering and a code: priority × 4,
+  +2 a wall for the exit vertices' rays, +1 a medium), which its material's
+  block points at with the free `w` of its last header vec4. They exist when
+  the scene has a medium or priorities; a scene with neither is packed as
+  before.
+- **Gaps.** `MEDIA` and `NESTED` are gone from `GpuGap`, the strings of the
+  meter and the tests that used them as an example. Two more features of the
+  shader, `MEDIA` and `NESTED` (`GpuFeatures`), behind `override`: no scene
+  without them pays for them, and the warm-up pipelines do not carry them.
+- `Prepared::walk`'s straight-through part is a function now (`keepAt`) that
+  the exit vertices' shadow rays share.
+
+**Measured** (NVIDIA RTX 5070 Ti against `rt` with its 20 threads, 4096
+samples, five new scenes of 200 × 150 or 240 × 180, `tools/gpu-check.mjs`):
+
+| Scene | What it has | Means | 8 × 8 blocks RMS (p99) | GPU | `rt` |
+| --- | --- | --- | --- | --- | --- |
+| `wax` | wax (6 mm, g 0.3), soap (1.5 mm), an absorbing plastic that scatters backwards (g -0.3), a jade ball (0.25 mm, coloured albedo, g 0.6) | 0.02 % | 0.22 % (0.84 %) | 26.3 s | 24.9 s |
+| `milk` | milk in a glass jar, juice in a glass flask (3 mm walls, no priorities: the exit walls) | 0.01 % | 0.34 % (1.40 %) | 55.1 s | 67.8 s |
+| `liquid` | water that overlaps its glass jar's walls, milk in its flask, with priorities | 0.03 % | 0.74 % (3.78 %) | 87.5 s | 135.0 s |
+| `wedge` | a glass block whose cavity is turned 20° in it (wedge walls) with water and milk overlapping them, over stripes; a glass block with a gel prism (index 1.1) and a milk ball wholly inside it | 0.06 % | 0.79 % (4.06 %) | 26.5 s | 41.4 s |
+| `seen` | wax behind a clear and a frosted pane, soap in a solid glass ball (plain rule), a milk slab under a cut-out | 0.06 % | 0.64 % (2.95 %) | 41.2 s | 41.9 s |
+
+The 31 scenes of before and their controls, as they were (means within 0.15 %,
+blocks within 1.7 %); the example at 1920 × 1080 at 1,055 million samples a
+second against 33.1 of `rt`. Controls: the shader without `MEDIA` draws the
+wax 6 % to 14 % away (blocks 60 %), without `NESTED` the liquids 7 % to 12 %
+away (blocks 45 %). **Broken on purpose once, and put back:** the phase
+function's sign (`wax` 1.5 % to 2.0 % away, blocks 9.6 %), the albedo of the
+exit lobe `1` instead of `η²` (`wax` 8 % to 16 % away, `milk` 4 % to 9 %), the
+index beyond a glass face a liquid touches read as the air's (`liquid` 2.7 %
+to 3.5 % away, blocks 23 %), the exit walls off (`milk` 0.4 % to 0.8 % away:
+the means fail, the blocks do not). **Speed**, with nothing else running: none,
+on these. The card does 1.0 to 1.5 times what 20 threads do, not the 28 of the
+woods: a dense medium is hundreds of steps a path, each a trace, and the
+lanes of a group wait for the longest walk (a reading of the numbers, not
+profiled). A shader with media compiles in 6 s the first time.
+
+The priorities were first broken by reading the one at the crossing test as
+0 while the list kept the real ones: `liquid` still passed. That break was
+half a break (the list's entries were the real ones, so entering a lower
+solid was still a false hit). **Every priority read as 0, in the test and in
+the list:** `liquid` 5.6 % away (blocks 26 %) and the new `wedge`, at 4096
+samples, 3.8 % away (blocks 23 %, p99 110 %).
+
+**Found on the way.**
+
+- **Priorities change little in a picture when the faces are parallel.**
+  Whatever order a ray meets the faces in, it ends in the medium it ends in,
+  and refraction through parallel or concentric faces cancels: only the
+  Fresnel and a small lateral shift differ. `wedge` is built so that it does
+  not: walls that are wedges, and a prism of a light gel (1.1) inside solid
+  glass, which the glass's priority erases and equal priorities would show.
+- The exit walls are a small effect (0.4 % to 0.8 % of `milk`'s mean, with
+  3 mm walls), and the means check is what sees it. A wall that is not one
+  mesh (its two faces two instances) is no wall for `far_face`, which asks
+  for the far face of the same instance: the scenes build their vessels as
+  one mesh.
+- G6's block had a free `w`; no layout moved.
+
+Tests: `tests/g9-gpu-media.test.ts` (10: the coefficients as `medium.rs`'s own
+test, the limits of the walk, the nesting and the walls pinned to the
+engine's constants, the records and their codes, a scene without media
+packed as before), `tests/g1-gpu-browser.test.ts` (the four pictures and the
+two controls on Chrome's software adapter, 8 pass here), the cases of
+`tests/g1-gpu.test.ts`, `tests/g2-gpu-dual.test.ts` and
+`tests/pathtracer.test.ts` that took `MEDIA` or `NESTED` as their example of
+a gap now take another. Capture `docs/ui/gpu-media.png`.
+
+**What did not fit the plan.**
+
+- Nothing of the engine's media or nesting is left for the CPU, but what is
+  below.
+- The walls of the exit vertices read their index, tint and absorption from
+  the material as it is, not as a program, an image or the weather make it
+  there: the engine reads the latter. A glass wall with a graph on it around
+  a medium is the one case.
+- The photon map's rule for photon lights through such a wall
+  (`caustics`) is not ported: it is `CAUSTICS`, G13. The exact boundary of
+  the engine's tests (`WalkPath::exact`) is not either: it is a reference,
+  not a render.
+- No speed-up on dense media (above).
+- `tools/gpu-project-check.mjs` (a real project in the built app) was not
+  run for media; AMD, Intel and the desktop's own window are still not tried.
+
 ## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
-the engine scene by scene as G1 to G8 were (`tools/gpu-check.mjs`), with its
-gap of `gpuGaps` gone at the end. (G8, wood and fabric, is done: above.)
+the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
+gap of `gpuGaps` gone at the end. (G8, wood and fabric, and G9, what is inside
+a solid, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
-| **G9** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` |
+| **G9** — **done** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` (both gone) |
 | **G10** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES`, `LIGHTS`, `INSTANCE_FLAGS` |
 | **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |
 | **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
@@ -8811,6 +8939,63 @@ gap of `gpuGaps` gone at the end. (G8, wood and fabric, is done: above.)
 `ENVIRONMENT` and `BACKPLATE` are what no scene of the app has (an HDRI that
 is not a file, a background image over 8192 pixels) and `EMPTY` is nothing
 to render: they stay.
+
+## Y1 to Y13 · Deliverables and daily work — **Fable** decides, **Opus** builds — planned
+
+The owner's request (2026-12-12): what a product renderer is expected to do
+around the picture, from public observation of comparable tools, kept to
+what fits ours. One phase per pull request. **Y1 to Y9 come after G9 to
+G14**, in this order. **Y10 to Y13 have lower priority**: after Y9, and only
+when nothing above them is waiting.
+
+Not taken: reading other programs' scene and material files (`.ksp`,
+`.bip`, `.kmp`). The *Native formats* decision of *Pending Fable decisions*
+stands.
+
+| Phase | What | Builds on | Executor |
+| --- | --- | --- | --- |
+| **Y1** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
+| **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
+| **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
+| **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
+| **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
+| **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
+| **Y7** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
+| **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
+| **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
+| **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
+| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
+| **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
+
+### Y5 · Composition guides — done
+
+**Done.** The view bar's *Composition guides* button and the palette turn
+on any mix of these guides, drawn over the active camera's frame, the region
+the render covers:
+- thirds;
+- the golden ratio;
+- the golden spiral: four quarter-turn arcs in a centred φ:1 rectangle,
+  mirrored horizontally or vertically;
+- the diagonals;
+- the triangles: each diagonal with the perpendiculars from the other two
+  corners;
+- the centre;
+- the action-safe and title-safe areas (90 % and 80 %).
+
+They are thin grey SVG lines in the interface, never pixels of the canvas, so
+no render, capture, thumbnail or export contains them. The choice lives in
+the layout (`Layout.guides`), not in the project, so it is not undoable. The
+geometry is pure functions in `core/composition.ts`. The capture parameter
+`guides=` sets the choice for screenshots. Tests:
+`tests/y5-guides.test.ts` (25). They caught a wrong arc sweep when the spiral
+is mirrored both ways.
+
+**What did not fit the plan.** "Four turns" was read as four quarter-turn
+arcs, one full sweep. Four full revolutions would leave the inner arcs at
+0.05 % of the frame. Built by GLM 5.3 (opencode) and reviewed by the lead.
+The lead also merged `main` into the branch, combining the menu's access
+letters (U8) with the checkable entries that stay open.
 
 ## O5 · Focus stacking — **Opus** — done
 
@@ -12661,6 +12846,146 @@ Fable judgement call: noted, not decided).
 
 ---
 
+## U8 · The small things in the interface — **GLM** — done
+
+**What.** The three settings rows this phase owned, each marked *coming soon*
+until now: automatic backup and recovery (*General ▸ Automatic recovery*),
+access letters in menus (*Accessibility*), and changing shortcuts (*Keyboard
+shortcuts*). The row's other two items were not this phase's to build:
+*Check for updates* already worked (P5's row and window), and the missing
+Doctor checks with their *Fix* buttons are **D1**'s own.
+
+**Depends on.** U6 (the settings document), P3e (the platform seam), U2 (the
+unsaved-changes question).
+
+**Acceptance.** The backup's timing and recovery decision as pure functions
+with numbers; the access letters unique per menu level in both languages, as
+a test over the real menus; remap conflicts, swaps and persistence through
+the settings document; the keyboard running the remapped keys.
+
+**Done.**
+
+*Automatic backup and recovery.* While *General ▸ Automatic recovery* is on
+and the project has unsaved changes, a copy of the project file (the same
+content Save writes) is kept every N minutes — `core/backup.ts` decides when,
+`io/backup.ts` writes through the platform's key-value store (localStorage on
+the web, `state/autosave.<n>.json` in the data folder through the launcher on
+the desktop), behind the interface's `BackupPort` (ui/ports.ts, wired by
+`main.ts` — the interface never imports io, the boundaries test made sure),
+and `ui/backup.ts` runs a clock that only *looks* every 15 s and serialises
+when a copy is due. Three rotating slots (`nextSlot` writes where the oldest
+copy is), so a damaged copy never leaves the person without one; at most the
+last three exist. A save (`meta/saved`), a deliberate discard (the
+unsaved-changes question's *Don't save*, `commands.ts` tells its listeners)
+or a clean close (`pagehide` with nothing unsaved) clears the copies; a
+close **with** unsaved changes — the browser's *Leave*, a crash — leaves
+them, and the next start offers the newest copy newer than any save of its
+project (a copy older than its own `savedAt` is never offered) in the
+language of the interface, under the project name: *Recover* opens the copy
+through the same reader as Open (a damaged copy says so and is dropped),
+*Discard* throws it away; answering nothing leaves it for the next start.
+The start's example and last-project offers stand down while the question
+is on screen; a file passed on the command line opens anyway. On the web a
+copy that does not fit the browser's storage is skipped (said once in the
+console) and retried at the next interval; on the desktop a refused write
+reaches the person through the existing *could not be saved* toast.
+
+*Access letters in menus.* `ui/access-keys.ts` gives every menu entry one
+letter of its own label — the first where it can be, else the next free
+letter; accents and case fold, so Spanish assigns its own letters
+(*Abrir* → A); headings and separators take none. `menuList`
+(components/widgets.ts, so every menu of the application, context menus
+included) underlines the letter when *Accessibility ▸ Underline access
+letters in menus* is on, puts `Alt+<letter>` in `aria-keyshortcuts`, and
+picks the entry on Alt + letter — a submenu entry opens its submenu, and a
+menu that is open owns the Alt keys (Alt H no longer fires *Show all*
+underneath; a submenu owns them while the focus is inside it). Plain
+letters never pick: they are the application's shortcuts (V, O, P, F,
+1–4…). The menu bar is this interface's one item, the application menu
+behind the mark: with letters on it says its word (*Menu*, *Menú*) beside
+the mark with its letter underlined — UI.md §2.1 already described the menu
+carrying the word — and Alt + M opens it in both languages
+(`menuBarAccess` from `app.ts`'s key handler, the same guards: not while
+typing, not under the tour, not while Settings is modal). The setting
+applies at once (`settings-effects.ts`), the header follows it live.
+
+*Changing shortcuts.* The list in *Settings ▸ Keyboard shortcuts* is now
+interactive: every action's shortcut is a button; clicking it and pressing
+a combination remaps it (`specFromEvent` names what was pressed, reading
+`code` so a layout that types the letter elsewhere still names it; the
+combinations another part of the page owns — Ctrl/⌘ F, W, Q, F5 — and lone
+modifiers are refused). A combination another action already has asks, in
+place, whether to **swap** (each takes the other's primary;
+`swappedRemap`); an action's alternate (Ctrl/⌘ Y for Redo) cannot be
+taken, and says so. Each changed entry gets its *Reset*, the row of remaps
+a *Reset all shortcuts*, and the section's own *Reset this section* resets
+the map too. The changes live in the settings document as
+`shortcuts.map` (only the differences from the factory shortcuts, every
+spec validated by the shared `core/shortcut-spec.ts`), so they survive
+restarts and the document's migrations. The keyboard handler
+(`app.ts onKey`, through `actionMatches`/`effectiveSpec`), the tooltips
+(`kbdFor`) and the palette show and run the shortcuts in force.
+
+*Found on the way (rule 3).* `tests/texture-mapping.test.ts` failed on the
+clean baseline of this machine: `boxWeights` computed `|n|⁴` with `** 4`,
+which V8 lowers to multiplications once the code is optimised but sends
+through its `pow` otherwise — the pinned fixture depended on which tier ran
+it. Now it is two squarings, as the engine's `box_weights` always computed
+it (`core/textures.ts`), the fixture is pinned to those values
+(`REPACK_WRITE_TEXTURE_FIXTURE=1`), and the engine still agrees in f32
+(20 texture tests, `cargo test -p rt-core texture`).
+
+Also pre-existing, **not this phase's and not fixed**: the engine's suite on
+this machine has one failure, `rt-app`'s ai_post
+`a_post_its_page_stopped_asking_about_is_stopped_and_one_followed_is_not`,
+where the *followed* post is orphaned ("nobody asked for it") when a long
+poll is served slower than the test's 700 ms orphan clock — reproduced on a
+clean worktree of `HEAD`, so it is the tree's, not this diff's (the whole of
+the rest of the engine suite passes here). It belongs to the launcher's own
+phase; noted here because the interface's `qa` is green while
+`npm run engine:test` is not, on this machine, before and after U8.
+
+*Tests.* 42 new, in `tests/u8-backup.test.ts` (18: the timing, the slots,
+the rotation, what clears the copies, the recovery decision and its two
+answers), `tests/u8-access-keys.test.ts` (12: the assignment, accents,
+exhaustion, Alt + letter, and the letters of the real application menu —
+top level, Help and Add — unique in English and Spanish) and
+`tests/u8-shortcut-remap.test.ts` (12: the specs, what a press is,
+conflicts, swaps, the handler on the remapped keys, validation and the
+document round-trip).
+
+**What did not fit the plan.**
+
+1. The **Add submenu has more entries than its words have letters to
+   share**: in English 14 of 19 get one (Tube, Steps, Spot, Sun and IES…
+   share every letter with entries before them; in Spanish 15 of 19). A
+   maximum-matching assignment was left out: it would underline odd letters
+   (*Box* underlining x) to gain one entry. What cannot get a letter
+   underlines none — the Windows convention — and stays reachable with the
+   arrows, the mouse and the palette.
+2. **The menu bar is one item** (the application menu): there is no File,
+   Edit, View bar to letter. Its word appears only with the setting on;
+   Fable may want it always, or never.
+3. **Escape cannot be assigned** as a new shortcut (it cancels the
+   listening), and the windows' own keys (the render window's ⏎ and
+   ⇧⏎, Settings' search, the close of a window) are not application
+   actions and are not remappable; the list shows them as plain keys.
+4. **A copy the browser's storage cannot hold** (a project bigger than
+   localStorage's quota on the web) is skipped, not moved to IndexedDB: the
+   platform's seam has no blob store of its own, and half a project is
+   worse than none. The desktop's data folder has no such cap.
+5. The recovery question offered and **dismissed without an answer** (Esc,
+   a click elsewhere) leaves the copy: it is offered again at the next
+   start, for the person to decide then.
+6. *Check for updates* and the Doctor's missing checks with their *Fix*
+   buttons (**D1**), also in U8's row, are not built here: the first
+   already worked, the second is D1's phase.
+7. No new screenshots: the phase's changes are Settings rows and menus
+   behind clicks, off by default; the capture of the start shows nothing of
+   them (rule 2's screenshot entry waits for something to show).
+
+---
+
 ## H1 · Accessibility and i18n — **Haiku**
 
 **What.** Focus order of all panels, `aria-label` on every icon,
@@ -12767,7 +13092,7 @@ the interface marks *coming soon* is integrated**.
 | **L4**, **L5** | Opus, Sonnet | Already described: own lights (area, point, spot, sun) with all their operations; IES |
 | **M2** | Opus | Already described: image textures and labels |
 | **N1**, **N2** | Opus, Sonnet | Encoded video (WebCodecs and own MP4 and WebM muxers) and whatever remains of passes and batches |
-| **U8** | Sonnet | The small things in the interface: automatic backup and recovery, access letters in menus, changing shortcuts, *Check for updates*, the Doctor checks that are missing and their *Fix* buttons (**D1**) |
+| **U8** (done) | Sonnet | The small things in the interface: automatic backup and recovery, access letters in menus, changing shortcuts, *Check for updates*, the Doctor checks that are missing and their *Fix* buttons (**D1**) |
 | **X1b–X4** | Fable, Opus, Sonnet | Already described: the complete AI post-processing (X3 split into X3a–X3d, `AI-POST.md` §7) |
 
 **P3a done.** Reproduced for real with a long session of changes
@@ -17970,7 +18295,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
 - **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's: since **G3** (the rounded edges), every scene it does whole.
-- **G7 to G14** · Everything on the GPU (the owner, 2026-12-04: *the first priority is that everything can run on the GPU when it is chosen*). In the order of G8 to G14's table, by what keeps most scenes on the CPU. The material programs (**G7, done**) run as data through an interpreter in the shader, not as a shader compiled per graph: editing a node compiles nothing.
+- **G7 to G14** · Everything on the GPU (the owner, 2026-12-04: *the first priority is that everything can run on the GPU when it is chosen*). In the order of G8 to G14's table, by what keeps most scenes on the CPU (G8 and **G9** are done). The material programs (**G7, done**) run as data through an interpreter in the shader, not as a shader compiled per graph: editing a node compiles nothing.
 - **Rain as drops** (the owner, 2026-12-11: *rain still looks like sticks*, then *drops are never that fat*). The *Rain* preset (S4a) drew capsules of 1.2 mm a 12 ms streak long: 78 mm at its 6.5 m/s. It draws S3's drop now, the size raindrops are: 1.6 mm across ± 40 %, its tip 2.6 body radii away and 0.12 of one wide, 40 000 a cubic metre. An effect added before keeps its values (rule: an old project looks as it did). Screenshot `docs/ui/rain-drops.png`.
 - **Windows on ARM is cross-built from Linux with llvm-mingw** (P12, the session lead, 2026-12-11). Not MSVC on a Windows ARM runner: the release keeps its single Linux runner, `aarch64-pc-windows-gnullvm` is Rust's target for this toolchain, llvm-mingw is pinned by SHA-256 and kept off the PATH so the x64 build does not change, and the `.exe` imports only Windows' DLLs. The ARM64 installer is NSIS's x86 stub (NSIS has no ARM64 one), and it refuses to run on a computer that is not ARM64.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.
@@ -18692,3 +19017,68 @@ captures; `npm run qa` and the engine's gates green.
    v0.3.
 8. **K4** → **K5**, **K6**, **K7**, **K8**: interiors and furniture, v0.4.
 9. **H1** at the close of each version.
+10. From v0.2.5 to the end of the roadmap, as the owner reviewed it
+    (2026-12-12), one phase per pull request. Every phase still open was
+    checked against its own section and the code, including those only named
+    in the overview tables of *After testing v0.1.0*, *Studio tools* and
+    *Physics*.
+    1. **G9** → **G14**: everything on the GPU (the owner's first priority).
+    2. **M4**: metals with their edge tint, and the realism layer of the
+       catalogue. It is brought forward because it improves every metal for
+       little cost.
+    3. **L1** and **L2** are closed:
+       - **L1.** The reflection placement and the editable lights came with
+         L4 (*Place by reflection*). What is left is the clear field: a light
+         the camera sees reads as a soft disc, never as a panel with edges.
+       - **L2.** The setups' thumbnails are the engine's, with their hashes
+         checked by the suite (L6). The materials' thumbnails are rendered
+         by the app as they are shown, so the 77 spheres are not made: that
+         part is superseded.
+    4. **Y1** → **Y9**: deliverables and daily work.
+    5. **Studio and camera tools**, the rows of the *Studio tools* table that
+       no phase delivered:
+       - **W1**: pins on the environment, with their editor.
+       - **W2**: the library of environments, and HDR and EXR out.
+       - **L8**: diffuse and specular per light, light and shadow linking,
+         solo.
+       - **L9**: false colour by zones, the light meter, and baking the
+         lights to an environment.
+       - The table's light-shaping rows, which the L6 and L7 of their own
+         sections did not cover, now numbered **L10** (*Direct* and *Orbit*
+         placement, obstacles, automatic power) and **L11** (emitters with a
+         profile, gobos, flags and reflectors).
+       - **O3**: the veiling glare.
+       - **O6**: ghosts, the diffraction star, bloom and halation, dust and
+         scratches.
+       - **N3**: the camera walk.
+       - **N4**: what is left of it, the panel that applies the moves, the
+         handheld camera and the ramps.
+       - **N5**: walk-throughs, target lock and motion blur. It includes the
+         motion blur S4 deferred to it.
+    6. **The leftovers of the interface:**
+       - **U8**: backup and recovery, access letters, changing shortcuts.
+       - **E5b-2**: the floor reflection in Fast, and the render region.
+       - **H1**: the contrast pairs.
+    7. **M5a** (the woven material), then **S8** (strands) and **M5b**
+       (real fuzz, which needs them).
+    8. **Physics:**
+       - **S1**: scattering and instances.
+       - **S5**: volumes (haze, light shafts, ground fog).
+       - **S6**: smoke and steam.
+       - **S10**: the liquid's options.
+    9. **E8**: `rt` renders whole projects (`.repack.json`). It is the base
+       of Y13.
+    10. **Interiors:** **K2**, what is left of **K4** (portals, clamping),
+        **K5**, **K6** and **K7**.
+    11. **Y10** → **Y13**, with lower priority, and **P3d** (the own Linux
+        window). **E7c** (the brush on the UVs) is done together with
+        **Y10** (the UV editor), since they share the unwrap and the canvas.
+    12. **Waiting**, not built until what they need is there:
+        - **X1b** and **X3d** wait for the external models.
+        - **L3** waits for the owner's eye on the contact sheet.
+        - **E10**'s finish-by-noise criterion waits for its **Fable**
+          decision.
+    13. **H1** at the close of each version.
+
+    **E13** (MNEE) is not in the list: it was built and not merged (see
+    *Judgement calls*).

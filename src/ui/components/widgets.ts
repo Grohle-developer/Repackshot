@@ -2,6 +2,7 @@
 // menus and popovers, and the global tooltip with shortcut.
 
 import { h, icon, placeAt } from '../dom';
+import { accessLetter, accessKeysOn, assignAccessKeys, underlinedLabel, type AccessKey } from '../access-keys';
 import type { IconName } from '../icons';
 import { t } from '../strings';
 import { dragSource, DRAGGING_CLASS } from './material-drag';
@@ -314,6 +315,15 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
     });
     if (focus) (sub.querySelector('.menu-item:not(:disabled)') as HTMLElement | null)?.focus();
   };
+  // U8: access letters — one per entry, unique at this level; Alt + letter picks it here.
+  const pickable = entries.filter((e): e is MenuEntry => e !== null && !('heading' in e));
+  const keys = accessKeysOn() ? assignAccessKeys(pickable.map((e) => e.label)) : [];
+  const letterAt = new Map<MenuEntry, AccessKey>(pickable.map((e, i) => [e, keys[i] ?? { at: null, letter: null }]));
+  const byLetter = new Map<string, { entry: MenuEntry; item: HTMLElement | null }>();
+  for (const e of pickable) {
+    const k = letterAt.get(e)!;
+    if (k.letter !== null && !byLetter.has(k.letter)) byLetter.set(k.letter, { entry: e, item: null });
+  }
   for (const e of entries) {
     if (e === null) {
       el.appendChild(h('div', { class: 'menu-sep', role: 'separator' }));
@@ -325,6 +335,7 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
     }
     const sub = e.submenu;
     const checkSpan = e.checked !== undefined ? h('span', { class: 'check' }, e.checked ? icon('check', 14) : null) : null;
+    const key = letterAt.get(e)!;
     const item = h(
       'button',
       {
@@ -334,11 +345,12 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
         'aria-checked': e.checked === undefined ? undefined : String(e.checked),
         'aria-haspopup': sub ? 'menu' : undefined,
         'aria-expanded': sub ? 'false' : undefined,
+        ...(key.letter !== null ? { 'aria-keyshortcuts': `Alt+${key.letter.toUpperCase()}` } : {}),
         disabled: e.disabled,
         'data-tip': e.note,
       },
       checkSpan ?? (e.icon ? icon(e.icon, 16) : null),
-      h('span', null, e.label),
+      h('span', null, ...underlinedLabel(e.label, key.at)),
       sub
         ? h('span', { class: 'menu-right' }, e.aux ? h('span', { class: 'aux' }, e.aux) : null, icon('chevronRight', 14))
         : e.kbd || e.disabled || e.aux
@@ -351,6 +363,8 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
             )
           : null,
     );
+    const hit = key.letter !== null ? byLetter.get(key.letter) : undefined;
+    if (hit) hit.item = item;
     // The row's trailing action: a sibling button (a button inside a button is not HTML), in a flex row.
     const action = !sub && e.action ? e.action : null;
     const actionBtn = action
@@ -411,6 +425,29 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
     el.appendChild(actionBtn ? h('div', { class: 'menu-row' }, item, actionBtn) : item);
     if (checkSpan) checked.push({ e, item, check: checkSpan });
   }
+  // U8: Alt + letter picks the entry that underlines it. While a menu is open the menu owns the Alt keys
+  // (Alt H does not Show all underneath); a submenu owns them while the focus is inside it. Only while the
+  // setting is on: with it off, the Alt keys are the application's as before.
+  el.addEventListener(
+    'keydown',
+    (ev) => {
+      if (!accessKeysOn()) return;
+      if (openSub && openSub.el.contains(ev.target as Node)) return;
+      const letter = accessLetter(ev);
+      if (letter === null) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const hit = byLetter.get(letter);
+      if (!hit || !hit.item || hit.entry.disabled) return;
+      const sub = hit.entry.submenu;
+      if (sub) showSub(hit.item, sub, true);
+      else {
+        close();
+        hit.entry.run?.();
+      }
+    },
+    true,
+  );
   // Up and down move between the items of this level.
   el.addEventListener('keydown', (ev) => {
     if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;

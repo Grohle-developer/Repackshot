@@ -150,6 +150,13 @@ textarea {
   border-radius: 20%;
   box-shadow: 0 0 0 1px var(--line);
 }
+/* U8: the application menu's word, shown when access letters are on, with its letter underlined. */
+.brand-word {
+  display: none;
+}
+.brand-btn.with-keys .brand-word {
+  display: inline;
+}
 .project-name {
   display: flex;
   align-items: center;

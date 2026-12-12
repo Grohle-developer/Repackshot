@@ -1,6 +1,6 @@
 // The GPU tracer (phase G1): the engine's path tracer for the scenes of render/gpu/scene.ts, in WGSL. Ported from our own
 // Rust, function by function: rt-core's integrator/mod.rs (`radiance_weighted`, `shadow_catcher`), bsdf.rs, bsdf/energy.rs,
-// light.rs, environment.rs, warp.rs, scene/mod.rs (`generate_ray`), G3, bevel.rs with geometry/edges.rs and, G5, texture/*.rs. What differs is the noise (random numbers by PCG
+// light.rs, environment.rs, warp.rs, scene/mod.rs (`generate_ray`), G3, bevel.rs with geometry/edges.rs and, G5, texture/*.rs, G9, integrator/medium.rs and integrator/nested.rs. What differs is the noise (random numbers by PCG
 // instead of Sobol) and the last bits: on average it is the same image.
 // What only some scenes need (G4) is behind an \`override\`: each set of them is a pipeline of its own, compiled when a scene
 // asks for it (tracer.ts), and the others do not pay for it.
@@ -49,6 +49,9 @@ override PROGRAMS: bool = false;
 override SEE_PROGRAMS: bool = false;
 // G8: some part has a wood or a cloth, its material's own or its program's.
 override PATTERNS: bool = false;
+// G9: some part is a solid with a scattering medium inside; some clear solid nests in another by priority.
+override MEDIA: bool = false;
+override NESTED: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -344,10 +347,12 @@ struct Mat {
   base: vec3f, roughness: f32, metallic: f32, ior: f32, coat: f32, coatRoughness: f32, anisotropy: f32, opacity: f32, transmission: f32, emitter: f32, emission: vec3f, images: f32,
   // G6: the absorption of its inside by mm; a thin wall; a glass; the Abbe number (0: no dispersion); it has an absorption distance.
   sigma: vec3f, thin: f32, glass: f32, abbe: f32, absorbs: f32,
+  // G9: where the record of its solid is (0: none).
+  medium: f32,
 }
 fn matAt(b: u32) -> Mat {
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v5 = surfaces[b + 5u]; let v6 = surfaces[b + 6u];
-  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z);
+  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w);
 }
 const MIN_ALPHA = 1e-3;
 const MIN_COMPENSATED = 2e-3;
@@ -1056,6 +1061,23 @@ fn behind(d: vec3f) -> vec3f {
   if (PLATE && sc.back.w == 3.0) { return backplate(); }
   return sc.back.xyz;
 }
+/// What a straight ray keeps of its light crossing the passable part \`id\` at a hit (Prepared::straight_through): a cut-out lets \`1 - opacity\` through, a thin wall its straight transmittance.
+fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3f) -> vec3f {
+  let block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
+  var m = matAt(block);
+  let prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z);
+  let runs = SEE_PROGRAMS && prog > 0u;
+  if (runs || (TEXTURES && m.images > 0.5)) {
+    var l = localOf(id, t, b, hit, wound);
+    // ProgramSetup::at_shadow: the program at the hit's own normal, every image on level 0.
+    if (runs) { hostAt(id, t, b, hit, wound, d, &l); _ = shadingPoint(&l, host.normal, -d); runProgram(prog); m = resolved(m); }
+    if (TEXTURES && m.images > 0.5) { m = evaluate(block, m, &l, vec3f(0.0), vec3f(0.0), l.n, false).m; }
+  }
+  let there = clamp(m.opacity, 0.0, 1.0);
+  var kept = vec3f(1.0 - there);
+  if (GLASS) { kept += straight(m, dot(n, d)) * there; }
+  return kept;
+}
 /// Prepared::walk: what a straight ray keeps of its light up to the first surface that stops it, and where that is (FAR: nothing does; not nearest: only whether something does).
 struct Walk { keep: vec3f, t: f32 }
 fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
@@ -1070,20 +1092,7 @@ fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
     let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
     let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
     var n = normalize(wound); if (dot(n, d) > 0.0) { n = -n; }
-    let block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
-    var m = matAt(block);
-    let prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z);
-    let runs = SEE_PROGRAMS && prog > 0u;
-    if (runs || (TEXTURES && m.images > 0.5)) {
-      var l = localOf(id, t, b, hit, wound);
-      // ProgramSetup::at_shadow: the program at the hit's own normal, every image on level 0.
-      if (runs) { hostAt(id, t, b, hit, wound, d, &l); _ = shadingPoint(&l, host.normal, -d); runProgram(prog); m = resolved(m); }
-      if (TEXTURES && m.images > 0.5) { m = evaluate(block, m, &l, vec3f(0.0), vec3f(0.0), l.n, false).m; }
-    }
-    let there = clamp(m.opacity, 0.0, 1.0);
-    var kept = vec3f(1.0 - there);
-    if (GLASS) { kept += straight(m, dot(n, d)) * there; }
-    keep *= kept;
+    keep *= keepAt(id, t, b, hit, wound, d, n);
     if (peak(keep) <= 0.0) { return Walk(vec3f(0.0), travelled + h.t); }
     let next = lift(hit, -n);
     travelled += dot(next - o, d); o = next; tmax = select(FAR, limit - travelled, limit < FAR);
@@ -1135,6 +1144,217 @@ fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
   if (sc.back.w == 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0 - keep); }
   return vec4f(behind(d) * keep, 1.0);
 }
+// ---------------------------------------------------------------- G9: what is inside a solid (integrator/medium.rs, integrator/nested.rs, integrator/mod.rs)
+const NONE = 0xffffffffu;
+const MAX_EVENTS = 1024u;
+const ROULETTE_AFTER = 32u;
+const MAX_FALSE_HITS = 64u;
+const WALL_MIN_COS = 0.9659258;
+/// The medium the path is inside: its extinction and scattering by mm, its anisotropy and the solid's index; whether the path is in one.
+var<private> mT: vec3f;
+var<private> mS: vec3f;
+var<private> mG: f32;
+var<private> mIor: f32;
+var<private> scat: bool;
+/// A solid's record (scene.ts \`mediumRecords\`): extinction and anisotropy, then scattering and a code (its priority times 4, 2 for a wall, 1 for a medium).
+fn recCode(rec: u32) -> u32 { return u32(surfaces[rec + 1u].w); }
+fn loadMedium(rec: u32, ior: f32) { let a = surfaces[rec]; mT = a.xyz; mG = a.w; mS = surfaces[rec + 1u].xyz; mIor = ior; }
+fn channelOf(c: vec3f, k: u32) -> f32 { return select(select(c.z, c.y, k == 1u), c.x, k == 0u); }
+/// medium.rs \`phase\`: the Henyey-Greenstein phase function of the cosine between the direction arrived along and the one left along.
+fn phaseHG(c: f32, g: f32) -> f32 {
+  let d = 1.0 + g * g - 2.0 * g * c;
+  return (1.0 - g * g) / (4.0 * PI * d * sqrt(max(d, 1e-12)));
+}
+/// medium.rs \`sample_phase\`: a direction around \`dir\` distributed by it (xyz), and its density (w).
+fn phaseSample(dir: vec3f, g: f32, u: vec2f) -> vec4f {
+  var c = 1.0 - 2.0 * u.x;
+  if (abs(g) >= 1e-3) { let q = (1.0 - g * g) / (1.0 - g + 2.0 * g * u.x); c = clamp((1.0 + g * g - q * q) / (2.0 * g), -1.0, 1.0); }
+  let sn = sqrt(max(0.0, 1.0 - c * c)); let phi = TAU * u.y;
+  return vec4f(normalize(basis(dir) * vec3f(sn * cos(phi), sn * sin(phi), c)), phaseHG(c, g));
+}
+/// How a walk ended: 0 the path crossed the solid without scattering (\`h\` is the surface that takes it), 1 it leaves after scattering (the exit lobe takes it), 2 it escaped, 3 it was absorbed.
+struct Walked { kind: u32, h: Hit, pdf: f32 }
+/// medium.rs \`walk\`: the path walks inside the solid until it leaves it. \`o\`, \`d\`: on return, the last segment of the walk; \`through\`: times its weight (spectral MIS over the three channels).
+fn walkMedium(o: ptr<function, vec3f>, d: ptr<function, vec3f>, through: ptr<function, vec3f>, events: ptr<function, u32>) -> Walked {
+  let entry = *through;
+  let hero = min(u32(rnd() * 3.0), 2u);
+  let sigmaHero = channelOf(mT, hero);
+  let absorb = max(mT - mS, vec3f(0.0));
+  var w = vec3f(1.0); var ratio = vec3f(1.0);
+  var count = 0u; var pdf = 0.0;
+  loop {
+    let h = trace(*o, *d, FAR, false);
+    let hits = h.tri != NONE;
+    let tHit = select(FAR, h.t, hits);
+    let cap = *events >= MAX_EVENTS || !(sigmaHero > 0.0);
+    var t = FAR;
+    if (!cap) { t = -log(1.0 - rnd()) / sigmaHero; }
+    if (t < tHit) {
+      // A scattering event.
+      let tr = exp(-mT * t); let p = mT * tr; let f = mS * tr;
+      let ph = channelOf(p, hero);
+      if (!(ph > 0.0)) { return Walked(3u, h, 0.0); }
+      w *= f / ph; ratio *= p / ph;
+      let m = peak(ratio);
+      if (m > 0.0) { w /= m; ratio /= m; }
+      count++; *events += 1u;
+      let current = entry * (w * (3.0 / (ratio.x + ratio.y + ratio.z)));
+      if (!(peak(current) > 0.0 && finite(current))) { return Walked(3u, h, 0.0); }
+      if (count > ROULETTE_AFTER) {
+        let survive = clamp(peak(current) / peak(entry), 0.05, 1.0);
+        if (rnd() >= survive) { return Walked(3u, h, 0.0); }
+        w /= survive;
+      }
+      let x = *o + *d * t;
+      let q = phaseSample(*d, mG, rnd2());
+      pdf = q.w; *o = x; *d = q.xyz;
+      continue;
+    }
+    // The boundary (or, past the last step, straight to it keeping all but absorption).
+    if (hits) {
+      if (cap) { w *= exp(-absorb * tHit); }
+      else {
+        let p = exp(-mT * tHit); let ph = channelOf(p, hero);
+        if (!(ph > 0.0)) { return Walked(3u, h, 0.0); }
+        w *= p / ph; ratio *= p / ph;
+      }
+    }
+    *through = entry * (w * (3.0 / (ratio.x + ratio.y + ratio.z)));
+    if (!(peak(*through) > 0.0 && finite(*through))) { return Walked(3u, h, 0.0); }
+    if (!hits) { return Walked(2u, h, pdf); }
+    if (count == 0u) { return Walked(0u, h, pdf); }
+    let t3 = tris[h.tri];
+    let wound = cross(t3.p1.xyz - t3.p0.xyz, t3.p2.xyz - t3.p0.xyz);
+    var ng = normalize(wound); if (dot(ng, *d) > 0.0) { ng = -ng; }
+    let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
+    let point = t3.p0.xyz * b.x + t3.p1.xyz * b.y + t3.p2.xyz * b.z;
+    let c = clamp(-dot(*d, ng), 0.0, 1.0);
+    // medium.rs \`exit_or_reflect\`: the boundary's Fresnel from inside decides; past the last step it always lets the walk out.
+    if (cap || rnd() >= dielectricF(c, 1.0 / max(mIor, 1.0001))) { return Walked(1u, h, pdf); }
+    // Reflected back in (a step of the path, for the cap).
+    *events += 1u;
+    *d = normalize(*d + ng * (2.0 * c)); *o = lift(point, ng);
+  }
+}
+
+// nested.rs: the clear solids a path is inside, in the order it entered them (the instance, its priority, its index, its material's block).
+var<private> lInst: array<u32, 8>;
+var<private> lPri: array<u32, 8>;
+var<private> lIor: array<f32, 8>;
+var<private> lBlock: array<u32, 8>;
+var<private> lLen: u32;
+fn listFind(inst: u32) -> i32 {
+  for (var k = i32(lLen) - 1; k >= 0; k--) { if (lInst[k] == inst) { return k; } }
+  return -1;
+}
+/// Where the solid of highest priority is (of equal ones, the last entered), leaving out \`skip\`; -1: none.
+fn listTop(skip: i32) -> i32 {
+  var best = -1;
+  for (var k = 0; k < i32(lLen); k++) {
+    if (k == skip) { continue; }
+    if (best < 0 || lPri[k] >= lPri[best]) { best = k; }
+  }
+  return best;
+}
+fn indexOfTop(k: i32) -> f32 { if (k < 0) { return 1.0; } return lIor[k]; }
+/// \`Interior::crossing\`: the index of the medium beyond a true interface of the solid (1: the air), or -1 for a false hit the path crosses straight.
+fn crossing(inst: u32, priority: u32, entering: bool) -> f32 {
+  let top = listTop(-1);
+  if (entering) {
+    if ((top >= 0 && priority < lPri[top]) || listFind(inst) >= 0) { return -1.0; }
+    return indexOfTop(top);
+  }
+  let k = listFind(inst);
+  if (k < 0) { return indexOfTop(top); }
+  if (k != top) { return -1.0; }
+  return indexOfTop(listTop(k));
+}
+/// \`Interior::pass\`: the path goes into the solid (noted) or out of it (forgotten).
+fn listPass(inst: u32, priority: u32, ior: f32, block: u32, entering: bool) {
+  if (entering) {
+    if (lLen < 8u && listFind(inst) < 0) { lInst[lLen] = inst; lPri[lLen] = priority; lIor[lLen] = ior; lBlock[lLen] = block; lLen++; }
+    return;
+  }
+  let k = listFind(inst);
+  if (k < 0) { return; }
+  for (var j = u32(k); j + 1u < lLen; j++) { lInst[j] = lInst[j + 1u]; lPri[j] = lPri[j + 1u]; lIor[j] = lIor[j + 1u]; lBlock[j] = lBlock[j + 1u]; }
+  lLen--;
+}
+/// \`inside_of\`: the absorption of the solid the path is in now (the list's top), which also tells the scattering medium if it has one.
+fn topMedium() -> vec3f {
+  scat = false;
+  let k = listTop(-1);
+  if (k < 0) { return vec3f(0.0); }
+  let b = lBlock[k];
+  let rec = u32(surfaces[b + 6u].w);
+  if (MEDIA && rec > 0u && (recCode(rec) & 1u) != 0u) { scat = true; loadMedium(rec, lIor[k]); }
+  return surfaces[b + 5u].xyz;
+}
+
+/// Whether a part's face is the outside of its solid for a ray along \`d\` (the winding's side, turned by a mirror and a mesh wound inwards).
+fn outsideOf(id: u32, wound: vec3f, d: vec3f) -> bool { return dot(wound, d) * surfaces[id * ${SURFACE_VEC4}u + 20u].y < 0.0; }
+/// Prepared::far_face: where light arriving along \`d\` at \`point\` (on the outside of part \`id\`, facing \`n\`) and refracting into it leaves it again, when it is a thin wall for the exit vertices of a medium: the length inside, the far point, the far face's facing normal and the Fresnel transmittance out of it.
+struct Far { t: f32, point: vec3f, n2: vec3f, out: f32, ok: bool }
+fn farFace(id: u32, point: vec3f, n: vec3f, d: vec3f) -> Far {
+  let none = Far(0.0, vec3f(0.0), vec3f(0.0), 0.0, false);
+  let block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
+  if (block == 0u) { return none; }
+  let rec = u32(surfaces[block + 6u].w);
+  if (rec == 0u || (recCode(rec) & 2u) == 0u) { return none; }
+  let ior = surfaces[block + 1u].y;
+  // bsdf.rs \`refract\`(-d, n, ior).
+  let ci = -dot(d, n); let s2 = (1.0 - ci * ci) / (ior * ior);
+  if (s2 >= 1.0) { return none; }
+  let inside = normalize(n * (ci / ior - sqrt(1.0 - s2)) + d / ior);
+  let h = trace(lift(point, -n), inside, 5.0, false);
+  if (h.tri == NONE) { return none; }
+  let t3 = tris[h.tri];
+  let wound = cross(t3.p1.xyz - t3.p0.xyz, t3.p2.xyz - t3.p0.xyz);
+  var n2 = normalize(wound); if (dot(n2, inside) > 0.0) { n2 = -n2; }
+  if (u32(t3.p0.w) != id || outsideOf(id, wound, inside) || dot(n, n2) < WALL_MIN_COS) { return none; }
+  let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
+  return Far(h.t, t3.p0.xyz * b.x + t3.p1.xyz * b.y + t3.p2.xyz * b.z, n2, 1.0 - dielectricF(-dot(inside, n2), 1.0 / ior), true);
+}
+/// Prepared::shadow_from_exit: a shadow ray of a medium's exit vertex: what comes through (ok: none of it is blocked), and whether it crossed a wall. Besides the cut-outs and the thin walls, it crosses a thin smooth clear wall as if the two refractions cancelled.
+struct Exited { keep: vec3f, ok: bool, walls: bool }
+fn exitArrives(o0: vec3f, d: vec3f, distance: f32) -> Exited {
+  let limit = select(FAR, distance * 0.9999, distance < FAR);
+  var floorAt = FAR;
+  if (sc.floor.x == 1.0 && d.z != 0.0) { let t = (sc.floor.y - o0.z) / d.z; if (t > EPS && t < limit) { floorAt = t; } }
+  var keep = vec3f(1.0); var o = o0; var travelled = 0.0; var tmax = limit; var walls = false;
+  for (var k = 0u; k < 32u; k++) {
+    let h = trace(o, d, tmax, false);
+    if (h.tri == NONE) { return Exited(keep, floorAt >= FAR && peak(keep) > 0.0, walls); }
+    if (travelled + h.t >= floorAt) { return Exited(keep, false, walls); }
+    let t = tris[h.tri]; let id = u32(t.p0.w);
+    let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
+    let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
+    let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
+    var n = normalize(wound); if (dot(n, d) > 0.0) { n = -n; }
+    var next: vec3f;
+    if (PASSABLE && surfaces[id * ${SURFACE_VEC4}u + 10u].w >= 0.5) {
+      keep *= keepAt(id, t, b, hit, wound, d, n);
+      next = lift(hit, -n);
+    } else {
+      if (!outsideOf(id, wound, d)) { return Exited(keep, false, walls); }
+      let f = farFace(id, hit, n, d);
+      if (!f.ok) { return Exited(keep, false, walls); }
+      let m = matAt(u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w));
+      let into = 1.0 - dielectricF(-dot(d, n), m.ior);
+      var tint = clamp(m.base, vec3f(0.0), vec3f(1.0));
+      if (m.absorbs > 0.5) { tint = exp(-m.sigma * f.t); }
+      keep *= tint * (into * f.out);
+      walls = true;
+      next = lift(f.point, -f.n2);
+    }
+    if (!(peak(keep) > 0.0)) { return Exited(keep, false, walls); }
+    travelled += dot(next - o, d); o = next;
+    tmax = select(FAR, limit - travelled, limit < FAR);
+    if (!(tmax > EPS)) { return Exited(keep, true, walls); }
+  }
+  return Exited(keep, false, walls);
+}
+
 fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   var o = o0; var d = d0;
   var sum = vec3f(0.0); var through = vec3f(1.0); var alpha = 1.0;
@@ -1145,13 +1365,27 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   var bounce = 0u;
   // G6: the absorption of the solid the path is in, and the wavelength it carries since its first dispersive glass (0: none yet).
   var inside = vec3f(0.0); var lambda0 = 0.0;
+  // G9: the steps of the path's walks in a medium; where a walk left (the albedo of the exit lobe: 0 at any other vertex); the false hits crossed; the light selection and density of the last exit vertex, and the wall its rays are inside (E9b).
+  var events = 0u; var falseHits = 0u;
+  var exitPdf = -1.0; var exitPrior = prior; var wallId = NONE; var wallBefore = 0.0;
+  scat = false; lLen = 0u;
   loop {
-    let h = trace(o, d, FAR, false);
+    var h = Hit(FAR, NONE, vec2f(0.0));
+    var exitEta2 = 0.0;
+    if (MEDIA && scat) {
+      // Inside a medium: the walk takes the place of the straight segment.
+      let wk = walkMedium(&o, &d, &through, &events);
+      if (wk.kind == 3u) { break; }
+      h = wk.h;
+      if (wk.kind == 1u) { exitEta2 = mIor * mIor; pdf = wk.pdf; offset = 0.0; scat = false; }
+    } else { h = trace(o, d, FAR, false); }
     var tf = FAR;
-    if (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0)) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
+    if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);
     if (GLASS && near < FAR) { through *= exp(-inside * near); }
-    let on = crossed(o, d, near, pdf, prior, offset);
+    // After a walk, the segment to its exit vertex crosses no light.
+    var on = vec3f(0.0);
+    if (exitEta2 == 0.0) { on = crossed(o, d, near, pdf, prior, offset); }
     sum += capped(through * on, bounce >= 2u);
     if (near >= FAR) {
       if (pdf < 0.0) { if (sc.back.w == 2.0) { alpha = select(0.0, 1.0, peak(on) > 0.0); } else { sum += through * behind(d); } }
@@ -1160,6 +1394,9 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
     var grain = vec3f(0.0); var tinted = false;
+    // G9: the record of the solid the part is, and its index; whether it nests (S7), and the index of what is beyond its surface.
+    var rec = 0u; var solidIor = 1.0; var solid = false; var nestedOther = 0.0;
+    let onFloor = tf < h.t;
     if (tf < h.t) {
       if (sc.floor.x == 2.0) { let c = catcher(o, d, tf); return vec4f(sum + through * c.xyz, c.w); }
       x = o + d * tf; x.z = sc.floor.y;
@@ -1189,6 +1426,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
         if (block > 0u) { m = matAt(block); }
       }
+      if ((MEDIA || NESTED) && block > 0u) { rec = u32(m.medium); solidIor = max(m.ior, 1.0); }
       if (PROGRAMS) { prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z); }
       // G8: the material's own pattern: where its numbers are (0: none), and its kind.
       var own = vec2f(0.0);
@@ -1259,6 +1497,23 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         let look = textured(id, block, m, t, b, hit, wound, ns, d, foot);
         m = look.m; ns = look.normal;
       }
+      if (NESTED && rec > 0u) {
+        // S7: a surface of a clear solid: a false hit is crossed straight (the list notes the solid or forgets it), a true one refracts against the medium beyond it. An exit vertex of a walk is always a way out.
+        solid = true;
+        if (exitEta2 == 0.0) {
+          let priority = recCode(rec) >> 2u;
+          let across = crossing(id, priority, outside);
+          var matched = across < 0.0;
+          if (!matched) { nestedOther = across; matched = abs(select(across / solidIor, solidIor / across, outside) - 1.0) < 1e-4; }
+          if (matched && falseHits < MAX_FALSE_HITS) {
+            falseHits++;
+            listPass(id, priority, solidIor, block, outside);
+            // An index-matched interface: the medium beyond is the list's top now.
+            if (across >= 0.0) { inside = topMedium(); }
+            let next = lift(hit, -ng); offset += dot(next - o, d); o = next; continue;
+          }
+        }
+      }
       if (EMIT) {
         // G4: an emitter reflects nothing: its light, against the choice of it as a light, and the path ends.
         let e = surfaces[id * ${SURFACE_VEC4}u + 19u];
@@ -1270,10 +1525,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           break;
         }
       }
-      if (PASSABLE && block > 0u && m.opacity < 1.0 && cutouts < 64u) {
-        // A cut-out lets the ray through with probability 1 - opacity.
+      if (PASSABLE && block > 0u && m.opacity < 1.0 && cutouts < 64u && exitEta2 == 0.0) {
+        // A cut-out lets the ray through with probability 1 - opacity (out of a scattering solid through one: out of its medium).
         cutouts++;
-        if (rnd() >= max(m.opacity, 0.0)) { let next = lift(hit, -ng); offset += dot(next - o, d); o = next; continue; }
+        if (rnd() >= max(m.opacity, 0.0)) { let next = lift(hit, -ng); offset += dot(next - o, d); o = next; if (MEDIA && !outside) { scat = false; } continue; }
       }
       if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { sum += capped(through * m.emission, bounce >= 2u); }
     }
@@ -1292,6 +1547,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         m.ior = max(1.0, m.ior - b / (587.6 * 587.6) + b / (lambda0 * lambda0));
       }
       if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0) || (PROGRAMS && prog > 0u) || tinted) { s = principled(m, s, outside); }
+      // S7 (Bsdf::surface_nested): at a true interface the clear part refracts at the ratio of the solid's index to the one beyond it.
+      if (NESTED && nestedOther > 0.0 && s.thin < 0.5) { s.eta = select(nestedOther / max(m.ior, 1.0), max(m.ior, 1.0) / nestedOther, outside); }
     }
     var f = basis(ns);
     // G8 (Tint::frame): a pattern that stretches the roughness along its grain gives the frame its tangent.
@@ -1305,19 +1562,22 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     let wo = -d * f; // the transpose: into the frame
     if (wo.z <= 0.0) { break; }
+    // G9 (Bsdf::medium_exit): where a walk leaves, a Lambertian lobe that transmits to the outside, of the albedo exitEta2 and nothing else.
+    let ex = MEDIA && exitEta2 > 0.0;
     let w = chances(s, wo);
     let start = lift(x, ng);
     let here = choose(x);
     let us = rnd(); let ls = lightSample(here, us, rnd2());
     if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0) {
       let wi = ls.wi * f;
-      let e = respond(s, wo, wi, w, !ls.glossy);
+      var e: Eval;
+      if (ex) { e = Eval(vec3f(select(0.0, exitEta2 / PI, wi.z < 0.0)), max(-wi.z, 0.0) / PI); } else { e = respond(s, wo, wi, w, !ls.glossy); }
       if (peak(e.f) > 0.0) {
         var kept = vec3f(1.0);
         if (ls.shadow) {
           // Light behind a refracting surface: from its other side.
           var leaves = start; if (GLASS && wi.z < 0.0) { leaves = lift(from0, -ng); }
-          kept = arrives(leaves, ls.wi, ls.distance);
+          if (ex) { let a = exitArrives(leaves, ls.wi, ls.distance); kept = select(vec3f(0.0), a.keep, a.ok); } else { kept = arrives(leaves, ls.wi, ls.distance); }
         }
         if (peak(kept) > 0.0) {
           var k = 1.0;
@@ -1326,14 +1586,16 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         }
       }
     }
-    let l = scatter(s, wo, w, rnd2());
+    var l: vec3f;
+    if (ex) { let c = cosine(rnd2()); l = vec3f(c.x, c.y, -c.z); } else { l = scatter(s, wo, w, rnd2()); }
     if (select(l.z <= 0.0, l.z == 0.0, GLASS)) { break; }
     // Straight through a thin wall: not scattering, the path keeps the density and the distance of its last vertex.
-    let passes0 = GLASS && l.z < 0.0 && s.thin > 0.5;
+    let passes0 = GLASS && l.z < 0.0 && s.thin > 0.5 && !ex;
     var wi = d; var density = 0.0;
     if (passes0) { through *= straight(m, wo.z) / (w.w * (1.0 - reflectChance(s, wo, 1.0))); if (dot(wi, ng) >= 0.0) { break; } }
     else {
-      let e = respond(s, wo, l, w, false);
+      var e: Eval;
+      if (ex) { e = Eval(vec3f(exitEta2 / PI), -l.z / PI); } else { e = respond(s, wo, l, w, false); }
       density = e.pdf;
       if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
       wi = normalize(f * l);
@@ -1344,9 +1606,34 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     if (!(peak(through) > 0.0 && finite(through))) { break; }
     bounce++;
     if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
+    let travelled = offset + h.t;
     cone += sc.cone.y * (offset + near); offset = 0.0;
-    pdf = density; prior = here; o = start; d = wi;
-    if (GLASS && l.z < 0.0) { o = lift(from0, -ng); inside = select(vec3f(0.0), m.sigma, outside); }
+    pdf = density; prior = here;
+    if (MEDIA) {
+      // E9b: a BSDF sample of an exit vertex that crosses a thin wall in and out is, for multiple importance sampling, one straight event of that vertex, as its shadow rays cross the wall.
+      var nextPdf = -1.0; var nextPrior = prior; var nextWall = NONE;
+      if (ex) { nextPdf = density; nextPrior = here; }
+      else if (exitPdf >= 0.0 && l.z < 0.0 && !onFloor) {
+        if (wallId == NONE && outside) {
+          if (farFace(id, from0, ng, d).ok) { nextPdf = exitPdf; nextPrior = exitPrior; nextWall = id; wallBefore = travelled; }
+        } else if (wallId == id && !outside) {
+          pdf = exitPdf; prior = exitPrior; offset = wallBefore + travelled; nextPdf = exitPdf; nextPrior = exitPrior;
+        }
+      }
+      exitPdf = nextPdf; exitPrior = nextPrior; wallId = nextWall;
+    }
+    o = start; d = wi;
+    if (GLASS && l.z < 0.0) {
+      o = lift(from0, -ng);
+      if (NESTED && solid) {
+        // S7: into the solid or out of it by the list (an exit vertex leaves the walk's medium into what is beyond its surface); the inside is the list's top.
+        listPass(id, recCode(rec) >> 2u, solidIor, block, outside);
+        inside = topMedium();
+      } else {
+        inside = select(vec3f(0.0), m.sigma, outside);
+        if (MEDIA) { scat = false; if (outside && rec > 0u && (recCode(rec) & 1u) != 0u) { scat = true; loadMedium(rec, solidIor); } }
+      }
+    }
   }
   return vec4f(sum, alpha);
 }

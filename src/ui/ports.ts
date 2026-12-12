@@ -25,6 +25,7 @@ import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, R
 import type { ResultMeta } from '../core/results';
 import type { ViewerLang } from '../core/viewer-output';
 import type { NodeId } from '../core/scene';
+import type { BackupCopy } from '../core/backup';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
 import type { StackMergeKind, StackPlan } from '../core/focus-stack';
@@ -653,6 +654,20 @@ export interface ProjectPort {
 
 export type SaveResult = { kind: 'SAVED'; name: string; inPlace: boolean } | { kind: 'CANCELLED' } | { kind: 'FAILED'; reason: string };
 
+/**
+ * U8: the automatic recovery's copies (core/backup.ts decides when one is due and which one to offer;
+ * ui/backup.ts runs the clock and asks). Implemented over the platform's key-value store (io/backup.ts):
+ * the browser's storage on the web, the launcher's data folder on the desktop.
+ */
+export interface BackupPort {
+  /** Every slot's copy; a slot that is empty or damaged reads as null. */
+  read(): (BackupCopy | null)[];
+  /** Keeps one copy in its slot; false when the store refused or kept nothing. */
+  write(slot: number, copy: BackupCopy): boolean;
+  /** Removes every copy (a save, a deliberate discard, a clean close). */
+  clear(): void;
+}
+
 /** Where project files are written and read: the file system with a remembered file, or downloads and an input. */
 export interface ProjectFilesPort {
   /** The browser writes back to the file it opened or saved (File System Access API); otherwise it downloads. */
@@ -886,6 +901,12 @@ export interface AppServices {
   importFile(file: File, options?: ImportReadOptions): Promise<ImportRead>;
   /** The project file's content, and reading one. */
   project: ProjectPort;
+  /**
+   * U8: where the automatic recovery's copies are kept (General ▸ Automatic recovery) — the platform's
+   * key-value store wrapped by io/backup.ts: the browser's storage on the web, the launcher's data folder on
+   * the desktop. What it says is `core/backup.ts`'s `BackupCopy`.
+   */
+  backup: BackupPort;
   /** Where project files go. */
   projectFiles: ProjectFilesPort;
   /** The user's library as a file (Export library / Import library). */

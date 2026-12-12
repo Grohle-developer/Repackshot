@@ -22,9 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 95 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 96 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+What is inside a solid on the graphics card (G9); composition guides in the viewport (Y5).
+
+#### G9 · What is inside a solid on the GPU
+
+<a id="c-gpu-media"></a><img src="ui/gpu-media.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. A wax block, a white soap cylinder, a red translucent plastic ball and a small green jade ball on a floor; milk in a glass jar and orange juice in a glass flask; water in a glass jar and milk in a glass flask, each liquid inside its glass; a glass block with a turned cavity of water over red and blue stripes, a glass block with a gel prism and a milk ball inside it; wax behind a clear and a frosted pane, soap in a glass ball and a milk slab. The first two columns look the same; the third is noise."><br>
+`gpu-media.png` · `854adaf` · The five scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,wedge,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
 
 #### Y5 · Composition guides
 
@@ -1254,6 +1261,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
+- [`gpu-media.png`](#c-gpu-media) · Unreleased · G9
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10
@@ -1414,6 +1422,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
 | v0.2.5 | P11 | **The native engine chosen in the Android app**: *Settings ▸ Render engine ▸ Engine ▸ Native* on a tablet, and the reason when the app's engine does not answer (there is no tablet here). |
 | v0.2.4 | P12 | **Windows on ARM**: the ARM64 package on a Snapdragon laptop, its meter reading *Native · NEON* (there is no ARM computer here). |

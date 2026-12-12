@@ -129,13 +129,15 @@ export const changesEmission = (t: Textures | undefined, images: readonly GpuIma
 /** Whether a slot of the material reads the mesh's own coordinates. */
 export const readsUvs = (t: Textures | undefined, images: readonly GpuImage[]): boolean => !!t && t.slots.some((s) => s.projection === 0 && !!images[s.image]);
 
-/** What a clear material is inside and across (G6): the absorption by mm, a thin wall, a glass, its Abbe number, whether it has an absorption distance. */
+/** What a clear material is inside and across (G6): the absorption by mm, a thin wall, a glass, its Abbe number, whether it has an absorption distance; (G9) where the record of its solid is. */
 export interface ClearNumbers {
   sigma: readonly number[];
   thin: boolean;
   glass: boolean;
   abbe: number;
   absorbs: boolean;
+  /** G9: where the record of its solid is (wgsl.ts `mediumT`); 0: none. */
+  medium: number;
 }
 
 /** A material's own numbers, its slots and its labels, for what changes over the surface. `radiance`: an emitter's. */
@@ -149,7 +151,7 @@ export function materialBlock(m: GpuScene['materials'][number], emitter: boolean
     ...[0, 1, 2].map((c) => (emitter ? radiance[c] : 0)), usesImages(t, images) ? 1 : 0,
     ...[0, 1, 2].map((c) => t?.emissionTint[c] ?? 0), labels.length,
     ...clear.sigma, clear.thin ? 1 : 0,
-    clear.glass ? 1 : 0, clear.abbe, clear.absorbs ? 1 : 0, 0,
+    clear.glass ? 1 : 0, clear.abbe, clear.absorbs ? 1 : 0, clear.medium,
   ];
   for (let k = 0; k < SLOTS; k++) {
     const s = t?.slots[k];
