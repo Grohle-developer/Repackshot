@@ -1226,6 +1226,8 @@ fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3
     }
     if ((recFlags(id) & 8u) != 0u) { m.thin = 1.0; }
   }
+  // A small clear particle (a drop) is crossed whole as a thin wall of its material (S4b).
+  if (EFFECTS && pt.w > 0.5 && (setFlags(id) & 8u) != 0u) { m.thin = 1.0; }
   let there = clamp(m.opacity, 0.0, 1.0);
   var kept = vec3f(1.0 - there);
   if (GLASS) { kept += straight(m, dot(n, d)) * there; }

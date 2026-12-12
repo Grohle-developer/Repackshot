@@ -8,6 +8,7 @@ import { GpuTracer, type GpuSession } from '../../src/render/gpu/tracer';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { crossScene, type Crossed } from './gpu-cross';
 import { GPU_CASES, GPU_CONTROLS, withCamera } from './gpu-scene';
+import { withEffectsBlock } from './gpu-effects-scene';
 
 const base64 = (b: Uint8Array): string => {
   let s = '';
@@ -46,7 +47,7 @@ window.gpuRun = async (name, samples, size, without = [], everything = false) =>
   // The reference writes linear light with the exposure on: none.
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
   const reference = scene;
-  scene = withCamera(scene, await rtWasm());
+  scene = withEffectsBlock(withCamera(scene, await rtWasm()), await rtWasm(), writeRsb(reference));
   const start = performance.now();
   const session = await tracer!.begin(scene);
   const t0 = performance.now();

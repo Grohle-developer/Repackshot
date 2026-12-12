@@ -46,7 +46,7 @@ fn sphereRoots(o: vec3f, d: vec3f, c: vec3f, r: f32) -> vec3f {
   let t = roots2(a, b, dot(f, f) - r * r, disc);
   return vec3f(1.0, t.x, t.y);
 }
-fn within(t: f32, lo: f32, hi: f32, best: f32) -> f32 { return select(best, t, t >= lo && t <= hi && t < best); }
+fn keepNear(t: f32, lo: f32, hi: f32, best: f32) -> f32 { return select(best, t, t >= lo && t <= hi && t < best); }
 fn dropRoots(o: vec3f, d: vec3f, c: vec3f, r: f32, axis: vec3f, rTip: f32) -> array<f32, 6> {
   var roots = array<f32, 6>(NO_T, NO_T, NO_T, NO_T, NO_T, NO_T);
   let len = length(axis);
@@ -153,20 +153,20 @@ fn particleHit(k: u32, o: vec3f, d: vec3f, camera: bool, lo: f32, hi: f32) -> f3
   if (shape == 0u) {
     let s = sphereRoots(o, d, c, r);
     if (s.x < 0.5) { return FAR; }
-    best = within(s.y, lo, hi, best); best = within(s.z, lo, hi, best);
+    best = keepNear(s.y, lo, hi, best); best = keepNear(s.z, lo, hi, best);
   } else if (shape == 3u) {
     let da = dropAt(axis, t.n1.w, surfaces[rec * ${SV}u + 23u].w, widen, c);
     let roots = dropRoots(o, d, c, r, da.xyz, da.w);
-    for (var i = 0u; i < 6u; i++) { best = within(roots[i], lo, hi, best); }
+    for (var i = 0u; i < 6u; i++) { best = keepNear(roots[i], lo, hi, best); }
   } else if (shape == 1u) {
     let denom = dot(d, axis);
     if (denom == 0.0) { return FAR; }
     let s = dot(c - o, axis) / denom;
     let q = o + d * s - c;
-    if (dot(q, q) <= r * r) { best = within(s, lo, hi, best); }
+    if (dot(q, q) <= r * r) { best = keepNear(s, lo, hi, best); }
   } else {
     let roots = capsuleRoots(o, d, c, axis, r);
-    for (var i = 0u; i < 6u; i++) { best = within(roots[i], lo, hi, best); }
+    for (var i = 0u; i < 6u; i++) { best = keepNear(roots[i], lo, hi, best); }
   }
   return best;
 }
@@ -327,16 +327,16 @@ fn firstExempt(o: vec3f, d: vec3f, near: f32, far: f32, kind: u32) -> Hit {
   return Hit(far, NONE, vec2f(0.0));
 }
 /// exempt_in: the nearest studio instance within [from, to], the removed part of the ray's range.
-fn exemptIn(o: vec3f, d: vec3f, from: f32, to: f32, kind: u32) -> Hit {
-  var best = Hit(to, NONE, vec2f(0.0));
+fn exemptIn(o: vec3f, d: vec3f, t0: f32, t1: f32, kind: u32) -> Hit {
+  var best = Hit(t1, NONE, vec2f(0.0));
   let at = secAt(); let n = u32(surfaces[at + 1u].y);
-  if (n == 0u || !(from <= to)) { return best; }
+  if (n == 0u || !(t0 <= t1)) { return best; }
   let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
   for (var i = 0u; i < n; i++) {
     let lo = surfaces[at + 4u + 2u * i]; let hi = surfaces[at + 5u + 2u * i];
-    let end = min(best.t, to);
+    let end = min(best.t, t1);
     let a = (lo.xyz - o) * inv; let b = (hi.xyz - o) * inv;
-    let near = max(max(min(a.x, b.x), max(min(a.y, b.y), min(a.z, b.z))), from);
+    let near = max(max(min(a.x, b.x), max(min(a.y, b.y), min(a.z, b.z))), t0);
     let far = min(min(max(a.x, b.x), min(max(a.y, b.y), max(a.z, b.z))), end);
     if (near > far) { continue; }
     let h = firstExempt(o, d, near, far, kind);
@@ -493,8 +493,8 @@ fn forwardPhase(g: f32, mu: f32) -> f32 {
   return (1.0 - g * g) * (0.25 / PI) / (t * sqrt(t));
 }
 /// Where a ray of the forward lobe that goes through the particle h goes on from: beyond its far side, never into it (the integrator's through).
-fn beyondOf(h: Hit, from: vec3f, dir: vec3f, camera: bool) -> vec3f {
-  let far = from + dir * particleExit(h.tri, from, dir, 0.0, camera);
+fn beyondOf(h: Hit, start: vec3f, dir: vec3f, camera: bool) -> vec3f {
+  let far = start + dir * particleExit(h.tri, start, dir, 0.0, camera);
   let n = particleNormal(h.tri, far);
   return lift(far, select(n, -n, dot(n, dir) < 0.0));
 }
