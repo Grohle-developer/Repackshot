@@ -281,6 +281,23 @@ describe.skipIf(!executablePath)('the interface is accessible, in a browser', { 
     await page.context().close();
   });
 
+  it('a Tab that arrives in the same task that opens a menu is already held inside it', async () => {
+    // The race the keyboard test above used to lose by luck: the menu is in the page before the next task, and a key pressed
+    // then must not escape. Here the Tab is sent synchronously after the click, so the outcome does not depend on timing.
+    const page = await open('', 'en');
+    const held = await page.evaluate(() => {
+      (document.querySelector('.brand-btn') as HTMLElement).click();
+      const menu = document.querySelector('[role=menu]');
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+      (document.activeElement ?? document.body).dispatchEvent(tab);
+      return { open: menu !== null, prevented: tab.defaultPrevented, inside: document.activeElement?.closest('[role=menu]') != null };
+    });
+    expect(held.open, 'the menu opened').toBe(true);
+    expect(held.prevented, 'the Tab was taken by the menu, not left to the browser').toBe(true);
+    expect(held.inside, 'the focus is still inside the menu').toBe(true);
+    await page.context().close();
+  });
+
   it('an inline confirmation keeps the focus until it is answered, and gives it back to the control that asked', async () => {
     const context = await browser.newContext({ viewport: { width: 900, height: 600 } });
     const page = await context.newPage();

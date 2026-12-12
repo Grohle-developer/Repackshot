@@ -235,6 +235,8 @@ class FakeWorker {
   delay = 0;
   /** U11: with this, a job's message takes this many milliseconds per sample instead (a pass costs what it renders). */
   sampleDelay = 0;
+  /** With `sampleDelay`: the clock the jobs advance, instead of the machine's. */
+  clock: { now: number } | null = null;
   /** E10: the samples it renders (default `sampleData`), the same for a pixel in a tile or in a block. */
   data: typeof sampleData = sampleData;
   /** The denoise requests it answered (E5b-1). */
@@ -243,8 +245,16 @@ class FakeWorker {
   postMessage(msg: WorkerRequest): void {
     this.got.push(msg);
     const ms = msg.type === 'job' && this.sampleDelay > 0 ? this.sampleDelay * msg.count : this.delay;
-    if (ms > 0) setTimeout(() => this.handle(msg), ms);
-    else queueMicrotask(() => this.handle(msg));
+    // A virtual clock (see `virtualClock`): a job that costs `ms` ends `ms` after the moment it was posted, however late
+    // the real timer fires, so what the engine measures of a pass does not depend on the load of the machine.
+    const clock = this.clock;
+    const endsAt = clock && msg.type === 'job' && this.sampleDelay > 0 ? clock.now + ms : null;
+    const run = () => {
+      if (clock && endsAt !== null) clock.now = Math.max(clock.now, endsAt);
+      this.handle(msg);
+    };
+    if (ms > 0) setTimeout(run, ms);
+    else queueMicrotask(run);
   }
   private reply(m: WorkerReply): void {
     if (this.held && (!this.holdOnly || this.holdOnly.has(m.type))) this.held.push(m);
@@ -1090,30 +1100,48 @@ describe('the viewport of the pool', () => {
     expect([livePassCap(10, 400), livePassCap(40, 100), livePassCap(40, 400), livePassCap(500, 400), livePassCap(0, 400)]).toEqual([16, 6, 10, 1, MAX_PASS_SAMPLES]);
     expect(LIVE_PASS_MS).toBe(250);
     const { engine, workers } = await viewport(2, 64, 32);
-    // A pass costs 60 ms a sample: four samples fill the 250 ms a pass aims at.
-    workers.forEach((w) => ((w.delay = 0), (w.sampleDelay = 60)));
-    engine.setViewportLimit({ by: 'SAMPLES', samples: 99999, seconds: 120 });
-    const later = exampleState();
-    engine.sync({ ...later, render: { ...later.render, maxSamples: later.render.maxSamples + 1 } }, later);
-    const start = workers.map((w) => jobsOf(w).length);
-    const t0 = Date.now();
-    while (Date.now() - t0 < 1500) await settle(engine, 1);
-    const counts = workers.flatMap((w, i) => jobsOf(w).slice(start[i])).map((m) => m.count);
-    expect(counts.length).toBeGreaterThan(3);
-    expect(Math.max(...counts)).toBeLessThanOrEqual(livePassCap(60, LIVE_PASS_MS));
-    // A gesture: reduced frames, no guides, no denoise.
-    workers.forEach((w) => ((w.sampleDelay = 0), (w.delay = 1)));
-    const asked = workers.flatMap((w) => w.denoised).length;
-    const before = workers.map((w) => jobsOf(w).length);
-    engine.beginGesture();
-    engine.gestureView({ azimuth: 2 });
-    await settle(engine, 20);
-    const gesture = workers.flatMap((w, i) => jobsOf(w).slice(before[i]));
-    expect(gesture.length).toBeGreaterThan(0);
-    expect(gesture.every((m) => (m.passes ?? 0) === 0)).toBe(true);
-    expect(engine.status().scale).toBeGreaterThan(1);
-    expect(engine.status().denoised).toBeUndefined();
-    expect(workers.flatMap((w) => w.denoised).length).toBeLessThanOrEqual(asked + workers.length);
+    // The engine measures a pass with performance.now(). A virtual clock, moved only by the jobs, makes a pass cost exactly
+    // 60 ms a sample and a denoise nothing, whatever the load: the passes then have the one length the rule gives (a
+    // wall clock would stretch both, and a slow denoise on a busy machine legitimately allows longer passes).
+    const clock = { now: 1000 };
+    const timer = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    try {
+      // A pass costs 60 ms a sample: four samples fill the 250 ms a pass aims at.
+      workers.forEach((w) => ((w.delay = 0), (w.sampleDelay = 60), (w.clock = clock)));
+      engine.setViewportLimit({ by: 'SAMPLES', samples: 99999, seconds: 120 });
+      const later = exampleState();
+      const denoisedBefore = workers.flatMap((w) => w.denoised).length;
+      engine.sync({ ...later, render: { ...later.render, maxSamples: later.render.maxSamples + 1 } }, later);
+      // The cap applies once the live denoise is on (its guides are in): the first denoise asked says it is. The passes
+      // before it, and the one in flight at that moment, are not under the rule, so they are left out of the count.
+      const t0 = Date.now();
+      while (workers.flatMap((w) => w.denoised).length === denoisedBefore && Date.now() - t0 < 20000) await settle(engine, 1);
+      expect(workers.flatMap((w) => w.denoised).length, 'the live denoise of the new view started').toBeGreaterThan(denoisedBefore);
+      const start = workers.map((w) => jobsOf(w).length + 1);
+      const passes = () => workers.flatMap((w, i) => jobsOf(w).slice(start[i])).map((m) => m.count);
+      // Until enough passes have gone, not for a fixed time: a loaded machine gets there later.
+      while (passes().length < 8 && Date.now() - t0 < 20000) await settle(engine, 1);
+      const counts = passes();
+      expect(counts.length).toBeGreaterThan(3);
+      expect(Math.max(...counts)).toBe(livePassCap(60, LIVE_PASS_MS));
+      // A gesture: reduced frames, no guides, no denoise.
+      workers.forEach((w) => ((w.sampleDelay = 0), (w.delay = 1)));
+      const asked = workers.flatMap((w) => w.denoised).length;
+      const before = workers.map((w) => jobsOf(w).length);
+      engine.beginGesture();
+      engine.gestureView({ azimuth: 2 });
+      const gestureJobs = () => workers.flatMap((w, i) => jobsOf(w).slice(before[i]));
+      for (let i = 0; i < 400 && gestureJobs().length === 0; i++) await settle(engine, 1);
+      await settle(engine, 20);
+      const gesture = gestureJobs();
+      expect(gesture.length).toBeGreaterThan(0);
+      expect(gesture.every((m) => (m.passes ?? 0) === 0)).toBe(true);
+      expect(engine.status().scale).toBeGreaterThan(1);
+      expect(engine.status().denoised).toBeUndefined();
+      expect(workers.flatMap((w) => w.denoised).length).toBeLessThanOrEqual(asked + workers.length);
+    } finally {
+      timer.mockRestore();
+    }
     engine.endGesture();
   });
 
