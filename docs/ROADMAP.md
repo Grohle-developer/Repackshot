@@ -9071,6 +9071,34 @@ a solid, and G10, the lights left, are done: above.)
 is not a file, a background image over 8192 pixels) and `EMPTY` is nothing
 to render: they stay.
 
+## Y1 to Y13 · Deliverables and daily work — **Fable** decides, **Opus** builds — planned
+
+The owner's request (2026-12-12): what a product renderer is expected to do
+around the picture, from public observation of comparable tools, kept to
+what fits ours. One phase per pull request. **Y1 to Y9 come after G9 to
+G14**, in this order. **Y10 to Y13 have lower priority**: after Y9, and only
+when nothing above them is waiting.
+
+Not taken: reading other programs' scene and material files (`.ksp`,
+`.bip`, `.kmp`). The *Native formats* decision of *Pending Fable decisions*
+stands.
+
+| Phase | What | Builds on | Executor |
+| --- | --- | --- | --- |
+| **Y1** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
+| **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
+| **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
+| **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
+| **Y5** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
+| **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
+| **Y7** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
+| **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
+| **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
+| **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
+| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
+| **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
+
 ## O5 · Focus stacking — **Opus** — done
 
 **What.** What a product photographer does with a macro lens: several shots at
@@ -12920,6 +12948,146 @@ Fable judgement call: noted, not decided).
 
 ---
 
+## U8 · The small things in the interface — **GLM** — done
+
+**What.** The three settings rows this phase owned, each marked *coming soon*
+until now: automatic backup and recovery (*General ▸ Automatic recovery*),
+access letters in menus (*Accessibility*), and changing shortcuts (*Keyboard
+shortcuts*). The row's other two items were not this phase's to build:
+*Check for updates* already worked (P5's row and window), and the missing
+Doctor checks with their *Fix* buttons are **D1**'s own.
+
+**Depends on.** U6 (the settings document), P3e (the platform seam), U2 (the
+unsaved-changes question).
+
+**Acceptance.** The backup's timing and recovery decision as pure functions
+with numbers; the access letters unique per menu level in both languages, as
+a test over the real menus; remap conflicts, swaps and persistence through
+the settings document; the keyboard running the remapped keys.
+
+**Done.**
+
+*Automatic backup and recovery.* While *General ▸ Automatic recovery* is on
+and the project has unsaved changes, a copy of the project file (the same
+content Save writes) is kept every N minutes — `core/backup.ts` decides when,
+`io/backup.ts` writes through the platform's key-value store (localStorage on
+the web, `state/autosave.<n>.json` in the data folder through the launcher on
+the desktop), behind the interface's `BackupPort` (ui/ports.ts, wired by
+`main.ts` — the interface never imports io, the boundaries test made sure),
+and `ui/backup.ts` runs a clock that only *looks* every 15 s and serialises
+when a copy is due. Three rotating slots (`nextSlot` writes where the oldest
+copy is), so a damaged copy never leaves the person without one; at most the
+last three exist. A save (`meta/saved`), a deliberate discard (the
+unsaved-changes question's *Don't save*, `commands.ts` tells its listeners)
+or a clean close (`pagehide` with nothing unsaved) clears the copies; a
+close **with** unsaved changes — the browser's *Leave*, a crash — leaves
+them, and the next start offers the newest copy newer than any save of its
+project (a copy older than its own `savedAt` is never offered) in the
+language of the interface, under the project name: *Recover* opens the copy
+through the same reader as Open (a damaged copy says so and is dropped),
+*Discard* throws it away; answering nothing leaves it for the next start.
+The start's example and last-project offers stand down while the question
+is on screen; a file passed on the command line opens anyway. On the web a
+copy that does not fit the browser's storage is skipped (said once in the
+console) and retried at the next interval; on the desktop a refused write
+reaches the person through the existing *could not be saved* toast.
+
+*Access letters in menus.* `ui/access-keys.ts` gives every menu entry one
+letter of its own label — the first where it can be, else the next free
+letter; accents and case fold, so Spanish assigns its own letters
+(*Abrir* → A); headings and separators take none. `menuList`
+(components/widgets.ts, so every menu of the application, context menus
+included) underlines the letter when *Accessibility ▸ Underline access
+letters in menus* is on, puts `Alt+<letter>` in `aria-keyshortcuts`, and
+picks the entry on Alt + letter — a submenu entry opens its submenu, and a
+menu that is open owns the Alt keys (Alt H no longer fires *Show all*
+underneath; a submenu owns them while the focus is inside it). Plain
+letters never pick: they are the application's shortcuts (V, O, P, F,
+1–4…). The menu bar is this interface's one item, the application menu
+behind the mark: with letters on it says its word (*Menu*, *Menú*) beside
+the mark with its letter underlined — UI.md §2.1 already described the menu
+carrying the word — and Alt + M opens it in both languages
+(`menuBarAccess` from `app.ts`'s key handler, the same guards: not while
+typing, not under the tour, not while Settings is modal). The setting
+applies at once (`settings-effects.ts`), the header follows it live.
+
+*Changing shortcuts.* The list in *Settings ▸ Keyboard shortcuts* is now
+interactive: every action's shortcut is a button; clicking it and pressing
+a combination remaps it (`specFromEvent` names what was pressed, reading
+`code` so a layout that types the letter elsewhere still names it; the
+combinations another part of the page owns — Ctrl/⌘ F, W, Q, F5 — and lone
+modifiers are refused). A combination another action already has asks, in
+place, whether to **swap** (each takes the other's primary;
+`swappedRemap`); an action's alternate (Ctrl/⌘ Y for Redo) cannot be
+taken, and says so. Each changed entry gets its *Reset*, the row of remaps
+a *Reset all shortcuts*, and the section's own *Reset this section* resets
+the map too. The changes live in the settings document as
+`shortcuts.map` (only the differences from the factory shortcuts, every
+spec validated by the shared `core/shortcut-spec.ts`), so they survive
+restarts and the document's migrations. The keyboard handler
+(`app.ts onKey`, through `actionMatches`/`effectiveSpec`), the tooltips
+(`kbdFor`) and the palette show and run the shortcuts in force.
+
+*Found on the way (rule 3).* `tests/texture-mapping.test.ts` failed on the
+clean baseline of this machine: `boxWeights` computed `|n|⁴` with `** 4`,
+which V8 lowers to multiplications once the code is optimised but sends
+through its `pow` otherwise — the pinned fixture depended on which tier ran
+it. Now it is two squarings, as the engine's `box_weights` always computed
+it (`core/textures.ts`), the fixture is pinned to those values
+(`REPACK_WRITE_TEXTURE_FIXTURE=1`), and the engine still agrees in f32
+(20 texture tests, `cargo test -p rt-core texture`).
+
+Also pre-existing, **not this phase's and not fixed**: the engine's suite on
+this machine has one failure, `rt-app`'s ai_post
+`a_post_its_page_stopped_asking_about_is_stopped_and_one_followed_is_not`,
+where the *followed* post is orphaned ("nobody asked for it") when a long
+poll is served slower than the test's 700 ms orphan clock — reproduced on a
+clean worktree of `HEAD`, so it is the tree's, not this diff's (the whole of
+the rest of the engine suite passes here). It belongs to the launcher's own
+phase; noted here because the interface's `qa` is green while
+`npm run engine:test` is not, on this machine, before and after U8.
+
+*Tests.* 42 new, in `tests/u8-backup.test.ts` (18: the timing, the slots,
+the rotation, what clears the copies, the recovery decision and its two
+answers), `tests/u8-access-keys.test.ts` (12: the assignment, accents,
+exhaustion, Alt + letter, and the letters of the real application menu —
+top level, Help and Add — unique in English and Spanish) and
+`tests/u8-shortcut-remap.test.ts` (12: the specs, what a press is,
+conflicts, swaps, the handler on the remapped keys, validation and the
+document round-trip).
+
+**What did not fit the plan.**
+
+1. The **Add submenu has more entries than its words have letters to
+   share**: in English 14 of 19 get one (Tube, Steps, Spot, Sun and IES…
+   share every letter with entries before them; in Spanish 15 of 19). A
+   maximum-matching assignment was left out: it would underline odd letters
+   (*Box* underlining x) to gain one entry. What cannot get a letter
+   underlines none — the Windows convention — and stays reachable with the
+   arrows, the mouse and the palette.
+2. **The menu bar is one item** (the application menu): there is no File,
+   Edit, View bar to letter. Its word appears only with the setting on;
+   Fable may want it always, or never.
+3. **Escape cannot be assigned** as a new shortcut (it cancels the
+   listening), and the windows' own keys (the render window's ⏎ and
+   ⇧⏎, Settings' search, the close of a window) are not application
+   actions and are not remappable; the list shows them as plain keys.
+4. **A copy the browser's storage cannot hold** (a project bigger than
+   localStorage's quota on the web) is skipped, not moved to IndexedDB: the
+   platform's seam has no blob store of its own, and half a project is
+   worse than none. The desktop's data folder has no such cap.
+5. The recovery question offered and **dismissed without an answer** (Esc,
+   a click elsewhere) leaves the copy: it is offered again at the next
+   start, for the person to decide then.
+6. *Check for updates* and the Doctor's missing checks with their *Fix*
+   buttons (**D1**), also in U8's row, are not built here: the first
+   already worked, the second is D1's phase.
+7. No new screenshots: the phase's changes are Settings rows and menus
+   behind clicks, off by default; the capture of the start shows nothing of
+   them (rule 2's screenshot entry waits for something to show).
+
+---
+
 ## H1 · Accessibility and i18n — **Haiku**
 
 **What.** Focus order of all panels, `aria-label` on every icon,
@@ -13026,7 +13194,7 @@ the interface marks *coming soon* is integrated**.
 | **L4**, **L5** | Opus, Sonnet | Already described: own lights (area, point, spot, sun) with all their operations; IES |
 | **M2** | Opus | Already described: image textures and labels |
 | **N1**, **N2** | Opus, Sonnet | Encoded video (WebCodecs and own MP4 and WebM muxers) and whatever remains of passes and batches |
-| **U8** | Sonnet | The small things in the interface: automatic backup and recovery, access letters in menus, changing shortcuts, *Check for updates*, the Doctor checks that are missing and their *Fix* buttons (**D1**) |
+| **U8** (done) | Sonnet | The small things in the interface: automatic backup and recovery, access letters in menus, changing shortcuts, *Check for updates*, the Doctor checks that are missing and their *Fix* buttons (**D1**) |
 | **X1b–X4** | Fable, Opus, Sonnet | Already described: the complete AI post-processing (X3 split into X3a–X3d, `AI-POST.md` §7) |
 
 **P3a done.** Reproduced for real with a long session of changes
@@ -18951,3 +19119,68 @@ captures; `npm run qa` and the engine's gates green.
    v0.3.
 8. **K4** → **K5**, **K6**, **K7**, **K8**: interiors and furniture, v0.4.
 9. **H1** at the close of each version.
+10. From v0.2.5 to the end of the roadmap, as the owner reviewed it
+    (2026-12-12), one phase per pull request. Every phase still open was
+    checked against its own section and the code, including those only named
+    in the overview tables of *After testing v0.1.0*, *Studio tools* and
+    *Physics*.
+    1. **G9** → **G14**: everything on the GPU (the owner's first priority).
+    2. **M4**: metals with their edge tint, and the realism layer of the
+       catalogue. It is brought forward because it improves every metal for
+       little cost.
+    3. **L1** and **L2** are closed:
+       - **L1.** The reflection placement and the editable lights came with
+         L4 (*Place by reflection*). What is left is the clear field: a light
+         the camera sees reads as a soft disc, never as a panel with edges.
+       - **L2.** The setups' thumbnails are the engine's, with their hashes
+         checked by the suite (L6). The materials' thumbnails are rendered
+         by the app as they are shown, so the 77 spheres are not made: that
+         part is superseded.
+    4. **Y1** → **Y9**: deliverables and daily work.
+    5. **Studio and camera tools**, the rows of the *Studio tools* table that
+       no phase delivered:
+       - **W1**: pins on the environment, with their editor.
+       - **W2**: the library of environments, and HDR and EXR out.
+       - **L8**: diffuse and specular per light, light and shadow linking,
+         solo.
+       - **L9**: false colour by zones, the light meter, and baking the
+         lights to an environment.
+       - The table's light-shaping rows, which the L6 and L7 of their own
+         sections did not cover, now numbered **L10** (*Direct* and *Orbit*
+         placement, obstacles, automatic power) and **L11** (emitters with a
+         profile, gobos, flags and reflectors).
+       - **O3**: the veiling glare.
+       - **O6**: ghosts, the diffraction star, bloom and halation, dust and
+         scratches.
+       - **N3**: the camera walk.
+       - **N4**: what is left of it, the panel that applies the moves, the
+         handheld camera and the ramps.
+       - **N5**: walk-throughs, target lock and motion blur. It includes the
+         motion blur S4 deferred to it.
+    6. **The leftovers of the interface:**
+       - **U8**: backup and recovery, access letters, changing shortcuts.
+       - **E5b-2**: the floor reflection in Fast, and the render region.
+       - **H1**: the contrast pairs.
+    7. **M5a** (the woven material), then **S8** (strands) and **M5b**
+       (real fuzz, which needs them).
+    8. **Physics:**
+       - **S1**: scattering and instances.
+       - **S5**: volumes (haze, light shafts, ground fog).
+       - **S6**: smoke and steam.
+       - **S10**: the liquid's options.
+    9. **E8**: `rt` renders whole projects (`.repack.json`). It is the base
+       of Y13.
+    10. **Interiors:** **K2**, what is left of **K4** (portals, clamping),
+        **K5**, **K6** and **K7**.
+    11. **Y10** → **Y13**, with lower priority, and **P3d** (the own Linux
+        window). **E7c** (the brush on the UVs) is done together with
+        **Y10** (the UV editor), since they share the unwrap and the canvas.
+    12. **Waiting**, not built until what they need is there:
+        - **X1b** and **X3d** wait for the external models.
+        - **L3** waits for the owner's eye on the contact sheet.
+        - **E10**'s finish-by-noise criterion waits for its **Fable**
+          decision.
+    13. **H1** at the close of each version.
+
+    **E13** (MNEE) is not in the list: it was built and not merged (see
+    *Judgement calls*).
