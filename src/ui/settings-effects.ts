@@ -9,6 +9,8 @@
 import type { RenderJob } from '../core/render';
 import { displayTokens, historyLimits, type Settings } from '../core/settings';
 import * as cmd from './commands';
+import { setAccessKeys } from './access-keys';
+import { setShortcutMap } from './shortcuts';
 import { setTooltipDelay } from './components/widgets';
 import { h } from './dom';
 import { jobFileNames } from './render-queue';
@@ -43,6 +45,10 @@ export function installSettingsEffects(ctx: Ctx): () => void {
     const changed = (keys: readonly (keyof Settings)[]) => prev === null || keys.some((k) => prev![k] !== s[k]);
     applyDisplay(root, s);
     setTooltipDelay(s['a11y.tooltipDelay']);
+    // U8: the menus underline their access letters, and the keyboard, the palette and the tooltips run the
+    // shortcuts the person changed.
+    setAccessKeys(s['a11y.accessKeys']);
+    setShortcutMap(s['shortcuts.map']);
     if (changed(['viewport.mouse', 'viewport.invertZoom', 'viewport.orbitSpeed', 'viewport.zoomSpeed'])) {
       services.viewport?.setNavigation({ mouse: s['viewport.mouse'], invertZoom: s['viewport.invertZoom'], orbitSpeed: s['viewport.orbitSpeed'] / 100, zoomSpeed: s['viewport.zoomSpeed'] / 100 });
     }

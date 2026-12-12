@@ -380,10 +380,19 @@ export function boxCoords(axis: TextureAxis, p: readonly number[], n: readonly n
   return [n[0] >= 0 ? p[1] : -p[1], p[2]];
 }
 
-/** How much each axis counts in a BOX projection: |n|⁴, normalised (a face square to an axis takes that axis alone). */
+/**
+ * How much each axis counts in a BOX projection: |n|⁴, normalised (a face square to an axis takes that axis alone).
+ * The 4th power is two squarings, as the engine computes it (rt-core `box_weights`): `**` lets the JavaScript
+ * engine choose between its pow and lowered multiplications, whose last bits differ, and a pinned fixture
+ * (tests/texture-mapping.test.ts) must not depend on that choice.
+ */
 export function boxWeights(n: readonly number[]): [number, number, number] {
-  const w = [n[0] ** 4, n[1] ** 4, n[2] ** 4];
-  const s = w[0] + w[1] + w[2];
+  const p = (v: number): number => {
+    const v2 = v * v;
+    return v2 * v2;
+  };
+  const w = [p(n[0]), p(n[1]), p(n[2])];
+  const s = (w[0] + w[1]) + w[2];
   return s > 1e-12 ? [w[0] / s, w[1] / s, w[2] / s] : [0, 0, 1];
 }
 
