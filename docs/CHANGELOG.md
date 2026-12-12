@@ -11,6 +11,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Access letters in menus.** *Settings ▸ Accessibility ▸ Underline access letters in menus* underlines one letter of each menu entry, unique per level, in English and in Spanish, and Alt + letter picks the entry; the application menu says its word and opens with Alt + M in both languages (U8).
 - **Changing shortcuts.** In *Settings ▸ Keyboard shortcuts*, click a shortcut and press the combination you want. One that another action already has is offered to swap; each changed shortcut has its *Reset*, and *Reset all shortcuts* puts everything back. The keyboard, the tooltips and the command palette follow the changes (U8).
 
+### Import
+
+- **The CAD detail says what it costs.** The import sheet shows, under the STEP and IGES quality, about how many triangles, how much memory and how much time the chord and angle you have chosen mean, before the file is read again. It updates as you change the preset or the fields (Y7).
+
 ### Rendering
 
 - **Translucent solids and liquids in their glass on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders wax, soap, milk, juice and translucent plastics (the light that walks inside the solid), and a liquid in its glass, a vessel with its drink, with the priorities of the nested solids. They match the CPU's picture. Still rendered by the CPU with *GPU* chosen, and the meter says why: caustics, the lens's optics, panoramas, ambient effects, rain and snow, the section view and IES lights (G9).
