@@ -94,6 +94,12 @@ function tracedScene(key: string, fstop: number, focalMm: number, optics: Partia
   return at ? { ...s, camera: { ...s.camera, position: at, target: [0, 0, 40] } } : s;
 }
 
+/** G11: `bokeh` with a front glass (core/optics.ts `FrontGlass`) on the camera, a lens of the optics given. */
+function pane(glass: Parameters<typeof glassToRsb>[0], optics: Partial<CameraOptics>, fstop: number, focalMm = 50): RsbScene {
+  const s = bokeh(optics, fstop, (l) => l, { camera: { focalMm } as never }, {}, MIXED, 0.08);
+  return { ...s, camera: { ...s.camera, glass: glassToRsb(glass) } };
+}
+
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
 export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops' };
 
@@ -787,6 +793,25 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   tracedFringe: () => tracedScene('meniscus_single', 5.6, 50, {}, undefined, 0.03),
   /** G11: the lens's artistic overrides (distortion, vignetting, spherical aberration, breathing), a swirl, and an iris of seven turned blades at its stop. */
   tracedOverrides: () => tracedScene('double_gauss_fast', 1.8, 50, { traced: { ...newTracedLens('double_gauss_fast'), distortion: 0.5, vignetting: 0.6, spherical: 0.4, breathing: 0.3, coating: 'single' }, blades: 7, roundness: 0.3, rotationDeg: 10, swirl: 0.5 }),
+  /** G11, the effect filters (O3a): a gold diffusion and a six-pointed star in front of the thin lens, the small lights around the frame scattering into halos and rays. */
+  filters: () => bokeh({ filters: [{ type: 'DIFFUSION_GOLD', grade: 1, tint: null, angleDeg: 0, points: 6 }, { type: 'STAR', grade: 1, angleDeg: 15, tint: null, points: 6 }] }, 2.8, (l) => l, {}, {}, MIXED, 0.4),
+  /** G11: a glimmer (a cloud of sparkles), a streak and a net, three in a stack: the lobes of lines, of sparkles and of the radial table. */
+  filters2: () => bokeh({ filters: [{ type: 'GLIMMER', grade: 2, tint: null, angleDeg: 0, points: 0 }, { type: 'STREAK', grade: 1, angleDeg: 10, tint: null, points: 0 }, { type: 'NET', grade: 1, angleDeg: 20, tint: null, points: 0 }] }, 4, (l) => l, {}, {}, MIXED, 0.4),
+  /** G11: a black diffusion and a soft filter in front of a traced lens (the bands of its samples share the filters' draws). */
+  filters3: () => tracedScene('triplet', 2.8, 50, { filters: [{ type: 'DIFFUSION_BLACK', grade: 2, tint: null, angleDeg: 0, points: 0 }, { type: 'SOFT', grade: 1, tint: null, angleDeg: 0, points: 0 }] }, undefined, 0.1),
+  /** G11, the front glass (S3): rain (drops that merge, refract the scene upside down, go dark at the rim) and dust on the pane, in front of a thin lens at f/2.8. */
+  drops: () => pane({ on: true, drops: 0.25, dropSizeMm: 7, dust: 0.08, seed: 5, distanceMm: 0 }, {}, 16),
+  /** G11: the same pane in front of a traced lens (the pane sits 5 mm before its front vertex at least), the camera a little further so that the drops are bigger than the pixels. */
+  dropsTraced: () => pane({ on: true, drops: 0.2, dropSizeMm: 9, dust: 0.05, seed: 11, distanceMm: 0 }, { traced: newTracedLens('triplet') }, 11, 50),
+  /** G11: a pane given drop by drop (what the simulation of rain on the lens leaves: S3b), with dust. */
+  dropsLaid: () => {
+    const rng = scatter(3);
+    const drops = new Float32Array(3 * 60).map((_, i) => (i % 3 === 2 ? 1.5 + 3 * rng() : (rng() - 0.5) * 70));
+    const motes = new Float32Array(3 * 80).map((_, i) => (i % 3 === 2 ? 0.2 + 0.5 * rng() : (rng() - 0.5) * 70));
+    const g = { ...glassToRsb({ on: true, drops: 0, dropSizeMm: 3, dust: 0, seed: 1, distanceMm: 30 }), layout: { drops, motes } };
+    const s = bokeh({}, 12);
+    return { ...s, camera: { ...s.camera, glass: g } };
+  },
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
