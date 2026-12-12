@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 41 versions, 32 of the versions with new s
 
 ### Unreleased
 
-What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11); composition guides in the viewport (Y5); the product page with its variants (Y1); the first-use guides.
+What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12); composition guides in the viewport (Y5); the product page with its variants (Y1); the first-use guides.
 
 #### First-use guides (owner's request, 2026-12-12)
 
