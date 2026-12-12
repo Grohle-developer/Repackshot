@@ -4,6 +4,7 @@
 // where the user acted (UI.md §4.3).
 
 import { materialPreset } from '../data/materials';
+import { arParts, type ArFormat, type ArOptions } from '../core/ar-export';
 import { hdriLibrary } from '../data/hdris';
 import { STUDIO_PRESETS, studioPreset } from '../data/studios';
 import type { DoctorCheckKey, IesRef, Label, Lang, SceneType, StudioPreset } from '../data/types';
@@ -647,7 +648,7 @@ export async function importDialog(ctx: Ctx): Promise<void> {
  * Writes an export (a scene, the viewport's image, the library): where the person says in the system's save dialog on
  * the desktop, a download in the browser. Returns the name written, or null when nothing was.
  */
-async function saveExport(ctx: Ctx, blob: Blob, name: string, title: string, filter: { name: string; extensions: string[] }): Promise<string | null> {
+export async function saveExport(ctx: Ctx, blob: Blob, name: string, title: string, filter: { name: string; extensions: string[] }): Promise<string | null> {
   const dialogs = ctx.services.dialogs;
   if (!dialogs) {
     // Repackshot's own window (P3c) never downloads: WebView2 cancels it, and the dialogs come with the launcher.
@@ -2603,6 +2604,30 @@ export async function exportLibraryFile(ctx: Ctx): Promise<void> {
   }
   const name = await saveExport(ctx, ctx.services.library.export(lib), 'repackshot-library.json', t('dialog.exportLibrary'), { name: t('dialog.library'), extensions: ['json'] });
   if (name) ctx.ui.toast(t('library.exported', { n: allItems(lib).length, name }));
+}
+
+/** Y4: opens the sheet of the AR export; a project with nothing to export says so instead. */
+export function openExportAr(ctx: Ctx, format: ArFormat): void {
+  if (arParts(ctx.store.get(), { parts: 'VISIBLE' }).length === 0) {
+    ctx.ui.toast(t('ar.nothing'));
+    return;
+  }
+  ctx.ui.set({ exportAr: format });
+}
+
+/** Y4: bakes the scene and saves it where the person says (the desktop) or downloads it (the browser); false when nothing was written. */
+export async function exportArFile(ctx: Ctx, opts: ArOptions, progress?: (done: number, total: number) => void): Promise<boolean> {
+  try {
+    const r = await ctx.services.exportAr(ctx.store.get(), opts, { ...(progress ? { progress } : {}), tick: () => new Promise((resolve) => setTimeout(resolve, 0)) });
+    const ext = r.fileName.split('.').pop()!;
+    const usdz = opts.format === 'USDZ';
+    const name = await saveExport(ctx, r.blob, r.fileName, t(usdz ? 'dialog.exportUsdz' : 'dialog.exportGlb'), { name: t(usdz ? 'dialog.usdz' : 'dialog.glb'), extensions: [ext] });
+    if (name) ctx.ui.toast(t('ar.done', { name, parts: r.parts, tris: r.triangles }));
+    return name !== null;
+  } catch (err) {
+    ctx.ui.toast(t('ar.failed', { reason: err instanceof Error ? err.message : String(err) }));
+    return false;
+  }
 }
 
 /** Merges the text of a library file into the library and says what happened. */

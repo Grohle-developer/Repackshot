@@ -557,8 +557,28 @@ textarea {
 /* The window that asks about a newer version at startup: a dimmed ground over the whole application
    and the question centred, like the tour's card (tour.css). */
 .up-mount:empty,
-.vd-mount:empty {
+.vd-mount:empty,
+.ar-mount:empty {
   display: none;
+}
+/* Y4: the sheet of the AR export: its rows, one choice each, and the list of what the file leaves out. */
+.update-window.ar-window {
+  width: min(560px, calc((100vw - 40px) / var(--ui-zoom)));
+}
+.ar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 6px 0;
+}
+.ar-label {
+  color: var(--ink-1);
+}
+.ar-notes {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+  color: var(--ink-1);
 }
 /* R2: after a 360° viewer's export, the same window a little wider, for its code. */
 .update-window.vd-window {
