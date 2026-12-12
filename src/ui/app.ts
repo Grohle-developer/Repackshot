@@ -19,6 +19,7 @@ import { lensEditor } from './panels/lens-editor';
 import { workspaceDock } from './panels/workspaces';
 import { scenePanel } from './panels/scene';
 import { statusBar } from './panels/status';
+import { firstUseOverlay } from './panels/first-use';
 import { tourOverlay } from './panels/tour';
 import { updatePrompt } from './panels/update-prompt';
 import { viewportPanel } from './panels/viewport';
@@ -88,7 +89,7 @@ function onKey(ctx: Ctx, e: KeyboardEvent): boolean {
   const typing = isTyping(e) && !(spin && (e.ctrlKey || e.metaKey));
   const u = ctx.ui.get();
   // The guided tour is modal: its own listener (panels/tour.ts) took the keys it uses; the rest do nothing under it.
-  if (u.tour) return true;
+  if (u.tour || u.firstUse) return true;
   if (e.key === 'Escape' && !typing) {
     if (u.pickMode) {
       ctx.ui.set({ pickMode: null });
@@ -177,11 +178,13 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const lensEditorHost = dynamic(sc, (_s, u) => u.lensEditor?.camera ?? null, (esc, key) => (key ? lensEditor(ctx, esc) : null), undefined, 'div', 'le-mount');
     // The guided tour (phase U10) is over everything, windows included, and owns the keys and the pointer while it is up.
     const tourHost = dynamic(sc, (_s, u) => (u.tour ? 'on' : null), (tsc, key) => (key ? tourOverlay(ctx, tsc) : null), undefined, 'div', 'tour-mount');
+    // A first-use guide (UI.md §4.8) is the tour's look for one feature: over everything, modal like the tour.
+    const guideHost = dynamic(sc, (_s, u) => u.firstUse?.id ?? null, (gsc, key) => (key ? firstUseOverlay(ctx, gsc) : null), undefined, 'div', 'tour-mount');
     // The window that asks about a newer version at startup, over everything but the tour.
     const updateHost = dynamic(sc, (_s, u) => u.updates.prompt?.version ?? null, (usc, key) => (key ? updatePrompt(ctx, usc) : null), undefined, 'div', 'up-mount');
     // R2: after a 360° viewer's export, its iframe to paste in a page.
     const viewerDoneHost = dynamic(sc, (_s, u) => u.viewerDone, (vsc, done) => (done ? viewerDone(ctx, vsc, done) : null), undefined, 'div', 'vd-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, tourHost, updateHost);
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, tourHost, guideHost, updateHost);
     sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace] as const,
       ([lc, rc, lw, rw, narrow, workspace]) => {

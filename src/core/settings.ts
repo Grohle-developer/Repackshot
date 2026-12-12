@@ -227,6 +227,10 @@ export interface Layout {
   chooserShown: boolean;
   /** The guided tour (phase U10) was finished or skipped: it starts by itself only until then. */
   tourSeen: boolean;
+  /** The first-use guides (ui/first-use.ts) already shown, by id: each feature explains itself once. */
+  guidesSeen: string[];
+  /** "Don't show guides again": no feature starts its guide by itself (Help > Feature guides still replays them). */
+  guidesOff: boolean;
   /** When the update feed last answered (ms since 1970), null: never. */
   updateCheckedAt: number | null;
   /** The latest release that answer named, so an offline start can still show it. */
@@ -365,6 +369,8 @@ export function defaultLayout(): Layout {
     settingsSection: 'general',
     chooserShown: false,
     tourSeen: false,
+    guidesSeen: [],
+    guidesOff: false,
     updateCheckedAt: null,
     updateLatest: null,
     updateSkipped: null,
@@ -729,7 +735,8 @@ export function validateLayout(raw: unknown): Layout {
     const v = raw[k];
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = Math.round(Math.min(PANEL_MAX, Math.max(PANEL_MIN, v)));
   }
-  for (const k of ['leftCollapsed', 'rightCollapsed', 'tuneOpen', 'scaleLock', 'showGlyphs', 'chooserShown', 'tourSeen'] as const) if (bool(k)) out[k] = raw[k] as boolean;
+  for (const k of ['leftCollapsed', 'rightCollapsed', 'tuneOpen', 'scaleLock', 'showGlyphs', 'chooserShown', 'tourSeen', 'guidesOff'] as const) if (bool(k)) out[k] = raw[k] as boolean;
+  if (Array.isArray(raw.guidesSeen)) out.guidesSeen = [...new Set(raw.guidesSeen.filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 48))].slice(0, 64);
   if (isRecord(raw.sections)) {
     const sections: Record<string, boolean> = {};
     for (const [k, v] of Object.entries(raw.sections)) if (typeof v === 'boolean' && k.length <= 64) sections[k] = v;

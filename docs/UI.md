@@ -3550,6 +3550,45 @@ checks and captures): `?tour=0` never launches it,
 there is automation. On the first startup of a portable it waits for the model
 chooser to close.
 
+### 4.8 · First-use guides
+
+The tour walks the application once; a **first-use guide** belongs to one
+feature and appears the first time that feature is opened. It is the tour's
+layer (the same dimming, ring and card, achromatic, the same placement of the
+card beside the area it talks about) with 3 to 6 steps, each pointing at the
+real controls of the feature and saying what they do and the usual flow.
+*Next*, *Back* and *Skip guide*, one dot per step, `→` `←` `Esc`, and
+*Don't show guides again* under the card. It is modal like the tour. The card
+is a live region and each step puts the focus on *Next*, so a screen reader
+reads every step; with reduced motion the ring does not animate.
+
+Ten guides: the **Physics**, **Video** and **Animation** workspaces, the
+**Queue**, the **render window**, the **node material editor**, the **lens
+editor**, the **Variants** tab, **light placement** (the *Tune lights* section
+opened, or *Place by reflection* pressed) and the **Ambient effects** gallery
+(its *Add* pressed). The steps, the anchors they ring (`data-guide`) and the
+rule that starts each one are in `src/ui/first-use.ts`; the words are the
+`fug.*` strings, in English and Spanish.
+
+When a step's control is not on screen (a folded section, a narrower window,
+the Android tablet) it first opens the side panel it needs; if it still is not
+there it shows the card in the middle of the screen with no ring, or, for a
+control that exists only in some states, goes on to the next step. A guide
+never leaves the page stuck.
+
+What is remembered: a guide counts as seen as soon as it is shown, and does not
+start by itself again. The seen guides and *Don't show guides again* are saved in
+the settings document with the tour's state (`layout.guidesSeen`,
+`layout.guidesOff`; per feature, not per project). A guide waits while the
+tour or another guide is on screen, and then it is not counted as seen. One
+whose feature is already on screen when the application opens explains itself,
+except Tune lights and the Ambient gallery, which are remembered open or are not
+a first use. **Help ▸ Feature guides** lists the ten (it opens the feature and
+runs the guide, seen or not), *Show a guide the first time* (a check: on by
+default) and *Show all guides again*. `?tour=0` never starts one, and automation
+(`navigator.webdriver`: browser checks and captures) does not either unless the
+address says `?tour=auto`, as with the tour.
+
 ---
 
 ## 5 · What phase U1 builds, exactly

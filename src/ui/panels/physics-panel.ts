@@ -155,13 +155,13 @@ export function physicsActions(ctx: Ctx, scope: Scope): HTMLElement {
     },
     (a, b) => a[0] === b[0] && a[1] === b[1],
   );
-  return h('div', { class: 'physw-actions', role: 'toolbar', 'aria-label': t('physw.actions') }, what, drop, drape, cloth, liquid, source);
+  return h('div', { class: 'physw-actions', role: 'toolbar', 'aria-label': t('physw.actions'), 'data-guide': 'phys-actions' }, what, drop, drape, cloth, liquid, source);
 }
 
 /** What takes part in the simulation, one row each. */
 export function simulationTable(ctx: Ctx, scope: Scope): HTMLElement {
   const { store } = ctx;
-  const host = h('div', { class: 'physw-table', 'data-field': 'physw.table' });
+  const host = h('div', { class: 'physw-table', 'data-field': 'physw.table', 'data-guide': 'phys-table' });
   const row = (id: NodeId, kind: string, name: string, cells: string[], selected: boolean) =>
     h(
       'button',
@@ -235,7 +235,7 @@ export function recordingLine(r: Recording): string {
  */
 export function recordingRow(ctx: Ctx, scope: Scope): HTMLElement {
   const { store } = ctx;
-  return dynamic(
+  const host = dynamic(
     scope,
     (s, u) => {
       if (u.physics.state !== 'STOPPED') return 'live';
@@ -276,4 +276,6 @@ export function recordingRow(ctx: Ctx, scope: Scope): HTMLElement {
     'div',
     'physw-rec',
   );
+  host.setAttribute('data-guide', 'phys-recording');
+  return host;
 }

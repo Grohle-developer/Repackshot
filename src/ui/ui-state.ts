@@ -224,6 +224,14 @@ export interface SettingsWindowState {
   chooserRuntime?: boolean;
 }
 
+/** A first-use guide on screen (ui/first-use.ts): which one, the step shown, and how it started. */
+export interface FirstUseState {
+  id: string;
+  step: number;
+  /** `first`: the first time the feature was entered; `menu`: replayed from Help > Feature guides. */
+  how: 'first' | 'menu';
+}
+
 /** The guided tour (phase U10): the step shown (an index into the steps this computer has), and how it started. */
 export interface TourState {
   step: number;
@@ -565,8 +573,14 @@ export interface UiState {
   chooserShown: boolean;
   /** The guided tour was finished or skipped (remembered): it starts by itself only until then. */
   tourSeen: boolean;
+  /** The first-use guides already shown (remembered, per feature, not per project). */
+  guidesSeen: string[];
+  /** "Don't show guides again" was chosen (remembered). */
+  guidesOff: boolean;
   /** The guided tour on screen, or null (not remembered). */
   tour: TourState | null;
+  /** The first-use guide on screen, or null (not remembered). */
+  firstUse: FirstUseState | null;
   runtimeNote: RuntimeNote;
   /** When the update feed last answered (remembered), and the latest release it named. */
   updateCheckedAt: number | null;
@@ -645,6 +659,8 @@ const PERSISTED: readonly (keyof UiState & keyof Layout)[] = [
   'settingsSection',
   'chooserShown',
   'tourSeen',
+  'guidesSeen',
+  'guidesOff',
   'updateCheckedAt',
   'updateLatest',
   'updateSkipped',
@@ -745,7 +761,10 @@ export function defaultUiState(): UiState {
     settingsSection: 'general',
     chooserShown: false,
     tourSeen: false,
+    guidesSeen: [],
+    guidesOff: false,
     tour: null,
+    firstUse: null,
     runtimeNote: { checked: false, warning: null },
     updateCheckedAt: null,
     updateLatest: null,

@@ -9355,6 +9355,78 @@ stands.
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
+### First-use guides (owner's request, 2026-12-12) — done
+
+**Request.** Update the onboarding so that the first time someone enters a
+feature, it explains how it works: the first time they use Physics, the video
+editor, and so on.
+
+**Done.**
+
+- **A small guide system on the tour's machinery** (`src/ui/first-use.ts`,
+  `src/ui/panels/first-use.ts`; `UI.md` §4.8). It reuses the tour's finder of
+  areas (`findTarget`), its card placement (`placeCard`), its overlay measures
+  (`visibleBox`, `controlBoxes`) and `tour.css`; the guides are data (steps with
+  their `data-guide` anchors) and the overlay is a second, simpler one. A guide
+  starts when its feature goes from off screen to on screen, once per feature.
+  *Next*, *Back*, *Skip guide*, *Don't show guides again*, `→` `←` `Esc`, a
+  live region, the focus on *Next* at every step, and no ring animation under
+  reduced motion.
+- **Ten guides**: Physics workspace (6 steps), Video workspace (5), Animation
+  workspace (5), Queue (3), render window (5), node material editor (4), lens
+  editor (5), Variants (3), light placement (4: *Tune lights*, *Place by
+  reflection*, the click, *Reset setup*) and Ambient effects (4). The text is
+  short and in photographer's terms, in English and in Spanish (`fug.*`), written
+  from each feature's code and its roadmap section; nothing marked *coming soon*
+  is described as working (the Ambient guide only says that the volumes are listed
+  as coming soon).
+- **Remembered** per feature, not per project, in the settings document with
+  `tourSeen` (`layout.guidesSeen`, `layout.guidesOff`; validated like the rest).
+- **Help ▸ Feature guides**: replay any of the ten (it puts the feature on
+  screen), *Show a guide the first time* (a check) and *Show all guides again*.
+- **`?tour=0`** suppresses the guides, and so does automation unless the address
+  says `?tour=auto`, so no existing check or capture changes. They wait for the
+  tour and for each other.
+- **A missing control never breaks the page**: a step opens the side panel it
+  needs, and if its control is still not there it is shown in the middle of the
+  screen, or skipped when it says so.
+- New `data-guide` anchors on the controls the guides ring (the docks of the three
+  workspaces, the queue, the three windows, the Variants tab, Tune lights and the
+  Ambient section).
+
+Tests: `tests/first-use-guides.test.ts` (37: the ten guides and their 3 to 6
+steps, that every anchor exists in the source, the words in both languages with
+the same placeholders and no emoji, the seen state remembered, validated and
+reset, `?tour=0` and automation, the trigger once per feature and from each of
+the ten states, waiting for the tour, *Don't show guides again*, moving, the
+panels a step opens and folds back, replaying; mutation checked: the seen state
+ignored, `?tour=0` ignored). `tests/first-use-browser.test.ts` (Chromium, no
+`rt.wasm`): the Physics guide opens on the first visit, rings the transport bar,
+the status line, the right panel, the actions, the table and the recording row,
+steps with the keys and the buttons, ends with *Done*, and does not come back in
+the session or after a reload; `?tour=0` and plain automation stay quiet;
+`Esc` skips; *Don't show guides again* turns them off and Help replays Physics
+and shows them all again; Spanish on a 760 px window. Capture
+`docs/ui/first-use-physics.png`.
+
+**What did not fit the plan.**
+
+- **The guides are not in the palette** (`Ctrl K`): they are in Help.
+- **They do not follow the person into a feature's later states**: the Ambient
+  guide's last two steps need an effect to exist and are skipped when none does,
+  and the Light placement guide talks about *Place by reflection* in the inspector
+  only while a light is selected or the Tune lights section is open.
+- **Replaying a guide from Help for the node editor or the lens editor needs
+  something to edit** (a selected material, a camera with a traced lens): without
+  it the usual message says so and no guide runs.
+- **A guide that finds its feature already open at start** (the application opened
+  on a workspace by its address) explains itself at once; one that is open when it
+  is *not* a first use (Tune lights, remembered open) does not.
+- **Not run in the desktop window nor on the Android tablet**; the narrow layout
+  was checked in the browser at 760 px.
+- **Settings has no row for it**; the switch is in Help ▸ Feature guides and in the
+  card.
+
 ## O5 · Focus stacking — **Opus** — done
 
 **What.** What a product photographer does with a macro lens: several shots at

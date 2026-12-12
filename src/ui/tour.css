@@ -97,7 +97,13 @@
   align-items: center;
   gap: 6px;
 }
+
 .tour-keys {
   font-size: var(--fs-aux);
   color: var(--ink-2);
+}
+/* First-use guides: the "Don't show guides again" link after the keys. */
+.tour-keys .guide-never {
+  margin-left: 4px;
+  font-size: inherit;
 }

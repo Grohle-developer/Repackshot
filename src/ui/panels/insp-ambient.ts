@@ -126,7 +126,7 @@ function gallery(ctx: Ctx): HTMLElement {
   );
   return h(
     'div',
-    { class: 'fx-gallery', 'data-ambient': 'gallery' },
+    { class: 'fx-gallery', 'data-guide': 'ambient-gallery', 'data-ambient': 'gallery' },
     h('div', { class: 'subhead' }, t('ambient.gallery')),
     h('div', { class: 'fx-cards' }, ...cards),
     h('button', { type: 'button', class: 'btn', onclick: () => ui.set({ effectGallery: false }) }, t('common.cancel')),
@@ -488,13 +488,13 @@ function editor(ctx: Ctx, scope: Scope, id: string): HTMLElement {
 
   return h(
     'div',
-    { class: 'stack', 'data-ambient': 'editor', 'data-effect': id },
+    { class: 'stack', 'data-guide': 'ambient-editor', 'data-ambient': 'editor', 'data-effect': id },
     field(t('ambient.preset'), watch(presetSel, (e) => e.preset)),
     field(t('ambient.name'), nameField.el),
     line,
     // S3b (decision S3 ◆5): the Shape is one of the visible knobs, after the size, with the weights of a mix under it.
     // U16: On the parts right after the Shape (and its weights), with its notes: it was buried after the seed.
-    h('div', { class: 'stack', 'data-ambient': 'knobs' }, knobs[0], knobs[1], shapeRow, mixRows, partsRow, partsDry, partsNoFlight, partsRound, partsNoFloor, partsNoMotes, ...knobs.slice(2), seedRow),
+    h('div', { class: 'stack', 'data-guide': 'ambient-knobs', 'data-ambient': 'knobs' }, knobs[0], knobs[1], shapeRow, mixRows, partsRow, partsDry, partsNoFlight, partsRound, partsNoFloor, partsNoMotes, ...knobs.slice(2), seedRow),
     section(ctx, 'ambient-advanced', t('ambient.advanced'), advanced, null, true),
     h('div', { class: 'note' }, t('ambient.previewNote')),
   );
@@ -508,6 +508,7 @@ export function ambientSection(ctx: Ctx, scope: Scope): HTMLElement {
       type: 'button',
       class: 'btn',
       'data-ambient': 'add',
+      'data-guide': 'ambient-add',
       'aria-expanded': 'false',
       'data-tip': t('ambient.addTip'),
       onclick: () => ui.set({ effectGallery: !ui.get().effectGallery }),
@@ -534,6 +535,6 @@ export function ambientSection(ctx: Ctx, scope: Scope): HTMLElement {
     },
     (sc, key) => (key ? editor(ctx, sc, key.split('|')[0]) : null),
   );
-  const body = h('div', { class: 'stack', 'data-ambient': 'section' }, effectList(ctx, scope), galleryHost, editorHost);
+  const body = h('div', { class: 'stack', 'data-guide': 'ambient-list', 'data-ambient': 'section' }, effectList(ctx, scope), galleryHost, editorHost);
   return section(ctx, 'ambient', t('section.ambient'), body, add);
 }
