@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 222 files: 220 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 224 files: 222 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,16 +22,24 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 97 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12); composition guides in the viewport (Y5).
+What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12); composition guides in the viewport (Y5); the product page with its variants (Y1).
 
 #### G12 · The effects on the GPU
 
 <a id="c-gpu-effects"></a><img src="ui/gpu-effects.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A gold cylinder and a red box cut through the middle with the front half removed and the cut capped; the same cut with a thin glass ball that is not capped and a floor slab that the cut leaves whole; the parts under 4000 specks of dust that glow when lit from behind; the parts under 1200 streaks of rain; a wet film, drops, dust and snow on two parts; and the visible floor under rain, dust and snow. The first two columns look the same; the third is noise."><br>
 `gpu-effects.png` · `38cffcc9` · Six of the scenes of G12, the GPU against the engine (`tools/gpu-check.mjs --only sectionCut,sectionStudio,motes,rain,wetParts,wetFloor --sheet`): the section view with its caps and the studio it does not cut, dust with its forward lobe, rain, the weather on the parts and on the floor.
+
+#### Y1 · The product page with its variants
+
+<a id="c-viewer360-product-page"></a><img src="ui/viewer360-product-page.png" width="480" alt="An exported product page: a blue bottle on a light floor, with a row of three swatches at the top, Blue (chosen, in bold, with a black outline), Copper and Graphite, each with a round dot of its colour, and the viewer's buttons along the bottom: turn left, turn, turn right, Photo, zoom out, zoom in and full screen."><br>
+`viewer360-product-page.png` · Y1 · The exported page with the picker of the variants and the Photo button (`tools/viewer360-page-check.mjs`). The pictures are drawn by the test, not the engine's.
+
+<a id="c-viewer360-product-photo"></a><img src="ui/viewer360-product-photo.png" width="480" alt="The Photo of the Copper variant over the page: its still fills the window, a copper bottle on a light floor, with a Close button in the top right corner that has the focus."><br>
+`viewer360-product-photo.png` · Y1 · The Photo of a variant, full size over the page; Escape, a click or the back gesture close it. The picture is drawn by the test.
 
 #### G11 · The camera on the GPU
 
@@ -1242,6 +1250,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
 - [`output-results.png`](#c-output-results) · v0.2.0 · R1
 - [`render-colour-space.png`](#c-render-colour-space) · v0.2.0 · C3
+- [`viewer360-product-page.png`](#c-viewer360-product-page) · Unreleased · Y1
+- [`viewer360-product-photo.png`](#c-viewer360-product-photo) · Unreleased · Y1
 - [`viewer360-window.png`](#c-viewer360-window) · v0.2.0 · R2
 - [`viewer360-done.png`](#c-viewer360-done) · v0.2.0 · R2
 - [`viewer360-page.png`](#c-viewer360-page) · v0.2.0 · R2

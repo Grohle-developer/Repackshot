@@ -15,14 +15,15 @@
   var ctx = canvas.getContext('2d');
   var N = cfg.views;
   var R = cfg.rings;
-  var total = cfg.files.length;
+  // Y1: a product page has a set of views for each variant; a plain viewer has the one.
+  var V = cfg.variants || null;
+  var cur = 0;
   var MAX_ZOOM = 4;
   // One turn by itself, milliseconds.
   var TURN_MS = 12000;
 
-  var images = new Array(total);
-  var done = 0;
-  var failed = 0;
+  var autoed = false;
+  var sets = [];
   // The turn (a fraction of a view while something moves it), the height, and what is on the canvas.
   var turn = 0;
   var ring = 0;
@@ -63,7 +64,7 @@
         for (var i = 0; i < 4; i++) {
           var row = tries[i][0];
           var at = row * N + mod(tries[i][1], N);
-          if (row >= 0 && row < R && images[at]) return at;
+          if (row >= 0 && row < R && S.images[at]) return at;
         }
       }
     }
@@ -77,7 +78,7 @@
     if (at >= 0 && at !== shown) {
       shown = at;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(images[at], 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(S.images[at], 0, 0, canvas.width, canvas.height);
       stage.dataset.shown = String(at);
       if (poster) poster.hidden = true;
     }
@@ -128,36 +129,51 @@
     }
   }
 
-  var queue = [];
-  for (var r0 = 0; r0 < R; r0++) {
-    order(N).forEach(function (i) {
-      queue.push(r0 * N + i);
-    });
+  /** The pictures of one variant: what is loaded, what is left to load. */
+  function makeSet(i) {
+    var files = V ? V[i].files : cfg.files;
+    var set = { files: files, total: files.length, images: new Array(files.length), done: 0, failed: 0, queue: [], started: false };
+    for (var r0 = 0; r0 < R; r0++) {
+      order(N).forEach(function (k) {
+        set.queue.push(r0 * N + k);
+      });
+    }
+    return set;
+  }
+  var S = (sets[0] = makeSet(0));
+
+  function progress() {
+    var all = S.done + S.failed >= S.total;
+    bar.max = S.total;
+    bar.value = S.done + S.failed;
+    bar.hidden = all;
+    root.dataset.loaded = String(S.done);
+    status.textContent = !all ? cfg.text.loading : S.failed > 0 ? say(cfg.text.failed, { n: S.failed }) : '';
+    return all;
   }
 
-  function settled() {
-    bar.value = done + failed;
-    root.dataset.loaded = String(done);
-    if (done + failed < total) return;
-    bar.hidden = true;
-    status.textContent = failed > 0 ? say(cfg.text.failed, { n: failed }) : '';
+  function settled(set) {
+    if (set !== S || !progress()) return;
     root.dataset.ready = '1';
-    if (cfg.auto && !touched && !still.matches && done > 1) play(true);
+    if (cfg.auto && !touched && !autoed && !still.matches && S.done > 1) {
+      autoed = true;
+      play(true);
+    }
   }
 
-  function next() {
-    if (queue.length === 0) return;
-    var at = queue.shift();
+  function next(set) {
+    if (set.queue.length === 0) return;
+    var at = set.queue.shift();
     var img = new Image();
     var finish = function (ok) {
       if (ok) {
-        images[at] = img;
-        done++;
+        set.images[at] = img;
+        set.done++;
         // The view asked for, or one nearer to it than the one on the canvas.
-        if (shown !== ring * N + viewNow()) draw();
-      } else failed++;
-      settled();
-      next();
+        if (set === S && shown !== ring * N + viewNow()) draw();
+      } else set.failed++;
+      settled(set);
+      next(set);
     };
     img.onload = function () {
       // Decoded before it is needed, so turning does not wait for it.
@@ -175,7 +191,15 @@
     img.onerror = function () {
       finish(false);
     };
-    img.src = cfg.files[at];
+    img.src = set.files[at];
+  }
+
+  /** The first view alone, so it comes as soon as it can; then six at a time. */
+  function start(set) {
+    if (set.started) return;
+    set.started = true;
+    next(set);
+    for (var k = 1; k < 6; k++) setTimeout(next, 50, set);
   }
 
   // ------------------------------------------------------------------ turning
@@ -319,6 +343,14 @@
   // ------------------------------------------------------------------ keyboard
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // The photo has the keys while it is open: Escape closes it, and the one button it has keeps the focus.
+    if (photo && !photo.hidden) {
+      if (e.key === 'Escape') closePhoto();
+      else if (e.key === 'Tab') photoClose.focus();
+      else return;
+      e.preventDefault();
+      return;
+    }
     var onButton = e.target && e.target.tagName === 'BUTTON';
     var quarter = Math.max(1, Math.round(N / 4));
     switch (e.key) {
@@ -422,20 +454,122 @@
   document.addEventListener('webkitfullscreenchange', filled);
   window.addEventListener('resize', place);
 
+  // ------------------------------------------------------------------ Y1: the variants and their photo
+  var swatches = [];
+  var photo = el('v360-photo');
+  var photoImg = el('v360-photo-img');
+  var photoClose = el('v360-photo-close');
+  var opener = null;
+  var pushed = false;
+
+  /** Shows variant `i`: the same angle and height, the pictures of its own as they come. */
+  function pick(i) {
+    if (i === cur) return;
+    cur = i;
+    S = sets[i] || (sets[i] = makeSet(i));
+    shown = -1;
+    root.dataset.variant = String(i);
+    swatches.forEach(function (b, k) {
+      b.setAttribute('aria-checked', k === i ? 'true' : 'false');
+      b.tabIndex = k === i ? 0 : -1;
+    });
+    start(S);
+    progress();
+    draw();
+  }
+
+  function openPhoto() {
+    if (!photo.hidden) return;
+    take();
+    opener = document.activeElement;
+    photoImg.src = V[cur].still;
+    photo.setAttribute('aria-label', say(cfg.text.photoOf, { name: V[cur].name }));
+    photo.hidden = false;
+    [stage, strip, el('v360-controls')].forEach(function (x) {
+      x.inert = true;
+    });
+    photoClose.focus();
+    // The back gesture of a phone closes the photo, not the page.
+    try {
+      history.pushState({ v360photo: 1 }, '');
+      pushed = true;
+    } catch (err) {
+      pushed = false;
+    }
+  }
+
+  function closePhoto() {
+    if (photo.hidden) return;
+    photo.hidden = true;
+    [stage, strip, el('v360-controls')].forEach(function (x) {
+      x.inert = false;
+    });
+    if (pushed) {
+      pushed = false;
+      try {
+        history.back();
+      } catch (err) {
+        // No history to go back in.
+      }
+    }
+    if (opener && opener.focus) opener.focus();
+  }
+
+  var strip = el('v360-variants');
+  if (V) {
+    V.forEach(function (v, i) {
+      var b = document.createElement('button');
+      var dot = document.createElement('span');
+      var name = document.createElement('span');
+      b.type = 'button';
+      b.className = 'v360-sw';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('aria-checked', i === cur ? 'true' : 'false');
+      b.tabIndex = i === cur ? 0 : -1;
+      dot.className = 'v360-dot';
+      if (v.swatch) dot.style.backgroundColor = v.swatch;
+      else if (v.thumb) {
+        var thumb = new Image();
+        thumb.alt = '';
+        thumb.src = v.thumb;
+        dot.appendChild(thumb);
+      }
+      name.textContent = v.name;
+      b.appendChild(dot);
+      b.appendChild(name);
+      b.addEventListener('click', function () {
+        pick(i);
+      });
+      strip.appendChild(b);
+      swatches.push(b);
+    });
+    // Left and right move through the swatches, not the turn.
+    strip.addEventListener('keydown', function (e) {
+      if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.stopPropagation();
+      e.preventDefault();
+      var i = mod(cur + (e.key === 'ArrowRight' ? 1 : -1), V.length);
+      pick(i);
+      swatches[i].focus();
+    });
+    strip.hidden = false;
+    on('v360-photo-open', openPhoto);
+    photo.addEventListener('click', closePhoto);
+    window.addEventListener('popstate', function () {
+      pushed = false;
+      closePhoto();
+    });
+  }
+
   // ------------------------------------------------------------------ start
   var still = window.matchMedia('(prefers-reduced-motion: reduce)');
   if (still.addEventListener)
     still.addEventListener('change', function () {
       if (still.matches) play(false);
     });
-  bar.max = total;
-  bar.value = 0;
-  status.textContent = cfg.text.loading;
+  progress();
   el('v360-controls').hidden = false;
   place();
   draw();
-  // The first view alone, so it comes as soon as it can; then six at a time.
-  var first = next;
-  first();
-  for (var k = 1; k < 6; k++) setTimeout(next, 50);
+  start(S);
 })();
