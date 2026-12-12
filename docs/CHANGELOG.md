@@ -11,6 +11,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Access letters in menus.** *Settings ▸ Accessibility ▸ Underline access letters in menus* underlines one letter of each menu entry, unique per level, in English and in Spanish, and Alt + letter picks the entry; the application menu says its word and opens with Alt + M in both languages (U8).
 - **Changing shortcuts.** In *Settings ▸ Keyboard shortcuts*, click a shortcut and press the combination you want. One that another action already has is offered to swap; each changed shortcut has its *Reset*, and *Reset all shortcuts* puts everything back. The keyboard, the tooltips and the command palette follow the changes (U8).
 
+## v0.2.5 — 2026-12-12
+
 ### Android
 
 - **The native engine can be chosen in the Android app.** *Settings ▸ Render engine ▸ Engine ▸ Native* was greyed out outside the desktop application, even when the app's native engine was running. It is now available wherever a native engine answers. When the app's engine cannot be reached, the choice says why, and so does *Settings ▸ Render engine* under the engine's version (P11).

@@ -6,7 +6,13 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 274.
+
+## v0.2.5
+
 For choosing the native engine in the Android app (a P11 fix).
+
+**The checklists of v0.1.2 to v0.2.4 still apply in full** (points 1 to 272). In addition:
 
 273. [ ] **The native engine, chosen in the Android app.** On an Android tablet, install the APK of this version and open *Settings ▸ Render engine*. *Engine ▸ Native* can be chosen; with it, the viewport meter reads *Native* with the number of threads and *NEON*, both with *Render with ▸ CPU* and with the graphics card. If *Native* is still greyed out, hover or press it, and record its message and the *Native engine* line under the engine's version: they say why the app's engine did not answer.
 
