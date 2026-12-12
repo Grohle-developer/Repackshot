@@ -31,7 +31,7 @@ What is inside a solid, the lights left and the camera, on the graphics card (G9
 #### First-use guides (owner's request, 2026-12-12)
 
 <a id="c-first-use-physics"></a><img src="ui/first-use-physics.png" width="480" alt="The Physics workspace with the example bottle, dimmed, and a card in the middle: step 1 of 6, Start the simulation, with Skip guide, Back, Next and Don't show guides again. The physics bar's transport buttons are ringed."><br>
-`first-use-physics.png` · `SHA` · The first step of the Physics guide, which opens the first time the Physics workspace is entered: the transport bar is ringed and the card says what Start does, with *Next*, *Back*, *Skip guide* and *Don't show guides again*.
+`first-use-physics.png` · `4d2c3874` · The first step of the Physics guide, which opens the first time the Physics workspace is entered: the transport bar is ringed and the card says what Start does, with *Next*, *Back*, *Skip guide* and *Don't show guides again*.
 
 #### G11 · The camera on the GPU
 
