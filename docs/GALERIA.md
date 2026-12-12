@@ -31,7 +31,7 @@ What is inside a solid on the graphics card (G9).
 #### G9 · What is inside a solid on the GPU
 
 <a id="c-gpu-media"></a><img src="ui/gpu-media.png" width="480" alt="Four rows of three pictures: GPU, CPU (rt) and their difference times ten. A wax block, a white soap cylinder, a red translucent plastic ball and a small green jade ball on a floor; milk in a glass jar and orange juice in a glass flask; water in a glass jar and milk in a glass flask, each liquid inside its glass; wax behind a clear and a frosted pane, soap in a glass ball and a milk slab. The first two columns look the same; the third is noise."><br>
-`gpu-media.png` · `SHA` · The four scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
+`gpu-media.png` · `854adaf` · The four scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
 
 ### v0.2.4 · 2026-12-11
 
