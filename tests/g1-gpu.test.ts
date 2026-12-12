@@ -111,8 +111,10 @@ describe('what is the GPU’s', () => {
     const rt = RT_WASM ? await loadRt() : null;
     for (const [name, make] of Object.entries(GPU_CASES)) {
       const s = make();
-      const lensed = !!s.camera.lens || !!s.camera.glass;
-      expect([name, gpuGaps(rt ? withCamera(s, rt) : s)]).toEqual([name, !rt && lensed && !s.camera.ortho && !s.camera.projection ? ['LENS'] : []]);
+      // What needs the engine's preparation (scene.ts `gpuGaps`): a lens unless the camera is orthographic or a panorama, a front glass
+      // unless it is a panorama (an orthographic camera keeps its pane).
+      const needs = (!!s.camera.lens && !s.camera.ortho && !s.camera.projection) || (!!s.camera.glass && !s.camera.projection);
+      expect([name, gpuGaps(rt ? withCamera(s, rt) : s)]).toEqual([name, !rt && needs ? ['LENS'] : []]);
     }
   });
 
