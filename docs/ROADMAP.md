@@ -9506,7 +9506,7 @@ stands.
 | **Y6** — **done** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
-| **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
+| **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
 | **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
@@ -10145,6 +10145,88 @@ and shows them all again; Spanish on a 760 px window. Capture
   was checked in the browser at 760 px.
 - **Settings has no row for it**; the switch is in Help ▸ Feature guides and in the
   card.
+
+### Y9 · Material sheet — done
+
+**Done.** *File ▸ Export ▸ Material sheet…* (also in the palette, and as *Material
+sheet* at the foot of the library) opens a dialog that makes one picture with a
+ball of each material and its name, for catalogues and approvals.
+- `core/material-sheet.ts` is the part that needs neither browser nor engine:
+  `sheetEntries` says which materials go (the ones the visible parts use, in tree
+  order; all of the project's; or the library's), `sheetLayout` puts every ball
+  and every line of text (the grid for N balls and C columns, the margin, a band
+  for the title, one or two lines under each ball, text sizes that follow the
+  ball's), and `tileProject` makes, for each ball, a copy of the open project
+  with nothing but one ball in it: a sphere, a sphere on a base (the classic
+  material ball) or a rounded cube, as wide as the project's part size so a
+  wood grain or a weave has the scale it has on the product. Every tile has the
+  same camera (square, framed on the shape) and the same studio, the project's
+  or the neutral one of the catalogue (the Standard product type), with a fixed
+  exposure (a metered one would give each ball its own) and without the floor,
+  the glow, sharpen and vignette.
+- Each ball is rendered by the engine (`services.renderFrame` with the tile's
+  project, transparent, at the ball size, with 32 or 256 samples for Fast or
+  Full): the same material evaluation as any render, wear and labels included.
+  The pictures are laid out on a canvas (`ui/material-sheet-canvas.ts`) in the
+  interface's font, over white, grey or black, with the title and the lines under
+  each ball (name, name and catalogue key, name and family, or nothing); a name
+  too long for its column is cut with an ellipsis. The job runs in
+  `ui/material-sheet-run.ts` against a small port (the engine, a decoder, a
+  surface, an encoder), so the plan and the composition are tested with
+  stand-ins and no wasm.
+- The dialog counts the balls and the size of the sheet before anything is
+  rendered, shows "Ball 3 of 24…" while it works and stops at the next ball on
+  Stop or Esc (nothing is saved). A ball the engine fails on is left empty and
+  said so; every ball failing is an error.
+- Out: a PNG, or a PDF. `core/pdf.ts` is a writer of our own, one page the size of
+  the picture holding the sheet as an embedded JPEG (DCTDecode), with the names
+  over it as invisible text (render mode 3) so the page can be searched and
+  copied from; header, seven objects, a cross-reference table with exact
+  offsets and a trailer. The file is saved through the platform (the save
+  dialog on the desktop, a download in the browser), and the sheet as a PNG goes
+  into the results box as one image.
+- `tests/y9-material-sheet.test.ts` (32): the grid for N balls and columns, the
+  sizes, title and labels, the options' limits, which materials come from the
+  project (visible, hidden, all) and from the library, the plan (one tile per
+  material with that material, the wear and labels kept, the same camera and
+  lights on every tile, both studios, the three shapes, the project left alone),
+  the job against stand-ins (requests, samples, "Ball n of N", a failed ball, every
+  ball failing, stopping), the PDF's structure (header, xref offsets that point at
+  each object, stream lengths, the image object, trailer) and the strings.
+
+**What did not fit the plan.**
+- **No library folders.** The library (U4) has no folders, so *a library folder*
+  is *My library*: every material in it. The button is in the library's foot, not
+  in a folder menu. A folder source comes with folders.
+- **Not a row of the render queue.** The queue's jobs are renders of the project,
+  with their own settings, files and history; a sheet is its own job that takes the
+  engine as the queue does (it refuses while the queue is rendering) and reports
+  its progress in the dialog. It is cancellable but has no pause, and it does not
+  show in the queue's list. The result does land in the results box as one image.
+- **The cloth swatch** is not offered: the material preview has only a sphere, and
+  the plan allows the sphere, the ball on a base and the rounded cube.
+- The PDF holds a picture, not vector text: the words are in the page's image and,
+  invisibly, as text. No colour profile is embedded (the page is sRGB).
+- The sheet's metrics (margin, text sizes, the base's proportions, 32 and 256
+  samples) are a first judgement for **Fable** to confirm.
+- The tests use stand-ins for the engine; the real one is checked in the browser by
+  `tools/material-sheet-check.mjs` (below).
+- The balls of the example at Fast (32 samples) show grain, most on the matt ones;
+  Full is for the sheet that goes out. The neutral studio has no floor, so polished
+  chrome reflects a grey room and looks flat; a studio with something to reflect
+  would show it better.
+
+**Browser check.** `tools/material-sheet-check.mjs` (with the engine built) makes
+a sheet of the example's materials, Fast, 3 columns, 128 px balls, as PNG and then
+as PDF, and checks the PNG's size against the layout maths and the size the dialog
+announced, that every ball is filled, centred and unlike the others, that there is
+text under each, that the PNG is in the results box, that the PDF has its header,
+an xref whose offsets point at the objects, a JPEG and the names as text, a page
+the size of the picture, and no page errors. Rendering every ball with the first
+material on purpose makes *balls differ* fail. Looking at the first sheet showed
+the balls filling only 56% of their picture (a box fitted to a sphere); the
+framing now fits round shapes to a shrunk box, and the base of a ball on a base
+no longer sits cut at the foot of the picture.
 
 ## O5 · Focus stacking — **Opus** — done
 
