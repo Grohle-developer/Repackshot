@@ -4674,7 +4674,7 @@ const TABLE = {
   'fug.physics.transport.title': ['Start the simulation', 'Inicia la simulación'],
   'fug.physics.transport.text': [
     'Start makes the parts set to Dynamic fall, drapes cloth and lets liquids flow. Nothing moves until you press it. Pause, Stop and Reset sit beside it, and the bar tells you how many bodies are still moving.',
-    'Iniciar hace que las piezas Dinámicas caigan, que la tela se drape y que los líquidos fluyan. Nada se mueve hasta que lo pulsas. Pausar, Parar y Reiniciar están a su lado, y la barra te dice cuántos cuerpos siguen en movimiento.',
+    'Iniciar hace que las piezas Dinámicas caigan, que la tela se drapee y que los líquidos fluyan. Nada se mueve hasta que lo pulsas. Pausar, Parar y Reiniciar están a su lado, y la barra te dice cuántos cuerpos siguen en movimiento.',
   ],
   'fug.physics.status.title': ['What Start will do', 'Qué hará Iniciar'],
   'fug.physics.status.text': [
