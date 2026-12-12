@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { iesIntensityDir, iesProfileOf } from '../src/core/ies';
+import type { RsbScene } from '../src/io/rsb';
 import { glassTables } from '../src/render/gpu/glass-tables';
 import { geometryJob, gpuGaps, LIGHT_VEC4, packGeometry, packScene, SURFACE_VEC4, type GpuScene } from '../src/render/gpu/scene';
 import { WGSL } from '../src/render/gpu/wgsl';
@@ -22,7 +23,7 @@ type Packed = ReturnType<typeof pack>;
 const lightsAt = (p: Packed): number => p.uniforms[13 * 4 + 3];
 /** Float `k` of light `i`'s record (wgsl.ts `L`). */
 const of = (p: Packed, i: number, k: number): number => p.surfaces[(lightsAt(p) + i * LIGHT_VEC4) * 4 + k];
-const suns = (n: number): GpuScene['lights'] => Array.from({ length: n }, (_, i) => ({ ...GPU_CASES.plastics().lights[0], kind: 2, direction: [0.3, 0.2, -1], angleDeg: 0.5, power: 1 + i }));
+const suns = (n: number): RsbScene['lights'] => Array.from({ length: n }, (_, i) => ({ ...GPU_CASES.plastics().lights[0], kind: 2, direction: [0.3, 0.2, -1] as [number, number, number], angleDeg: 0.5, power: 1 + i }));
 
 /** wgsl.ts `iesShape`, as written there, over the floats the packer lays down: the shader's answer for a direction in the light's frame. */
 function shaderShape(p: Packed, at: number, local: readonly number[]): number {
@@ -91,10 +92,10 @@ describe('IES lights', () => {
       const [x, y, z] = [v(8), v(12), v(16)];
       const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
       for (const u of [x, y, z]) expect(dot(u, u)).toBeCloseTo(1, 5);
-      expect([dot(x, y), dot(y, z), dot(z, x)].map(Math.abs)).toEqual([0, 0, 0].map((_, k) => expect.closeTo(0, 5)));
+      expect([dot(x, y), dot(y, z), dot(z, x)].map(Math.abs)).toEqual([0, 0, 0].map(() => expect.closeTo(0, 5)));
       const axis = s.lights[i].direction;
       const n = Math.hypot(...axis);
-      expect(z.map((c, k) => c * n)).toEqual(axis.map((c) => expect.closeTo(c, 3)));
+      expect(z.map((c) => c * n)).toEqual(axis.map((c) => expect.closeTo(c, 3)));
       // No cone: a mask by the profile only; the profile starts after the records and the triangles.
       expect([of(p, i, 28), of(p, i, 29)]).toEqual([-2, -2]);
       expect(of(p, i, 30)).toBeGreaterThan(lightsAt(p) + 3 * LIGHT_VEC4 - 1);

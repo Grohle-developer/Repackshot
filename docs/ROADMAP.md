@@ -8919,18 +8919,149 @@ a gap now take another. Capture `docs/ui/gpu-media.png`.
 - `tools/gpu-project-check.mjs` (a real project in the built app) was not
   run for media; AMD, Intel and the desktop's own window are still not tried.
 
+## G10 · The lights left on the GPU — **Opus** — done
+
+**What.** The fourth part of *everything on the GPU* (G7): the lights that
+followed a profile (IES, L5), the scenes with more than 63 lights and parts
+that emit (E12's limit), and the parts the camera does not see (K3), so that
+`IES`, `LIGHTS` and `INSTANCE_FLAGS` are no longer gaps of `gpuGaps`, but for
+what is below.
+
+**Done.**
+
+- **IES lights** (`wgsl.ts` `iesShape`, `iesFold`, `iesCell`; `scene.ts`
+  `iesBlock`). A light of kind 5 is the point light it was (a sphere of
+  `size_x`, the same radiance, the same sampling) masked by the profile:
+  `SphereLight::mask`, the candela towards the receiver from the light's
+  centre, in its own frame (`light_frame`: `z` its axis, `y` its horizontal
+  angle 0), over the profile's peak. The shader reads the profile as
+  `IesProfile::intensity_dir` does: `gamma` from `atan2(rho, z)`, `phi` from
+  `atan2(x, y)` (none for a profile of one horizontal angle), `phi` folded by
+  the symmetry of the file (rotational, quadrant, bilateral about 0, bilateral
+  about 90, full: `fold`), the cell of each angle by halving (`partition_point`
+  less one, at most `n - 2`), the table read bilinearly, 0 outside the
+  vertical range, the result over the peak and at most 1. The mask goes where
+  the spot's mask went (`spotMask`: the selection weight, the sample, the
+  light a ray finds), so the three agree as in the engine. A profile is a
+  block of floats after the lights' triangles (its counts, symmetry and peak,
+  its angles, its candela; once for each distinct file), and the light's
+  record has its frame in the vectors a sphere leaves free and the place of
+  its block in the free `z` of the cone's. The static weight is the engine's
+  (`Lights::new`): inside the sphere that bounds the scene, the flux times the
+  profile's efficiency (`iesEfficiency`); outside, the flux times
+  `0.05 + 0.95 mask(centre of the scene)`.
+- **Many lights and parts that emit.** The GPU already had the static
+  selection (by flux, the same at every point) for a scene of one entry and
+  for the shadow catcher; past `MAX_LOCAL_LIGHTS` (64 entries, the environment
+  counted) every scene chooses by it, as `Lights::select` does
+  (`n < 2u || n > MAX_LOCAL_LIGHTS`). Its distribution is `build_cdf` in `f32`
+  (`lightsOf`: the weights added in order, each cumulative share divided by the
+  total, the last exactly 1) with each entry's share the width of its bucket
+  (`flux_pmf`). The pick is `pick`'s: the first bucket whose end passes `u`,
+  now found by halving instead of walking the list (a scene of hundreds does
+  not pay for each), with `u` rescaled inside the bucket for the triangle of
+  an emitting part. The per-point choice, up to the limit, is as it was.
+- **Parts the camera does not see** (`INST.flags` bit 2). A camera ray, the
+  first one and what goes on straight from it through cut-outs and thin walls
+  (the ray whose density is still below 0), steps over such a part
+  (`traceFor`, `RayClass::Camera`); every other ray sees it: reflections,
+  refractions, shadows and the light it sends. The part is marked in the last
+  number of its surface record, so the geometry (its BVH, its worker, its
+  cache key) is what it was. Bit 1 (the section view's) says nothing without
+  a section, which is the CPU's.
+- **Gaps.** `LIGHTS` is gone from `GpuGap`. `IES` stays for exactly one case:
+  a light of kind 5 whose profile is not there or does not read (the engine
+  leaves such a light out; the page never writes one). `INSTANCE_FLAGS` stays
+  for exactly one: bit 0, a one-sided part (back faces not hit, a one-sided
+  emitter), which the page never writes. The meter's two strings say that
+  now. Two more features of the shader, `IES` and `HIDDEN` (`GpuFeatures`),
+  behind `override`: a scene without them is the same shader as before.
+
+**Measured** (NVIDIA RTX 5070 Ti against `rt` with its 20 threads, 4096
+samples, four new scenes of 240 × 180, `tools/gpu-check.mjs`):
+
+| Scene | What it has | Means | 8 × 8 blocks RMS (p99) | GPU | `rt` |
+| --- | --- | --- | --- | --- | --- |
+| `ies` | a rotational beam (0 to 90°), an asymmetric lobe over all 360° (a size-0 light), a quadrant of a blade (0 to 90° given), each tilted and turned | 0.14 % | 1.65 % (3.39 %) | 0.9 s | 10.3 s |
+| `ies2` | the two other symmetries: a half to 180° and a half from 90° to 270°, one profile on two lights, a light with no size | 0.01 % | 0.22 % (0.76 %) | 0.9 s | 10.3 s |
+| `many` | 120 lights (rects, discs, bulbs, spots) on a grid and 100 small parts that emit, scaled and turned, with the environment: 221 entries | 0.01 % | 0.22 % (0.95 %) | 2.3 s | 12.6 s |
+| `hidden` | a ceiling over half the scene, an emitter and a wall, all hidden to the camera: the shadow falls, a polished ball and a glass ball show them | 0.03 % | 0.53 % (2.07 %) | 1.8 s | 11.3 s |
+
+The 35 scenes of before and their controls, as they were (means within 0.15 %,
+blocks within 1.7 %); the example at 1920 × 1080 at 1,072 million samples a
+second against 37.0 of `rt`. Controls: the shader without `IES` draws `ies`
+175 % too bright (blocks 240 %), without `HIDDEN` `hidden` 20 % to 73 % away
+(blocks 178 %). The speed is 10 to 12 times `rt`'s on these: small scenes of
+simple surfaces. (`liquid` took 418 s on the card in this run against 87 s in
+G9: the machine was loaded by other work; its numbers did not move.)
+
+**Broken on purpose, each caught, and put back byte for byte** (4096 samples):
+
+| Break | Where it showed | Means | Blocks RMS |
+| --- | --- | --- | --- |
+| the horizontal angle read mirrored (`atan2(-x, y)`) | `ies`, `ies2` | -3.2 %, 23 % | 17.7 %, 50.9 % |
+| the bilateral fold left out (about 0) | `ies2` | -55 % to -65 % | 118 % |
+| the quadrant's second fold left out | `ies` | -7 % to -10 % | 20.1 % |
+| the selection's density `1 / n` for the choice made by flux | `many` | 8.4 % to 8.8 % | 13.1 % |
+| the halving one bucket too far | `many` | 11 % to 14 % | 17.8 % |
+| the camera's flag ignored | `hidden` | 20 % to 73 % | 178 % |
+| the flag applied to every ray (shadows, reflections, light) | `hidden` | 39 % to 47 % | 87.9 % |
+| the flag applied after the first scatter (the glass ball sees nothing) | `hidden` | -1.3 % to 3.8 % | 24.3 % |
+| the record's mark on every flagged part, not the camera's (the section's bit too) | `tests/g10-gpu-lights.test.ts` | | |
+
+The last break is the unit test's. The two switches (`IES`, `HIDDEN`) have
+their controls on Chrome's adapter too (`tests/g1-gpu-browser.test.ts`).
+
+**Found on the way.**
+
+- **A wrong probability that is the same everywhere is not a bias.** The
+  choice and the density that divides by it can be wrong together and the
+  picture stays right, only noisier. So a break of `n > 64` against `n > 63`,
+  or of the weights of the static selection, shows in no mean: the unit test
+  pins the engine's constant and the cumulative distribution, and the picture
+  check catches what breaks the *pair* (the density and the pick apart).
+- **Two glossy lights of a small radius make fireflies that no block
+  average removes.** `ies2` had them at 3.9 % of block RMS with all three
+  lights glossy; with two of them matt, 0.22 %. The means were within 0.1 %
+  all along.
+- The page writes only the camera's flag and the section's; the section's
+  is only written with a section, which is not the GPU's yet (G12).
+
+Tests: `tests/g10-gpu-lights.test.ts` (15: the gaps, the records, the
+shader's own reading of every profile against `core/ies.ts` at 800
+directions each, the mirrored read told apart, the engine's constant and
+`build_cdf`'s numbers, the flag's constants and its record),
+`tests/g1-gpu-browser.test.ts` (the four pictures and the controls on
+Chrome's software adapter), the cases of `tests/g1-gpu.test.ts` that took the
+old gaps as an example. Capture `docs/ui/gpu-lights.png`.
+
+**What did not fit the plan.**
+
+- The brief asked for parts "not seen in reflections or shadows". The engine
+  has no such instance flag: those are flags of the ambient effects'
+  particles (`FLAG_REFLECTIONS`, `FLAG_SHADOW`), which are `EFFECTS`, G12. The
+  instance flags are three, one-sided, not cut by the section and hidden to the
+  camera; the last is what this phase ports.
+- One-sided parts stay on the CPU (back-face culling in every query and the
+  emitters' orientation bound with the cone of the normals): the page never
+  writes the flag, so no project has one. It is the remaining `INSTANCE_FLAGS`.
+- A singular transform of an emitter is not skipped as `Lights::new` skips it
+  (`inverse().is_none()`): its triangles have no area and fall out the same.
+- `tools/gpu-project-check.mjs` (a real project in the built app) was not run
+  for IES lights; AMD, Intel and the desktop's own window are still not tried.
+
 ## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
 the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
-gap of `gpuGaps` gone at the end. (G8, wood and fabric, and G9, what is inside
-a solid, are done: above.)
+gap of `gpuGaps` gone at the end. (G8, wood and fabric, G9, what is inside
+a solid, and G10, the lights left, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
 | **G9** — **done** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` (both gone) |
-| **G10** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES`, `LIGHTS`, `INSTANCE_FLAGS` |
+| **G10** — **done** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES` (but a profile that does not read), `LIGHTS` (gone), `INSTANCE_FLAGS` (but the one-sided part) |
 | **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |
 | **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
 | **G13** | Caustics: the photon map on the card | `CAUSTICS` |

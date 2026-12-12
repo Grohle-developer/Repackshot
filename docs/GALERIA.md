@@ -26,7 +26,12 @@ From newest to oldest: Unreleased and 41 versions, 32 of the versions with new s
 
 ### Unreleased
 
-What is inside a solid on the graphics card (G9).
+What is inside a solid, and the lights left, on the graphics card (G9, G10).
+
+#### G10 · The lights left on the GPU
+
+<a id="c-gpu-lights"></a><img src="ui/gpu-lights.png" width="480" alt="Four rows of three pictures: GPU, CPU (rt) and their difference times ten. A red box, a gold cylinder and two balls on a floor lit by three IES lights of three profiles; the same lit by two more profiles; the same under 120 small lights and about a hundred small glowing cubes; and under a ceiling that is not in the picture but whose shadow falls, with a polished ball and a glass ball that show it. The first two columns look the same; the third is noise."><br>
+`gpu-lights.png` · `6c86183` · The four scenes of G10, the GPU against the engine (`tools/gpu-check.mjs --only ies,ies2,many,hidden --sheet`): IES profiles of every symmetry, 221 lights and emitting parts chosen by flux, and parts hidden to the camera.
 
 #### G9 · What is inside a solid on the GPU
 
@@ -1255,6 +1260,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
+- [`gpu-lights.png`](#c-gpu-lights) · Unreleased · G10
 - [`gpu-media.png`](#c-gpu-media) · Unreleased · G9
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
