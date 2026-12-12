@@ -16,6 +16,7 @@ import { animatorPanel } from './animator';
 import { physicsPanel } from './physics-panel';
 import { guideStrip } from './guide';
 import { importSheet } from './import-sheet';
+import { replaceSheetPanel } from './replace-sheet';
 import { cameraInspector, lightInspector, partsInspector } from './insp-parts';
 import { levelSelector } from './scene';
 import { sceneInspector } from './insp-scene';
@@ -75,7 +76,7 @@ export function inspectorPanel(ctx: Ctx, scope: Scope): HTMLElement {
   const { ui } = ctx;
   const levelHost = dynamic(
     scope,
-    (s, u) => !u.importSheet && u.workspace !== 'animation' && contextOf(s).kind === 'parts',
+    (s, u) => !u.importSheet && !u.replaceSheet && u.workspace !== 'animation' && contextOf(s).kind === 'parts',
     (sc, isParts) => (isParts ? h('div', { style: 'padding:6px var(--pad) 8px;border-bottom:1px solid var(--line)' }, levelSelector(ctx, sc)) : null),
   );
   const head = h(
@@ -86,7 +87,9 @@ export function inspectorPanel(ctx: Ctx, scope: Scope): HTMLElement {
     h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('common.collapse'), 'data-tip': t('common.collapse'), 'data-kbd': kbdFor('panels'), onclick: () => ui.set({ rightCollapsed: true }) }, icon('panelRight')),
   );
   // While a file waits for its options the sheet takes the place of the contextual inspector (UI.md §2.3).
-  const body = dynamic(scope, (s, u) => (u.importSheet ? `import:${u.importSheet.id}:${u.importSheet.rev ?? 0}` : u.workspace === 'animation' ? 'animator' : u.workspace === 'physics' ? 'physics' : contextKey(s)), (sc) => {
+  const body = dynamic(scope, (s, u) => (u.replaceSheet ? u.replaceSheet : u.importSheet ? `import:${u.importSheet.id}:${u.importSheet.rev ?? 0}` : u.workspace === 'animation' ? 'animator' : u.workspace === 'physics' ? 'physics' : contextKey(s)), (sc) => {
+    // Y2: the replace sheet comes before the import sheet (a new version of a model is read through the latter, and shown through this one).
+    if (ctx.ui.get().replaceSheet) return replaceSheetPanel(ctx, sc);
     if (ctx.ui.get().importSheet) return importSheet(ctx, sc);
     // WS2: in the Animation workspace the selection is what is animated.
     if (ctx.ui.get().workspace === 'animation') return animatorPanel(ctx, sc);

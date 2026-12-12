@@ -80,7 +80,7 @@ import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } 
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
 import { cadFaceRegion } from '../core/faces';
 import { getMesh, retainMeshes } from '../core/meshes';
-import { boundsOf, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type NodeId, type SelectionLevel } from '../core/scene';
+import { boundsOf, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
 import {
   cameraLookAt,
   defaultPatternParams,
@@ -121,6 +121,7 @@ import { isRendering, pauseQueue, queueMode, runOnly, startQueue, stopJob, studi
 import { effectiveMode, type CadReadState, type PendingImport, type Tool, type ViewportMode } from './ui-state';
 import { L, formatClock, formatNumber, getLang, t, tIn, type StringKey } from './strings';
 import { freeName, VARIANT_LIMITS, variantById } from '../core/variants';
+import { modelsOf, recordOptions, replaceModel, replaceOptions, planReplace, type ReplaceChoice } from '../core/reimport';
 
 export type { ConfirmSpec };
 
@@ -221,6 +222,8 @@ export function nativeFormatAdvice(name: string): string | null {
 
 /** The files that came with the model of each queued file. */
 const companionsOf = new WeakMap<File, ReadonlyMap<string, Blob>>();
+/** Y2: the model a queued file replaces (File ▸ Replace model…). */
+const replaceOf = new WeakMap<File, NodeId>();
 
 /** The sentence for a note or warning an importer attached. */
 export function importMessageText(name: string, m: ImportMessage): string {
@@ -303,11 +306,14 @@ async function readNext(ctx: Ctx, q: ImportQueue): Promise<void> {
     const companions = companionsOf.get(file);
     const read = await ctx.services.importFile(file, companions ? { companions } : undefined);
     const settings = ctx.ui.get().settings;
-    const options = withImportDefaults(defaultImportOptions(read.detected, ctx.store.get().scene.roots.length > 0), read.detected, settings);
+    const replace = replaceOf.get(file);
+    const defaults = withImportDefaults(defaultImportOptions(read.detected, ctx.store.get().scene.roots.length > 0), read.detected, settings);
+    // Y2: a replacement is read as the model was (when it was recorded), the sheet's values otherwise.
+    const options = replace ? replaceOptions(defaults, ctx.store.get(), replace) : defaults;
     const id = ++sheetCounter;
-    const importSheet: PendingImport = { id, name: file.name, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, queued: q.waiting.length };
+    const importSheet: PendingImport = { id, name: file.name, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, queued: q.waiting.length, ...(replace ? { replace } : {}) };
     // A model that names files it did not come with is not sure: the sheet stays, to find them or go on without them.
-    const sure = settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings) && missingFiles(importSheet).length === 0;
+    const sure = settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings) && missingFiles(importSheet).length === 0 && !replace;
     sheetSources.set(ctx.ui, { sheet: id, file });
     ctx.ui.set({
       importMessage: t('import.sheetHint', { name: file.name }),
@@ -451,12 +457,14 @@ export function importErrorText(err: unknown): string {
 
 function openCadSheet(ctx: Ctx, file: File, format: 'STEP' | 'IGES', queued: number): void {
   // The first read is at the CAD quality of Preferences ▸ Import defaults.
-  const options = withImportDefaults(defaultImportOptions(EMPTY_DETECTED, ctx.store.get().scene.roots.length > 0), EMPTY_DETECTED, ctx.ui.get().settings);
+  const replace = replaceOf.get(file);
+  const defaults = withImportDefaults(defaultImportOptions(EMPTY_DETECTED, ctx.store.get().scene.roots.length > 0), EMPTY_DETECTED, ctx.ui.get().settings);
+  const options = replace ? replaceOptions(defaults, ctx.store.get(), replace) : defaults;
   const id = ++sheetCounter;
   ctx.ui.set({
     importMessage: t('import.sheetHint', { name: file.name }),
     rightCollapsed: false,
-    importSheet: { id, rev: 0, name: file.name, format, payload: emptyPayload(), warnings: [], notes: [], options, queued, cad: { stage: 'start' } },
+    importSheet: { id, rev: 0, name: file.name, format, payload: emptyPayload(), warnings: [], notes: [], options, queued, cad: { stage: 'start' }, ...(replace ? { replace } : {}) },
   });
   cadReads.set(ctx.ui, { file, sheet: id, controller: null, timer: null, read: '' });
   void readCad(ctx);
@@ -492,9 +500,11 @@ async function readCad(ctx: Ctx): Promise<void> {
     const first = (now.rev ?? 0) === 0;
     const settings = ctx.ui.get().settings;
     const detected = withImportDefaults(defaultImportOptions(read.detected, ctx.store.get().scene.roots.length > 0), read.detected, settings);
-    const options = first ? { ...now.options, units: detected.units, upAxis: detected.upAxis } : now.options;
+    // Y2: a replacement keeps the units and axis the model was imported with, when they were recorded.
+    const recorded = !!now.replace && !!ctx.store.get().scene.nodes[now.replace]?.source?.importOptions;
+    const options = first && !recorded ? { ...now.options, units: detected.units, upAxis: detected.upAxis } : now.options;
     // Only when unsure: a CAD file that declares its units imports at once after its first read.
-    const confirm = now.cad?.confirm === true || (first && settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings));
+    const confirm = now.cad?.confirm === true || (first && !now.replace && settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings));
     ctx.ui.set({ importSheet: { ...now, rev: (now.rev ?? 0) + 1, readAt: requested, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, cad: { stage: 'ready' } } });
     if (confirm) confirmImport(ctx);
   } catch (err) {
@@ -576,7 +586,17 @@ export function confirmImport(ctx: Ctx): void {
       gone.add(x.id);
     }
   }
-  const model = { nodes: placed.nodes, roots: placed.roots, materials: withoutImages(placed.materials, gone) };
+  // Y2: the options are kept with the model, so that Replace model… reads its next version the same way.
+  const rootId = placed.roots[0];
+  const rootNode = rootId ? placed.nodes[rootId] : undefined;
+  const named = Object.fromEntries(Object.entries(placed.nodes).map(([id, n]) => [id, { ...n, fileName: n.fileName ?? n.name }]));
+  const nodes = rootNode?.source ? { ...named, [rootId]: { ...named[rootId], source: { ...rootNode.source, importOptions: recordOptions(options) } } } : named;
+  const model = { nodes, roots: placed.roots, materials: withoutImages(placed.materials, gone) };
+  if (sheet.replace) {
+    openReplaceSheet(ctx, sheet.replace, model, name);
+    closeSheet(ctx);
+    return;
+  }
   // The Standard studio is already there: the part shows lit, centred, resting on the floor and framed.
   ctx.store.transaction(L('undo.import', { name }), () => {
     ctx.store.dispatch({ type: 'scene/addModel', payload: model, replace: options.mode === 'replace' });
@@ -2952,3 +2972,101 @@ export function productTypes() {
 }
 
 export { formatClock };
+
+// --- Y2: Replace model… -------------------------------------------------------------------------------------
+
+/** The model a node belongs to, or null. */
+function modelOf(state: ProjectState, id: NodeId): NodeId | null {
+  for (let cur: NodeId | null = id; cur; cur = state.scene.nodes[cur]?.parent ?? null) if (state.scene.nodes[cur]?.kind === 'MODEL') return cur;
+  return null;
+}
+
+/**
+ * File ▸ Replace model…: reads a new version of a model's file and opens the replace sheet. With several models in
+ * the project it asks which one first (`model` names it when the menu already did).
+ */
+export async function replaceModelDialog(ctx: Ctx, model?: NodeId): Promise<void> {
+  const s = ctx.store.get();
+  const models = modelsOf(s);
+  if (models.length === 0) {
+    ctx.ui.toast(t('replace.noModel'));
+    return;
+  }
+  if (!model && models.length > 1) {
+    ctx.ui.set({ rightCollapsed: false, importSheet: null, replaceSheet: { id: ++sheetCounter, stage: 'pick', models } });
+    return;
+  }
+  const target = model ?? models[0];
+  if (!s.scene.nodes[target] || modelOf(s, target) !== target) return;
+  ctx.ui.set({ replaceSheet: null });
+  const dialogs = ctx.services.dialogs;
+  const files = dialogs
+    ? ((await dialogs.openFiles({ title: t('replace.dialog', { name: s.scene.nodes[target].name }), multiple: true, filters: [{ name: t('dialog.models'), extensions: [...READ_FORMATS] }, { name: t('dialog.modelFiles'), extensions: [...READ_FORMATS, ...COMPANION_FORMATS] }, allFiles()] })) ?? [])
+    : await pickFiles(IMPORT_ACCEPT, true);
+  const candidates = files.filter((f) => !COMPANION_FORMATS.includes(extOf(f.name)) && !isProjectFile(f));
+  if (candidates.length === 0) {
+    if (files.length > 0) ctx.ui.toast(t('replace.noFile'));
+    return;
+  }
+  // One file replaces the model; the rest of a drop would be new models, so only the first goes (with its companions).
+  replaceOf.set(candidates[0], target);
+  await importFiles(ctx, [candidates[0], ...files.filter((f) => COMPANION_FORMATS.includes(extOf(f.name)))]);
+}
+
+/** The new version's model is read: the sheet opens over the project, nothing has changed yet. */
+function openReplaceSheet(ctx: Ctx, model: NodeId, payload: ModelPayload, file: string): void {
+  const state = ctx.store.get();
+  if (!state.scene.nodes[model]) {
+    releaseImport(payload);
+    ctx.ui.toast(t('replace.gone'));
+    return;
+  }
+  const plan = planReplace(state, model, payload);
+  ctx.ui.set({
+    rightCollapsed: false,
+    importMessage: null,
+    replaceSheet: { id: ++sheetCounter, stage: 'plan', model, file, payload, plan, choices: { ...plan.choices } },
+  });
+}
+
+/** What becomes of one part of the project, from the sheet's lists. */
+export function setReplaceChoice(ctx: Ctx, part: NodeId, choice: ReplaceChoice): void {
+  const sheet = ctx.ui.get().replaceSheet;
+  if (!sheet || sheet.stage !== 'plan') return;
+  const choices = { ...sheet.choices };
+  // A part of the file goes to one part of the project only: whoever had it before is let go.
+  if (choice.to !== null) for (const [id, c] of Object.entries(choices)) if (id !== part && c.to === choice.to) choices[id] = { to: null, scope: 'FULL' };
+  choices[part] = choice;
+  ctx.ui.set({ replaceSheet: { ...sheet, choices } });
+}
+
+/** Apply: the model is replaced, in one undo step; what could not be kept is told. */
+export function applyReplace(ctx: Ctx): void {
+  const sheet = ctx.ui.get().replaceSheet;
+  if (!sheet || sheet.stage !== 'plan') return;
+  const state = ctx.store.get();
+  const old = state.scene.nodes[sheet.model];
+  if (!old) {
+    cancelReplace(ctx);
+    ctx.ui.toast(t('replace.gone'));
+    return;
+  }
+  const { report } = replaceModel(state, sheet.model, sheet.payload, sheet.choices);
+  ctx.store.dispatch({ type: 'scene/replaceModel', model: sheet.model, payload: sheet.payload, choices: sheet.choices, label: L('undo.replaceModel', { name: old.name }) });
+  ctx.ui.set({ replaceSheet: null });
+  ctx.ui.toast(t('replace.done', { name: report.model, carried: report.carried }));
+  const n = (k: number): string => formatNumber(k, getLang(), 0);
+  if (report.dropped.length > 0) ctx.ui.toast(t('replace.droppedParts', { n: n(report.dropped.length), names: report.dropped.slice(0, 4).join(', ') }));
+  if (report.labelsOff.length > 0) ctx.ui.toast(t('replace.labelsOff', { n: n(report.labelsOff.reduce((a, l) => a + l.count, 0)), names: report.labelsOff.map((l) => l.part).join(', ') }));
+  if (report.clipsRemoved + report.variantEntriesRemoved + report.referencesCleared > 0) {
+    ctx.ui.toast(t('replace.cleared', { clips: n(report.clipsRemoved), variants: n(report.variantEntriesRemoved), other: n(report.referencesCleared) }));
+  }
+}
+
+/** Cancel: the new version is forgotten and the project is as it was. */
+export function cancelReplace(ctx: Ctx): void {
+  const sheet = ctx.ui.get().replaceSheet;
+  if (!sheet) return;
+  if (sheet.stage === 'plan') releaseImport(sheet.payload);
+  ctx.ui.set({ replaceSheet: null });
+}
