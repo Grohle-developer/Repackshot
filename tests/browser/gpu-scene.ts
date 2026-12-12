@@ -568,6 +568,38 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     // The glass holds the liquids: it outranks them.
     return { ...s, priorities: [2, 1, 1] };
   },
+  /** G9: nested solids whose faces are not parallel: a glass block whose cavity is turned 20° in it (its walls are wedges) with water that overlaps the walls, and the same with milk, over stripes that the refraction moves, and a glass block with a prism of a light gel (index 1.1) and a milk ball wholly inside it, which its priority erases. The glass is crossed after the liquid, by faces that do not cancel the refraction, so a priority read wrongly bends the picture. */
+  wedge: () => {
+    const turned = (m: MeshData, deg: number): MeshData => {
+      const [c, n] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      const at = (v: ArrayLike<number>) => Float32Array.from(v, (x, i) => (i % 3 === 0 ? c * x - n * v[i + 1] : i % 3 === 1 ? n * v[i - 1] + c * x : x));
+      return { ...m, positions: at(m.positions), normals: at(m.normals) };
+    };
+    const outer = moved(box([-45, -35, 0], [45, 35, 70]));
+    const cavity = turned(moved(box([-34, -20, 3], [34, 20, 67])), 20);
+    const glass = hollow(outer, cavity);
+    const water = turned(moved(box([-35.5, -21.5, 1.5], [35.5, 21.5, 52])), 20);
+    const slab = moved(box([-26, -26, 0], [26, 26, 52]));
+    const prism = turned(moved(box([-15, -9, 8], [15, 9, 44])), 30);
+    const ball = { ...sphere(11), positions: sphere(11).positions.map((v, i) => (i % 3 === 2 ? v + 15 : v + (i % 3 === 0 ? 0 : 0))) };
+    const s = vessels(
+      [GLASS_WALL, WATER, MILK, { baseColor: [0.75, 0.08, 0.05], roughness: 0.5 }, { baseColor: [0.05, 0.15, 0.7], roughness: 0.5 }, { ...GLASS_WALL, ior: 1.1 }],
+      [
+        // Stripes behind the vessels: what the glass and the liquid bend is what shows.
+        ...Array.from({ length: 12 }, (_, k) => ({ mesh: moved(box([-4, -2, 0], [4, 2, 90])), material: 3 + (k % 2), at: [-110 + 20 * k, 70] as [number, number] })),
+        { mesh: glass, material: 0, at: [-48, 10] },
+        { mesh: water, material: 1, at: [-48, 10], on: glass },
+        // Liquids wholly inside a solid glass: with priorities the glass wins and they are not there; ranked alike, the last entered would show.
+        { mesh: slab, material: 0, at: [-8, -70] },
+        { mesh: prism, material: 5, at: [-8, -70], on: slab },
+        { mesh: ball, material: 2, at: [-8, -70], on: slab },
+        { mesh: glass, material: 0, at: [62, -48], scale: 0.7 },
+        { mesh: water, material: 2, at: [62, -48], scale: 0.7, on: glass },
+      ],
+      { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
+    );
+    return { ...s, priorities: [2, 1, 1, 0, 0, 1] };
+  },
   /** G9: a medium seen through glass, and under it: wax behind a clear pane and a frosted one, soap inside a solid glass ball (no priorities: the engine's plain rule), a milk slab under a cut-out. */
   seen: () => {
     const pane = moved(box([-70, -75, 0], [70, -69, 60]));

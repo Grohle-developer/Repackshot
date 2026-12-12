@@ -38,7 +38,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // G7: the programs: the tyres (noises, a bump, the edges), a wear (the fillets, what is near), an opacity and a bevel that vary.
   // G8: wood from close (its knots), the cloths, and the patterns as nodes under a wear.
   // G9: what is inside a solid: wax and soap, milk behind glass walls, liquids nested in their glass, a medium seen through glass.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'seen'])('%s is the same picture', async (title) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
@@ -53,7 +53,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
 
   // G9: the control: the shader without the walk of a medium, or without the interior list of nested solids, does not draw the
   // scene that is for it (a check that passes whatever it does would prove nothing).
-  it.each([['wax', 'MEDIA'], ['liquid', 'NESTED']] as const)('%s without %s is another picture', async (name, feature) => {
+  it.each([['wax', 'MEDIA'], ['liquid', 'NESTED'], ['wedge', 'NESTED']] as const)('%s without %s is another picture', async (name, feature) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size, off]) => window.gpuRun!(n, s, size, [off]), [name, SAMPLES, SIZE, feature] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

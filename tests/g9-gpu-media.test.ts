@@ -44,7 +44,7 @@ describe('the medium inside a solid', () => {
   });
 
   it('is not a gap any more, nor are priorities', () => {
-    for (const name of ['wax', 'milk', 'liquid', 'seen']) expect([name, gpuGaps(GPU_CASES[name]())]).toEqual([name, []]);
+    for (const name of ['wax', 'milk', 'liquid', 'wedge', 'seen']) expect([name, gpuGaps(GPU_CASES[name]())]).toEqual([name, []]);
     const s = GPU_CASES.plastics();
     Object.assign(s.materials[0], WAX);
     s.priorities = [0, 1];

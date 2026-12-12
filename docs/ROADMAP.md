@@ -8847,13 +8847,14 @@ operation, with the engine's own decisions and limits and `f32`:
   the exit vertices' shadow rays share.
 
 **Measured** (NVIDIA RTX 5070 Ti against `rt` with its 20 threads, 4096
-samples, four new scenes of 200 × 150 or 240 × 180, `tools/gpu-check.mjs`):
+samples, five new scenes of 200 × 150 or 240 × 180, `tools/gpu-check.mjs`):
 
 | Scene | What it has | Means | 8 × 8 blocks RMS (p99) | GPU | `rt` |
 | --- | --- | --- | --- | --- | --- |
 | `wax` | wax (6 mm, g 0.3), soap (1.5 mm), an absorbing plastic that scatters backwards (g -0.3), a jade ball (0.25 mm, coloured albedo, g 0.6) | 0.02 % | 0.22 % (0.84 %) | 26.3 s | 24.9 s |
 | `milk` | milk in a glass jar, juice in a glass flask (3 mm walls, no priorities: the exit walls) | 0.01 % | 0.34 % (1.40 %) | 55.1 s | 67.8 s |
 | `liquid` | water that overlaps its glass jar's walls, milk in its flask, with priorities | 0.03 % | 0.74 % (3.78 %) | 87.5 s | 135.0 s |
+| `wedge` | a glass block whose cavity is turned 20° in it (wedge walls) with water and milk overlapping them, over stripes; a glass block with a gel prism (index 1.1) and a milk ball wholly inside it | 0.06 % | 0.79 % (4.06 %) | 26.5 s | 41.4 s |
 | `seen` | wax behind a clear and a frosted pane, soap in a solid glass ball (plain rule), a milk slab under a cut-out | 0.06 % | 0.64 % (2.95 %) | 41.2 s | 41.9 s |
 
 The 31 scenes of before and their controls, as they were (means within 0.15 %,
@@ -8871,14 +8872,21 @@ woods: a dense medium is hundreds of steps a path, each a trace, and the
 lanes of a group wait for the longest walk (a reading of the numbers, not
 profiled). A shader with media compiles in 6 s the first time.
 
+The priorities were first broken by reading the one at the crossing test as
+0 while the list kept the real ones: `liquid` still passed. That break was
+half a break (the list's entries were the real ones, so entering a lower
+solid was still a false hit). **Every priority read as 0, in the test and in
+the list:** `liquid` 5.6 % away (blocks 26 %) and the new `wedge`, at 4096
+samples, 3.8 % away (blocks 23 %, p99 110 %).
+
 **Found on the way.**
 
-- **A picture does not tell a priority from its absence in a box.** With
-  every priority read as 0 at the crossing test, `liquid` still passed: the
-  walls of a box and of a ball are parallel or concentric, so refracting
-  into the glass and out of it cancels. What tells them apart is the index
-  beyond a face (the third break above) and the control. A scene with a
-  wedge, as `nested_tests.rs`'s, would also tell the priorities.
+- **Priorities change little in a picture when the faces are parallel.**
+  Whatever order a ray meets the faces in, it ends in the medium it ends in,
+  and refraction through parallel or concentric faces cancels: only the
+  Fresnel and a small lateral shift differ. `wedge` is built so that it does
+  not: walls that are wedges, and a prism of a light gel (1.1) inside solid
+  glass, which the glass's priority erases and equal priorities would show.
 - The exit walls are a small effect (0.4 % to 0.8 % of `milk`'s mean, with
   3 mm walls), and the means check is what sees it. A wall that is not one
   mesh (its two faces two instances) is no wall for `far_face`, which asks
@@ -8890,7 +8898,7 @@ Tests: `tests/g9-gpu-media.test.ts` (10: the coefficients as `medium.rs`'s own
 test, the limits of the walk, the nesting and the walls pinned to the
 engine's constants, the records and their codes, a scene without media
 packed as before), `tests/g1-gpu-browser.test.ts` (the four pictures and the
-two controls on Chrome's software adapter, 6 pass here), the cases of
+two controls on Chrome's software adapter, 8 pass here), the cases of
 `tests/g1-gpu.test.ts`, `tests/g2-gpu-dual.test.ts` and
 `tests/pathtracer.test.ts` that took `MEDIA` or `NESTED` as their example of
 a gap now take another. Capture `docs/ui/gpu-media.png`.
