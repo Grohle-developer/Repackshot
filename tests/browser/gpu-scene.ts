@@ -8,6 +8,7 @@ import { createInitialState, reduce, type Action, type ProjectState } from '../.
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
+import type { MeshData } from '../../src/core/meshes';
 import { box, cylinder, moved, sphere } from './programs-scene';
 
 const GLOSSY = 1;
@@ -73,7 +74,7 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -203,6 +204,51 @@ function pictured(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = 
   s.meshes[0] = { ...s.meshes[0], uvs: b.uv, uvs2: b.uv.map((v, i) => (i % 2 ? v * 2 : 1 - v)) };
   return { ...s, textures: true, images: IMAGES.map((f) => f()) };
 }
+
+
+// ---------------------------------------------------------------- G9: what is inside a solid
+/** A mesh of `m` with its points moved from `about` by `k` (a smaller copy of a solid, to hold in it). */
+const shrunk = (m: MeshData, k: number, about: [number, number, number]): MeshData => ({ ...m, positions: m.positions.map((v, i) => about[i % 3] + k * (v - about[i % 3])) });
+/** A hollow solid in one mesh: the walls between `outer` and `inner` (its faces turned inwards, as a cavity's), so that the wall is a solid of its own. */
+function hollow(outer: MeshData, inner: MeshData): MeshData {
+  const flipped = Array.from(inner.indices, (_, i) => inner.indices[i % 3 === 1 ? i + 1 : i % 3 === 2 ? i - 1 : i] + outer.positions.length / 3);
+  return {
+    positions: Float32Array.from([...outer.positions, ...inner.positions]),
+    normals: Float32Array.from([...outer.normals, ...Array.from(inner.normals, (v) => -v)]),
+    indices: Uint32Array.from([...outer.indices, ...flipped]),
+    uvs: Float32Array.from([...(outer.uvs ?? []), ...(inner.uvs ?? [])]),
+  };
+}
+const asMesh = (m: MeshData, materialId: number) => ({ positions: m.positions, normals: m.normals, indices: m.indices, materialId });
+/** A glass vessel: a box of 3 mm walls (closed, so that its walls are one solid) and what is in it, a box of its own, `gap` mm short of the walls from the inside, or past it (below 0: into the walls, as a liquid that overlaps its glass is modelled). */
+function jar(lo: [number, number, number], hi: [number, number, number], fill: number, gap: number): [MeshData, MeshData] {
+  const wall = 3;
+  const glass = hollow(moved(box(lo, hi)), moved(box([lo[0] + wall, lo[1] + wall, lo[2] + wall], [hi[0] - wall, hi[1] - wall, hi[2] - wall])));
+  const g = wall + gap;
+  return [glass, moved(box([lo[0] + g, lo[1] + g, lo[2] + g], [hi[0] - g, hi[1] - g, lo[2] + g + fill * (hi[2] - lo[2] - 2 * g)]))];
+}
+/** A glass flask: a ball of 3.2 mm walls, and its contents (a ball). */
+function flask(r: number, gap: number): [MeshData, MeshData] {
+  const outer = sphere(r);
+  const about: [number, number, number] = [0, 0, r];
+  const k = 1 - 3.2 / r;
+  return [hollow(outer, shrunk(outer, k, about)), shrunk(outer, k - (gap + 0) / r, about)];
+}
+const GLASS_WALL = { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [1, 1, 1] } as Partial<RsbMaterial>;
+/** Parts on the floor, each by its lowest point (or `on`'s, a part it is in), in the scene `base` makes. */
+function vessels(materials: Partial<RsbMaterial>[], parts: { mesh: MeshData; material: number; at: [number, number]; scale?: number; on?: MeshData }[], patch: Partial<RsbScene> = {}): RsbScene {
+  const s = base(materials, patch, {});
+  s.meshes = parts.map((p) => asMesh(p.mesh, p.material));
+  s.instances = parts.map((p, mesh) => {
+    const k = p.scale ?? 1;
+    const low = (p.on ?? p.mesh).positions.reduce((z, v, i) => (i % 3 === 2 ? Math.min(z, v) : z), Infinity);
+    return { mesh, transform: [k, 0, 0, p.at[0], 0, k, 0, p.at[1], 0, 0, k, 0.2 - k * low], materialId: p.material, flags: 0 };
+  });
+  return s;
+}
+const WATER = { kind: 1, transmission: 1, roughness: 0, ior: 1.33, baseColor: [0.55, 0.85, 0.7], absorptionMm: 60 } as Partial<RsbMaterial>;
+const MILK = { kind: 1, transmission: 1, roughness: 0, ior: 1.35, baseColor: [1, 1, 1], scatterMm: 0.35, scatterColor: [0.997, 0.993, 0.975], scatterG: 0 } as Partial<RsbMaterial>;
+const JUICE = { kind: 1, transmission: 1, roughness: 0, ior: 1.35, baseColor: [1, 1, 1], scatterMm: 0.9, scatterColor: [0.997, 0.74, 0.3], scatterG: 0 } as Partial<RsbMaterial>;
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
@@ -478,6 +524,107 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       260,
       true,
     ),
+  /** G9: scattering media: a wax block (dense, forward), soap (white, a thin skin), an absorbing translucent plastic (it scatters backwards: the walk's absorption and its albedo together), a jade ball (a short walk, a coloured albedo). */
+  wax: () =>
+    base(
+      [
+        { kind: 1, transmission: 1, roughness: 0.15, ior: 1.45, baseColor: [1, 1, 1], scatterMm: 6, scatterColor: [0.97, 0.92, 0.78], scatterG: 0.3 },
+        { kind: 1, transmission: 1, roughness: 0.05, ior: 1.4, baseColor: [1, 1, 1], scatterMm: 1.5, scatterColor: [0.98, 0.99, 0.96], scatterG: 0 },
+        { kind: 1, transmission: 1, roughness: 0.3, ior: 1.5, baseColor: [0.9, 0.35, 0.25], absorptionMm: 30, scatterMm: 12, scatterColor: [0.99, 0.9, 0.8], scatterG: -0.3 },
+        { kind: 1, transmission: 1, roughness: 0.02, ior: 1.6, baseColor: [1, 1, 1], scatterMm: 0.25, scatterColor: [0.6, 0.9, 0.7], scatterG: 0.6 },
+      ],
+      { lights: [{ ...KEY, sizeX: 300, sizeY: 220 }] },
+      { width: 200, height: 150 },
+    ),
+  /** G9: a medium behind a wall: milk in a glass jar, juice in a glass flask, a milk ball in a jar of its own (no priorities: the lights reach it through the glass by the exit vertices' thin-wall rule). */
+  milk: () => {
+    const [jarGlass, jarMilk] = jar([-45, -30, 0], [45, 30, 70], 0.8, 0.6);
+    const [flaskGlass, flaskJuice] = flask(32, 0.5);
+    return vessels(
+      [GLASS_WALL, MILK, JUICE],
+      [
+        { mesh: jarGlass, material: 0, at: [-45, 15] },
+        { mesh: jarMilk, material: 1, at: [-45, 15], on: jarGlass },
+        { mesh: flaskGlass, material: 0, at: [75, -45] },
+        { mesh: flaskJuice, material: 2, at: [75, -45], on: flaskGlass },
+      ],
+      { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
+    );
+  },
+  /** G9: nested solids with priorities: water that overlaps its glass box's walls, milk in its flask, a tinted liquid with absorption (S7). */
+  liquid: () => {
+    const [jarGlass, jarWater] = jar([-45, -30, 0], [45, 30, 70], 0.7, -1.5);
+    const [flaskGlass, flaskMilk] = flask(32, -1.6);
+    const s = vessels(
+      [{ ...GLASS_WALL, ior: 1.5 }, WATER, MILK],
+      [
+        { mesh: jarGlass, material: 0, at: [-45, 15] },
+        { mesh: jarWater, material: 1, at: [-45, 15], on: jarGlass },
+        { mesh: flaskGlass, material: 0, at: [75, -45] },
+        { mesh: flaskMilk, material: 2, at: [75, -45], on: flaskGlass },
+      ],
+      { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
+    );
+    // The glass holds the liquids: it outranks them.
+    return { ...s, priorities: [2, 1, 1] };
+  },
+  /** G9: nested solids whose faces are not parallel: a glass block whose cavity is turned 20° in it (its walls are wedges) with water that overlaps the walls, and the same with milk, over stripes that the refraction moves, and a glass block with a prism of a light gel (index 1.1) and a milk ball wholly inside it, which its priority erases. The glass is crossed after the liquid, by faces that do not cancel the refraction, so a priority read wrongly bends the picture. */
+  wedge: () => {
+    const turned = (m: MeshData, deg: number): MeshData => {
+      const [c, n] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      const at = (v: ArrayLike<number>) => Float32Array.from(v, (x, i) => (i % 3 === 0 ? c * x - n * v[i + 1] : i % 3 === 1 ? n * v[i - 1] + c * x : x));
+      return { ...m, positions: at(m.positions), normals: at(m.normals) };
+    };
+    const outer = moved(box([-45, -35, 0], [45, 35, 70]));
+    const cavity = turned(moved(box([-34, -20, 3], [34, 20, 67])), 20);
+    const glass = hollow(outer, cavity);
+    const water = turned(moved(box([-35.5, -21.5, 1.5], [35.5, 21.5, 52])), 20);
+    const slab = moved(box([-26, -26, 0], [26, 26, 52]));
+    const prism = turned(moved(box([-15, -9, 8], [15, 9, 44])), 30);
+    const ball = { ...sphere(11), positions: sphere(11).positions.map((v, i) => (i % 3 === 2 ? v + 15 : v + (i % 3 === 0 ? 0 : 0))) };
+    const s = vessels(
+      [GLASS_WALL, WATER, MILK, { baseColor: [0.75, 0.08, 0.05], roughness: 0.5 }, { baseColor: [0.05, 0.15, 0.7], roughness: 0.5 }, { ...GLASS_WALL, ior: 1.1 }],
+      [
+        // Stripes behind the vessels: what the glass and the liquid bend is what shows.
+        ...Array.from({ length: 12 }, (_, k) => ({ mesh: moved(box([-4, -2, 0], [4, 2, 90])), material: 3 + (k % 2), at: [-110 + 20 * k, 70] as [number, number] })),
+        { mesh: glass, material: 0, at: [-48, 10] },
+        { mesh: water, material: 1, at: [-48, 10], on: glass },
+        // Liquids wholly inside a solid glass: with priorities the glass wins and they are not there; ranked alike, the last entered would show.
+        { mesh: slab, material: 0, at: [-8, -70] },
+        { mesh: prism, material: 5, at: [-8, -70], on: slab },
+        { mesh: ball, material: 2, at: [-8, -70], on: slab },
+        { mesh: glass, material: 0, at: [62, -48], scale: 0.7 },
+        { mesh: water, material: 2, at: [62, -48], scale: 0.7, on: glass },
+      ],
+      { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
+    );
+    return { ...s, priorities: [2, 1, 1, 0, 0, 1] };
+  },
+  /** G9: a medium seen through glass, and under it: wax behind a clear pane and a frosted one, soap inside a solid glass ball (no priorities: the engine's plain rule), a milk slab under a cut-out. */
+  seen: () => {
+    const pane = moved(box([-70, -75, 0], [70, -69, 60]));
+    const frosted = moved(box([20, -35, 0], [90, -29, 50]));
+    const slab = moved(box([-30, 10, 0], [30, 50, 36]));
+    const ball = sphere(40);
+    return vessels(
+      [
+        { kind: 1, transmission: 1, roughness: 0.01, ior: 1.5, baseColor: [1, 1, 1] },
+        { kind: 1, transmission: 1, roughness: 0.3, ior: 1.5, baseColor: [0.9, 0.95, 1] },
+        { kind: 1, transmission: 1, roughness: 0.1, ior: 1.45, baseColor: [1, 1, 1], scatterMm: 3, scatterColor: [0.98, 0.95, 0.85], scatterG: 0.2 },
+        { kind: 1, transmission: 1, roughness: 0, ior: 1.4, baseColor: [1, 1, 1], scatterMm: 1.2, scatterColor: [0.97, 0.99, 0.99], scatterG: 0 },
+        { ...MILK, opacity: 0.7 },
+      ],
+      [
+        { mesh: slab, material: 2, at: [0, 0] },
+        { mesh: pane, material: 0, at: [0, 0] },
+        { mesh: frosted, material: 1, at: [0, 0] },
+        { mesh: ball, material: 0, at: [-78, 20] },
+        { mesh: shrunk(ball, 0.55, [0, 0, 40]), material: 3, at: [-78, 20], on: ball },
+        { mesh: moved(box([60, 20, 0], [100, 60, 20])), material: 4, at: [0, 0] },
+      ],
+      { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
+    );
+  },
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });

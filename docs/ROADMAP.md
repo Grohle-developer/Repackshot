@@ -8792,16 +8792,144 @@ instruction now). Captures `docs/ui/gpu-patterns.png`,
   by the engine: the same knots, to a few thousandths of a millimetre.
 - AMD, Intel and the desktop's own window are still not tried.
 
+## G9 · What is inside a solid on the GPU — **Opus** — done
+
+**What.** The third part of *everything on the GPU* (G7): the scattering media
+of E9 (wax, soap, milk, juice, translucent plastics: the random walk inside a
+clear solid with `scatterMm` above 0) and the nested solids of S7 (a liquid in
+its glass, by priority), so that `MEDIA` and `NESTED` are no longer gaps of
+`gpuGaps`.
+
+**Done.** `render/gpu/wgsl.ts` has the walk of `medium.rs`, the exit vertex of
+`integrator/mod.rs` and the interior list of `nested.rs`, operation by
+operation, with the engine's own decisions and limits and `f32`:
+
+- **The walk** (`walkMedium`). The hero channel chosen once a walk, the free
+  distance `-ln(1 - ξ) / σt` of that channel, the spectral MIS as running
+  ratios renormalised every step (so a long walk never overflows),
+  Henyey-Greenstein's phase function and its inverse CDF (`phaseHG`,
+  `phaseSample`), Russian roulette on the walk's own weight after 32 events,
+  the cap of 1024 steps a path (past it: straight to the boundary, keeping
+  all but absorption, out by the exit lobe), the boundary's Fresnel from
+  inside deciding between leaving and reflecting back in. `σt`, `σs`, `σa`
+  are `medium.rs` `of` (`mediumOf` in `scene.ts`), with a material's
+  absorption inside them: a scattering solid's block has no plain absorption
+  of its own, as the engine's `medium_of` is skipped when there is a medium.
+- **The exit vertex.** Where a walk that scattered leaves, the vertex is
+  shaded by `Bsdf::medium_exit`: a Lambertian transmission lobe of albedo
+  `η²` and nothing else, for the light sample, its MIS weight and the next
+  direction. No cut-out, floor or light is crossed on the way to it. Its
+  shadow rays (`exitArrives`, `shadow_from_exit`) cross the cut-outs and the
+  thin walls as any shadow ray, and a smooth clear wall of up to 5 mm whose
+  far face is within 15° of the first as if the two refractions cancelled
+  (`farFace`: a liquid in a glass jar sees the lamps through the jar's
+  side). A BSDF sample that crosses such a wall in and out keeps, for MIS,
+  the density and the light selection of the exit vertex (`exitPdf`,
+  `wallId`).
+- **The interior list** (`crossing`, `listPass`, `topMedium`). Four
+  private arrays of eight: the solid's instance, priority, index and material. A
+  surface that does not change the medium (into a solid of lower priority,
+  out of one that is not the top) is crossed straight like a cut-out (at
+  most 64 of them a path); at a true interface the clear part refracts at
+  the ratio of the two indices (`Bsdf::surface_nested`: `s.eta`), and the
+  absorption and the medium inside are those of the list's top.
+- **Records.** A clear solid has two vec4 after the lights (`mediumRecords`:
+  its extinction and anisotropy; its scattering and a code: priority × 4,
+  +2 a wall for the exit vertices' rays, +1 a medium), which its material's
+  block points at with the free `w` of its last header vec4. They exist when
+  the scene has a medium or priorities; a scene with neither is packed as
+  before.
+- **Gaps.** `MEDIA` and `NESTED` are gone from `GpuGap`, the strings of the
+  meter and the tests that used them as an example. Two more features of the
+  shader, `MEDIA` and `NESTED` (`GpuFeatures`), behind `override`: no scene
+  without them pays for them, and the warm-up pipelines do not carry them.
+- `Prepared::walk`'s straight-through part is a function now (`keepAt`) that
+  the exit vertices' shadow rays share.
+
+**Measured** (NVIDIA RTX 5070 Ti against `rt` with its 20 threads, 4096
+samples, five new scenes of 200 × 150 or 240 × 180, `tools/gpu-check.mjs`):
+
+| Scene | What it has | Means | 8 × 8 blocks RMS (p99) | GPU | `rt` |
+| --- | --- | --- | --- | --- | --- |
+| `wax` | wax (6 mm, g 0.3), soap (1.5 mm), an absorbing plastic that scatters backwards (g -0.3), a jade ball (0.25 mm, coloured albedo, g 0.6) | 0.02 % | 0.22 % (0.84 %) | 26.3 s | 24.9 s |
+| `milk` | milk in a glass jar, juice in a glass flask (3 mm walls, no priorities: the exit walls) | 0.01 % | 0.34 % (1.40 %) | 55.1 s | 67.8 s |
+| `liquid` | water that overlaps its glass jar's walls, milk in its flask, with priorities | 0.03 % | 0.74 % (3.78 %) | 87.5 s | 135.0 s |
+| `wedge` | a glass block whose cavity is turned 20° in it (wedge walls) with water and milk overlapping them, over stripes; a glass block with a gel prism (index 1.1) and a milk ball wholly inside it | 0.06 % | 0.79 % (4.06 %) | 26.5 s | 41.4 s |
+| `seen` | wax behind a clear and a frosted pane, soap in a solid glass ball (plain rule), a milk slab under a cut-out | 0.06 % | 0.64 % (2.95 %) | 41.2 s | 41.9 s |
+
+The 31 scenes of before and their controls, as they were (means within 0.15 %,
+blocks within 1.7 %); the example at 1920 × 1080 at 1,055 million samples a
+second against 33.1 of `rt`. Controls: the shader without `MEDIA` draws the
+wax 6 % to 14 % away (blocks 60 %), without `NESTED` the liquids 7 % to 12 %
+away (blocks 45 %). **Broken on purpose once, and put back:** the phase
+function's sign (`wax` 1.5 % to 2.0 % away, blocks 9.6 %), the albedo of the
+exit lobe `1` instead of `η²` (`wax` 8 % to 16 % away, `milk` 4 % to 9 %), the
+index beyond a glass face a liquid touches read as the air's (`liquid` 2.7 %
+to 3.5 % away, blocks 23 %), the exit walls off (`milk` 0.4 % to 0.8 % away:
+the means fail, the blocks do not). **Speed**, with nothing else running: none,
+on these. The card does 1.0 to 1.5 times what 20 threads do, not the 28 of the
+woods: a dense medium is hundreds of steps a path, each a trace, and the
+lanes of a group wait for the longest walk (a reading of the numbers, not
+profiled). A shader with media compiles in 6 s the first time.
+
+The priorities were first broken by reading the one at the crossing test as
+0 while the list kept the real ones: `liquid` still passed. That break was
+half a break (the list's entries were the real ones, so entering a lower
+solid was still a false hit). **Every priority read as 0, in the test and in
+the list:** `liquid` 5.6 % away (blocks 26 %) and the new `wedge`, at 4096
+samples, 3.8 % away (blocks 23 %, p99 110 %).
+
+**Found on the way.**
+
+- **Priorities change little in a picture when the faces are parallel.**
+  Whatever order a ray meets the faces in, it ends in the medium it ends in,
+  and refraction through parallel or concentric faces cancels: only the
+  Fresnel and a small lateral shift differ. `wedge` is built so that it does
+  not: walls that are wedges, and a prism of a light gel (1.1) inside solid
+  glass, which the glass's priority erases and equal priorities would show.
+- The exit walls are a small effect (0.4 % to 0.8 % of `milk`'s mean, with
+  3 mm walls), and the means check is what sees it. A wall that is not one
+  mesh (its two faces two instances) is no wall for `far_face`, which asks
+  for the far face of the same instance: the scenes build their vessels as
+  one mesh.
+- G6's block had a free `w`; no layout moved.
+
+Tests: `tests/g9-gpu-media.test.ts` (10: the coefficients as `medium.rs`'s own
+test, the limits of the walk, the nesting and the walls pinned to the
+engine's constants, the records and their codes, a scene without media
+packed as before), `tests/g1-gpu-browser.test.ts` (the four pictures and the
+two controls on Chrome's software adapter, 8 pass here), the cases of
+`tests/g1-gpu.test.ts`, `tests/g2-gpu-dual.test.ts` and
+`tests/pathtracer.test.ts` that took `MEDIA` or `NESTED` as their example of
+a gap now take another. Capture `docs/ui/gpu-media.png`.
+
+**What did not fit the plan.**
+
+- Nothing of the engine's media or nesting is left for the CPU, but what is
+  below.
+- The walls of the exit vertices read their index, tint and absorption from
+  the material as it is, not as a program, an image or the weather make it
+  there: the engine reads the latter. A glass wall with a graph on it around
+  a medium is the one case.
+- The photon map's rule for photon lights through such a wall
+  (`caustics`) is not ported: it is `CAUSTICS`, G13. The exact boundary of
+  the engine's tests (`WalkPath::exact`) is not either: it is a reference,
+  not a render.
+- No speed-up on dense media (above).
+- `tools/gpu-project-check.mjs` (a real project in the built app) was not
+  run for media; AMD, Intel and the desktop's own window are still not tried.
+
 ## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
-the engine scene by scene as G1 to G8 were (`tools/gpu-check.mjs`), with its
-gap of `gpuGaps` gone at the end. (G8, wood and fabric, is done: above.)
+the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
+gap of `gpuGaps` gone at the end. (G8, wood and fabric, and G9, what is inside
+a solid, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
-| **G9** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` |
+| **G9** — **done** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` (both gone) |
 | **G10** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES`, `LIGHTS`, `INSTANCE_FLAGS` |
 | **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |
 | **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
@@ -18138,7 +18266,7 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **O2c** · Lens element editor (1.5). **Done**: see O2c, after O2b.
 - 1.2 goes into **S3**. (done in S3)
 - **G1** · CPU or GPU (the owner, 2026-12-03): the user chooses. The GPU goes through WebGPU (no library), as a tracer beside the engine; the engine stays on the CPU, portable and deterministic, and is the reference. A scene the GPU does not do whole goes to the CPU. It changes ARCHITECTURE §1 (“what is not used”). **Done**: the tracer, G1, and the choice, G2 (after V1b). *Automatic* is the default and uses the GPU only when its picture is the CPU's: since **G3** (the rounded edges), every scene it does whole.
-- **G7 to G14** · Everything on the GPU (the owner, 2026-12-04: *the first priority is that everything can run on the GPU when it is chosen*). In the order of G8 to G14's table, by what keeps most scenes on the CPU. The material programs (**G7, done**) run as data through an interpreter in the shader, not as a shader compiled per graph: editing a node compiles nothing.
+- **G7 to G14** · Everything on the GPU (the owner, 2026-12-04: *the first priority is that everything can run on the GPU when it is chosen*). In the order of G8 to G14's table, by what keeps most scenes on the CPU (G8 and **G9** are done). The material programs (**G7, done**) run as data through an interpreter in the shader, not as a shader compiled per graph: editing a node compiles nothing.
 - **Rain as drops** (the owner, 2026-12-11: *rain still looks like sticks*, then *drops are never that fat*). The *Rain* preset (S4a) drew capsules of 1.2 mm a 12 ms streak long: 78 mm at its 6.5 m/s. It draws S3's drop now, the size raindrops are: 1.6 mm across ± 40 %, its tip 2.6 body radii away and 0.12 of one wide, 40 000 a cubic metre. An effect added before keeps its values (rule: an old project looks as it did). Screenshot `docs/ui/rain-drops.png`.
 - **Windows on ARM is cross-built from Linux with llvm-mingw** (P12, the session lead, 2026-12-11). Not MSVC on a Windows ARM runner: the release keeps its single Linux runner, `aarch64-pc-windows-gnullvm` is Rust's target for this toolchain, llvm-mingw is pinned by SHA-256 and kept off the PATH so the x64 build does not change, and the `.exe` imports only Windows' DLLs. The ARM64 installer is NSIS's x86 stub (NSIS has no ARM64 one), and it refuses to run on a computer that is not ARM64.
 - **S3b** · The rest of S3 (rain that settles and runs, dust that settles, the glass fed by the scene, the simulation in the worker with cache), with *Shape* out of *Advanced* and the glass approximated in *Fast* (S3 ◆5 and ◆9). **Done in part**: the *Shape*, the glass in *Fast* and everything that happens on the front glass; the parts' side, **S3c** (see S3b and S3c, after S3). **Done in part**: see S3b (the front glass); the rest, S3c.

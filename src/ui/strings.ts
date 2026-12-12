@@ -264,13 +264,11 @@ const TABLE = {
   'viewport.gpuFailed': ['The graphics card failed: the CPU renders', 'La tarjeta gráfica ha fallado: renderiza la CPU'],
   'viewport.gpuNone': ['No graphics card to render with here: the CPU renders', 'No hay tarjeta gráfica con la que renderizar: lo hace la CPU'],
   'viewport.gpuCpu': ['The CPU renders this scene. Not on the GPU yet: {list}', 'Esta escena la renderiza la CPU. Aún no en la GPU: {list}'],
-  'viewport.gpuWhy.MEDIA': ['translucent solids (wax, milk, soap)', 'sólidos translúcidos (cera, leche, jabón)'],
 
   'viewport.gpuWhy.PROGRAMS': ['a node material too large for the graphics card', 'un material de nodos demasiado grande para la tarjeta'],
   'viewport.gpuWhy.EFFECTS': ['ambient effects', 'efectos de ambiente'],
   'viewport.gpuWhy.SECTION': ['the section view', 'la vista de sección'],
   'viewport.gpuWhy.WEATHER': ['rain, dust and snow on the parts', 'lluvia, polvo y nieve en las piezas'],
-  'viewport.gpuWhy.NESTED': ['liquids in their glass', 'líquidos en su recipiente'],
   'viewport.gpuWhy.CAUSTICS': ['caustics', 'cáusticas'],
   'viewport.gpuWhy.LENS': ['the lens’s optics', 'la óptica del objetivo'],
   'viewport.gpuWhy.PANORAMA': ['panoramas', 'panorámicas'],
