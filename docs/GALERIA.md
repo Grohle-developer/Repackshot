@@ -26,7 +26,12 @@ From newest to oldest: Unreleased and 41 versions, 32 of the versions with new s
 
 ### Unreleased
 
-What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11).
+What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12).
+
+#### G12 · The effects on the GPU
+
+<a id="c-gpu-effects"></a><img src="ui/gpu-effects.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A gold cylinder and a red box cut through the middle with the front half removed and the cut capped; the same cut with a thin glass ball that is not capped and a floor slab that the cut leaves whole; the parts under 4000 specks of dust that glow when lit from behind; the parts under 1200 streaks of rain; a wet film, drops, dust and snow on two parts; and the visible floor under rain, dust and snow. The first two columns look the same; the third is noise."><br>
+`gpu-effects.png` · `38cffcc9` · Six of the scenes of G12, the GPU against the engine (`tools/gpu-check.mjs --only sectionCut,sectionStudio,motes,rain,wetParts,wetFloor --sheet`): the section view with its caps and the studio it does not cut, dust with its forward lobe, rain, the weather on the parts and on the floor.
 
 #### G11 · The camera on the GPU
 
@@ -1265,6 +1270,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
+- [`gpu-effects.png`](#c-gpu-effects) · Unreleased · G12
 - [`gpu-camera.png`](#c-gpu-camera) · Unreleased · G11
 - [`gpu-lights.png`](#c-gpu-lights) · Unreleased · G10
 - [`gpu-media.png`](#c-gpu-media) · Unreleased · G9
