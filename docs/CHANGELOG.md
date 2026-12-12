@@ -5,6 +5,16 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### General
+
+- **Automatic recovery.** *Settings ▸ General ▸ Automatic recovery* keeps a copy of the project every few minutes while there are unsaved changes — in the browser's storage on the web, in the data folder on the desktop. If Repackshot closes with unsaved changes, the next start asks whether to recover them; saving, answering *Don't save* or closing cleanly clears the copies (U8).
+- **Access letters in menus.** *Settings ▸ Accessibility ▸ Underline access letters in menus* underlines one letter of each menu entry, unique per level, in English and in Spanish, and Alt + letter picks the entry; the application menu says its word and opens with Alt + M in both languages (U8).
+- **Changing shortcuts.** In *Settings ▸ Keyboard shortcuts*, click a shortcut and press the combination you want. One that another action already has is offered to swap; each changed shortcut has its *Reset*, and *Reset all shortcuts* puts everything back. The keyboard, the tooltips and the command palette follow the changes (U8).
+
+### Import
+
+- **The CAD detail says what it costs.** The import sheet shows, under the STEP and IGES quality, about how many triangles, how much memory and how much time the chord and angle you have chosen mean, before the file is read again. It updates as you change the preset or the fields (Y7).
+
 ### Rendering
 
 - **Ambient effects, rain, dust and snow, and the section view on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the particles of the ambient effects (dust with its forward glow, snow, rain, drops of every shape, with the sides they are seen from and the minimum size on screen), the rain, dust and snow on the parts, in the air and on the studio floor, and the section view with its capped cut and the studio it leaves whole. The engine prepares the particles, the drops and the solids it caps and the card traces them; a scene it has not prepared stays on the CPU (G12).

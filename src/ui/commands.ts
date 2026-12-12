@@ -478,7 +478,8 @@ async function readCad(ctx: Ctx): Promise<void> {
   };
   setCad(ctx, sheetId, { cad: { stage: 'start', confirm: sheet.cad?.confirm } });
   try {
-    const read = await ctx.services.importFile(r.file, { tessellation: tessellationOf(sheet.options), signal: controller.signal, onProgress: progress });
+    const requested = tessellationOf(sheet.options);
+    const read = await ctx.services.importFile(r.file, { tessellation: requested, signal: controller.signal, onProgress: progress });
     const now = ctx.ui.get().importSheet;
     if (controller.signal.aborted || !now || now.id !== sheetId) {
       releaseImport(read);
@@ -493,7 +494,7 @@ async function readCad(ctx: Ctx): Promise<void> {
     const options = first ? { ...now.options, units: detected.units, upAxis: detected.upAxis } : now.options;
     // Only when unsure: a CAD file that declares its units imports at once after its first read.
     const confirm = now.cad?.confirm === true || (first && settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings));
-    ctx.ui.set({ importSheet: { ...now, rev: (now.rev ?? 0) + 1, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, cad: { stage: 'ready' } } });
+    ctx.ui.set({ importSheet: { ...now, rev: (now.rev ?? 0) + 1, readAt: requested, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, cad: { stage: 'ready' } } });
     if (confirm) confirmImport(ctx);
   } catch (err) {
     if (controller.signal.aborted || (err instanceof ImportError && err.code === 'aborted')) return;
@@ -679,6 +680,11 @@ export function projectFileBase(ctx: Ctx): string {
   return slug(ctx.store.get().meta.name || t('app.untitled'));
 }
 
+/** A project's name as its file name (U2's slug), for a file that is not the open project's (a recovery copy). */
+export function projectFileSlug(name: string): string {
+  return slug(name || t('app.untitled'));
+}
+
 /** A project file: `.repack`, or `.repack.json` as projects were saved until v0.1.6. */
 export function isProjectFile(file: { name: string }): boolean {
   return isProjectName(file.name);
@@ -744,6 +750,15 @@ export function afterUnsavedCheck(ctx: Ctx, message: string, proceed: () => void
   });
 }
 
+/** Told when the person answers the unsaved-changes question by discarding (Don't save, Quit without saving). */
+const discardListeners = new Set<() => void>();
+
+/** Listens for a deliberate discard of unsaved changes (U8: the recovery copy of them is cleared). Returns the off. */
+export function onDiscardUnsaved(fn: () => void): () => void {
+  discardListeners.add(fn);
+  return () => void discardListeners.delete(fn);
+}
+
 /**
  * The question of `afterUnsavedCheck` for a caller that shows it itself, in its own place (a row of Settings, the
  * button that was pressed): `null` when the project has nothing unsaved and `proceed` has already run. `chosen` says
@@ -768,6 +783,7 @@ export function unsavedQuestion(ctx: Ctx, message: string, proceed: () => void, 
         label: opts.leaveLabel ?? t('project.dontSave'),
         run: () => {
           chosen = true;
+          for (const fn of [...discardListeners]) fn();
           proceed();
         },
       },

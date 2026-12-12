@@ -48,7 +48,7 @@ export type Tessellation = 'LOW' | 'MEDIUM' | 'HIGH' | 'CUSTOM';
 /**
  * How finely a CAD surface becomes triangles. `chordPercent`: the largest distance between a triangle and the
  * surface it stands for (the chord tolerance, or linear deflection), as a percentage of the model's size (the
- * mean of the three sides of its bounding box). `angleDeg`: the largest angle between the normals of two
+ * diagonal of its bounding box, which is what the library's `bounding_box_ratio` measures: core/tessellation-estimate.ts). `angleDeg`: the largest angle between the normals of two
  * neighbouring triangles of a curved face (the angular deflection). Whichever is stricter wins.
  */
 export interface TessellationParams {

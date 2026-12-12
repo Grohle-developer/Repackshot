@@ -49,6 +49,8 @@ function another(key: SettingKey): unknown {
   // X7: an endpoint of the person's, and one allowed host.
   if (key === 'ai.apiEndpoint') return { ...(d as object), url: 'https://api.example.com/v1/img' };
   if (key === 'ai.apiConsent') return ['api.example.com'];
+  // U8: one remapped shortcut.
+  if (key === 'shortcuts.map') return { undo: 'mod+alt+z' };
   if (c.kind === 'choice') return c.options.find((o) => o !== d);
   if (c.kind === 'toggle') return !d;
   if (c.kind === 'number') return d === c.max ? c.min : c.max;

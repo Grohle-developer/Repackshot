@@ -23,6 +23,11 @@ blob, imported manifests, states, what a delete removes, the fallback of the mod
 `sha256.ts` (streaming SHA-256 whose state can be saved and restored, so a download resumed after a reload goes on
 hashing where it stopped).
 
+Automatic recovery (U8): `backup.ts` (when a copy of the project is due, which slot it goes to and which copy the
+next start offers: the timing, the rotation and the recovery decision, pure; the storage is `io/backup.ts` and the
+clock `ui/backup.ts`). `shortcut-spec.ts` (a shortcut as one canonical spec, `mod+alt+shift+<key>`, with the one
+parser and validator both the stored remaps of Settings ▸ Shortcuts and the keyboard use).
+
 Updates: `updates.ts` (versions and their order with semver's pre-release rule, reading and checking the answer of
 the release feed, which package of a release is for this computer, why a check fails, and what the Updates section
 says; the request is `io/updates.ts`, the repository's name `data/update-feed.ts`).

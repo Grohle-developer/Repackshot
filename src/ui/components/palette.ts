@@ -13,7 +13,7 @@ import * as cmd from '../commands';
 import { h } from '../dom';
 import { cameraLabel, studioLabel } from '../names';
 import type { Ctx } from '../reactive';
-import { ACTIONS, kbdText } from '../shortcuts';
+import { ACTIONS, kbdFor } from '../shortcuts';
 import { L, getLang, t, type StringKey } from '../strings';
 import type { ConfirmSpec } from './widgets';
 
@@ -40,7 +40,7 @@ export function paletteItems(ctx: Ctx): Item[] {
   const out: Item[] = [];
   for (const a of ACTIONS) {
     if (a.palette === false) continue;
-    out.push({ id: `action:${a.id}`, category: 'palette.cat.action', label: L(a.label), kbd: kbdText(a.keys), run: () => a.run(ctx) });
+    out.push({ id: `action:${a.id}`, category: 'palette.cat.action', label: L(a.label), kbd: kbdFor(a.id), run: () => a.run(ctx) });
   }
   for (const p of STUDIO_PRESETS) out.push({ id: `product:${p.key}`, category: 'palette.cat.product', label: studioLabel(p.key), run: () => cmd.setProductType(ctx, p.key) });
   for (const m of MATERIAL_PRESETS) out.push({ id: `material:${m.key}`, category: 'palette.cat.material', label: m.label, run: () => cmd.requestAssign(ctx, { preset: m.key }) });

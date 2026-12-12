@@ -78,7 +78,7 @@ const STATES: { name: string; query: string; steps?: (page: Page) => Promise<voi
     name: 'the render window, image, JPEG',
     query: 'render=image',
     steps: async (page) => {
-      await page.locator('.rw .seg button', { hasText: /^JPEG$/ }).click();
+      await page.locator('.rw .seg button:visible', { hasText: /^JPEG$/ }).click();
     },
   },
   { name: 'the render window, animation', query: 'render=animation' },
