@@ -11,6 +11,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Access letters in menus.** *Settings ▸ Accessibility ▸ Underline access letters in menus* underlines one letter of each menu entry, unique per level, in English and in Spanish, and Alt + letter picks the entry; the application menu says its word and opens with Alt + M in both languages (U8).
 - **Changing shortcuts.** In *Settings ▸ Keyboard shortcuts*, click a shortcut and press the combination you want. One that another action already has is offered to swap; each changed shortcut has its *Reset*, and *Reset all shortcuts* puts everything back. The keyboard, the tooltips and the command palette follow the changes (U8).
 
+### Import
+
+- **The CAD detail says what it costs.** The import sheet shows, under the STEP and IGES quality, about how many triangles, how much memory and how much time the chord and angle you have chosen mean, before the file is read again. It updates as you change the preset or the fields (Y7).
+
 ### Interface
 
 - **A short guide the first time you open a feature.** The first time you open the Physics, Video or Animation workspace, the Queue, the render window, the node material editor, the lens editor, the Variants tab, Tune lights or Place by reflection, or the Ambient effects gallery, a short guide points at the real controls and says what they do and the usual flow, in three to six steps with *Next*, *Back* and *Skip* (also `←`, `→` and `Esc`). Each guide shows once, per feature and not per project; *Don't show guides again* turns them all off. *Help ▸ Feature guides* replays any guide, shows them all again, or turns them back on. A control that is not on screen (a folded panel, a small window) is skipped or shown in the middle, never an error. (First-use guides)

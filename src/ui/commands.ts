@@ -478,7 +478,8 @@ async function readCad(ctx: Ctx): Promise<void> {
   };
   setCad(ctx, sheetId, { cad: { stage: 'start', confirm: sheet.cad?.confirm } });
   try {
-    const read = await ctx.services.importFile(r.file, { tessellation: tessellationOf(sheet.options), signal: controller.signal, onProgress: progress });
+    const requested = tessellationOf(sheet.options);
+    const read = await ctx.services.importFile(r.file, { tessellation: requested, signal: controller.signal, onProgress: progress });
     const now = ctx.ui.get().importSheet;
     if (controller.signal.aborted || !now || now.id !== sheetId) {
       releaseImport(read);
@@ -493,7 +494,7 @@ async function readCad(ctx: Ctx): Promise<void> {
     const options = first ? { ...now.options, units: detected.units, upAxis: detected.upAxis } : now.options;
     // Only when unsure: a CAD file that declares its units imports at once after its first read.
     const confirm = now.cad?.confirm === true || (first && settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings));
-    ctx.ui.set({ importSheet: { ...now, rev: (now.rev ?? 0) + 1, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, cad: { stage: 'ready' } } });
+    ctx.ui.set({ importSheet: { ...now, rev: (now.rev ?? 0) + 1, readAt: requested, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, cad: { stage: 'ready' } } });
     if (confirm) confirmImport(ctx);
   } catch (err) {
     if (controller.signal.aborted || (err instanceof ImportError && err.code === 'aborted')) return;
