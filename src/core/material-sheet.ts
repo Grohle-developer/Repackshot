@@ -5,10 +5,11 @@
 // ball, so the sheet is comparable. The engine renders each project (src/ui/material-sheet-run.ts) with the same
 // material evaluation as any render, wear and labels included; the pictures are then laid out on a canvas.
 
-import { frameActive, activeCamera } from './camera';
+import { activeCamera, frameBox } from './camera';
+import { boxCenter, isEmptyBox } from './math';
 import { instanceFromItem, type Library } from './library';
 import { partMaterials, pruneMaterials, type MaterialInstance } from './materials';
-import { allParts, effectiveVisible } from './scene';
+import { allParts, effectiveVisible, productBounds } from './scene';
 import { buildStudio } from './lighting';
 import { defaultParams, normalizeParams } from './primitives';
 import { reducePrimitive } from './primitive-ops';
@@ -243,6 +244,9 @@ export const NEUTRAL_PRODUCT_TYPE = 'GENERIC';
 /** The measures of the shapes, in diameters of the ball (the ball is as wide as the project's part size). */
 const BASE = { radius: 0.34, height: 0.22 } as const;
 const CUBE_BEVEL = 0.12;
+/** How much of its box a round shape's frame is fitted to (a sphere's silhouette is about 0.6 of its box's corners). */
+const ROUND_FIT = 0.62;
+const BASE_FIT_Z = 0.9;
 /** The id the ball's material has in a tile's project. */
 export const SHEET_MATERIAL_ID = 'sheet';
 
@@ -288,7 +292,16 @@ export function tileProject(base: ProjectState, entry: Pick<SheetEntry, 'materia
   // The studio: the project's own, or the catalogue's neutral one, without the floor (the ball sits on the picture).
   if (studio === 'NEUTRAL') s = buildStudio({ ...s, studio: { ...s.studio, preset: NEUTRAL_PRODUCT_TYPE, lightSetup: 'PRESET', customPreset: null, customSetup: null } });
   s = { ...s, studio: { ...s.studio, floor: false } };
-  return frameActive(s);
+  // The camera: the shape fills the picture. A box fitted to a round shape leaves it well inside (the corners of the box are
+  // not the sphere's), so a ball is fitted to a box shrunk about its centre.
+  const live = activeCamera(s);
+  const box = productBounds(s);
+  if (!live || isEmptyBox(box)) return s;
+  // A ball on a base is as tall as it is wide plus the base, whose foot is not round: its height is fitted more loosely.
+  const fit: Vec3 = shape === 'ROUNDED_CUBE' ? [1, 1, 1] : shape === 'BALL_BASE' ? [ROUND_FIT, ROUND_FIT, BASE_FIT_Z] : [ROUND_FIT, ROUND_FIT, ROUND_FIT];
+  const c = boxCenter(box);
+  const shrunk = { min: box.min.map((v, i) => c[i] + (v - c[i]) * fit[i]) as Vec3, max: box.max.map((v, i) => c[i] + (v - c[i]) * fit[i]) as Vec3 };
+  return { ...s, camera: { ...s.camera, cameras: { ...s.camera.cameras, [live.id]: frameBox(live, shrunk, 1) } } };
 }
 
 /** One ball of the job: what it is of and the project the engine renders for it. */

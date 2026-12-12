@@ -43,6 +43,9 @@ Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF b
 <a id="c-material-sheet"></a><img src="ui/material-sheet.png" width="480" alt="The Material sheet dialog, white. A title and a line saying one picture with a ball of each material is made. Rows, each with a drop-down or a field: Materials (used by the visible parts), Shape (sphere), Studio (neutral catalogue studio), Columns (4), Ball size in pixels (256), Gap in pixels (32), Under each ball (name), Title (empty), Background (white), Quality (fast) and File (PNG image). Under them the line 7 balls, the sheet is 1,184 by 682 px, and the buttons Make sheet and Cancel."><br>
 `material-sheet.png` · `a541483f` · File ▸ Export ▸ Material sheet… with the example: where the materials come from, the shape of the ball, the studio, the grid, the lines under each ball, the title, the background, Fast or Full and PNG or PDF, with the count of balls and the sheet's size before anything is rendered.
 
+<a id="c-material-sheet-result"></a><img src="ui/material-sheet-result.png" width="480" alt="A white sheet with seven balls in three rows of three, the last row with one, each rendered with its material and lit alike, with its name under it: Gloss ABS (dark grey, glossy), Metallic paint (blue-grey), Paper (matt light grey), Polished chrome, Gold, Backdrop and Set floor."><br>
+`material-sheet-result.png` · `99196614` · A finished sheet of the example's materials, made by `tools/material-sheet-check.mjs` with the engine: Fast, 3 columns, 128 px balls, white background, names under the balls.
+
 #### Y3 · Presentation mode
 
 <a id="c-presentation-mode"></a><img src="ui/presentation-mode.png" width="480" alt="The example bottle, dark blue with a white label and a gold cap, on a grey floor filling the whole window. At the top left a small panel with Turntable and Reset view, at the top right an Exit button, and at the bottom a strip titled Variants with two chips, Shown (selected, white on black) and Hidden, each with a small picture. No panels, no toolbars."><br>
@@ -1278,6 +1281,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
 - [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
+- [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
 - [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1

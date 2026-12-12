@@ -10076,8 +10076,24 @@ ball of each material and its name, for catalogues and approvals.
   invisibly, as text. No colour profile is embedded (the page is sRGB).
 - The sheet's metrics (margin, text sizes, the base's proportions, 32 and 256
   samples) are a first judgement for **Fable** to confirm.
-- The tests use stand-ins for the engine; a run of the real engine ball by ball
-  was not part of this phase's checks.
+- The tests use stand-ins for the engine; the real one is checked in the browser by
+  `tools/material-sheet-check.mjs` (below).
+- The balls of the example at Fast (32 samples) show grain, most on the matt ones;
+  Full is for the sheet that goes out. The neutral studio has no floor, so polished
+  chrome reflects a grey room and looks flat; a studio with something to reflect
+  would show it better.
+
+**Browser check.** `tools/material-sheet-check.mjs` (with the engine built) makes
+a sheet of the example's materials, Fast, 3 columns, 128 px balls, as PNG and then
+as PDF, and checks the PNG's size against the layout maths and the size the dialog
+announced, that every ball is filled, centred and unlike the others, that there is
+text under each, that the PNG is in the results box, that the PDF has its header,
+an xref whose offsets point at the objects, a JPEG and the names as text, a page
+the size of the picture, and no page errors. Rendering every ball with the first
+material on purpose makes *balls differ* fail. Looking at the first sheet showed
+the balls filling only 56% of their picture (a box fitted to a sphere); the
+framing now fits round shapes to a shrunk box, and the base of a ball on a base
+no longer sits cut at the foot of the picture.
 
 ### First-use guides (owner's request, 2026-12-12) — done
 
