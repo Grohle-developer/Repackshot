@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 225 files: 223 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 226 files: 224 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,16 +22,21 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 99 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics on the graphics card (G13).
+Caustics on the graphics card (G13); the presentation mode (Y3).
 
 #### G13 · The caustics on the GPU
 
 <a id="c-gpu-caustics"></a><img src="ui/gpu-caustics.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A glass ball on a floor with its bright focus and its shadow; a glass cylinder and a small ball with a line of light behind them; a chrome ball and a gold cylinder throwing light on the floor; a crystal ball with coloured fringes and a green tinted ball under a sun; milk in a glass box and an orange juice flask, lit through the glass; and a glass ball over a shadow catcher on a flat background. The first two columns look the same; the third is noise."><br>
 `gpu-caustics.png` · `19daa72d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
+
+#### Y3 · Presentation mode
+
+<a id="c-presentation-mode"></a><img src="ui/presentation-mode.png" width="480" alt="The example bottle, dark blue with a white label and a gold cap, on a grey floor filling the whole window. At the top left a small panel with Turntable and Reset view, at the top right an Exit button, and at the bottom a strip titled Variants with two chips, Shown (selected, white on black) and Hidden, each with a small picture. No panels, no toolbars."><br>
+`presentation-mode.png` · `5ee0420c` · Presentation mode (`Shift P`) with two variants saved in the project: the product alone, full screen, and the strip of the variants (Shown is the one on view). Turntable and Reset view at the top left, Exit at the top right; all of it hides after three seconds without movement.
 
 ### v0.2.6 · 2026-12-12
 
@@ -1150,6 +1155,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`presentation-mode.png`](#c-presentation-mode) · Unreleased · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
 - [`u15-part-triplets.png`](#c-u15-part-triplets) · v0.1.17 · U15
