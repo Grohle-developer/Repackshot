@@ -3,7 +3,7 @@
 // parts worth remembering between sessions go to localStorage.
 
 import type { LightStyle, MaterialCategory } from '../data/types';
-import type { ImportMessage, ImportOptions, ImportPayload, ImportProgress } from '../core/import-options';
+import type { ImportMessage, ImportOptions, ImportPayload, ImportProgress, TessellationParams } from '../core/import-options';
 import { emptyLibrary, type Library } from '../core/library';
 import type { MaterialId, MaterialInstance } from '../core/materials';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
@@ -174,6 +174,8 @@ export interface PendingImport {
   payload: ImportPayload;
   /** CAD files only: the read in progress. */
   cad?: CadReadState;
+  /** CAD files only: the tessellation the payload was read at (the reference of the cost estimate, phase Y7). */
+  readAt?: TessellationParams;
   warnings: ImportMessage[];
   notes: ImportMessage[];
   options: ImportOptions;

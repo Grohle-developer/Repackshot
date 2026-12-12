@@ -1434,6 +1434,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
 | Unreleased | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
 | v0.2.5 | P11 | **The native engine chosen in the Android app**: *Settings ▸ Render engine ▸ Engine ▸ Native* on a tablet, and the reason when the app's engine does not answer (there is no tablet here). |

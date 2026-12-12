@@ -422,6 +422,12 @@ const TABLE = {
   'import.aux.noHidden': ['Nothing is hidden in the file', 'No hay nada oculto en el archivo'],
   'import.aux.noLayers': ['This file has no layers', 'Este archivo no tiene capas'],
   'import.aux.cadSoon': ['Needs STEP, IGES or a 3DM with surfaces', 'Necesita STEP, IGES o un 3DM con superficies'],
+  'import.cost': ['≈ {triangles} triangles · ≈ {memory} · about {time}', '≈ {triangles} triángulos · ≈ {memory} · unos {time}'],
+  'import.cost.title': [
+    'Estimated from the size and curvature of the CAD faces as read, before the file is read again. Memory is the copy of the geometry the engine keeps; time is for reading it again on a typical computer. The real numbers can differ.',
+    'Estimado con el tamaño y la curvatura de las caras CAD tal como se leyeron, antes de volver a leer el archivo. La memoria es la copia de la geometría en el motor; el tiempo es el de volver a leerlo en un ordenador normal. Los números reales pueden diferir.',
+  ],
+  'import.cost.soon': ['Triangles, memory and time: estimated once the file is read', 'Triángulos, memoria y tiempo: se estiman al leer el archivo'],
   'import.aux.cadOnly': ['Only STEP and IGES use it', 'Solo lo usan STEP e IGES'],
   'import.aux.cadFaces': ['CAD faces in the file: {n}', 'Caras CAD del archivo: {n}'],
   'import.aux.cadFacesSoon': ['Each CAD face is kept: counted once the file is read', 'Se conserva cada cara CAD: se cuentan al leer el archivo'],

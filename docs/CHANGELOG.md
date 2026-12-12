@@ -11,6 +11,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Access letters in menus.** *Settings ▸ Accessibility ▸ Underline access letters in menus* underlines one letter of each menu entry, unique per level, in English and in Spanish, and Alt + letter picks the entry; the application menu says its word and opens with Alt + M in both languages (U8).
 - **Changing shortcuts.** In *Settings ▸ Keyboard shortcuts*, click a shortcut and press the combination you want. One that another action already has is offered to swap; each changed shortcut has its *Reset*, and *Reset all shortcuts* puts everything back. The keyboard, the tooltips and the command palette follow the changes (U8).
 
+### Import
+
+- **The CAD detail says what it costs.** The import sheet shows, under the STEP and IGES quality, about how many triangles, how much memory and how much time the chord and angle you have chosen mean, before the file is read again. It updates as you change the preset or the fields (Y7).
+
 ### Rendering
 
 - **Panoramas, lenses, filters and the front glass on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the equirectangular and fisheye panoramas, the thin lens with its iris, blades, profile, central obstruction, cat's eye, swirl, chromatic aberration, anamorphic squeeze, shift and tilt, the traced lenses (the catalogue's prescriptions with their coatings, the three colour bands through the glasses, the pupil's limits, the tilt and the artistic overrides), the effect filters (diffusions, glimmer, soft, net, star, streak) and the rain and dust on the camera's front glass. The lens is the engine's own, prepared once by the engine for the card, and the pictures match the CPU's. Around small bright lights the filters' halos are noisier on the card than on the CPU (G11)
