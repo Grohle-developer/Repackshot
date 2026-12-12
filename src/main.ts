@@ -117,6 +117,7 @@ import { startupRuntimeCheck } from './ui/ai-runtime-state';
 import { installGuards } from './ui/guards';
 import { downloadBlob, openInNewTab } from './ui/dom';
 import { startupUpdateCheck, syncInstall } from './ui/updates';
+import { installFirstUseGuides } from './ui/first-use';
 import { maybeStartTour } from './ui/tour';
 import type { AiPort, AppServices, EngineConfig, LensCheck, PluginsPort, ViewportPort } from './ui/ports';
 import { aiRuntimeQuery } from './ui/ai-query';
@@ -1807,7 +1808,11 @@ void app.painted.then(() => {
         void startupUpdateCheck(app.ctx);
         // The guided tour (phase U10): by itself at the first start only, never under automation (ui/tour.ts). After the
         // desktop's start (the portable's model chooser, which the tour then waits to be closed).
-        void desktopStart.catch(() => undefined).then(() => maybeStartTour(app.ctx, { automated: navigator.webdriver === true, param: params.tour ?? null }));
+        void desktopStart.catch(() => undefined).then(() => {
+          maybeStartTour(app.ctx, { automated: navigator.webdriver === true, param: params.tour ?? null });
+          // The first-use guides (UI.md §4.8): each feature explains itself the first time it is entered, never under `?tour=0`.
+          installFirstUseGuides(app.ctx, { automated: navigator.webdriver === true, param: params.tour ?? null });
+        });
       });
       return;
     }

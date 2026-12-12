@@ -86,9 +86,9 @@ function statusWhyOf(j: RenderJob, running: RenderProgress | null): string {
 
 export function queueDrawer(ctx: Ctx, scope: Scope): HTMLElement {
   const { store } = ctx;
-  const startBtn = h('button', { type: 'button', class: 'btn btn-primary', onclick: () => cmd.toggleQueue(ctx) });
+  const startBtn = h('button', { type: 'button', class: 'btn btn-primary', 'data-guide': 'queue-start', onclick: () => cmd.toggleQueue(ctx) });
   const clearBtn = h('button', { type: 'button', class: 'btn', onclick: () => cmd.clearFinished(ctx) }, t('queue.clearFinished'));
-  const list = h('div', { class: 'queue-list', role: 'list', 'aria-label': t('workspace.queue') });
+  const list = h('div', { class: 'queue-list', 'data-guide': 'queue-list', role: 'list', 'aria-label': t('workspace.queue') });
   const memory = h('span', { class: 'note queue-memory' }, t('queue.storageMemory'));
   scope.watch((_s, u) => u.resultsStorage, (st) => (memory.style.display = st === 'MEMORY' ? '' : 'none'));
 

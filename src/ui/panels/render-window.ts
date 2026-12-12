@@ -202,6 +202,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const closeBtn = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('common.close'), 'data-tip': t('rw.close'), 'data-kbd': t('key.escape'), onclick: () => cmd.closeRenderWindow(ctx) }, icon('close'));
   const titleText = h('span', { class: 'rw-title-text' }, t('rw.title'));
   const editNote = h('span', { class: 'aux' });
+  mode.el.setAttribute('data-guide', 'rw-mode');
   const titleBar = h('div', { class: 'rw-titlebar', 'data-tip': undefined }, titleText, mode.el, editNote, h('span', { style: 'flex:1' }), closeBtn);
 
   // ------------------------------------------------------------------ output

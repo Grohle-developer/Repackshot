@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 224 files: 222 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 225 files: 223 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,16 +22,25 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-What is inside a solid, the lights left, the camera, the effects and the caustics, on the graphics card (G9, G10, G11, G12, G13); composition guides in the viewport (Y5); the product page with its variants (Y1); the first-use guides.
+Caustics on the graphics card (G13).
 
 #### G13 · The caustics on the GPU
 
 <a id="c-gpu-caustics"></a><img src="ui/gpu-caustics.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A glass ball on a floor with its bright focus and its shadow; a glass cylinder and a small ball with a line of light behind them; a chrome ball and a gold cylinder throwing light on the floor; a crystal ball with coloured fringes and a green tinted ball under a sun; milk in a glass box and an orange juice flask, lit through the glass; and a glass ball over a shadow catcher on a flat background. The first two columns look the same; the third is noise."><br>
 `gpu-caustics.png` · `19daa72d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
+
+### v0.2.6 · 2026-12-12
+
+What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12); composition guides in the viewport (Y5); the product page with its variants (Y1); the first-use guides.
+
+#### First-use guides (owner's request, 2026-12-12)
+
+<a id="c-first-use-physics"></a><img src="ui/first-use-physics.png" width="480" alt="The Physics workspace with the example bottle, dimmed, and a card in the middle: step 1 of 6, Start the simulation, with Skip guide, Back, Next and Don't show guides again. The physics bar's transport buttons are ringed."><br>
+`first-use-physics.png` · `4d2c3874` · The first step of the Physics guide, which opens the first time the Physics workspace is entered: the transport bar is ringed and the card says what Start does, with *Next*, *Back*, *Skip guide* and *Don't show guides again*.
 
 #### G12 · The effects on the GPU
 
@@ -1141,6 +1150,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
 - [`u15-part-triplets.png`](#c-u15-part-triplets) · v0.1.17 · U15
 - [`primitives-add-menu.png`](#c-primitives-add-menu) · v0.1.4 · U9
@@ -1216,7 +1226,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
-- [`composition-guides.png`](#c-composition-guides) · Unreleased · Y5
+- [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
@@ -1255,8 +1265,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
 - [`output-results.png`](#c-output-results) · v0.2.0 · R1
 - [`render-colour-space.png`](#c-render-colour-space) · v0.2.0 · C3
-- [`viewer360-product-page.png`](#c-viewer360-product-page) · Unreleased · Y1
-- [`viewer360-product-photo.png`](#c-viewer360-product-photo) · Unreleased · Y1
+- [`viewer360-product-page.png`](#c-viewer360-product-page) · v0.2.6 · Y1
+- [`viewer360-product-photo.png`](#c-viewer360-product-photo) · v0.2.6 · Y1
 - [`viewer360-window.png`](#c-viewer360-window) · v0.2.0 · R2
 - [`viewer360-done.png`](#c-viewer360-done) · v0.2.0 · R2
 - [`viewer360-page.png`](#c-viewer360-page) · v0.2.0 · R2
@@ -1292,10 +1302,10 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
 - [`gpu-caustics.png`](#c-gpu-caustics) · Unreleased · G13
-- [`gpu-effects.png`](#c-gpu-effects) · Unreleased · G12
-- [`gpu-camera.png`](#c-gpu-camera) · Unreleased · G11
-- [`gpu-lights.png`](#c-gpu-lights) · Unreleased · G10
-- [`gpu-media.png`](#c-gpu-media) · Unreleased · G9
+- [`gpu-effects.png`](#c-gpu-effects) · v0.2.6 · G12
+- [`gpu-camera.png`](#c-gpu-camera) · v0.2.6 · G11
+- [`gpu-lights.png`](#c-gpu-lights) · v0.2.6 · G10
+- [`gpu-media.png`](#c-gpu-media) · v0.2.6 · G9
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10
@@ -1456,8 +1466,8 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
-| Unreleased | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
-| Unreleased | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
+| v0.2.6 | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
+| v0.2.6 | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
 | v0.2.5 | P11 | **The native engine chosen in the Android app**: *Settings ▸ Render engine ▸ Engine ▸ Native* on a tablet, and the reason when the app's engine does not answer (there is no tablet here). |
 | v0.2.4 | P12 | **Windows on ARM**: the ARM64 package on a Snapdragon laptop, its meter reading *Native · NEON* (there is no ARM computer here). |

@@ -4684,6 +4684,260 @@ const TABLE = {
   'menu.help': ['Help', 'Ayuda'],
   'menu.tour': ['Guided tour', 'Recorrido guiado'],
   'action.tour': ['Guided tour', 'Recorrido guiado'],
+  // First-use guides (UI.md §4.8): the card, Help ▸ Feature guides, and one guide per feature.
+  'fug.label': ['First-use guide', 'Guía de primer uso'],
+  'fug.step': ['{n} of {total}', '{n} de {total}'],
+  'fug.next': ['Next', 'Siguiente'],
+  'fug.back': ['Back', 'Atrás'],
+  'fug.skip': ['Skip guide', 'Saltar guía'],
+  'fug.finish': ['Done', 'Hecho'],
+  'fug.never': ['Don’t show guides again', 'No mostrar más guías'],
+  'fug.keys': ['← → to move · Esc to skip ·', '← → para moverte · Esc para saltar ·'],
+  'fug.dots': ['Step {n} of {total}', 'Paso {n} de {total}'],
+  'fug.resetDone': ['Each feature will explain itself again the first time you open it', 'Cada función volverá a explicarse la primera vez que la abras'],
+  'menu.guides': ['Feature guides', 'Guías de funciones'],
+  'menu.guidesAuto': ['Show a guide the first time', 'Mostrar una guía la primera vez'],
+  'menu.guidesReset': ['Show all guides again', 'Volver a mostrar todas las guías'],
+  'fug.name.physics': ['Physics workspace', 'Espacio Físicas'],
+  'fug.name.video': ['Video workspace', 'Espacio Vídeo'],
+  'fug.name.animation': ['Animation workspace', 'Espacio Animación'],
+  'fug.name.queue': ['Queue', 'Cola'],
+  'fug.name.render-window': ['Render window', 'Ventana de render'],
+  'fug.name.node-editor': ['Node material editor', 'Editor de material por nodos'],
+  'fug.name.lens-editor': ['Lens editor', 'Editor de lente'],
+  'fug.name.variants': ['Variants', 'Variantes'],
+  'fug.name.light-placement': ['Light placement', 'Colocación de luces'],
+  'fug.name.ambient': ['Ambient effects', 'Efectos de ambiente'],
+  // Physics workspace
+  'fug.physics.transport.title': ['Start the simulation', 'Inicia la simulación'],
+  'fug.physics.transport.text': [
+    'Start makes the parts set to Dynamic fall, drapes cloth and lets liquids flow. Nothing moves until you press it. Pause, Stop and Reset sit beside it, and the bar tells you how many bodies are still moving.',
+    'Iniciar hace que las piezas Dinámicas caigan, que la tela se drapee y que los líquidos fluyan. Nada se mueve hasta que lo pulsas. Pausar, Parar y Reiniciar están a su lado, y la barra te dice cuántos cuerpos siguen en movimiento.',
+  ],
+  'fug.physics.status.title': ['What Start will do', 'Qué hará Iniciar'],
+  'fug.physics.status.text': [
+    'This line says what Start would simulate with the scene as it is: falling parts, cloth, liquids, rain, dust or snow on the parts, the front glass. If there is nothing to simulate, it tells you how to give it something.',
+    'Esta línea dice qué simularía Iniciar con la escena tal como está: piezas que caen, tela, líquidos, lluvia, polvo o nieve sobre las piezas, el cristal frontal. Si no hay nada que simular, te dice cómo darle algo.',
+  ],
+  'fug.physics.panel.title': ['How a part behaves', 'Cómo se comporta una pieza'],
+  'fug.physics.panel.text': [
+    'Select a part and pick a preset (density, friction and bounciness in one click), or fine-tune it in the Physics section. With nothing selected, this panel sets the whole run: Stop after, Everything falls, Nothing moves and the ambient effects.',
+    'Selecciona una pieza y elige un preset (densidad, rozamiento y rebote de un clic), o afínala en la sección Físicas. Sin nada seleccionado, este panel ajusta toda la ejecución: Parar tras, Todo cae, Nada se mueve y los efectos de ambiente.',
+  ],
+  'fug.physics.actions.title': ['Act on the selection', 'Actúa sobre la selección'],
+  'fug.physics.actions.text': [
+    'Drop lets the selected part fall onto the floor. Drape over the part lays a sheet of cloth on it. Simulate as cloth, Convert to liquid and Convert to liquid source change what the part is. All of them need a part selected.',
+    'Dejar caer suelta la pieza seleccionada sobre el suelo. Echar tela sobre la pieza le deja caer una tela encima. Simular como tela, Convertir en líquido y Convertir en fuente de líquido cambian lo que es la pieza. Todos necesitan una pieza seleccionada.',
+  ],
+  'fug.physics.table.title': ['What takes part', 'Qué participa'],
+  'fug.physics.table.text': [
+    'Bodies list the density, friction and bounciness the simulator is given; cloth shows its fabric, liquids and sources their liquid and flow. The last line counts the parts that stay still for the rest to land on. Click a row to select its part.',
+    'Cuerpos lista la densidad, el rozamiento y el rebote que recibe el simulador; la tela muestra su tejido, y los líquidos y las fuentes su líquido y su caudal. La última línea cuenta las piezas que se quedan quietas para que caiga lo demás sobre ellas. Haz clic en una fila para elegir su pieza.',
+  ],
+  'fug.physics.recording.title': ['Play it back, render it', 'Reprodúcela, renderízala'],
+  'fug.physics.recording.text': [
+    'Every run is recorded into the animation. Play it back, drag through it, and press Render animation… to make a video of it; the video lands in the project’s results.',
+    'Cada ejecución queda grabada en la animación. Reprodúcela, recórrela con el control y pulsa Renderizar animación… para hacer un vídeo; el vídeo va a los resultados del proyecto.',
+  ],
+  // Video workspace
+  'fug.video.footage.title': ['Your footage', 'Tu material'],
+  'fug.video.footage.text': [
+    'Everything the project has rendered, videos and stills, waits here. Import media… brings in video, images and sound from outside, when this system can decode them. Press + (or double-click) to add a piece to the end of the track.',
+    'Todo lo que el proyecto ha renderizado, vídeos e imágenes, espera aquí. Importar archivos… trae vídeo, imágenes y sonido de fuera, cuando este sistema puede decodificarlos. Pulsa + (o haz doble clic) para añadir una pieza al final de la pista.',
+  ],
+  'fug.video.monitor.title': ['The monitor', 'El monitor'],
+  'fug.video.monitor.text': [
+    'It shows the edit at the playhead. Space plays and pauses, ← → step one frame, Home and End jump to the ends of the edit.',
+    'Muestra el montaje en el cabezal. Espacio reproduce y pausa, ← → avanzan un fotograma, Inicio y Fin saltan a los extremos del montaje.',
+  ],
+  'fug.video.track.title': ['Cut on the track', 'Corta en la pista'],
+  'fug.video.track.text': [
+    'Drag a clip to reorder it and drag its edges to trim it. S splits at the playhead, Delete removes, Ctrl D duplicates, and Title adds a title over the clips. The track is magnetic: clips close up behind one you remove.',
+    'Arrastra un clip para reordenarlo y arrastra sus bordes para recortarlo. S divide en el cabezal, Supr quita, Ctrl D duplica, y Título añade un título sobre los clips. La pista es magnética: los clips se juntan tras el que quitas.',
+  ],
+  'fug.video.inspector.title': ['Clip or whole video', 'Clip o vídeo entero'],
+  'fug.video.inspector.text': [
+    'Select a clip to set its speed, direction and the transition that brings it in (cut, cross dissolve, dips, wipe, push, slide). With nothing selected, this panel sets the video’s size, frame rate, background and ending.',
+    'Selecciona un clip para ajustar su velocidad, su sentido y la transición con la que entra (corte, fundido cruzado, fundidos a negro o a blanco, cortinilla, empuje, deslizamiento). Sin nada seleccionado, este panel ajusta el tamaño, los fotogramas por segundo, el fondo y el final del vídeo.',
+  ],
+  'fug.video.export.title': ['Export the video', 'Exporta el vídeo'],
+  'fug.video.export.text': [
+    'Export video renders the edit frame by frame as MP4 or WebM and files it among the project’s results, so it shows up in the footage again.',
+    'Exportar vídeo genera el montaje fotograma a fotograma como MP4 o WebM y lo archiva entre los resultados del proyecto, así que vuelve a aparecer en el material.',
+  ],
+  // Animation workspace
+  'fug.animation.transport.title': ['Play the timeline', 'Reproduce la línea de tiempo'],
+  'fug.animation.transport.text': [
+    'Play, rewind, jump to the end and loop. The field sets the project’s frame rate, and the magnifiers zoom the timeline. With the timeline focused, Space plays, Home and End jump and ← → move one frame.',
+    'Reproducir, volver al inicio, saltar al final y repetir en bucle. El campo ajusta los fotogramas por segundo del proyecto, y las lupas acercan o alejan la línea de tiempo. Con la línea de tiempo enfocada, Espacio reproduce, Inicio y Fin saltan y ← → mueven un fotograma.',
+  ],
+  'fug.animation.animate.title': ['Add an animation', 'Añade una animación'],
+  'fug.animation.animate.text': [
+    'Animate… adds an animation to what is selected: a wizard asks which kind. Presets lay down a ready-made sequence; it replaces the animation, and undo brings it back.',
+    'Animar… añade una animación a lo seleccionado: un asistente pregunta de qué tipo. Presets pone una secuencia hecha; sustituye la animación, y deshacer la recupera.',
+  ],
+  'fug.animation.timeline.title': ['What moves, and when', 'Qué se mueve y cuándo'],
+  'fug.animation.timeline.text': [
+    'The tree on the left says what is animated; the bars on the right say when. Drag a bar to move it, drag its ends to change its length, and click the ruler to place the playhead.',
+    'El árbol de la izquierda dice qué se anima; las barras de la derecha, cuándo. Arrastra una barra para moverla, arrastra sus extremos para cambiar su duración y haz clic en la regla para colocar el cabezal.',
+  ],
+  'fug.animation.quick.title': ['Quick moves', 'Movimientos rápidos'],
+  'fug.animation.quick.text': [
+    'One click adds a common move at the playhead: open, slide, unscrew, spin, turntable, explode… for the selected part, the whole product or the camera. More kinds… opens the full wizard.',
+    'Un clic añade un movimiento habitual en el cabezal: abrir, deslizar, desenroscar, girar, plato giratorio, despiezar… para la pieza seleccionada, todo el producto o la cámara. Más tipos… abre el asistente completo.',
+  ],
+  'fug.animation.results.title': ['Where renders land', 'Dónde caen los renders'],
+  'fug.animation.results.text': [
+    'What you render from here lands in this box, ready to play. To render the animation, open Render… and choose Animation.',
+    'Lo que renderizas desde aquí cae en esta caja, listo para reproducir. Para renderizar la animación, abre Render… y elige Animación.',
+  ],
+  // Queue
+  'fug.queue.start.title': ['Run the queue', 'Lanza la cola'],
+  'fug.queue.start.text': [
+    'Start queue renders every waiting job, in order. The Queue tab shows how many are waiting and a progress edge while one renders. Fill the queue from the render window with Add to queue.',
+    'Iniciar cola renderiza todos los trabajos pendientes, por orden. La pestaña Cola muestra cuántos esperan y un borde de progreso mientras uno se renderiza. Llena la cola desde la ventana de render con Añadir a la cola.',
+  ],
+  'fug.queue.jobs.title': ['One row per job', 'Una fila por trabajo'],
+  'fug.queue.jobs.text': [
+    'Each job keeps its own settings. Drag the grip to reorder, use Edit, Duplicate and Remove on the right, and click a waiting or running job to watch it render, or a finished one to open its result.',
+    'Cada trabajo guarda sus propios ajustes. Arrastra el asa para reordenar, usa Editar, Duplicar y Quitar a la derecha, y haz clic en un trabajo pendiente o en curso para verlo renderizarse, o en uno terminado para abrir su resultado.',
+  ],
+  'fug.queue.history.title': ['The history', 'El historial'],
+  'fug.queue.history.text': [
+    'Finished renders stay here until you delete them. Click one to open the viewer: zoom, compare two renders with a divider, and see the AI version next to the original.',
+    'Los renders terminados se quedan aquí hasta que los borres. Haz clic en uno para abrir el visor: zoom, comparar dos renders con un divisor y ver la versión con IA junto al original.',
+  ],
+  // Render window
+  'fug.render-window.mode.title': ['What to render', 'Qué renderizar'],
+  'fug.render-window.mode.text': [
+    'Image renders one picture, or a batch of cameras, studios and variants. Animation renders the timeline as a video. 360° viewer makes a page that turns the product.',
+    'Imagen renderiza una imagen, o un lote de cámaras, estudios y variantes. Animación renderiza la línea de tiempo como vídeo. Visor 360° crea una página que gira el producto.',
+  ],
+  'fug.render-window.output.title': ['Name and format', 'Nombre y formato'],
+  'fug.render-window.output.text': [
+    'Name the files (the name can use {camera}, {studio}, {variant} and {n} so a batch never repeats a name), choose the format and where they are saved.',
+    'Pon nombre a los archivos (el nombre puede usar {camera}, {studio}, {variant} y {n} para que un lote no repita nombres), elige el formato y dónde se guardan.',
+  ],
+  'fug.render-window.size.title': ['Size', 'Tamaño'],
+  'fug.render-window.size.text': [
+    'Pick a size preset or type the pixels. The print size and the dpi sit below them.',
+    'Elige un tamaño predefinido o escribe los píxeles. El tamaño de impresión y los ppp están debajo.',
+  ],
+  'fug.render-window.quality.title': ['When it stops', 'Cuándo termina'],
+  'fug.render-window.quality.text': [
+    'Finish by decides when a render ends: after a number of Samples, after a Time, or when the Noise of every pixel is under the level you set. The estimate says how long this machine will take.',
+    'Terminar por decide cuándo acaba un render: tras un número de Muestras, tras un Tiempo, o cuando el Ruido de cada píxel baja del nivel que fijes. La estimación dice cuánto tardará este equipo.',
+  ],
+  'fug.render-window.actions.title': ['Render now or later', 'Renderiza ya o después'],
+  'fug.render-window.actions.text': [
+    'Render starts at once, first in the queue. Add to queue puts the job last without starting it and keeps the window open, so you can prepare a batch and run it from the Queue.',
+    'Render empieza ya, el primero de la cola. Añadir a la cola deja el trabajo el último sin arrancarlo y mantiene la ventana abierta, para que prepares un lote y lo lances desde la Cola.',
+  ],
+  // Node material editor
+  'fug.node-editor.mode.title': ['Simple or nodes', 'Simple o nodos'],
+  'fug.node-editor.mode.text': [
+    'Simple edits the parameters of the material’s family. Nodes turns the material into a graph you build yourself.',
+    'Simple edita los parámetros de la familia del material. Nodos convierte el material en un grafo que montas tú.',
+  ],
+  'fug.node-editor.canvas.title': ['The graph', 'El grafo'],
+  'fug.node-editor.canvas.text': [
+    'Each card is a node. Drag from an output socket to an input to link them, drag a card by its body to move it, and the wheel zooms. The graph ends in the material output.',
+    'Cada tarjeta es un nodo. Arrastra desde un conector de salida hasta una entrada para unirlos, arrastra una tarjeta por su cuerpo para moverla, y la rueda hace zoom. El grafo termina en la salida de material.',
+  ],
+  'fug.node-editor.add.title': ['Add nodes', 'Añade nodos'],
+  'fug.node-editor.add.text': [
+    'Add node (Shift A) searches the catalogue: noise, gradients, checks, stripes, images, maths. Examples lays a finished graph you can learn from or change. F frames the whole graph.',
+    'Añadir nodo (Mayús A) busca en el catálogo: ruido, degradados, cuadros, rayas, imágenes, matemática. Ejemplos pone un grafo terminado para aprender de él o cambiarlo. F encuadra todo el grafo.',
+  ],
+  'fug.node-editor.preview.title': ['See the result', 'Mira el resultado'],
+  'fug.node-editor.preview.text': [
+    'The material is shown on a sphere. Below it, Fast says what it draws and what it only approximates, and the selected node’s parameters appear to edit.',
+    'El material se ve sobre una esfera. Debajo, Rápido dice qué dibuja y qué solo aproxima, y los parámetros del nodo seleccionado aparecen para editarlos.',
+  ],
+  // Lens editor
+  'fug.lens-editor.section.title': ['The lens in section', 'La lente en corte'],
+  'fug.lens-editor.section.text': [
+    'This is a cut through the lens as the engine traces it. It is redrawn after every edit, so you see what a change does.',
+    'Es un corte de la lente tal como la traza el motor. Se redibuja tras cada edición, así ves lo que hace un cambio.',
+  ],
+  'fug.lens-editor.list.title': ['Its elements', 'Sus elementos'],
+  'fug.lens-editor.list.text': [
+    'One row per element: radii, thickness, glass and clear aperture, and the air to the next one. Click a row to select it and type new numbers. You are editing a copy; the catalogue’s lens is never changed.',
+    'Una fila por elemento: radios, grosor, vidrio y apertura útil, y el aire hasta el siguiente. Haz clic en una fila para elegirla y escribe números nuevos. Editas una copia; la lente del catálogo no cambia nunca.',
+  ],
+  'fug.lens-editor.tools.title': ['Change the shape', 'Cambia la forma'],
+  'fug.lens-editor.tools.text': [
+    'Add before or after the selected element, Turn 180°, Delete, or make it Smaller or Larger. An invalid lens says why and is not applied, but you can keep editing it.',
+    'Añadir delante o detrás del elemento elegido, Girar 180°, Borrar, o hacerlo Más pequeño o Más grande. Una lente inválida dice por qué y no se aplica, pero puedes seguir editándola.',
+  ],
+  'fug.lens-editor.numbers.title': ['What the engine computes', 'Lo que calcula el motor'],
+  'fug.lens-editor.numbers.text': [
+    'Focal length, flange distance, f-number, image circle and the distortion and falloff curves are recomputed after each edit.',
+    'La focal, la distancia de brida, el número f, el círculo de imagen y las curvas de distorsión y de caída de luz se recalculan tras cada edición.',
+  ],
+  'fug.lens-editor.apply.title': ['Put it on the camera', 'Ponla en la cámara'],
+  'fug.lens-editor.apply.text': [
+    'Apply to the camera puts the edited lens on it, as a lens of your own. Save to library… keeps it for other projects. Discard changes goes back to the camera’s lens.',
+    'Aplicar a la cámara pone la lente editada en ella, como lente propia. Guardar en la biblioteca… la conserva para otros proyectos. Descartar cambios vuelve a la lente de la cámara.',
+  ],
+  // Variants
+  'fug.variants.save.title': ['Save a look', 'Guarda un aspecto'],
+  'fug.variants.save.text': [
+    'Dress the product first: the material of each part and what is hidden. Then save the look as a variant. Each variant is one colourway.',
+    'Primero viste el producto: el material de cada pieza y lo que está oculto. Después guarda el aspecto como variante. Cada variante es una versión de color.',
+  ],
+  'fug.variants.list.title': ['Switch between them', 'Cambia entre ellas'],
+  'fug.variants.list.text': [
+    'Click a variant to show it on the scene. A row says how many parts it would change. Its buttons take the scene’s current look into it, rename it or delete it.',
+    'Haz clic en una variante para mostrarla en la escena. Una fila dice cuántas piezas cambiaría. Sus botones llevan a ella el aspecto actual de la escena, la renombran o la borran.',
+  ],
+  'fug.variants.render.title': ['Render them', 'Renderízalas'],
+  'fug.variants.render.text': [
+    'A variant keeps materials and what is hidden, nothing else. To render one, or all of them, open Render… and choose a Variant; the file name can use {variant}.',
+    'Una variante guarda los materiales y lo que está oculto, nada más. Para renderizar una, o todas, abre Render… y elige una Variante; el nombre del archivo puede usar {variant}.',
+  ],
+  // Light placement
+  'fug.light-placement.tune.title': ['Tune lights', 'Afina los focos'],
+  'fug.light-placement.tune.text': [
+    'Each light of the setup has its own share of the light, size, azimuth, elevation and temperature or colour. Change any of them and the setup reads modified.',
+    'Cada foco del montaje tiene su parte de la luz, su tamaño, su acimut, su elevación y su temperatura o color. Cambia cualquiera y el montaje pasa a «modificado».',
+  ],
+  'fug.light-placement.place.title': ['Place by reflection', 'Coloca por reflejo'],
+  'fug.light-placement.place.text': [
+    'Press Place by reflection to move the selected light (or the key light) to where it makes a highlight in the spot you choose, as seen from the camera.',
+    'Pulsa Colocar por reflejo para llevar el foco seleccionado (o el principal) adonde dibuja un brillo en el punto que elijas, visto desde la cámara.',
+  ],
+  'fug.light-placement.click.title': ['Click the highlight', 'Haz clic en el brillo'],
+  'fug.light-placement.click.text': [
+    'Click on the product where you want the highlight. The light moves along the mirrored view ray and keeps its distance. Esc cancels, and undo takes it back.',
+    'Haz clic en el producto donde quieres el brillo. El foco se mueve por el rayo de vista reflejado y mantiene su distancia. Esc cancela, y deshacer lo devuelve.',
+  ],
+  'fug.light-placement.reset.title': ['Start over', 'Empieza de nuevo'],
+  'fug.light-placement.reset.text': [
+    'Reset setup puts the lights back as the setup had them.',
+    'Restablecer montaje devuelve los focos a como los tenía el montaje.',
+  ],
+  // Ambient effects
+  'fug.ambient.gallery.title': ['Pick an effect', 'Elige un efecto'],
+  'fug.ambient.gallery.text': [
+    'Dust motes, pollen, rain, snow, a dust cloud, ash, rising bubbles or falling confetti, in the air around the product. Haze, light shafts and ground fog are listed as coming soon.',
+    'Motas de polvo, polen, lluvia, nieve, una polvareda, ceniza, burbujas que suben o confeti que cae, en el aire alrededor del producto. La calima, los haces de luz y la niebla baja aparecen como próximamente.',
+  ],
+  'fug.ambient.list.title': ['Your effects', 'Tus efectos'],
+  'fug.ambient.list.text': [
+    'Each effect shows its name and its particle count. Switch it on or off, remove it, or click it to edit it.',
+    'Cada efecto muestra su nombre y su número de partículas. Actívalo o desactívalo, quítalo, o haz clic en él para editarlo.',
+  ],
+  'fug.ambient.knobs.title': ['The main knobs', 'Los mandos principales'],
+  'fug.ambient.knobs.text': [
+    'Amount, size and shape come first, then wind and the rest of the knobs. Every change is one undo step.',
+    'La cantidad, el tamaño y la forma van primero, luego el viento y el resto de mandos. Cada cambio es un paso de deshacer.',
+  ],
+  'fug.ambient.advanced.title': ['Advanced and preview', 'Avanzado y vista previa'],
+  'fug.ambient.advanced.text': [
+    'Advanced holds the region, turbulence, tint palette and whether the particles show to the camera, in reflections and in shadows. Fast previews up to 50 000 particles of each effect; Full and Render show them all, lit like the product.',
+    'Avanzado reúne la región, la turbulencia, la paleta de tintes y si las partículas se ven para la cámara, en los reflejos y en las sombras. Rápido muestra hasta 50 000 partículas de cada efecto; Completo y Render las muestran todas, iluminadas como el producto.',
+  ],
   'tour.label': ['Guided tour', 'Recorrido guiado'],
   'tour.step': ['{n} of {total}', '{n} de {total}'],
   'tour.next': ['Next', 'Siguiente'],

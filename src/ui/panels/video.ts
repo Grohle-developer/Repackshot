@@ -148,7 +148,7 @@ function bin(ctx: Ctx, scope: Scope): HTMLElement {
       bring.toggleAttribute('disabled', name !== null);
     },
   );
-  return h('aside', { class: 'vbin', 'aria-label': t('video.footage') }, h('div', { class: 'vhead' }, icon('results', 14), h('span', { class: 'field-label', style: 'font-weight:600' }, t('video.footage')), count, h('span', { style: 'flex:1' }), ctx.services.media ? bring : null), reading, list);
+  return h('aside', { class: 'vbin', 'data-guide': 'video-footage', 'aria-label': t('video.footage') }, h('div', { class: 'vhead' }, icon('results', 14), h('span', { class: 'field-label', style: 'font-weight:600' }, t('video.footage')), count, h('span', { style: 'flex:1' }), ctx.services.media ? bring : null), reading, list);
 }
 
 // --- the monitor -----------------------------------------------------------------------------------------------
@@ -294,7 +294,7 @@ function monitor(ctx: Ctx, scope: Scope, stage: VideoStage): HTMLElement {
   );
   return h(
     'section',
-    { class: 'vmon', 'aria-label': t('video.monitor') },
+    { class: 'vmon', 'data-guide': 'video-monitor', 'aria-label': t('video.monitor') },
     h('div', { class: 'vmon-stage' }, canvas, empty),
     gone,
     h(
@@ -598,7 +598,7 @@ function inspector(ctx: Ctx, scope: Scope): HTMLElement {
   );
   const head = h('span', { class: 'field-label', style: 'font-weight:600' });
   scope.watch((_s, u) => [u.videoEdit.selected, u.videoEdit.title, u.videoEdit.audio] as const, ([c, ti, a]) => (head.textContent = c ? t('video.inspClip') : ti ? t('video.inspTitle') : a ? t('video.inspSound') : t('video.inspOutput')), shallowEq);
-  return h('aside', { class: 'vinsp', 'aria-label': t('video.inspector') }, h('div', { class: 'vhead' }, head), body);
+  return h('aside', { class: 'vinsp', 'data-guide': 'video-inspector', 'aria-label': t('video.inspector') }, h('div', { class: 'vhead' }, head), body);
 }
 
 // --- the track -------------------------------------------------------------------------------------------------
@@ -651,7 +651,7 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
   const zoom = (k: number) => ui.set({ videoEdit: { ...ui.get().videoEdit, zoom: Math.min(16, Math.max(1, k === 0 ? 1 : ui.get().videoEdit.zoom * k)) } });
   const zb = (ic: Parameters<typeof icon>[0], label: string, k: number) => h('button', { type: 'button', class: 'icon-btn', 'aria-label': label, 'data-tip': label, onclick: () => zoom(k) }, icon(ic));
   const total = h('span', { class: 'aux tabular', 'data-field': 'video.total' });
-  const exportBtn = h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'video.exportBar' });
+  const exportBtn = h('button', { type: 'button', class: 'btn btn-primary', 'data-action': 'video.exportBar', 'data-guide': 'video-export' });
   scope.watch(
     (s, u) => [s.video, u.videoEdit.selected, u.videoEdit.title, u.videoEdit.playhead, u.videoExport, u.videoEdit.audio] as const,
     () => {
@@ -671,7 +671,7 @@ function timeline(ctx: Ctx, scope: Scope): HTMLElement {
   exportBtn.addEventListener('click', () => void exportVideo(ctx));
 
   const lanes = h('div', { class: 'vt-lanes' });
-  const scroll = h('div', { class: 'vt-scroll', tabindex: 0, role: 'group', 'aria-label': `${t('video.track')} · ${t('video.keys')}` }, lanes);
+  const scroll = h('div', { class: 'vt-scroll', 'data-guide': 'video-track', tabindex: 0, role: 'group', 'aria-label': `${t('video.track')} · ${t('video.keys')}` }, lanes);
   const playhead = h('div', { class: 'tl-playhead vt-playhead', 'aria-hidden': 'true' }, h('span', { class: 'tl-playhead-cap' }));
   let pps = 40;
   const measure = () => {

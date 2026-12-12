@@ -11,6 +11,7 @@ import { LOGO_MARK } from '../icons';
 import type { Ctx, Scope } from '../reactive';
 import { kbdFor } from '../shortcuts';
 import { getLang, t } from '../strings';
+import { GUIDES, guideName, replayGuide, resetGuides } from '../first-use';
 import { startTour } from '../tour';
 import { effectiveMode, type ViewportMode } from '../ui-state';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
@@ -75,7 +76,7 @@ export const APP_MENU_LABEL_KEYS = [
 ] as const;
 
 /** The entries of the Help submenu, in order (the Add submenu's come from the catalogue's data). */
-export const HELP_MENU_LABEL_KEYS = ['menu.tour', 'menu.guide', 'menu.shortcuts', 'menu.about'] as const;
+export const HELP_MENU_LABEL_KEYS = ['menu.tour', 'menu.guides', 'menu.guide', 'menu.shortcuts', 'menu.about'] as const;
 
 export function header(ctx: Ctx, scope: Scope): HTMLElement {
   const { store, ui } = ctx;
@@ -113,6 +114,17 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
         icon: 'guide',
         submenu: [
           { label: t('menu.tour'), icon: 'guide', run: () => void startTour(ctx, 'menu') },
+          // First-use guides: replay any of them, show them all again, or turn them off.
+          {
+            label: t('menu.guides'),
+            icon: 'guide',
+            submenu: [
+              ...GUIDES.map((g) => ({ label: guideName(g.id), run: () => void replayGuide(ctx, g.id) })),
+              null,
+              { label: t('menu.guidesAuto'), checked: !ui.get().guidesOff, run: () => ui.set({ guidesOff: !ui.get().guidesOff }) },
+              { label: t('menu.guidesReset'), run: () => resetGuides(ctx) },
+            ],
+          },
           { label: t('menu.guide'), icon: 'guide', run: () => cmd.openGuide(ctx) },
           { label: t('menu.shortcuts'), icon: 'keyboard', run: () => cmd.openSettings(ctx, 'shortcuts') },
           { label: t('menu.about'), icon: 'info', run: () => cmd.openSettings(ctx, 'about') },
