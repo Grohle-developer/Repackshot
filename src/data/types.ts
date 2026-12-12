@@ -572,6 +572,8 @@ export type MoveKind =
   | 'SUN_ARC'
   /** N1: reserved for a camera path through points (a later phase): the catalogue names it, nothing makes or plays it. */
   | 'PATH'
+  /** N3: the camera walks a path at eye height (core/camera-walk.ts), made by the Trace walk tool and Walk around the selection. */
+  | 'WALK'
   /** WS2: a part or a group turns about a hinge line (the clip's `joint`), degrees. */
   | 'HINGE'
   /** WS2: a part or a group slides along its joint's line, millimetres. */

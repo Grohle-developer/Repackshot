@@ -132,6 +132,12 @@ export type LabelTool =
  */
 export type TextureTool = { material: string; slot: TextureSlotKey } | null;
 
+/**
+ * Tracing a camera walk (N3): the floor points clicked so far, millimetres. While set, a click on the floor adds a point,
+ * the points can be dragged, Enter makes the walk of them, Backspace takes the last one back and Esc leaves.
+ */
+export type WalkTool = { points: Vec3[] } | null;
+
 export interface Toast {
   id: number;
   text: string;
@@ -500,6 +506,8 @@ export interface UiState {
   labelTool: LabelTool;
   /** Y8: dragging a material's texture over the part. */
   textureTool: TextureTool;
+  /** N3: tracing a camera walk on the floor. */
+  walkTool: WalkTool;
   doctorOpen: boolean;
   menuOpen: boolean;
   /** Collapsed inspector sections, by id. */
@@ -767,6 +775,7 @@ export function defaultUiState(): UiState {
     pickMode: null,
     labelTool: null,
     textureTool: null,
+    walkTool: null,
     doctorOpen: false,
     menuOpen: false,
     sections: {},

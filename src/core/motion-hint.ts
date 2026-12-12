@@ -5,6 +5,7 @@
 
 import { activeCamera } from './camera';
 import { clipCurve, clipPhase, clipProgress, clipTargetParts, type MotionClip } from './animation';
+import { resolveWalk, walkFrame, walkHint } from './camera-walk';
 import { explodeMovers, moverPhase } from './explode';
 import { isJointMove, jointLineAtRest, sanitizeJoint } from './joints';
 import { add, boxCenter, boxMaxDim, boxSize, cross, dot, isEmptyBox, length, normalize, rotateAbout, scale, sub, transformDirection, type Vec3 } from './math';
@@ -72,6 +73,17 @@ function trackOf(state: ProjectState, clip: MotionClip, t: number, lines: Vec3[]
   if (tg.kind === 'CAMERA') {
     const cam = activeCamera(state);
     const e = clipProgress(clip, t);
+    if (clip.move === 'WALK') {
+      // N3: the curve on the floor with its points, and the eye where the walk has it now (on the floor under it).
+      const w = resolveWalk(clip.walk);
+      if (!w) return;
+      const h = walkHint(w.points, w.closed);
+      lines.push(...h.lines);
+      dots.push(...h.dots);
+      const f = walkFrame(w, clip.duration, clipPhase(clip, t), null);
+      dots.push([f.base[0], f.base[1], f.base[2] - w.eyeMm]);
+      return;
+    }
     if (clip.move === 'ORBIT') {
       // A ring on the target's level, the angle the camera sweeps: a compass around the product.
       const r = size * 0.75;

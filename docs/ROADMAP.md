@@ -11677,7 +11677,7 @@ is *Empty project* by default, as until now, with the standard mode
 already mounted. It found a P2 failure: an empty project is never
 rendered natively (the launcher asks for meshes that are not there).
 
-## N3 · Camera walk — **Sonnet**
+## N3 · Camera walk — **Sonnet** — done
 
 **What.** The `WALK` animation type from `SPEC.md` §3.7: a
 *Trace walk* tool in the viewport (click on the floor per point, `⏎` finishes,
@@ -11698,6 +11698,96 @@ with steps; with *towards a target* the target stays at the centre of the
 framing ±0.5°; stopping halfway along the curve switches off the sway in less than
 one step; the same `t` always gives the same camera. A 4 s video of the
 walk around the bottle, with and without steps.
+
+**Done.** The `WALK` animation type (`MotionClip.walk`, `src/core/camera-walk.ts`),
+a pure function of the clip's parameters and time. The path is a
+**centripetal Catmull-Rom** curve (`catmullRomSegment`, Barry-Goldman
+pyramid, alpha 0.5; an open path reflects its end points, a closed one
+wraps) through the clicked floor points, sampled into an arc-length table
+(`walkPath`, 64 steps a segment, cached) and travelled by distance with a
+soft start and stop (`walkProfile`: the speed rises as a half cosine over
+`easeS` = 0.5 s to the cruising speed, holds it and falls the same way; the
+curve is covered exactly by the end; the clip's duration is the walk's, so
+the speed is a derived field: typing a speed sets the duration and the
+duration sets the speed, a longer path after a point drag keeps the pace).
+`walkFrame` gives the eye (floor point plus the **eye height**: 1.5 m
+standing, 1.1 m seated or free, 0.3 to 3 m) and what it looks at; `evaluate`
+turns that into the camera pose (target, azimuth, elevation, distance), so
+the preview, the engine and the video render play it with no further
+change. **Gaze:** *Ahead* (a point 1.5 m ahead along the path, past an open
+path's end along its last tangent, so the turn is smooth), *Target* (the
+centre of a part, a group, the model or a point: it stays at the centre of
+the frame to the last bit, and the focus distance follows it) or *Points*
+(the control point it is heading for, gliding to the next over the last
+half segment or 1.5 m). **Simulate steps:** cadence (1.8 steps/s at the
+cruising speed), vertical sway (25 mm), lateral sway (10 mm, half the
+cadence) and a nod (0.5 degrees) tied to the distance walked, scaled by
+the speed over the cruising speed, so they fade over the soft stop (shorter
+than a step, 0.5 s against 0.56 s) and are off when stopped; `stopAt` walks
+only the first share of the curve and stops there. **Trace walk:** `W`, the
+animator's *Trace walk* card or the palette (`ui/walk-commands.ts`,
+`ui/panels/viewport-walk.ts`); the tool is interface state (`walkTool`)
+until Enter, so tracing leaves no undo entries and Enter is one
+(`undo.traceWalk`); a click on the floor (the camera's ray cast at z = 0
+through the frame, `floorPoint`, with the lens shift and straight verticals
+of the camera as drawn) adds a point, a drag still orbits, every point is a
+handle (drag it, double-click or Delete removes it; on a made walk a drag is
+one undo step and the clip follows the new length), Backspace takes the last
+back, Esc leaves. The curve is drawn in ink with the motion hint, which now
+has a track for `WALK` too. **Walk around the selection** (the animator's
+*Walk around* card, the palette): a closed circle of eight floor points
+around the selection (or the model) at the framing distance of the camera's
+lens brought down to the horizontal from the camera's own height, starting
+under the camera, looking at the selection, one click and one undo. The
+walk is edited in the animation properties (`ui/panels/anim-walk.ts`: eye
+height, speed, gaze, target, steps) and is a bar in the camera track
+("walks 6 m at 1.2 m/s over 6 s"); the wizard does not offer it
+(`TOOL_MOVES`). First-use guide `camera-walk` (3 steps, on the chip).
+`tests/n3-camera-walk.test.ts` covers the curve on the classic stress set
+(through the points, no cusps, no crossings, and that the uniform
+parametrisation does cross on the same set), constant speed within 1 %
+away from the ends on an open path and a closed one, the soft ends, the
+eye height to the millimetre, the steps' amplitude and cadence, the sway
+off within a step of stopping (also halfway along the curve), the target
+within 0.5 degrees of the centre, determinism, around the selection, the
+floor ray against its inverse, one undo entry per tool action and the
+words in both languages; `tests/n3-camera-walk-browser.test.ts` clicks
+three floor points in Chromium, drags a handle, presses Enter and checks the
+bar in the timeline and Ctrl+Z (it caught the click's release being
+swallowed before the orbit controls, which left the camera orbiting with the
+next drag). `tools/camera-walk-check.mjs` records `docs/ui/camera-walk.png`.
+
+**What did not fit the plan.**
+
+- **The room walkthrough waits for K2** (there is no room to enter): the
+  *Room tour* of SPEC §3.7 is not offered; *Trace walk* and *Walk around*
+  work in any scene.
+- **Motion blur belongs to N5**: a walk renders sharp frames like every
+  other move. **The 4 s video of the walk around the bottle** was not
+  rendered here (no engine build and no ffmpeg in this environment); the
+  acceptance is checked on `evaluate`, which is what both the preview and the
+  engine play.
+- **No roll in the camera**: the nod of the steps is a pitch of the view
+  (up and down at the cadence), not a tilt of the horizon.
+- **The soft start and stop** are 0.5 s each (a half cosine); a walk too
+  short to reach its speed in that time shortens them, so it keeps the
+  speed (the clip is 2 L / v long). ◆ The photographic choice of those
+  constants, of the 1.5 m look-ahead and of the steps' amplitudes (SPEC
+  §3.7's numbers) stays the lead's.
+- **A walk replaces the camera's orbit clips** while it plays (it sets the
+  pose), and holds the first point before it starts and the last after it
+  ends, like any clip. A target gaze follows the target's rest position, not
+  where an animation has moved it.
+- **Only perspective cameras**: the floor is read through the lens; with an
+  orthographic or panoramic camera *Trace walk* says so. Clicks must be
+  inside the frame.
+- **No point insertion on the curve** (add a point by clicking the curve),
+  no *closed* switch for a traced walk, and no per-point gaze: *Points*
+  looks at the control points themselves.
+- **The F1 note** ("the camera walk is not wired") closes without more code:
+  `focusDistanceAt` already evaluates the pose, so a POINT or OBJECT focus
+  follows the walking camera; a DISTANCE focus follows the target of a target
+  gaze.
 
 ## X1 · Confirm the AI model — **Fable**, with Sonnet preparing
 

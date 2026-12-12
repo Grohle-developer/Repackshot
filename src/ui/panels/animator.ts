@@ -11,6 +11,7 @@ import { h, icon } from '../dom';
 import { dyn } from '../names';
 import type { Ctx, Scope } from '../reactive';
 import { getLang, t } from '../strings';
+import { toggleTracingWalk, walkAroundSelection, canWalkAround } from '../walk-commands';
 import { propsColumn } from './anim-props';
 
 const SCOPES: readonly QuickScope[] = ['PART', 'PRODUCT', 'CAMERA'];
@@ -34,6 +35,12 @@ function quickGrid(ctx: Ctx, scope: Scope): HTMLElement {
     heads.set(sc, head);
     return h('div', { class: 'quick-group', 'data-quick-scope': sc }, head, h('div', { class: 'quick-grid' }, ...QUICK_MOVES.filter((q) => q.scope === sc).map(card)));
   });
+  // N3: the camera walk's two tools sit with the camera's quick moves: they are not clips yet (the first one asks for
+  // a path on the floor), so they are buttons of their own.
+  const trace = h('button', { type: 'button', class: 'quick-move', 'data-quick': 'WALK_TRACE', 'data-tip': t('animator.quick.WALK_TRACE.tip'), onclick: () => void toggleTracingWalk(ctx) }, icon('walk', 18), h('span', { class: 'quick-move-name' }, t('animator.quick.WALK_TRACE'))) as HTMLButtonElement;
+  const around = h('button', { type: 'button', class: 'quick-move', 'data-quick': 'WALK_AROUND', onclick: () => void walkAroundSelection(ctx) }, icon('orbit', 18), h('span', { class: 'quick-move-name' }, t('animator.quick.WALK_AROUND'))) as HTMLButtonElement;
+  groups[SCOPES.indexOf('CAMERA')].querySelector('.quick-grid')!.append(trace, around);
+  scope.watch((_s, u) => u.walkTool !== null, (on) => trace.setAttribute('aria-pressed', String(on)));
   // With no part selected, one line says what the first group needs.
   const need = h('p', { class: 'note quick-need', 'data-field': 'animator.need' }, t('animator.intro'));
   const more = h('button', { type: 'button', class: 'btn btn-block', 'data-action': 'animator.more', 'data-tip': t('anim.animateTip'), onclick: () => anim.openWizard(ctx) }, icon('plus', 14), t('animator.more'));
@@ -47,6 +54,8 @@ function quickGrid(ctx: Ctx, scope: Scope): HTMLElement {
       heads.get('PRODUCT')!.textContent = t('animator.scope.PRODUCT');
       heads.get('CAMERA')!.textContent = t('animator.scope.CAMERA');
       need.style.display = nodes.length === 0 ? '' : 'none';
+      around.disabled = !canWalkAround(s);
+      around.setAttribute('data-tip', t(around.disabled ? 'animator.quick.WALK_AROUND.need' : 'animator.quick.WALK_AROUND.tip'));
       for (const q of QUICK_MOVES) {
         const b = buttons.get(q.key)!;
         const why = quickBlocked(s, q.key);
