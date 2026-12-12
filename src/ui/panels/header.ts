@@ -13,7 +13,9 @@ import { kbdFor } from '../shortcuts';
 import { getLang, t } from '../strings';
 import { GUIDES, guideName, replayGuide, resetGuides } from '../first-use';
 import { startTour } from '../tour';
+import { togglePresentation } from '../presentation';
 import { effectiveMode, type ViewportMode } from '../ui-state';
+import { openMaterialSheet } from '../material-sheet-commands';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
 import { baseName, workspaceTabs } from './workspaces';
 
@@ -63,7 +65,8 @@ export const APP_MENU_LABEL_KEYS = [
   'menu.saveAs',
   'menu.import',
   'menu.add',
-  'menu.exportImage',
+  'menu.present',
+  'menu.export3d',
   'menu.exportLibrary',
   'menu.importLibrary',
   'lang.en',
@@ -93,9 +96,22 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
       { label: t('menu.save'), icon: 'save', kbd: kbdFor('save'), run: () => void cmd.saveProject(ctx) },
       { label: t('menu.saveAs'), icon: 'save', kbd: kbdFor('saveAs'), run: () => void cmd.saveProject(ctx, { saveAs: true }) },
       { label: t('menu.import'), icon: 'upload', kbd: kbdFor('import'), run: () => void cmd.importDialog(ctx) },
+      // Y2: a new version of a model's file, matched part by part. With several models: which one to replace.
+      { label: t('menu.replaceModel'), icon: 'upload', run: () => void cmd.replaceModelDialog(ctx) },
       // Add ▸ Primitive (phase U9).
       { label: t('menu.add'), icon: 'plus', submenu: [...primitiveMenuItems(ctx), null, ...lightMenuItems(ctx)] },
-      { label: t('menu.exportImage'), icon: 'download', run: () => void cmd.exportViewport(ctx) },
+      { label: t('menu.present'), icon: 'present', kbd: kbdFor('present'), run: () => togglePresentation(ctx) },
+      // Y4: File ▸ Export ▸ USDZ for AR and glTF binary.
+      {
+        label: t('menu.export3d'),
+        icon: 'download',
+        submenu: [
+          { label: t('menu.exportImage'), run: () => void cmd.exportViewport(ctx) },
+          { label: t('menu.exportUsdz'), run: () => cmd.openExportAr(ctx, 'USDZ') },
+          { label: t('menu.exportGlb'), run: () => cmd.openExportAr(ctx, 'GLB') },
+          { label: t('menu.exportSheet'), run: () => openMaterialSheet(ctx) },
+        ],
+      },
       { label: t('menu.exportLibrary'), icon: 'download', run: () => cmd.exportLibraryFile(ctx) },
       { label: t('menu.importLibrary'), icon: 'upload', run: () => void cmd.importLibraryDialog(ctx) },
       null,

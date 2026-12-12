@@ -554,13 +554,15 @@ describe('fuzz and lenses', () => {
 });
 
 describe('animation catalogues', () => {
-  it('has 25 move kinds (PHYSICS of S2, SECTION of Q1, the five of N1, then the three joints of WS2), 6 easings (N1 appended CUSTOM), 3 targets and 8 explode modes (N6 appended LINEAR and SPHERICAL)', () => {
-    expect(MOVE_KINDS).toHaveLength(25);
+  it('has 26 move kinds (PHYSICS of S2, SECTION of Q1, the five of N1, then the three joints of WS2 and the walk of N3), 6 easings (N1 appended CUSTOM), 3 targets and 8 explode modes (N6 appended LINEAR and SPHERICAL)', () => {
+    expect(MOVE_KINDS).toHaveLength(26);
     // The keys before N1 stay where they were (rule 7: add, never rename).
     expect(MOVE_KINDS.slice(0, 17).map((m) => m.key)).toEqual(['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'MOVE', 'SPIN', 'TUMBLE', 'SCALE', 'ZOOM', 'FOCUS', 'INTENSITY', 'TINT', 'HDRI', 'EXPLODE', 'VISIBILITY', 'PHYSICS', 'SECTION']);
     expect(MOVE_KINDS.slice(17, 22).map((m) => m.key)).toEqual(['FADE', 'PAN', 'MATERIAL_COLOR', 'SUN_ARC', 'PATH']);
     // WS2 appended the joints of the product animator.
-    expect(MOVE_KINDS.slice(22).map((m) => m.key)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
+    expect(MOVE_KINDS.slice(22, 25).map((m) => m.key)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
+    // N3 appended the camera walk.
+    expect(MOVE_KINDS.slice(25).map((m) => m.key)).toEqual(['WALK']);
     expect(EASING_KINDS.map((e) => e.key)).toEqual(['LINEAR', 'EASE', 'EASE_IN', 'EASE_OUT', 'EASE_STRONG', 'CUSTOM']);
     expect(TARGET_KINDS.map((t) => t.key)).toEqual(['OBJECT', 'SUBJECT', 'SCENE']);
     expect(EXPLODE_MODES.map((m) => m.key)).toEqual([
@@ -572,7 +574,7 @@ describe('animation catalogues', () => {
 
   it('has the move groups', () => {
     expect([...AIMING_MOVES].sort()).toEqual(['DOLLY', 'ORBIT', 'RISE']);
-    expect([...CAMERA_MOVES].sort()).toEqual(['FOCUS', 'PAN', 'ZOOM']);
+    expect([...CAMERA_MOVES].sort()).toEqual(['FOCUS', 'PAN', 'WALK', 'ZOOM']);
     expect([...LIGHT_MOVES].sort()).toEqual(['INTENSITY', 'TINT']);
     expect([...SCENE_MOVES]).toEqual(['HDRI', 'SECTION', 'SUN_ARC']);
     expect([...VECTOR_MOVES].sort()).toEqual(['MOVE', 'TRACK']);

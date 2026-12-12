@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 226 files: 224 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 229 files: 227 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 99 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 101 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3).
+
+#### N3 · Camera walk
+
+<a id="c-camera-walk"></a><img src="ui/camera-walk.png" width="480" alt="The Animation workspace over the example bottle. A thin black curve through four white handles runs along the floor in front of the bottle. On the right, the animator's camera moves with Trace walk and Walk around next to Orbit, Push in, Rise and Pan, and under them the properties of the walk: Camera, Walk, four points 0.2 m long, the eye height with its Standing and Seated buttons and its value in millimetres, and the speed, 1.2 m/s. Below, the timeline with a bar that reads walks 0.2 m at 1.2 m/s."><br>
+`camera-walk.png` · `41ec8108` · A walk traced with four clicks on the floor in front of the example bottle (`tools/camera-walk-check.mjs`): the curve and its points drawn in the viewport, the bar in the camera track and the walk's properties (eye height, speed; the gaze and the steps are under them).
 
 #### G13 · The caustics on the GPU
 
@@ -37,6 +42,24 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14).
 
 <a id="c-gpu-passes"></a><img src="ui/gpu-passes.png" width="480" alt="Eight rows of three pictures: GPU, CPU (rt) and their difference times ten. A cylinder, a box and two balls on a floor, shown as their albedo (flat colours), their normals (a blue floor and the balls shaded from pink to purple), their depth (white near the camera, fading to black behind), their alpha (white parts on black), the shadow they cast on the floor (white where the floor is dark), the light their surfaces reflect (the highlights of the cylinder and the balls), the light of the first group of lights and the light of the environment's group. The first two columns look the same; the third is black but for noise on the shadow, the reflection and the light.">
 `gpu-passes.png` · `23c4c930` · Eight of the passes of an image, the GPU against the engine (`tools/gpu-check.mjs --passes --samples 2048 --size 120x90 --only lights --keys albedo,normal,depth,alpha,shadow,reflection,light1,light2,light3,light4 --sheet`): the albedo, the normals, the depth and the alpha, the passes of the ray through the centre of each pixel or of each sample; the shadow on the floor and the reflection, and the light of two of the light groups, which follow the image's own paths.
+
+#### Y6 · Line drawing
+
+<a id="c-line-drawing"></a><img src="ui/line-drawing.png" width="480" alt="The render window in its Line drawing mode. At the top the preview, a thin black line drawing of the example bottle on white: its outline, the rims of the collar and the cap, the label's edges, faint lines for what is behind. Below, the controls: Hidden lines (Faint, Dashed, Removed), Dark on paper or Light on dark, a transparent background switch, the visible and hidden line widths, heavier silhouette, and the edges drawn: CAD face borders, creases over 30 degrees. At the bottom Make line drawing."><br>
+`line-drawing.png` · `cb77cad5` · The render window's Line drawing mode with the example bottle: its live preview (the visible edges and silhouette in black, the hidden ones faint), hidden lines, theme, line widths and which edges are drawn. It writes a PNG and an SVG.
+
+#### Y9 · Material sheet
+
+<a id="c-material-sheet"></a><img src="ui/material-sheet.png" width="480" alt="The Material sheet dialog, white. A title and a line saying one picture with a ball of each material is made. Rows, each with a drop-down or a field: Materials (used by the visible parts), Shape (sphere), Studio (neutral catalogue studio), Columns (4), Ball size in pixels (256), Gap in pixels (32), Under each ball (name), Title (empty), Background (white), Quality (fast) and File (PNG image). Under them the line 7 balls, the sheet is 1,184 by 682 px, and the buttons Make sheet and Cancel."><br>
+`material-sheet.png` · `a541483f` · File ▸ Export ▸ Material sheet… with the example: where the materials come from, the shape of the ball, the studio, the grid, the lines under each ball, the title, the background, Fast or Full and PNG or PDF, with the count of balls and the sheet's size before anything is rendered.
+
+<a id="c-material-sheet-result"></a><img src="ui/material-sheet-result.png" width="480" alt="A white sheet with seven balls in three rows of three, the last row with one, each rendered with its material and lit alike, with its name under it: Gloss ABS (dark grey, glossy), Metallic paint (blue-grey), Paper (matt light grey), Polished chrome, Gold, Backdrop and Set floor."><br>
+`material-sheet-result.png` · `99196614` · A finished sheet of the example's materials, made by `tools/material-sheet-check.mjs` with the engine: Fast, 3 columns, 128 px balls, white background, names under the balls.
+
+#### Y3 · Presentation mode
+
+<a id="c-presentation-mode"></a><img src="ui/presentation-mode.png" width="480" alt="The example bottle, dark blue with a white label and a gold cap, on a grey floor filling the whole window. At the top left a small panel with Turntable and Reset view, at the top right an Exit button, and at the bottom a strip titled Variants with two chips, Shown (selected, white on black) and Hidden, each with a small picture. No panels, no toolbars."><br>
+`presentation-mode.png` · `5ee0420c` · Presentation mode (`Shift P`) with two variants saved in the project: the product alone, full screen, and the strip of the variants (Shown is the one on view). Turntable and Reset view at the top left, Exit at the top right; all of it hides after three seconds without movement.
 
 ### v0.2.6 · 2026-12-12
 
@@ -1155,6 +1178,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`presentation-mode.png`](#c-presentation-mode) · Unreleased · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
 - [`u15-part-triplets.png`](#c-u15-part-triplets) · v0.1.17 · U15
@@ -1265,6 +1289,9 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
+- [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
+- [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
 - [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
@@ -1369,6 +1396,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
+- [`camera-walk.png`](#c-camera-walk) · Unreleased · N3
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
 - [`video-media.png`](#c-video-media) · v0.2.0 · N7
@@ -1472,6 +1500,8 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
+| Unreleased | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |
 | v0.2.6 | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
 | v0.2.6 | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |

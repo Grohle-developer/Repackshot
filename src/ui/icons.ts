@@ -24,6 +24,7 @@ export const ICONS = {
   part: ['M5 6h14v12H5z', 'M5 10h14'],
   faces: ['M12 4l8 15H4z'],
   camera: ['M3 8h4l2-3h6l2 3h4v11H3z', 'c:12,13,3.5'],
+  present: ['M3 4h18v12H3z', 'M8 20h8', 'M12 16v4'],
   light: ['M9 18h6', 'M10 21h4', 'M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3Z'],
   studio: ['M4 20V8l8-4 8 4v12', 'M8 20v-6h8v6'],
   /** V1: the variants of a product: two swatches, one over the other. */
@@ -116,6 +117,8 @@ export const ICONS = {
   scissors: ['c:6,7,2.5', 'c:6,17,2.5', 'M8.2 8.3 20 18', 'M8.2 15.7 20 6'],
   sound: ['M4 9.5h4l5-4.5v14l-5-4.5H4z', 'M16 9a4.5 4.5 0 0 1 0 6', 'M18.5 6.5a8 8 0 0 1 0 11'],
   soundOff: ['M4 9.5h4l5-4.5v14l-5-4.5H4z', 'M16.5 9.5l5 5', 'M21.5 9.5l-5 5'],
+  // N3: the camera walk: a path from a start point to an arrow.
+  walk: ['c:5,18,1.6,f', 'M6.5 16.5C10 14 7.5 10 11.5 8.5S16 8 18.5 6', 'M15.5 5l3.5.5-.5 3.5'],
   results: ['M4 5h16v14H4z', 'M4 9h16', 'M10 12.5l4 2.3-4 2.3z'],
 } as const satisfies Record<string, readonly string[]>;
 

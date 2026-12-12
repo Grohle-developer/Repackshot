@@ -217,6 +217,14 @@ export const MOVE_KINDS: readonly MoveItem[] = [
     },
     amountLabel: { es: 'Giro', en: 'Turn' },
   },
+  {
+    key: 'WALK',
+    label: { es: 'Recorrido a pie', en: 'Walk' },
+    description: {
+      es: 'La cámara camina por un camino a la altura de los ojos, a velocidad constante. Se crea con Trazar recorrido o Caminar alrededor de la selección',
+      en: 'The camera walks a path at eye height, at constant speed. It is made with Trace walk or Walk around the selection',
+    },
+  },
 ];
 
 /** Fallback meaning of a clip's amount for moves without an `amountLabel`. */
@@ -361,7 +369,7 @@ export const EXPLODE_MODES: readonly ExplodeItem[] = [
 /** Moves that make the target look at the centre of the part. */
 export const AIMING_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['ORBIT', 'RISE', 'DOLLY']);
 /** Moves that only make sense for cameras. */
-export const CAMERA_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['ZOOM', 'FOCUS', 'PAN']);
+export const CAMERA_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['ZOOM', 'FOCUS', 'PAN', 'WALK']);
 /** Moves that only make sense for lights. */
 export const LIGHT_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['INTENSITY', 'TINT']);
 /** Moves that act on the environment and the scene as a whole (the light sweep, the section plane). */
@@ -374,6 +382,8 @@ export const COLOR_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['TINT', 'MA
 export const MATERIAL_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['MATERIAL_COLOR']);
 /** WS2: the joints of the product animator: moves of one part or group about or along the line of its `joint`. */
 export const JOINT_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['HINGE', 'SLIDE', 'SCREW']);
+/** N3: moves a tool makes (they need a path the wizard cannot ask for): the wizard does not offer them. */
+export const TOOL_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['WALK']);
 /** N1: kinds the catalogue names but nothing makes or plays yet (the wizard does not offer them). */
 export const RESERVED_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['PATH']);
 
@@ -383,7 +393,7 @@ export const RESERVED_MOVES: ReadonlySet<MoveKind> = new Set<MoveKind>(['PATH'])
  */
 export const MOVE_GROUPS: readonly { key: 'PARTS' | 'CAMERA' | 'LIGHT' | 'MATERIAL'; label: Label; moves: readonly MoveKind[] }[] = [
   { key: 'PARTS', label: { es: 'Piezas', en: 'Parts' }, moves: ['HINGE', 'SLIDE', 'SCREW', 'SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'FADE', 'EXPLODE', 'VISIBILITY', 'PHYSICS'] },
-  { key: 'CAMERA', label: { es: 'Cámara', en: 'Camera' }, moves: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'PAN', 'ZOOM', 'FOCUS', 'PATH'] },
+  { key: 'CAMERA', label: { es: 'Cámara', en: 'Camera' }, moves: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'PAN', 'ZOOM', 'FOCUS', 'PATH', 'WALK'] },
   { key: 'LIGHT', label: { es: 'Luz y entorno', en: 'Light and environment' }, moves: ['INTENSITY', 'TINT', 'HDRI', 'SUN_ARC', 'SECTION'] },
   { key: 'MATERIAL', label: { es: 'Materiales', en: 'Materials' }, moves: ['MATERIAL_COLOR', 'FADE'] },
 ];

@@ -2,6 +2,8 @@
 // It is not part of the project (no undo, not saved in .repack); the
 // parts worth remembering between sessions go to localStorage.
 
+import type { ArFormat } from '../core/ar-export';
+import type { SheetSource } from '../core/material-sheet';
 import type { LightStyle, MaterialCategory } from '../data/types';
 import type { ImportMessage, ImportOptions, ImportPayload, ImportProgress, TessellationParams } from '../core/import-options';
 import { emptyLibrary, type Library } from '../core/library';
@@ -9,10 +11,12 @@ import type { MaterialId, MaterialInstance } from '../core/materials';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
-import type { NodeId } from '../core/scene';
+import type { ModelPayload, NodeId } from '../core/scene';
+import type { ReplaceChoices, ReplacePlan } from '../core/reimport';
 import type { CameraId } from '../core/camera';
 import type { StackEnd } from '../core/focus-stack';
 import type { ImageRef } from '../core/images';
+import type { TextureSlotKey } from '../core/textures';
 import type { Space } from '../core/transform';
 import type { Vec3 } from '../core/math';
 import type { ClipTarget } from '../core/animation';
@@ -123,6 +127,18 @@ export type LabelTool =
   | { kind: 'move'; material: string; label: string }
   | null;
 
+/**
+ * Placing a texture by dragging (Y8): while set, a drag on a part that carries `material` moves, scales or turns the
+ * mapping of its `slot` (the slot's own mapping, or the material's shared one). Esc or the same key leaves it.
+ */
+export type TextureTool = { material: string; slot: TextureSlotKey } | null;
+
+/**
+ * Tracing a camera walk (N3): the floor points clicked so far, millimetres. While set, a click on the floor adds a point,
+ * the points can be dragged, Enter makes the walk of them, Backspace takes the last one back and Esc leaves.
+ */
+export type WalkTool = { points: Vec3[] } | null;
+
 export interface Toast {
   id: number;
   text: string;
@@ -183,7 +199,29 @@ export interface PendingImport {
   queued: number;
   /** The person chose to go on without the files the model names and were not found (Missing files ▸ Ignore). */
   missingIgnored?: boolean;
+  /** Y2: the sheet is for replacing this model (File ▸ Replace model…): Import opens the replace sheet instead of adding. */
+  replace?: NodeId;
 }
+
+/**
+ * Y2: the replace sheet (File ▸ Replace model…). `pick`: which model to replace, when the project has several. `plan`:
+ * what the new file's parts come to, before anything changes.
+ */
+export type ReplaceSheet =
+  | { id: number; stage: 'pick'; models: NodeId[] }
+  | {
+      id: number;
+      stage: 'plan';
+      /** The model of the project being replaced. */
+      model: NodeId;
+      /** The new file's name. */
+      file: string;
+      /** The new file's model, as Import would add it. */
+      payload: ModelPayload;
+      plan: ReplacePlan;
+      /** What the person decided for each part of the project (starts as the matcher's answer). */
+      choices: ReplaceChoices;
+    };
 
 /** The render window (UI.md §2.7): the project's settings, or a draft of one queued job's ("Edit"). */
 export type RenderWindowState = { kind: 'NEW' } | { kind: 'EDIT'; jobId: string; draft: RenderSettings };
@@ -233,6 +271,20 @@ export interface FirstUseState {
   step: number;
   /** `first`: the first time the feature was entered; `menu`: replayed from Help > Feature guides. */
   how: 'first' | 'menu';
+}
+
+/**
+ * Y3: the presentation mode on screen (ui/presentation.ts): the product alone, full screen. It lives in the interface,
+ * never in the project (the project is a sandbox while it lasts, core/store.ts); not remembered.
+ */
+export interface PresentationUi {
+  /** The product turns slowly by itself. */
+  turntable: boolean;
+  /** The variant and the studio the person chose in it (null: as the project had them). */
+  variant: string | null;
+  studio: string | null;
+  /** The browser or the desktop window agreed to real full screen (otherwise a page-filling layer does the job). */
+  fullscreen: boolean;
 }
 
 /** The guided tour (phase U10): the step shown (an index into the steps this computer has), and how it started. */
@@ -453,6 +505,10 @@ export interface UiState {
   pickMode: PickMode;
   /** M2a: placing or moving a label in the viewport. */
   labelTool: LabelTool;
+  /** Y8: dragging a material's texture over the part. */
+  textureTool: TextureTool;
+  /** N3: tracing a camera walk on the floor. */
+  walkTool: WalkTool;
   doctorOpen: boolean;
   menuOpen: boolean;
   /** Collapsed inspector sections, by id. */
@@ -499,6 +555,8 @@ export interface UiState {
   importMessage: string | null;
   /** The import sheet, in the inspector, while a file waits for its options. */
   importSheet: PendingImport | null;
+  /** Y2: the replace sheet, in the inspector, while a new version of a model waits for its matches to be confirmed. */
+  replaceSheet: ReplaceSheet | null;
   /** Axes of the move tool. */
   space: Space;
   /** Scale fields keep their proportions. */
@@ -542,6 +600,10 @@ export interface UiState {
   liveView: LiveViewState | null;
   /** R2: the 360° viewer just exported, with the iframe to paste in a page; null: nothing to show. */
   viewerDone: ViewerDone | null;
+  /** Y4: the sheet of the AR export (USDZ or glTF binary), open on that format; null: closed. */
+  exportAr: ArFormat | null;
+  /** Y9: the material sheet's dialog, open on a source of materials; null: closed. */
+  materialSheet: { source: SheetSource } | null;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -589,6 +651,8 @@ export interface UiState {
   tour: TourState | null;
   /** The first-use guide on screen, or null (not remembered). */
   firstUse: FirstUseState | null;
+  /** Y3: the presentation mode on screen, or null (not remembered). */
+  presenting: PresentationUi | null;
   runtimeNote: RuntimeNote;
   /** When the update feed last answered (remembered), and the latest release it named. */
   updateCheckedAt: number | null;
@@ -628,8 +692,9 @@ export interface UiState {
  * is selected, or the view is through one). Otherwise the glyphs stay out of the picture: a setup panel's outline
  * crossing the product (the key light is often between the camera and the part) must not read as part of it.
  */
-export function drawAllGlyphs(u: Pick<UiState, 'showGlyphs' | 'sceneTab' | 'lookThrough'>, selected: unknown): boolean {
-  return u.showGlyphs && (u.sceneTab === 'lights' || u.sceneTab === 'cameras' || selected !== null || u.lookThrough !== null);
+export function drawAllGlyphs(u: Pick<UiState, 'showGlyphs' | 'sceneTab' | 'lookThrough'> & { presenting?: PresentationUi | null }, selected: unknown): boolean {
+  // Y3: the presentation shows the product and nothing that edits it.
+  return !u.presenting && u.showGlyphs && (u.sceneTab === 'lights' || u.sceneTab === 'cameras' || selected !== null || u.lookThrough !== null);
 }
 
 /** The mode the viewport is in: Full only when chosen and the engine is ready. */
@@ -712,6 +777,8 @@ export function defaultUiState(): UiState {
     hover: null,
     pickMode: null,
     labelTool: null,
+    textureTool: null,
+    walkTool: null,
     doctorOpen: false,
     menuOpen: false,
     sections: {},
@@ -736,6 +803,7 @@ export function defaultUiState(): UiState {
     shortcutsOpen: false,
     importMessage: null,
     importSheet: null,
+    replaceSheet: null,
     space: 'GLOBAL',
     scaleLock: true,
     boxXray: false,
@@ -755,6 +823,8 @@ export function defaultUiState(): UiState {
     resultView: null,
     liveView: null,
     viewerDone: null,
+    exportAr: null,
+    materialSheet: null,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',
@@ -775,6 +845,7 @@ export function defaultUiState(): UiState {
     guidesOff: false,
     tour: null,
     firstUse: null,
+    presenting: null,
     runtimeNote: { checked: false, warning: null },
     updateCheckedAt: null,
     updateLatest: null,

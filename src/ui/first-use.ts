@@ -15,11 +15,14 @@
 import * as graph from './graph-commands';
 import * as lens from './lens-edit-commands';
 import { dyn } from './names';
+import { enterPresentation } from './presentation';
+import { startPlacingTexture } from './texture-commands';
+import { startTracingWalk } from './walk-commands';
 import type { Ctx } from './reactive';
 import { t, type StringKey } from './strings';
 import type { SceneTab, UiState, Workspace } from './ui-state';
 
-export type GuideId = 'physics' | 'video' | 'animation' | 'queue' | 'render-window' | 'node-editor' | 'lens-editor' | 'variants' | 'light-placement' | 'ambient';
+export type GuideId = 'physics' | 'video' | 'animation' | 'queue' | 'render-window' | 'node-editor' | 'lens-editor' | 'variants' | 'light-placement' | 'ambient' | 'presentation' | 'texture-drag' | 'camera-walk';
 
 export interface GuideStep {
   /** Stable; the step's words are `fug.<guide>.<step>.title` and `.text`. */
@@ -197,6 +200,42 @@ export const GUIDES: readonly Guide[] = [
       { id: 'list', targets: ['ambient-list'], panel: 'right' },
       { id: 'knobs', targets: ['ambient-knobs'], panel: 'right', onMissing: 'skip' },
       { id: 'advanced', targets: ['section-ambient-advanced', 'ambient-editor'], panel: 'right', onMissing: 'skip' },
+    ],
+  },
+  {
+    id: 'presentation',
+    // The presentation mode (Y3) on screen: it starts the first time it is entered, not at the start (it is never on screen then).
+    active: (u) => u.presenting !== null,
+    atStart: false,
+    open: (ctx) => enterPresentation(ctx),
+    steps: [
+      { id: 'turn', targets: ['present-nav'] },
+      { id: 'strips', targets: ['present-strips'], onMissing: 'skip' },
+      { id: 'exit', targets: ['present-exit'] },
+    ],
+  },
+  {
+    id: 'texture-drag',
+    // Placing a texture by dragging (Y8) on: the first time the mode is entered, never at the start (it is off then).
+    active: (u) => u.textureTool !== null,
+    atStart: false,
+    open: (ctx) => ctx.ui.get().textureTool !== null || startPlacingTexture(ctx),
+    steps: [
+      { id: 'drag', targets: ['texture-chip'] },
+      { id: 'scale', targets: ['texture-chip'] },
+      { id: 'leave', targets: ['texture-chip'] },
+    ],
+  },
+  {
+    id: 'camera-walk',
+    // Tracing a camera walk (N3) on: the first time the tool is entered, never at the start (it is off then).
+    active: (u) => u.walkTool !== null,
+    atStart: false,
+    open: (ctx) => ctx.ui.get().walkTool !== null || startTracingWalk(ctx),
+    steps: [
+      { id: 'points', targets: ['walk-chip'] },
+      { id: 'finish', targets: ['walk-chip'] },
+      { id: 'edit', targets: ['walk-chip'] },
     ],
   },
 ];

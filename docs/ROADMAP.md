@@ -9639,14 +9639,14 @@ stands.
 | Phase | What | Builds on | Executor |
 | --- | --- | --- | --- |
 | **Y1** — **done** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
-| **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
-| **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
-| **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
+| **Y2** — **done** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
+| **Y3** — **done** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
+| **Y4** — **done** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
 | **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
-| **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
+| **Y6** — **done** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
-| **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
-| **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
+| **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
+| **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
 | **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
@@ -9724,6 +9724,294 @@ rendered full size. Still one folder or one HTML file, no library.
   on a slow connection.
 - The Photo is the still as the picture it is: no zoom inside the dialog.
 
+### Y2 · Re-import a changed model — done
+
+**Done.** *File ▸ Replace model…* (menu and palette, "Replace model") asks
+for the new version of a model's file and puts it where the old one was,
+keeping what was done to each part.
+
+- **Entry.** With one model in the project it goes straight to the file
+  dialog; with several, the inspector first lists the models and asks which
+  one. The file goes through the same import path (`importFiles`), so the
+  import sheet opens with the options the model was imported with. Those
+  are now recorded with the model (`ModelSource.importOptions`: units, up
+  axis, centre, rest on floor, grouping, material policy, separation,
+  tessellation, hidden layers, flip), in the project file too; a model
+  imported before this phase has none and the sheet starts from the
+  defaults. The "Only when unsure" shortcut does not skip the sheet for a
+  replacement. Enter on the import sheet opens the replace sheet instead
+  of adding the model.
+- **The matcher** (`src/core/reimport-match.ts`, pure). Each part has a
+  fingerprint taken in the model's own space, at the pose it had when it
+  was imported (`initial`), so a part the person moved still matches:
+  the names from the model's root, the centre and size of its box, its
+  triangles, its area and a shape signature (the area-weighted second
+  moments of its surface: trace, minors and determinant of the covariance,
+  each divided by the area, so they carry no scale and no rotation). Names
+  are the ones the **file** gave (`SceneNode.fileName`, new, set on import
+  and kept when the person renames); without it a renamed part could never
+  match by path. Four tiers, each over what the one before left:
+  1. **path**: the same names from the root. Duplicated paths pair by
+     similarity, not by order. Confidence `0.5 + 0.5 s`.
+  2. **name**: the same name, unique on both sides among what is left (the
+     path changed: a regrouping). Confidence `0.4 + 0.6 s`.
+  3. **shape**: the best mutual pair by geometry, with similarity at least
+     0.70 and ahead of every rival of either part by at least 0.04; two
+     equally good candidates match nothing. Confidence `0.9 s`.
+  4. **none**: old parts with no counterpart, new parts with no old one.
+
+  `s` is the similarity, 0..1: 0.25 size (per-axis ratio, full from 0.98,
+  none at 0.5), 0.25 centre (distance over the model's diagonal, full to
+  0.5 %, none from 15 %), 0.15 area ratio (full from 0.95, none at 0.5),
+  0.10 triangle ratio (full from 0.9, none at 0.3), 0.25 shape signature
+  (relative distance, full to 3 %, none from 40 %). A match under
+  confidence **0.80** is "low" and the sheet asks to confirm it. The
+  numbers are conservative on purpose: a slightly reshaped part (2 to 5 % in
+  size, a few triangles) scores over 0.95 and never asks; a part that
+  moved a tenth of the model's diagonal and was renamed asks; a part that
+  is another shape under the same name asks. They are pinned in
+  `tests/y2-reimport.test.ts` and are one table, `MATCH_LIMITS`. They were
+  set from the test models and the fixtures, not from a corpus of real
+  revisions: this is the first thing to retune with real files (**Fable**
+  decides the match rules; these are proposals).
+- **The sheet** (`src/ui/panels/replace-sheet.ts`, in the inspector).
+  Before anything changes: the summary, *To confirm* (a choice each: the
+  suggestion, another part of the file ranked by similarity, or drop),
+  *Parts without a match* (drop, or keep its material on a part of the
+  file), *Matched parts* (collapsed, with the tier) and *New parts*
+  (collapsed; they come with the file's own materials), and *What changes*,
+  worked out by the same function Apply calls: parts dropped, animation
+  clips and variant entries removed, labels off the surface, parts that
+  lose their material per face. Enter applies, Esc cancels. A part of the
+  file goes to one part of the project only.
+- **Apply** is one action, `scene/replaceModel`, so one history entry.
+  Per matched part it carries the material and its face materials (when
+  the triangle count is the same; otherwise the file's own, and the sheet
+  says so), the name, visibility, lock, "visible to camera", smoothing,
+  pivot, physics role and the moves the person made, as the difference
+  between its pose and the one the file gave it, laid over the new part's
+  pose (Reset transform returns to the new file's). Materials are kept as
+  the same instances, so wear and textures stay. **Labels** live in the
+  material, in the part's space: when the new part's origin moved, they are
+  shifted by the difference (a copy of the material when other parts share
+  it), and a label whose reach (`depthMm`, or half its width) no longer
+  touches the new surface is listed. **Groups** of the file are matched by
+  path and keep name, visibility and moves; groups the person made are made
+  again around the parts that carried over. Variants, animation clips (the
+  target, a pivot, an explode's pinned parts and centre), saved studios and
+  a camera's focus part follow their part; what pointed at a part that is
+  gone is removed and counted in a toast. The model keeps its own pose and,
+  unless renamed, takes the new file's name. Cameras, studio, lights and
+  environment are untouched.
+
+Tests: `tests/y2-reimport.test.ts` (42): every tier and the limits; moved,
+renamed, deleted, added and slightly reshaped parts; an OBJ read through
+the real importer; each kind of carry-over; labels; variants valid after the
+replace and after a save and load; clips and camera focus; unmatched
+choices; one undo step; the flow through the commands with the recorded
+options; strings in `en` and `es`.
+
+**What did not fit the plan.**
+
+- **IGES, glTF and the other formats have no test of their own.** The
+  matcher is format-blind and every format goes through the same sheet; the
+  tests read an OBJ through the real importer, a STEP through the real
+  occt-import-js (the CAD sheet keeps the recorded units for a replacement,
+  and the CAD faces come from the new read), and build the other cases from
+  payloads.
+- **A model replaced is not re-centred, rested or framed**: it takes the
+  old model's pose, so the part it stands on stays where it was. If the new
+  file's bounds are very different, the person moves it.
+- **Patterns, liquids and cloth.** The copies a pattern made, and the
+  liquid parts made by Convert to liquid, are not in the file: they are
+  unmatched and dropped (with their clips), as any part with no match.
+- **The wear of a material is not recomputed**: it is the same instance, so
+  its masks follow the new geometry as they do after any edit of the mesh.
+- **A new part has the file's own material**, not a catalogue guess: the
+  catalogue has no name-based guess yet.
+- **A part dropped keeps nothing**, even when only a variant names its
+  material: the material stays with the variant (`variantMaterials`).
+- **No screenshot of the sheet** (`docs/ui/replace-model.png`): it needs a
+  browser session that imports, edits and replaces a model, and no such
+  capture script exists yet; the sheet is covered by the tests of its state
+  and commands, not by a picture.
+- **`tests/project.test.ts` changed**: the model's `source` now carries
+  `importOptions`, so its STEP expectation matches a subset.
+
+### Y3 · Presentation mode — done
+
+**Done.** *Menu ▸ Full screen presentation*, the command palette and `Shift P`
+show the product alone, full screen (`src/ui/presentation.ts`, the layer in
+`src/ui/panels/presentation.ts`, `UI.md` §2.13). `F5` is the browser's reload
+and `F11` its own full screen, so the shortcut is `Shift P`.
+- **Nothing is kept.** The store got a *sandbox* (`beginSandbox`, `endSandbox`,
+  `sandboxed`; `core/store.ts`): while it is open every action is reduced and
+  shown but not recorded, the revision and `meta.dirty` stay as they were, undo
+  and redo do nothing and `meta/saved` is ignored; ending it puts back the state
+  the project had (what the running application changed meanwhile — the
+  language, the playhead, a render job's progress — is carried over, as undo
+  already does). So the presentation reuses every existing action: `variant/apply`,
+  `camera/activate`, `studio/restore`, the orbit's `camera/set`. The automatic
+  recovery copy does not run inside it. A `store.reset` (another project) ends it.
+- **Nothing saves the presentation.** `store.projectState()` returns the state the
+  sandbox began with; `saveProject` serialises that, so a save while presenting
+  (Ctrl+S is blocked anyway, but the desktop's close-with-save prompt is not) writes
+  the real project, and `meta/saved` inside marks that project saved. Chosen over
+  refusing to save because a refusal would leave the close prompt with no way to
+  keep the work. Every shortcut is off while presenting and the palette offers only
+  the way out.
+- **The view.** The viewport is the same viewport, made `position: fixed` over
+  the page: Fast or Full, whichever it was. The editor's overlays are hidden
+  by CSS and the handlers that select, hover, open menus or take dropped files
+  do nothing while `presenting`; glyphs, the gizmo and the focus plane are
+  switched off; the selection is cleared and the camera unlocked inside the
+  sandbox; the Orbit tool is put on so drag and one finger orbit whatever the
+  mouse scheme says (the engine's own controls do the pinch, the wheel and the
+  two-finger pan). Zoom is kept within ¼× to 4× of the distance the camera had.
+- **Navigation.** Arrow keys by 15°, `T` the turntable (12°/s; off at the start
+  with `prefers-reduced-motion`; it rests while a pointer is down), `R` or Reset
+  view, `Esc`. Reset view and the zoom limits read the cameras as the project
+  had them when the mode opened. The arithmetic is `core/presentation.ts`.
+- **Strips.** Variants (picture and name), saved cameras (two or more) and
+  the project's saved studios and then the library's (the Studios tab's), applied
+  inside the sandbox; each hides when empty; all auto-hide after 3 s and return
+  with the pointer or a touch; chips are 40 px high. Achromatic, both themes.
+- **Full screen and leaving.** `requestFullscreen` on the page when allowed,
+  else the fixed layer. Leaving: `Esc`, *Exit*, `fullscreenchange` to out, and
+  the back gesture (one history entry is pushed on entering and `popstate`
+  leaves). The Android tablet's back is taken as the web's `popstate`.
+- **First-use guide** `presentation` (3 steps, the strips one skipped when
+  there are none), registered in `first-use.ts`; Esc ends the guide before it
+  leaves the mode.
+- Tests: `tests/y3-presentation.test.ts` (27: entering and leaving restore
+  the same state, undo stacks, revision and dirty flag, clean and dirty; variants,
+  cameras, studios and even edits inside do not reach the project; keys, reset,
+  turntable, zoom limits; both languages; the shortcut collides with nothing)
+  and `tests/y3-presentation-browser.test.ts` (2, Chromium: no chrome, a
+  variant chosen from the strip, `Esc`, the header and the variant as before; the
+  menu, the guide and *Exit*). Both fail with the sandbox turned off. The first-use
+  and access-key tests were extended for the eleventh guide and the new menu entry.
+  Screenshot `docs/ui/presentation-mode.png`.
+
+**What did not fit the plan.**
+
+- Real full screen was not tried on iOS, the desktop window (WebView2) nor the
+  Android tablet; the page-filling layer and the `popstate` back gesture are the
+  fallback and were only run in headless Chromium.
+- In Full the turntable steps (18° in an eased 0.6 s, then a 4 s hold) so the path
+  tracer can refine; Fast spins continuously. The step and hold times are my
+  choice inside the lead's ranges and were not judged by eye in Full.
+- The menu entry is worded *Full screen presentation* (*Vista a pantalla
+  completa*) so that the application menu's access letters stay unique in both
+  languages (`tests/u8-access-keys.test.ts`); the palette finds it as *Present the
+  product full screen*.
+- There is no pinch or two-finger pan test: they are the engine's orbit controls'
+  and were not exercised on a touch device.
+
+### Y4 · USDZ out, for AR — done
+
+**Done.** *Menu ▸ Export ▸ USDZ (AR)…* and *glTF binary (.glb)…*, and the same
+two in the command palette, open a small sheet (`src/ui/panels/export-ar.ts`,
+`UI.md` §2.14): the parts (all the visible ones, or the selection), the look (as
+the scene is now, or one of the variants), the texture size (512, 1024 or 2048)
+and the floor (off); under them the list of what the file leaves out, which
+follows the choices. *Export…* bakes and saves through the launcher's save dialog
+on the desktop and downloads in the browser (`saveExport`, as the library's
+export). No dependency: the writers are ours.
+
+- **The scene** (`core/ar-export.ts`). Each visible part in world space, in
+  **metres at the product's real size** (the project is mm) and **Y up** ((x, y, z)
+  mm to (x, z, −y) / 1000, a turn, so winding and handedness stay; a mirrored part
+  has its triangles turned), with normals (the inverse transpose, so uneven scales
+  keep them true), UVs where a map reads them, and its name. A part whose faces
+  carry several materials goes out as one mesh per material (`Name`, `Name 2`…);
+  names are made unique (`Part`, `Part 2`) and the USD writer turns them into
+  identifiers (`usdIdentifier`: `Tapa 2 (roja)` is `Tapa_2_roja`). The floor is a
+  matte sheet 2.5 times the footprint at the lowest point.
+- **Baking** (`core/ar-bake.ts`). A material with nothing to bake stays factors
+  (colour, metal, roughness, IOR, clear coat and its roughness, transmission,
+  opacity, emission) and makes no image. Anything else is evaluated at the
+  surface point of every texel of the part's UV square: the material's program
+  (`drawnGraph` — its graph or its wear's — else the family's pattern graph, else
+  the minimal one) in the reference interpreter `ProgramRunner` of M3a/G7, the
+  patterns placed in the part's box as the Fast preview places them
+  (`patternPlacements`), then the image slots read through their own projection
+  (`projectPoint`, colour × base colour, roughness × roughness, metal × metal,
+  alpha × opacity, emission added, the normal slot bent in a frame taken from its
+  projected corners) and the labels laid over in order (`labelFrame`,
+  `labelCoords`). Out: a **colour** map (sRGB, the opacity in its alpha when it
+  varies), a packed **roughness (G) and metal (B)** map as glTF packs it, a
+  tangent-space **normal** map (OpenGL green, in the exported UVs) and an
+  **emission** map with its scale. A map that does not vary is dropped to its
+  factor. The texels get a 3-texel border so a filtered read does not meet the
+  background. A part with no UVs, with UVs that leave the unit square or overlap
+  (`uvsUsable`: no texel claimed twice at 128², one in a hundred of tolerance), is
+  unwrapped by `autoUnwrap` (six planar charts by the dominant axis of the face,
+  one texel density, rows, a 4-texel gutter; the vertices split along the charts).
+  The wear that reads the shape (edges, crevices, curvature) bakes flat.
+- **USDZ** (`io/ar-usd.ts`). A USDA layer (`metersPerUnit = 1`, `upAxis = "Y"`,
+  an `Xform` of kind `component`, a `Mesh` per part with points, vertex normals,
+  `primvars:st` and a `material:binding`, a `Materials` scope of
+  `UsdPreviewSurface` with `UsdUVTexture` and `UsdPrimvarReader_float2`: colour with
+  its alpha as the opacity, G and B of the packed map as roughness and metal, the
+  normal with scale 2 and bias −1, the emission with its scale) and a ZIP of it
+  first and the PNG maps after, every entry **stored** and its data on a
+  **64-byte boundary** (the local header's extra field is the padding, id `0x1986`).
+- **GLB** (`io/ar-gltf.ts`). glTF 2.0 with POSITION (min and max), NORMAL,
+  TEXCOORD_0 (v turned over), uint32 indices, one node and one mesh per part,
+  `pbrMetallicRoughness` and `normalTexture`/`emissiveTexture`, and
+  `KHR_materials_clearcoat`, `_ior`, `_transmission` and `_emissive_strength`;
+  the PNGs inside the binary chunk; both chunks padded to 4.
+- **What the sheet says is left out** (`arNotes`, from the materials of the chosen
+  parts): glass (shown see-through with its IOR; absorption, thin walls and nesting
+  dropped), scattering and subsurface, dispersion, the anisotropy of grain and
+  thread, the masks that read the shape, the rounded edges (bevel), height maps in a
+  slot, weaves too fine for the texture size (their mean colour), images that could
+  not be read, and always the lights, the environment, the camera, the lens and the
+  shadows.
+- Tests: `tests/y4-export-ar.test.ts` (35: a 100 mm cube is 0.1 m, Y up, on the
+  floor; moves along X, Y and Z; mirrored winding; metres and Y up in the layer;
+  the parts, the selection, a variant, the names and the floor; USD identifiers;
+  the ZIP read back by a reader of the test's own — stored, aligned to 64 bytes,
+  CRC, directory; the USDA and the USDZ through `io/usd.ts`, the GLB's header,
+  chunks and JSON fields and through the glTF importer, sizes back to 100 mm; a
+  wood's colour map at ten texels against `core/patterns.ts` (12 levels), and in an
+  unwrap at the middle of every triangle's texel (3 levels); a label's red where
+  it is on the part and not beside it; an image in a PLANAR slot; the unwrap; the
+  notes; the strings; a baked GLB read back with its colour, normal and roughness
+  slots). No `rt.wasm`.
+
+**What did not fit the plan.**
+
+- **No device test.** Nothing was opened on an iPhone, an iPad or a Vision Pro
+  (nor in Quick Look on a Mac): the layer follows Apple's and Pixar's published
+  `UsdPreviewSurface` and USDZ rules and reads back through three's reader, which
+  is not Apple's. A real device test is **still pending** (checklist point 281),
+  and so is a glTF viewer's (Blender, a browser's `<model-viewer>`).
+- **The look of the bake is Fable's to judge** (the Y4 row). What is decided here
+  is mechanical: the maps are the material's own program and slots at the surface
+  point, so they match the Fast preview's by construction, but a UV bake of a
+  wood on a part with a hard unwrap can show seams at the charts' borders, which
+  the 3-texel gutter hides only at close range.
+- **The tangent space of the normal map** is the triangle's own frame from its UVs,
+  orthogonalised about the smooth normal; a viewer that builds its own (MikkTSpace)
+  differs a little on curved parts.
+- **Glass in USD** has no transmission input in `UsdPreviewSurface`: it goes out
+  with opacity `1 − 0.9 × transmission` (a floor so that a clear sheet is still
+  there), my choice. Anisotropy, subsurface and dispersion are dropped.
+- **Height (bump) maps** of an image slot are not baked (the normal slots are);
+  the graph's own bump is, as it reaches the normal.
+- **The texture size is a side**, never adaptive: a 2048 bake of a part is 4 M
+  texels run through the interpreter and takes seconds to a minute; a progress
+  line counts the meshes baked, and the browser stays responsive through
+  `tick`, but it is not run in a worker.
+- **The wood's knots** are placed in the part's box (as the Fast preview
+  does) and not on its mesh as the engine does.
+- **Parts sharing a pattern material are baked separately**, one set of maps each,
+  as a pattern is placed per part; a plain material is shared.
+- **The floor** is always matte and grey; the studio's own floor (glossy, a sweep)
+  is not exported.
+
 ### Y5 · Composition guides — done
 
 **Done.** The view bar's *Composition guides* button and the palette turn
@@ -9752,6 +10040,73 @@ arcs, one full sweep. Four full revolutions would leave the inner arcs at
 0.05 % of the frame. Built by GLM 5.3 (opencode) and reviewed by the lead.
 The lead also merged `main` into the branch, combining the menu's access
 letters (U8) with the checkable entries that stay open.
+
+### Y6 · Line drawing — done
+
+**Done.** The render window has a fourth mode, *Line drawing* (*Image ·
+Animation · 360° viewer · Line drawing*), that draws the model's edges from the
+camera without ray tracing:
+- `core/line-edges.ts` extracts, per part and on the welded topology (`weldIds`
+  at M1's tolerance, so the seams of split vertices are never creases), the CAD
+  face borders (the runs of `faceRanges` that M1 selects by, I2's CAD faces),
+  the dihedral angle of every other edge (kept as a number, so the crease
+  threshold is a style and not a new extraction), the open borders and the
+  non-manifold edges. The silhouettes depend on the view: `silhouetteOf` tells
+  whether the two triangles of an edge face opposite ways.
+- `core/line-drawing.ts` projects them with the active camera (perspective or
+  orthographic) and decides what is hidden with a software z-buffer
+  (`rasterDepth`: the view depth of every pixel, perspective-correct,
+  near-clipped), the same arithmetic on every machine and testable in Node
+  without WebGL. `classifySegment` samples a projected edge against the buffer
+  about once a pixel and splits it at the transitions, with a relative depth bias
+  and the farthest surface of the 3x3 pixels around, so an edge on its own
+  surface or on an outline stays visible and one that ends behind an outline does
+  not grow a visible tail. Colinear runs are merged against their joined chord
+  (`mergeSegments`), so a curve of many facets does not drift into a line.
+- Styles: hidden lines faint, dashed or removed; visible and hidden width in
+  pixels; heavier silhouette (optional); which edges (face borders, creases and
+  their angle, silhouettes, open borders); dark on paper or light on dark, in greys
+  only; transparent background; PNG, SVG or both. The style lives in the render
+  settings (`RenderSettings.lines`, saved with the project, undoable).
+- Out: the SVG (`lineDrawingSvg`) is in the camera's frame (`viewBox` in pixels)
+  with `<path>`s in the groups `hidden`, `visible` and `silhouette`; the PNG
+  (`ui/line-canvas.ts`) is drawn antialiased on a canvas at the render size.
+  Both go through the platform's save (folder or downloads) and the PNG goes into
+  the results box (`ui/line-drawing-run.ts`). The window shows the same drawing
+  live at reduced size.
+- Silhouettes and creases lie at grazing angles to their own triangles, where
+  the depth under them changes fastest and a plain depth test flips between in
+  front and behind. The depth buffer therefore also keeps the nearest triangle of
+  each pixel: an edge is in view when one of its own two triangles is beside it,
+  an edge at a grazing angle looks two pixels around and allows for the depth that
+  changes across them, and a hidden stretch of under four pixels between visible
+  ones is taken as visible.
+- `tools/line-drawing-check.mjs` is the browser check, end to end: it opens the
+  example in Line drawing, clicks *Make line drawing* and checks the PNG (render
+  size) and the SVG (parsed, with its three groups) that come down through the
+  download path and the PNG in the results box. Breaking the SVG writer on purpose
+  makes it fail.
+- `tests/y6-line-drawing.test.ts` (30): a cube gives 12 edges whatever its split
+  vertices, a cylinder its two rims and no facet creases, CAD face borders from
+  `box.step` and `cylinder.step`, a box behind a box, the classifier on a software
+  z-buffer, merging, dashing and the faint style, the SVG's validity and groups,
+  the PNG's size and the strings. The cube's three-quarter view caught the tails
+  of hidden edges where they meet an outline.
+
+**What did not fit the plan.**
+- The drawing is not a queue job: it is made at once, without the engine, so it
+  has no progress, pause or stop, and "Add to queue" is hidden in this mode. A
+  very large model on a slow machine blocks the window for the moment it takes.
+- *All cameras* draws the active camera; the output templates, passes, ZIP, AI
+  and plugins do not apply and are hidden.
+- The camera's lens shift (O1 optics, straight verticals) and the panoramic
+  projections (equirectangular, fisheye) are not honoured: those cameras are drawn
+  as a plain perspective.
+- A silhouette is where the triangles face opposite ways, so a mesh with
+  inconsistent winding shows spurious ones; non-manifold edges count as creases.
+- The look (line weights, the faint opacity of 30 % and the dash) is a first
+  judgement for **Fable** to confirm; the screenshot is of the live preview, not
+  of a 1920 px sheet.
 
 ### Y7 · The CAD detail says what it costs — done
 
@@ -9797,6 +10152,67 @@ languages.
 - The comment in `import-options.ts` said the chord was a percentage of the
   mean of the sides of the box; the library uses the diagonal, and it is
   corrected.
+
+### Y8 · Placing a material's texture by dragging — done
+
+**Done.** **T** (or *Place texture* in the inspector's texture section) puts
+the viewport in a mode for the selected part's material: a drag on the part
+moves the texture, Shift+drag or the wheel scales it about the point under
+the pointer, Ctrl or Alt+drag turns it about that point; on touch one finger
+moves and two pinch and twist. Esc or T leave. `src/core/texture-drag.ts`
+is the maths, pure: `baseCoords` gives a point's own coordinates in the
+mapping (planar: position over size; BOX: the planar ones of the face axis
+under the pointer when the drag began; cylindrical and spherical: turns and
+height or latitude; UV: the mesh's, found by `uvAtPoint` from the pick's
+triangle) and `retarget` solves `uv = R(rotation)(c * repeat) + offset` for
+the offset (and the repeat and rotation, for a scale or a turn) that keeps
+the grabbed texel under the pointer. One formula covers a move, a scale
+about the pointer, a turn about it and a pinch (all at once). On a cylinder
+or a sphere the angle goes to u the short way round, so the seam is not a
+jump. The pointer handling is `ui/panels/viewport-texture.ts`, built like
+the label tool (capture before the camera, the gizmo and the selection);
+it writes `texture/setMapping` with one gesture per drag (or per burst of
+wheel notches), so a drag is one undo step, the Fast preview follows and the
+inspector's offset, repeat and rotation fields follow because they read the
+same mapping. The mode acts on one slot: its own mapping if it has one, the
+material's shared one otherwise; a chip over the viewport names it, cycles
+the material's mapped slots (*Next map*) and says "Shared by N parts: they
+all change" when the material is on several parts. The mode ends if the
+selection leaves every part that shows the material, and it does not run
+together with the label tool. First-use guide `texture-drag` (3 steps, on the
+chip). `tests/y8-texture-drag.test.ts` covers, for every projection (and
+for several axes and faces), that the texel under the pointer stays under it
+after a move, a scale and a turn, the seam of a cylinder, the range of the
+repeat, UV interpolation, one undo entry per drag, a shared material, the
+mode, the single use of T and the strings in both languages.
+
+**The key.** **T**: free in the application's key map (the presentation
+mode reads its own T, `presentationKey`, only while presenting and before
+the map). It is listed in Settings ▸ Keyboard shortcuts under *Edit* and
+can be remapped like the others.
+
+**What did not fit the plan.**
+
+- **There are no procedural pattern slots yet**, so "image or pattern" is
+  the image slots.
+- **Scaling about the point scales a slot's repeat, not `sizeMm`**, so in
+  the inspector it appears in *Repeat*; on a cylinder or a sphere it scales
+  across the turns, so a non-integer repeat moves the seam, as editing it
+  by hand does.
+- **Gestures are read from the pointer's screen position about the grabbed
+  point** (not its path over the surface): Ctrl/Alt+drag turns by the change
+  of the pointer's angle about it and Shift+drag scales by the change of its
+  distance from it, both ignored within 12 px of it. A pinch uses the two
+  fingers' angle and distance.
+- **Review changes.** The inspector's mapping fields follow the chosen slot
+  (the one the mode places; *Next map* changes it): they show and edit its
+  own mapping when it has one, the shared one otherwise
+  (`chosenSlot`). The seam test was checked to fail without the
+  short-way-round fix. `tests/y8-texture-drag-browser.test.ts` drags on the
+  example's Label part in Chromium and checks the inspector's offset and one
+  Ctrl+Z (checked to fail with the pointer handler's write taken out).
+- **No screenshot** (the capture tools do not drive a drag); it is in
+  GALERIA's "No screenshot".
 
 ### First-use guides (owner's request, 2026-12-12) — done
 
@@ -9869,6 +10285,88 @@ and shows them all again; Spanish on a 760 px window. Capture
   was checked in the browser at 760 px.
 - **Settings has no row for it**; the switch is in Help ▸ Feature guides and in the
   card.
+
+### Y9 · Material sheet — done
+
+**Done.** *File ▸ Export ▸ Material sheet…* (also in the palette, and as *Material
+sheet* at the foot of the library) opens a dialog that makes one picture with a
+ball of each material and its name, for catalogues and approvals.
+- `core/material-sheet.ts` is the part that needs neither browser nor engine:
+  `sheetEntries` says which materials go (the ones the visible parts use, in tree
+  order; all of the project's; or the library's), `sheetLayout` puts every ball
+  and every line of text (the grid for N balls and C columns, the margin, a band
+  for the title, one or two lines under each ball, text sizes that follow the
+  ball's), and `tileProject` makes, for each ball, a copy of the open project
+  with nothing but one ball in it: a sphere, a sphere on a base (the classic
+  material ball) or a rounded cube, as wide as the project's part size so a
+  wood grain or a weave has the scale it has on the product. Every tile has the
+  same camera (square, framed on the shape) and the same studio, the project's
+  or the neutral one of the catalogue (the Standard product type), with a fixed
+  exposure (a metered one would give each ball its own) and without the floor,
+  the glow, sharpen and vignette.
+- Each ball is rendered by the engine (`services.renderFrame` with the tile's
+  project, transparent, at the ball size, with 32 or 256 samples for Fast or
+  Full): the same material evaluation as any render, wear and labels included.
+  The pictures are laid out on a canvas (`ui/material-sheet-canvas.ts`) in the
+  interface's font, over white, grey or black, with the title and the lines under
+  each ball (name, name and catalogue key, name and family, or nothing); a name
+  too long for its column is cut with an ellipsis. The job runs in
+  `ui/material-sheet-run.ts` against a small port (the engine, a decoder, a
+  surface, an encoder), so the plan and the composition are tested with
+  stand-ins and no wasm.
+- The dialog counts the balls and the size of the sheet before anything is
+  rendered, shows "Ball 3 of 24…" while it works and stops at the next ball on
+  Stop or Esc (nothing is saved). A ball the engine fails on is left empty and
+  said so; every ball failing is an error.
+- Out: a PNG, or a PDF. `core/pdf.ts` is a writer of our own, one page the size of
+  the picture holding the sheet as an embedded JPEG (DCTDecode), with the names
+  over it as invisible text (render mode 3) so the page can be searched and
+  copied from; header, seven objects, a cross-reference table with exact
+  offsets and a trailer. The file is saved through the platform (the save
+  dialog on the desktop, a download in the browser), and the sheet as a PNG goes
+  into the results box as one image.
+- `tests/y9-material-sheet.test.ts` (32): the grid for N balls and columns, the
+  sizes, title and labels, the options' limits, which materials come from the
+  project (visible, hidden, all) and from the library, the plan (one tile per
+  material with that material, the wear and labels kept, the same camera and
+  lights on every tile, both studios, the three shapes, the project left alone),
+  the job against stand-ins (requests, samples, "Ball n of N", a failed ball, every
+  ball failing, stopping), the PDF's structure (header, xref offsets that point at
+  each object, stream lengths, the image object, trailer) and the strings.
+
+**What did not fit the plan.**
+- **No library folders.** The library (U4) has no folders, so *a library folder*
+  is *My library*: every material in it. The button is in the library's foot, not
+  in a folder menu. A folder source comes with folders.
+- **Not a row of the render queue.** The queue's jobs are renders of the project,
+  with their own settings, files and history; a sheet is its own job that takes the
+  engine as the queue does (it refuses while the queue is rendering) and reports
+  its progress in the dialog. It is cancellable but has no pause, and it does not
+  show in the queue's list. The result does land in the results box as one image.
+- **The cloth swatch** is not offered: the material preview has only a sphere, and
+  the plan allows the sphere, the ball on a base and the rounded cube.
+- The PDF holds a picture, not vector text: the words are in the page's image and,
+  invisibly, as text. No colour profile is embedded (the page is sRGB).
+- The sheet's metrics (margin, text sizes, the base's proportions, 32 and 256
+  samples) are a first judgement for **Fable** to confirm.
+- The tests use stand-ins for the engine; the real one is checked in the browser by
+  `tools/material-sheet-check.mjs` (below).
+- The balls of the example at Fast (32 samples) show grain, most on the matt ones;
+  Full is for the sheet that goes out. The neutral studio has no floor, so polished
+  chrome reflects a grey room and looks flat; a studio with something to reflect
+  would show it better.
+
+**Browser check.** `tools/material-sheet-check.mjs` (with the engine built) makes
+a sheet of the example's materials, Fast, 3 columns, 128 px balls, as PNG and then
+as PDF, and checks the PNG's size against the layout maths and the size the dialog
+announced, that every ball is filled, centred and unlike the others, that there is
+text under each, that the PNG is in the results box, that the PDF has its header,
+an xref whose offsets point at the objects, a JPEG and the names as text, a page
+the size of the picture, and no page errors. Rendering every ball with the first
+material on purpose makes *balls differ* fail. Looking at the first sheet showed
+the balls filling only 56% of their picture (a box fitted to a sphere); the
+framing now fits round shapes to a shrunk box, and the base of a ball on a base
+no longer sits cut at the foot of the picture.
 
 ## O5 · Focus stacking — **Opus** — done
 
@@ -11401,7 +11899,7 @@ is *Empty project* by default, as until now, with the standard mode
 already mounted. It found a P2 failure: an empty project is never
 rendered natively (the launcher asks for meshes that are not there).
 
-## N3 · Camera walk — **Sonnet**
+## N3 · Camera walk — **Sonnet** — done
 
 **What.** The `WALK` animation type from `SPEC.md` §3.7: a
 *Trace walk* tool in the viewport (click on the floor per point, `⏎` finishes,
@@ -11422,6 +11920,96 @@ with steps; with *towards a target* the target stays at the centre of the
 framing ±0.5°; stopping halfway along the curve switches off the sway in less than
 one step; the same `t` always gives the same camera. A 4 s video of the
 walk around the bottle, with and without steps.
+
+**Done.** The `WALK` animation type (`MotionClip.walk`, `src/core/camera-walk.ts`),
+a pure function of the clip's parameters and time. The path is a
+**centripetal Catmull-Rom** curve (`catmullRomSegment`, Barry-Goldman
+pyramid, alpha 0.5; an open path reflects its end points, a closed one
+wraps) through the clicked floor points, sampled into an arc-length table
+(`walkPath`, 64 steps a segment, cached) and travelled by distance with a
+soft start and stop (`walkProfile`: the speed rises as a half cosine over
+`easeS` = 0.5 s to the cruising speed, holds it and falls the same way; the
+curve is covered exactly by the end; the clip's duration is the walk's, so
+the speed is a derived field: typing a speed sets the duration and the
+duration sets the speed, a longer path after a point drag keeps the pace).
+`walkFrame` gives the eye (floor point plus the **eye height**: 1.5 m
+standing, 1.1 m seated or free, 0.3 to 3 m) and what it looks at; `evaluate`
+turns that into the camera pose (target, azimuth, elevation, distance), so
+the preview, the engine and the video render play it with no further
+change. **Gaze:** *Ahead* (a point 1.5 m ahead along the path, past an open
+path's end along its last tangent, so the turn is smooth), *Target* (the
+centre of a part, a group, the model or a point: it stays at the centre of
+the frame to the last bit, and the focus distance follows it) or *Points*
+(the control point it is heading for, gliding to the next over the last
+half segment or 1.5 m). **Simulate steps:** cadence (1.8 steps/s at the
+cruising speed), vertical sway (25 mm), lateral sway (10 mm, half the
+cadence) and a nod (0.5 degrees) tied to the distance walked, scaled by
+the speed over the cruising speed, so they fade over the soft stop (shorter
+than a step, 0.5 s against 0.56 s) and are off when stopped; `stopAt` walks
+only the first share of the curve and stops there. **Trace walk:** `W`, the
+animator's *Trace walk* card or the palette (`ui/walk-commands.ts`,
+`ui/panels/viewport-walk.ts`); the tool is interface state (`walkTool`)
+until Enter, so tracing leaves no undo entries and Enter is one
+(`undo.traceWalk`); a click on the floor (the camera's ray cast at z = 0
+through the frame, `floorPoint`, with the lens shift and straight verticals
+of the camera as drawn) adds a point, a drag still orbits, every point is a
+handle (drag it, double-click or Delete removes it; on a made walk a drag is
+one undo step and the clip follows the new length), Backspace takes the last
+back, Esc leaves. The curve is drawn in ink with the motion hint, which now
+has a track for `WALK` too. **Walk around the selection** (the animator's
+*Walk around* card, the palette): a closed circle of eight floor points
+around the selection (or the model) at the framing distance of the camera's
+lens brought down to the horizontal from the camera's own height, starting
+under the camera, looking at the selection, one click and one undo. The
+walk is edited in the animation properties (`ui/panels/anim-walk.ts`: eye
+height, speed, gaze, target, steps) and is a bar in the camera track
+("walks 6 m at 1.2 m/s over 6 s"); the wizard does not offer it
+(`TOOL_MOVES`). First-use guide `camera-walk` (3 steps, on the chip).
+`tests/n3-camera-walk.test.ts` covers the curve on the classic stress set
+(through the points, no cusps, no crossings, and that the uniform
+parametrisation does cross on the same set), constant speed within 1 %
+away from the ends on an open path and a closed one, the soft ends, the
+eye height to the millimetre, the steps' amplitude and cadence, the sway
+off within a step of stopping (also halfway along the curve), the target
+within 0.5 degrees of the centre, determinism, around the selection, the
+floor ray against its inverse, one undo entry per tool action and the
+words in both languages; `tests/n3-camera-walk-browser.test.ts` clicks
+three floor points in Chromium, drags a handle, presses Enter and checks the
+bar in the timeline and Ctrl+Z (it caught the click's release being
+swallowed before the orbit controls, which left the camera orbiting with the
+next drag). `tools/camera-walk-check.mjs` records `docs/ui/camera-walk.png`.
+
+**What did not fit the plan.**
+
+- **The room walkthrough waits for K2** (there is no room to enter): the
+  *Room tour* of SPEC §3.7 is not offered; *Trace walk* and *Walk around*
+  work in any scene.
+- **Motion blur belongs to N5**: a walk renders sharp frames like every
+  other move. **The 4 s video of the walk around the bottle** was not
+  rendered here (no engine build and no ffmpeg in this environment); the
+  acceptance is checked on `evaluate`, which is what both the preview and the
+  engine play.
+- **No roll in the camera**: the nod of the steps is a pitch of the view
+  (up and down at the cadence), not a tilt of the horizon.
+- **The soft start and stop** are 0.5 s each (a half cosine); a walk too
+  short to reach its speed in that time shortens them, so it keeps the
+  speed (the clip is 2 L / v long). ◆ The photographic choice of those
+  constants, of the 1.5 m look-ahead and of the steps' amplitudes (SPEC
+  §3.7's numbers) stays the lead's.
+- **A walk replaces the camera's orbit clips** while it plays (it sets the
+  pose), and holds the first point before it starts and the last after it
+  ends, like any clip. A target gaze follows the target's rest position, not
+  where an animation has moved it.
+- **Only perspective cameras**: the floor is read through the lens; with an
+  orthographic or panoramic camera *Trace walk* says so. Clicks must be
+  inside the frame.
+- **No point insertion on the curve** (add a point by clicking the curve),
+  no *closed* switch for a traced walk, and no per-point gaze: *Points*
+  looks at the control points themselves.
+- **The F1 note** ("the camera walk is not wired") closes without more code:
+  `focusDistanceAt` already evaluates the pose, so a POINT or OBJECT focus
+  follows the walking camera; a DISTANCE focus follows the target of a target
+  gaze.
 
 ## X1 · Confirm the AI model — **Fable**, with Sonnet preparing
 

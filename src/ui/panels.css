@@ -850,6 +850,11 @@
   background: var(--hover);
   border-color: var(--ink-3);
 }
+.quick-move[aria-pressed='true'] {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+}
 .quick-move:focus-visible {
   outline: 1.5px solid var(--line-strong);
   outline-offset: 1px;
@@ -1508,8 +1513,80 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
-.vp[data-label-tool] canvas {
+.vp[data-label-tool] canvas,
+.vp[data-texture-tool] canvas {
   cursor: crosshair;
+  touch-action: none;
+}
+/* Y8: the chip of the texture-placing mode: which map it moves, a button for the next one, a note when shared. */
+.ov-texture-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ov-texture-tool[hidden] {
+  display: none;
+}
+.ov-texture-tool .note {
+  font-weight: 400;
+}
+
+/* N3: the Trace walk tool: the chip says what it does, the points of the path are handles over the canvas. */
+.vp[data-walk-tool] canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+.vp-walk-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+}
+.vp-walk-host > .ov {
+  pointer-events: auto;
+}
+.vp-walk {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.walk-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg-0);
+  border: 2px solid var(--ink-0);
+  box-shadow: 0 0 0 1px var(--bg-0);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.walk-handle.first {
+  background: var(--ink-0);
+}
+.walk-handle:active {
+  cursor: grabbing;
+}
+.walk-handle:focus-visible {
+  outline: var(--focus-ring) solid var(--ink-0);
+  outline-offset: 2px;
+}
+.ov-walk-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ov-walk-tool[hidden] {
+  display: none;
 }
 
 /* The Ambient section (S4a): the gallery of effect cards. Achromatic like the rest of the chrome. */
@@ -2230,4 +2307,33 @@
 .physw-rec-row .btn {
   height: 26px;
   flex: none;
+}
+
+/* Y2: the replace sheet lists parts as name + choice. Achromatic, like the import sheet. */
+.replace-list {
+  gap: 4px;
+}
+.replace-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.replace-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replace-row .select {
+  flex: 0 1 55%;
+  min-width: 0;
+}
+.replace-model {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
 }

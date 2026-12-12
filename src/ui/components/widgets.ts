@@ -220,10 +220,13 @@ export function openFloating(
       controls[next].focus();
     }
   };
+  // The key handler is live from the first moment: a Tab or Escape that arrives before the next task (the menu is in the
+  // page already) must not slip out of the popover. The opening gesture's own keydown has passed the document's capture
+  // phase by now, so it cannot reach this handler. The pointer handler waits, so the opening click is not an outside click.
+  document.addEventListener('keydown', onKey, true);
   setTimeout(() => {
     if (closed) return;
     document.addEventListener('pointerdown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
     window.addEventListener('resize', close);
   });
   openFloatingClose = close;

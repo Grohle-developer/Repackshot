@@ -23,6 +23,7 @@ import './ui/material-editor.css';
 import './ui/lens-editor.css';
 import './ui/guards.css';
 import './ui/tour.css';
+import './ui/presentation.css';
 import { createSyntheticService } from './ai/synthetic';
 import { notBuiltService } from './ai/not-built';
 import { buildPrompt, guardMaterials, materialName as promptMaterialName } from './ai/prompt';
@@ -1378,6 +1379,10 @@ const services: AppServices = {
   async importFile(file, options) {
     const { importFile } = await import('./io/import');
     return importFile(file, options);
+  },
+  async exportAr(state, opts, hooks) {
+    const { exportAr } = await import('./io/ar-export');
+    return exportAr(state, opts, hooks);
   },
   project: { serialize: serializeProject, open: readProjectFile },
   // U8: the automatic recovery's copies, behind the interface's port (the platform's key-value store).

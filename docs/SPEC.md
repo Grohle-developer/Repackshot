@@ -1911,7 +1911,7 @@ and the missing ones are added), grouped as the wizard groups them:
 
 **Walk (`WALK`)**, designed for furniture and interiors: it creates the
 camera path for you. The path is traced in the viewport with
-the *Draw walk* tool (click on the floor for each point, `⏎`
+the *Trace walk* tool (click on the floor for each point, `⏎`
 to finish; the points are dragged afterwards) or generated with a click:
 *Walk around the selection* (an arc at eye height that circles the
 part at the framing distance) and, with the K2 room, *Room

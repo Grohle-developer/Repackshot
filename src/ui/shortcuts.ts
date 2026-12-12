@@ -16,6 +16,9 @@ import { openMaterialEditor } from './graph-commands';
 import { flipSection, toggleSection } from './section-commands';
 import type { Tool } from './ui-state';
 import { toggleFocusStack } from './stack-commands';
+import { PRESENT_SHORTCUT, togglePresentation } from './presentation';
+import { togglePlacingTexture } from './texture-commands';
+import { toggleTracingWalk, walkAroundSelection } from './walk-commands';
 
 export interface AppAction {
   id: string;
@@ -47,6 +50,7 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'undo', label: 'action.undo', keys: 'mod+z', run: (ctx) => ctx.store.undo() },
   { id: 'redo', label: 'action.redo', keys: 'mod+shift+z', altKeys: ['mod+y'], run: (ctx) => ctx.store.redo() },
   { id: 'import', label: 'action.import', keys: 'mod+i', global: true, run: (ctx) => cmd.importDialog(ctx) },
+  { id: 'replaceModel', label: 'action.replaceModel', run: (ctx) => cmd.replaceModelDialog(ctx) },
   { id: 'open', label: 'action.open', keys: 'mod+o', global: true, run: (ctx) => void cmd.openProject(ctx) },
   { id: 'save', label: 'action.save', keys: 'mod+s', global: true, run: (ctx) => void cmd.saveProject(ctx) },
   { id: 'saveAs', label: 'action.saveAs', keys: 'mod+shift+s', global: true, run: (ctx) => void cmd.saveProject(ctx, { saveAs: true }) },
@@ -56,6 +60,13 @@ export const ACTIONS: readonly AppAction[] = [
   // U11: the live denoise of the Full viewport (the top bar's Denoise, the meter's, Advanced ▸ Denoise ▸ Viewport).
   { id: 'viewportDenoise', label: 'action.viewportDenoise', keys: 'd', run: (ctx) => cmd.toggleViewportDenoise(ctx) },
   { id: 'settings', label: 'action.settings', keys: 'mod+,', global: true, run: (ctx) => (ctx.ui.get().settingsWindow ? cmd.closeSettings(ctx) : cmd.openSettings(ctx)) },
+  // Y3: the product alone, full screen, for showing it to a client (F5 reloads the page; F11 is the browser's own).
+  { id: 'present', label: 'action.present', keys: PRESENT_SHORTCUT, run: (ctx) => togglePresentation(ctx) },
+  // Y8: drag the selected part's texture mapping (T is free: the presentation mode's own T is read only there).
+  { id: 'placeTexture', label: 'action.placeTexture', keys: 't', run: (ctx) => void togglePlacingTexture(ctx) },
+  // N3: trace a camera walk on the floor (W for walk), and the one-click walk around the selection.
+  { id: 'traceWalk', label: 'action.traceWalk', keys: 'w', run: (ctx) => void toggleTracingWalk(ctx) },
+  { id: 'walkAround', label: 'action.walkAround', run: (ctx) => void walkAroundSelection(ctx) },
   { id: 'frame', label: 'action.frame', keys: 'f', run: (ctx) => cmd.frameSelection(ctx) },
   { id: 'tool.select', label: 'tool.select', keys: 'v', run: setTool('select') },
   { id: 'tool.orbit', label: 'tool.orbit', keys: 'o', run: setTool('orbit') },
@@ -163,8 +174,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['general', 'view', 'se
 
 export function shortcutGroup(id: string): ShortcutGroup {
   if (id.startsWith('level.') || ['hide', 'isolate', 'showAll', 'deselect', 'delete', 'selectAll'].includes(id)) return 'selection';
-  if (id === 'tool.move' || id === 'tool.scale' || id.startsWith('space.') || ['duplicate', 'duplicateLinked', 'group', 'ungroup', 'copyMaterial', 'pasteMaterial'].includes(id)) return 'edit';
-  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
+  if (id === 'tool.move' || id === 'tool.scale' || id === 'placeTexture' || id.startsWith('space.') || ['duplicate', 'duplicateLinked', 'group', 'ungroup', 'copyMaterial', 'pasteMaterial'].includes(id)) return 'edit';
+  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'present' || id === 'traceWalk' || id === 'walkAround' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
   return 'general';
 }
 
