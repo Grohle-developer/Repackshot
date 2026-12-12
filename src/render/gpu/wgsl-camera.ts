@@ -34,6 +34,14 @@ fn gnd2() -> vec2f { let a = gnd(); return vec2f(a, gnd()); }
 /// The sample being drawn: its index and its pixel's.
 var<private> camSample: u32;
 var<private> camPixel: u32;
+/// The index of the pupil's point in the pixel's sequence: the sample's, or its group's with bands.
+var<private> lensIdx: u32;
+/// The point of the pupil's numbers: the engine takes them from the Sobol points of the pixel, stratified; here the same kind of sequence, a
+/// rank-1 lattice (the golden ratio's two generators, in 32 bits) shifted at random for each pixel, so that the noise of a blur is as low.
+fn lensU() -> vec2f {
+  let h = mix32(camPixel ^ 0x9e3779b9u); let h2 = mix32(h ^ 0x85ebca6bu);
+  return vec2f(f32((h + lensIdx * 3242174889u) >> 8u), f32((h2 + lensIdx * 2447445415u) >> 8u)) * 5.9604645e-8;
+}
 
 // ---- panoramas (scene/mod.rs panorama_dir)
 /// The direction of a panorama through the image point (xyz) and 1 when it sees something there, 0 when a fisheye sees nothing.
@@ -452,11 +460,11 @@ fn lensSample(uv: vec2f, banded: bool, band: u32) -> LensRay {
   if ((bits & 2u) != 0u) {
     let tr = blku(3u);
     let sq = blk(tr + 19u);
-    let un = gnd2();
+    let un = lensU();
     return tracedSample(tr, xy.x / select(1.0, sq, sq > 0.0), xy.y, band, un, blk(th + 7u), sensor);
   }
   if (sc.eye.w == 0.0) { return thinRay(th, xy.x, xy.y, vec2f(0.0)); }
-  var p = pupilPoint(th + 12u, gnd2());
+  var p = pupilPoint(th + 12u, lensU());
   var weight = vec3f(1.0);
   let ca = blk(th + 6u); let swirl = blk(th + 7u); let cats = blk(th + 8u);
   if (swirl > 0.0 || cats > 0.0 || ca > 0.0) {

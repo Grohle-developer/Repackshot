@@ -98,15 +98,19 @@ function compare(a, b, w, h) {
   const means = [0, 1, 2, 3].map((c) => [mean(a, c), mean(b, c)]);
   const level = (means[0][1] + means[1][1] + means[2][1]) / 3;
   const errors = [];
+  const worst = [];
   for (let y = 0; y + 8 <= h; y += 8) {
     for (let x = 0; x + 8 <= w; x += 8) {
       for (let c = 0; c < 3; c++) {
         let d = 0;
-        for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) d += a[((y + j) * w + x + i) * 4 + c] - b[((y + j) * w + x + i) * 4 + c];
+        let m = 0;
+        for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) (d += a[((y + j) * w + x + i) * 4 + c] - b[((y + j) * w + x + i) * 4 + c]), (m += b[((y + j) * w + x + i) * 4 + c]);
         errors.push(Math.abs(d / 64) / level);
+        if (process.env.GPU_CHECK_WORST) worst.push({ x, y, c, gpu: (m + d) / 64, ref: m / 64, e: Math.abs(d / 64) / level });
       }
     }
   }
+  if (process.env.GPU_CHECK_WORST) console.log(worst.sort((p, q) => q.e - p.e).slice(0, Number(process.env.GPU_CHECK_WORST)).map((q) => `  block ${q.x},${q.y} ch${q.c}: gpu ${q.gpu.toFixed(3)} ref ${q.ref.toFixed(3)} (${(q.e * 100).toFixed(0)}%)`).join(String.fromCharCode(10)));
   errors.sort((x, y) => x - y);
   return { bias: means.map(([x, y]) => (y > 0 ? x / y - 1 : 0)), rms: Math.sqrt(errors.reduce((s, e) => s + e * e, 0) / errors.length), p99: errors[Math.floor(errors.length * 0.99)] };
 }

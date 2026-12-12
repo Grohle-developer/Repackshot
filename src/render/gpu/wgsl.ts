@@ -1793,9 +1793,9 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
       var band = 0u;
       if (banded) {
         let at = camSample + (mix32((camPixel * 2654435761u) ^ 0x51ed270bu) % 3u);
-        band = at % 3u;
+        band = at % 3u; lensIdx = at / 3u;
         grng = mix32(camPixel ^ mix32((at / 3u) ^ mix32(job.seed ^ 0x2545f491u)));
-      } else { grng = mix32(u32(rnd() * 4294967040.0) ^ 0x68e31da4u); }
+      } else { lensIdx = camSample; grng = mix32(u32(rnd() * 4294967040.0) ^ 0x68e31da4u); }
       var lr = lensSample(uv, banded, band);
       if ((bits & 4u) != 0u) {
         let fs = blku(4u); let nf = blku(fs);

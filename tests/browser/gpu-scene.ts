@@ -7,6 +7,9 @@ import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
+import { normalizeOptics, type CameraOptics } from '../../src/core/optics';
+import { newTracedLens } from '../../src/core/traced-lens';
+import { glassToRsb, lensToRsb } from '../../src/io/rsb';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import type { MeshData } from '../../src/core/meshes';
 import { box, cylinder, moved, sphere } from './programs-scene';
@@ -71,6 +74,24 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
     data.set(odd ? [230, (200 * x) / width, 40, 255] : [30, 90, (250 * y) / height, 255], i * 4);
   }
   return { format: 1, width, height, data };
+}
+
+/**
+ * G11: a scene for the camera's optics: the soft box and the small lights out of focus around the frame (seen by the camera, so they
+ * are discs of light), the parts in focus at the middle. `optics` is the app's own (core/optics.ts) and is written as the page writes it.
+ */
+function bokeh(optics: Partial<CameraOptics>, fstop: number, patch: (lens: ReturnType<typeof lensToRsb>) => ReturnType<typeof lensToRsb> = (l) => l, scene: Partial<RsbScene> = {}, render: Partial<RsbScene['render']> = {}, materials: Partial<RsbMaterial>[] = MIXED, glow = 0.7): RsbScene {
+  const s = base(materials, {}, { pixelFilter: 3, ...render });
+  const dots = [[-210, 180, 70], [150, 230, 190], [260, 120, 30], [-60, 300, 150], [20, 170, 260], [-260, 40, 120]].map(([x, y, z]) => ({ ...KEY, kind: 3, position: [x, y, z] as [number, number, number], direction: [0, 0, -1] as [number, number, number], sizeX: 16, sizeY: 16, power: glow, flags: CAMERA }));
+  const camera = { ...s.camera, fstop, focusDist: 430, focalMm: 50, ...(scene.camera ?? {}) };
+  const lens = patch(lensToRsb(normalizeOptics(optics), s.render.width, s.render.height));
+  return { ...s, lights: [{ ...KEY, power: 2.5 }, ...dots], environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.02, 0.02, 0.025] }, ...scene, camera: { ...camera, lens } };
+}
+
+/** G11: `bokeh` through a catalogue lens of the traced lens (core/traced-lens.ts) at `focalMm` and `fstop`. */
+function tracedScene(key: string, fstop: number, focalMm: number, optics: Partial<CameraOptics> = {}, at?: [number, number, number], glow = 0.08): RsbScene {
+  const s = bokeh({ traced: newTracedLens(key), ...optics }, fstop, (l) => l, { camera: { focalMm } as never }, {}, MIXED, glow);
+  return at ? { ...s, camera: { ...s.camera, position: at, target: [0, 0, 40] } } : s;
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
@@ -735,6 +756,37 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(MIXED, {}, { width: 240, height: 180 });
     return { ...s, camera: { ...s.camera, position: [0, -120, 50], target: [0, 0, 50], up: [0, 0, 1], projection: 2, fovXDeg: 330 } as never };
   },
+  /** G11, the thin lens: an iris of six curved blades turned, a bright ring, a central obstruction, the cat's eye and the swirl, small lights out of focus around the frame. */
+  iris: () => bokeh({ blades: 6, roundness: 0.35, rotationDeg: 15, profile: 'ringBright', profileParam: 0.6, obstruction: 0.3, catsEye: 0.6, swirl: 0.4 }, 1.4),
+  /** G11: an anamorphic squeeze, a bright centre, the shift of the sensor and a tilt of the lens about a slanted axis (the plane of sharp focus leans). */
+  squeeze: () => bokeh({ blades: 0, squeeze: 1.6, profile: 'centreBright', profileParam: 0.7, shiftXMm: 3, shiftYMm: -2, tiltDeg: 12, tiltAxisDeg: 30 }, 1.8),
+  /** G11: the chromatic aberration by bands (strong), with a swirl and a cat's eye wide open: coloured rims that grow towards the corner. */
+  fringe: () => bokeh({ blades: 5, roundness: 0, caAmount: 1, swirl: 0.8, catsEye: 0.8, profile: 'apodized', profileParam: 0.4 }, 2.4, (l) => l, {}, {}, [RED, WHITE, { baseColor: [0.2, 0.35, 0.7], roughness: 0.8 }, WHITE], 0.15),
+  /** G11: a picture as the aperture (a cross), turned. */
+  mask: () => {
+    const size = 64;
+    const mask = new Uint8Array(size * size).map((_, i) => {
+      const [x, y] = [(i % size) - 31.5, Math.floor(i / size) - 31.5];
+      return Math.abs(x) < 7 || Math.abs(y) < 7 ? 255 : 0;
+    });
+    return bokeh({ blades: 0, rotationDeg: 20 }, 1.6, (lens) => ({ ...lens, maskKind: 1, maskWidth: size, maskHeight: size, mask }));
+  },
+  /** G11, a traced lens (O2): a catalogue triplet at 50 mm, f/2.8: its surfaces, its stop, the three bands through its glasses, the coatings. */
+  traced: () => tracedScene('triplet', 2.8, 50),
+  /** G11: a wide traced lens (an inverted telephoto at 20 mm): the corner's pupil bounds, the falloff, the distortion. */
+  tracedWide: () => tracedScene('inverted_telephoto_wide', 2.8, 20, {}, undefined, 0.04),
+  /** G11: a fisheye of 180° (the pupil's rectangle at the edge of the field, rays that miss a surface or reflect inside). */
+  tracedFisheye: () => tracedScene('fisheye_180', 4, 8, {}, [-12, -150, 60], 0.01),
+  /** G11: the anamorphic adapter (cylinders, a squeeze that the image is desqueezed by) in front of a normal lens. */
+  tracedAnamorphic: () => tracedScene('anamorphic_adapter_2x', 2.8, 50, { traced: { ...newTracedLens('anamorphic_adapter_2x'), master: 'double_gauss_normal' } }),
+  /** G11: a tilt of the lens (O4): the plane of sharp focus leans, the sensor's grid of pupil bounds, with a shift. */
+  tracedTilt: () => tracedScene('double_gauss_normal', 2, 50, { tracedTiltDeg: 6, tracedTiltAxisDeg: 20, shiftXMm: 2, shiftYMm: 1.5 }),
+  /** G11: a mirror lens (reflecting surfaces, a central obstruction: doughnut bokeh). */
+  tracedMirror: () => tracedScene('catadioptric_mirror', 5.6, 250, {}, [0, -1900, 330]),
+  /** G11: a single meniscus lens wide open: its chromatic aberration and spherical aberration are strong, the coloured rims in the blur. */
+  tracedFringe: () => tracedScene('meniscus_single', 5.6, 50, {}, undefined, 0.03),
+  /** G11: the lens's artistic overrides (distortion, vignetting, spherical aberration, breathing), a swirl, and an iris of seven turned blades at its stop. */
+  tracedOverrides: () => tracedScene('double_gauss_fast', 1.8, 50, { traced: { ...newTracedLens('double_gauss_fast'), distortion: 0.5, vignetting: 0.6, spherical: 0.4, breathing: 0.3, coating: 'single' }, blades: 7, roundness: 0.3, rotationDeg: 10, swirl: 0.5 }),
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
@@ -743,3 +795,23 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     return scene;
   },
 };
+
+// DEBUG (temporary): one feature of the thin lens at a time.
+const DBG: Record<string, Partial<CameraOptics>> = {
+  d0: {},
+  d1: { blades: 6 },
+  d2: { blades: 6, roundness: 0.35, rotationDeg: 15 },
+  d3: { profile: 'ringBright', profileParam: 0.6 },
+  d4: { obstruction: 0.3 },
+  d5: { catsEye: 0.6 },
+  d6: { swirl: 0.4 },
+  d7: { squeeze: 1.6 },
+  d8: { shiftXMm: 3, shiftYMm: -2 },
+  d9: { tiltDeg: 12, tiltAxisDeg: 30 },
+  d10: { caAmount: 1 },
+  d11: { caAmount: 1, swirl: 0.8 },
+  d12: { caAmount: 1, catsEye: 0.8 },
+  d13: { caAmount: 1, profile: 'apodized', profileParam: 0.4 },
+  d14: { caAmount: 1, blades: 5 },
+};
+for (const [k, o] of Object.entries(DBG)) GPU_CASES[k] = () => bokeh(o, 1.4, (l) => l, {}, {}, MIXED, 0.15);
