@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 227 files: 225 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 228 files: 226 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 99 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 100 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9).
+Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3).
+
+#### N3 · Camera walk
+
+<a id="c-camera-walk"></a><img src="ui/camera-walk.png" width="480" alt="The Animation workspace over the example bottle. A thin black curve through four white handles runs along the floor in front of the bottle. On the right, the animator's camera moves with Trace walk and Walk around next to Orbit, Push in, Rise and Pan, and under them the properties of the walk: Camera, Walk, four points 0.2 m long, the eye height with its Standing and Seated buttons and its value in millimetres, and the speed, 1.2 m/s. Below, the timeline with a bar that reads walks 0.2 m at 1.2 m/s."><br>
+`camera-walk.png` · `41ec8108` · A walk traced with four clicks on the floor in front of the example bottle (`tools/camera-walk-check.mjs`): the curve and its points drawn in the viewport, the bar in the camera track and the walk's properties (eye height, speed; the gaze and the steps are under them).
 
 #### G13 · The caustics on the GPU
 
@@ -1385,6 +1390,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
+- [`camera-walk.png`](#c-camera-walk) · Unreleased · N3
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
 - [`video-media.png`](#c-video-media) · v0.2.0 · N7

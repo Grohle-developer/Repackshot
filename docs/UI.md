@@ -1633,7 +1633,14 @@ so that a product animation takes a click and reads like one made by hand.
     and one line above the groups says what they need;
   - *The product*: **Turntable** (one turn at a constant speed, it loops),
     **Explode**, **Assemble** (an exploded view played backwards);
-  - *The camera*: **Orbit**, **Push in**, **Rise**, **Pan**.
+  - *The camera*: **Orbit**, **Push in**, **Rise**, **Pan**, and the camera
+    walk's two tools (N3): **Trace walk** (`W`: click on the floor for each
+    point, `Enter` finishes, `Backspace` takes the last back, `Esc` cancels;
+    the curve is drawn in the overlay's ink and every point is a handle to
+    drag, double-click or Delete removes one) and **Walk around** (a closed
+    circle round the selection in one click). A walk is a bar in the camera
+    track; its properties are the eye height (standing, seated, free), the
+    speed, where it looks (ahead, target, points) and *Simulate steps*.
   **More kinds…** is the three-step wizard with every kind (below).
 - **The joints** (`HINGE`, `SLIDE`, `SCREW`; `SPEC.md` §3.7). *Open* puts the
   hinge where the part most likely has it (a flat lid: the long edge at its

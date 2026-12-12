@@ -675,6 +675,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   };
   // Click (a press without a drag): pick modes, then selection by level.
   const clickAt = (e: { clientX: number; clientY: number }, mods: Mods) => {
+    // N3: a click while a camera walk is traced is a point on the floor (ui/panels/viewport-walk.ts), not a selection.
+    if (ui.get().walkTool) return;
     const p = local(e);
     const s = store.get();
     const pm = ui.get().pickMode;

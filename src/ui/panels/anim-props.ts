@@ -22,6 +22,7 @@ import {
   type ClipTargetKind,
   type MotionClip,
 } from '../../core/animation';
+import { resolveWalk } from '../../core/camera-walk';
 import { DEFAULT_CURVE } from '../../core/curve';
 import { isJointMove } from '../../core/joints';
 import * as animator from '../animator';
@@ -48,6 +49,7 @@ import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
 import { clipHeader, clipSentence, clipTargetName } from '../sentence';
 import { L, formatNumber, getLang, lbl, t } from '../strings';
 import { jointKnobs } from './anim-joint';
+import { walkKnobs } from './anim-walk';
 import { clipIcon } from './anim-tree';
 import type { WizardState } from '../ui-state';
 
@@ -290,9 +292,12 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
 
   const move: HTMLElement[] = [];
   const physics = c0.move === 'PHYSICS';
+  const walk = c0.move === 'WALK';
   if (c0.move === 'EXPLODE') move.push(...explodeKnobs(ctx, scope, id));
   // A recorded simulation (S2): no amount and no curve, what was simulated; its time like any other clip's.
   else if (physics) move.push(h('p', { class: 'note', style: 'margin:0', 'data-field': 'anim.physicsNote' }, t('anim.physicsNote')));
+  // N3: a walk has its path, its eye height, its speed and its gaze, not an amount.
+  else if (walk) move.push(...walkKnobs(ctx, scope, id));
   else if (c0.move !== 'TINT' && c0.move !== 'MATERIAL_COLOR') {
     const amount = amountField(c0, (v, g) => patch({ amount: v }, g));
     scope.watch((s) => s.animation.clips.find((c) => c.id === id)?.amount, (v) => v !== undefined && amount.set(v));
@@ -324,7 +329,7 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   const reverse = toggle(c0.reverse === true, (v) => patch({ reverse: v }), t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'));
   reverse.el.setAttribute('data-tip', t('anim.reverseTip'));
   // WS2: there and back in one bar (a lid opens and closes); not for a recorded simulation or an on-off change.
-  const canBounce = !physics && c0.move !== 'VISIBILITY';
+  const canBounce = !physics && !walk && c0.move !== 'VISIBILITY';
   const bounce = toggle(c0.bounce === true, (v) => patch({ bounce: v }), t('anim.bounce'));
   bounce.el.setAttribute('data-tip', t('anim.bounceTip'));
   bounce.el.setAttribute('data-field', 'anim.bounce');
@@ -394,7 +399,8 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   if (move.length) body.push(section(ctx, 'anim-move', t('anim.secMove'), h('div', { class: 'stack' }, ...move)));
   if (c0.move === 'EXPLODE') body.push(section(ctx, 'anim-parts', t('ex.pinned'), exceptions(ctx, scope, id)));
   body.push(section(ctx, 'anim-time', t('anim.secTime'), h('div', { class: 'stack' }, field(t('anim.start'), start.el), field(t('anim.duration'), dur.el), field(t('anim.end'), end.el), field(t('anim.repeat'), repeat.el), field(t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'), reverse.el), canBounce ? field(t('anim.bounce'), bounce.el) : null)));
-  if (!physics) body.push(section(ctx, 'anim-curve', t('anim.secCurve'), h('div', { class: 'stack' }, ...curve)));
+  // A walk has its own soft start and stop: no curve to draw.
+  if (!physics && !walk) body.push(section(ctx, 'anim-curve', t('anim.secCurve'), h('div', { class: 'stack' }, ...curve)));
   body.push(
     h(
       'div',
@@ -650,6 +656,11 @@ function shotView(ctx: Ctx, scope: Scope, shotId: string): HTMLElement {
 /** The structure of a clip's panel: what is shown (fields come and go with these), not the values. */
 function structureKey(c: MotionClip): string {
   // N1: a custom curve shows its editor; a pivot its part or its point.
+  // N3: a walk shows the target's knobs with a target gaze and the steps' with steps on.
+  if (c.move === 'WALK') {
+    const w = resolveWalk(c.walk);
+    return `WALK:${w ? `${w.gaze}:${w.target?.kind ?? ''}:${w.steps ? 'S' : ''}` : 'none'}`;
+  }
   if (c.move !== 'EXPLODE') return `${c.move}:${c.target.kind}:${c.easing === 'CUSTOM' && c.smoothness === undefined ? 'C' : ''}:${c.pivot?.kind ?? ''}`;
   const r = resolveExplode(c.explode);
   return `EXPLODE:${targetKey(c.target)}:${r.geometry}:${r.linear}:${r.axis}:${r.levels}:${r.unit}:${r.centre.kind}:${r.order}`;
