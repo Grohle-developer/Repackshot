@@ -800,6 +800,11 @@ kbd,
 .menu-item .check {
   width: 14px;
 }
+/* U8: the access letter a menu entry underlines when Settings ▸ Accessibility asks for it. */
+.access-key {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 /* A row with a trailing action (the camera list's pencil): the item takes the width, the action sits at the end. */
 .menu-row {
   display: flex;

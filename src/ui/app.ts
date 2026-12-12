@@ -4,6 +4,7 @@
 
 import type { Store } from '../core/store';
 import * as cmd from './commands';
+import { menuBarAccess } from './access-keys';
 import { closePalette, openPalette } from './components/palette';
 import { installTooltips, closeFloating } from './components/widgets';
 import { h, isTyping } from './dom';
@@ -24,7 +25,7 @@ import { viewportPanel } from './panels/viewport';
 import type { AppServices } from './ports';
 import { dynamic, Root, Scope, type Ctx } from './reactive';
 import { preventedByGuard } from './guards';
-import { ACTIONS, firesWhileTyping, matches } from './shortcuts';
+import { ACTIONS, effectiveSpec, firesWhileTyping, matches } from './shortcuts';
 import { lengthText, setLengthUnit } from './components/controls';
 import { focusModeOf } from '../core/focus';
 import { cameraName } from './names';
@@ -105,23 +106,29 @@ function onKey(ctx: Ctx, e: KeyboardEvent): boolean {
   // The Settings window is modal: only its own shortcut (Ctrl/⌘ , closes it) reaches the application.
   if (u.settingsWindow) {
     const own = ACTIONS.find((a) => a.id === 'settings');
-    if (own?.keys && matches(e, own.keys)) {
+    if (own && effectiveSpec(own) && matches(e, effectiveSpec(own)!)) {
       e.preventDefault();
       void own.run(ctx);
       return true;
     }
     return false;
   }
+  // U8: the menu bar's access letter (Alt + the letter the application menu underlines) opens it.
+  if (menuBarAccess(e, typing)) {
+    e.preventDefault();
+    return true;
+  }
   // The render window and the results viewer (also in progress, U14) own the plain keys while they are open (their
   // own listeners handle ⏎, Esc, + - 0 1); shortcuts with Ctrl/⌘ still work.
   const live = u.liveView;
   const overlay = u.renderWindow !== null || u.lightMix || u.resultView !== null || (live !== null && ctx.store.get().render.queue.some((j) => j.id === live.jobId));
   for (const a of ACTIONS) {
-    if (!a.keys) continue;
-    const specs = [a.keys, ...(a.altKeys ?? [])];
+    const keys = effectiveSpec(a);
+    if (!keys) continue;
+    const specs = [keys, ...(a.altKeys ?? [])];
     if (!specs.some((k) => matches(e, k))) continue;
     if (typing && !firesWhileTyping(a)) return false;
-    if (overlay && !a.global && !a.keys.startsWith('mod+')) return false;
+    if (overlay && !a.global && !keys.startsWith('mod+')) return false;
     // Tab folds the panels only when focus is not on a control (keyboard navigation keeps working).
     if (a.id === 'panels') {
       const f = document.activeElement;

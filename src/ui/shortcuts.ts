@@ -4,6 +4,7 @@
 import { selectedNodes, type SelectionLevel } from '../core/scene';
 import { PRIMITIVE_KINDS } from '../data/primitives';
 import { NEW_LIGHT_KINDS } from '../core/lighting';
+import { sameShortcut } from '../core/shortcut-spec';
 import * as cmd from './commands';
 import * as phys from './physics';
 import type { ConfirmSpec } from './components/widgets';
@@ -166,7 +167,115 @@ export function actionById(id: string): AppAction | undefined {
   return ACTIONS.find((a) => a.id === id);
 }
 
+// ------------------------------------------------------------------ remapping (U8)
+
+/** The shortcuts the person changed (Settings ▸ Shortcuts), by action id; kept in step by settings-effects. */
+let remaps: Readonly<Record<string, string>> = {};
+
+/** Applies the remaps the settings document holds (called at start and whenever they change). */
+export function setShortcutMap(map: Readonly<Record<string, string>>): void {
+  remaps = map;
+}
+
+/** The shortcut an action runs: the person's remap, else its factory one. */
+export function effectiveSpec(a: AppAction, map: Readonly<Record<string, string>> = remaps): string | undefined {
+  const r = map[a.id];
+  return r !== undefined ? r : a.keys;
+}
+
+/** Whether a key event picks an action: its shortcut in force, or one of its alternates. */
+export function actionMatches(a: AppAction, e: KeyPress): boolean {
+  const keys = effectiveSpec(a);
+  if (!keys) return false;
+  return [keys, ...(a.altKeys ?? [])].some((k) => matches(e, k));
+}
+
+/**
+ * The combination a key press is, as a spec ('mod+shift+k'), or null when it is not one to assign: a lone
+ * modifier, a dead key, a function key, a combination another part of the page owns (Ctrl/⌘ F finds, Ctrl/⌘ W
+ * closes). Letters and digits read `e.code`, so a layout that types them elsewhere still names them; the named
+ * keys and the comma read `e.key`.
+ */
+export function specFromEvent(e: KeyPress): string | null {
+  if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Meta' || e.key === 'Alt' || e.key === 'AltGraph' || e.key === 'Dead') return null;
+  const mod = e.ctrlKey || e.metaKey;
+  // The page owns these whatever the action list says: find, close, reload. (AltGr is Ctrl + Alt on Windows:
+  // it types characters, and its presses carry altKey, so it is not caught here.)
+  if (e.key === 'F5' || (mod && !e.altKey && ['f', 'w', 'q'].includes(e.key.toLowerCase()))) return null;
+  const named: Record<string, string> = { Enter: 'enter', Tab: 'tab', Escape: 'escape', Delete: 'delete', Backspace: 'backspace' };
+  let key: string | null = null;
+  const code = /^Key([A-Z])$/.exec(e.code)?.[1];
+  if (code) key = code.toLowerCase();
+  else if (/^Digit([0-9])$/.exec(e.code)) key = /^Digit([0-9])$/.exec(e.code)![1];
+  else if (named[e.key]) key = named[e.key];
+  else if (e.key === ',') key = ',';
+  else if (/^[a-z0-9]$/i.test(e.key)) key = e.key.toLowerCase();
+  if (key === null) return null;
+  return [...(mod ? ['mod'] : []), ...(e.altKey ? ['alt'] : []), ...(e.shiftKey ? ['shift'] : []), key].join('+');
+}
+
+/** Another action the spec would take from (its primary, or one of its alternates). */
+export interface RemapConflict {
+  other: AppAction;
+  /** The spec takes an alternate of the action (Ctrl/⌘ Y is Redo's alternate), not its primary: no swap. */
+  viaAlternate: boolean;
+}
+
+/** The action a spec is already in use by, or null when it is free. */
+export function remapConflict(id: string, spec: string, map: Readonly<Record<string, string>> = remaps): RemapConflict | null {
+  for (const a of ACTIONS) {
+    if (a.id === id) continue;
+    const primary = effectiveSpec(a, map);
+    if (primary !== undefined && sameShortcut(primary, spec)) return { other: a, viaAlternate: false };
+    if ((a.altKeys ?? []).some((k) => sameShortcut(k, spec))) return { other: a, viaAlternate: true };
+  }
+  return null;
+}
+
+/** The map with one action's shortcut changed; a value equal to the factory one is not a change and is left out. */
+export function withRemap(map: Readonly<Record<string, string>>, id: string, spec: string): Record<string, string> {
+  const a = actionById(id);
+  const out = { ...map };
+  if (a && a.keys === spec) delete out[id];
+  else out[id] = spec;
+  return out;
+}
+
+/**
+ * The map with two actions' shortcuts swapped (the answer to a conflict): each takes the primary the other had.
+ * A factory shortcut moving to another action is stored; one returning to its own action is left out.
+ */
+export function swappedRemap(map: Readonly<Record<string, string>>, id: string, otherId: string): Record<string, string> | null {
+  const a = actionById(id);
+  const b = actionById(otherId);
+  if (!a || !b) return null;
+  const mine = effectiveSpec(a, map) ?? a.keys ?? '';
+  const theirs = effectiveSpec(b, map) ?? b.keys ?? '';
+  const out = { ...map };
+  for (const [who, spec] of [
+    [a, theirs],
+    [b, mine],
+  ] as const) {
+    if (who.keys === spec) delete out[who.id];
+    else out[who.id] = spec;
+  }
+  return out;
+}
+
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/**
+ * The fields of a key press the shortcut decisions read (the whole KeyboardEvent in the interface, a plain
+ * object in the tests — the same shape `guards.ts` reads).
+ */
+export interface KeyPress {
+  key: string;
+  code: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+  altKey: boolean;
+}
 
 interface Parsed {
   mod: boolean;
@@ -181,7 +290,7 @@ function parse(spec: string): Parsed {
 }
 
 /** Whether a keyboard event matches a shortcut spec. */
-export function matches(e: KeyboardEvent, spec: string): boolean {
+export function matches(e: KeyPress, spec: string): boolean {
   const p = parse(spec);
   const mod = e.ctrlKey || e.metaKey;
   if (p.mod !== mod || p.shift !== e.shiftKey || p.alt !== e.altKey) return false;
@@ -205,7 +314,8 @@ export function kbdText(spec: string | undefined): string {
   return out.join(' ');
 }
 
-/** The shortcut text of an action, for tooltips. */
+/** The shortcut text of an action, for tooltips: the shortcut in force, remaps included. */
 export function kbdFor(id: string): string {
-  return kbdText(actionById(id)?.keys);
+  const a = actionById(id);
+  return a ? kbdText(effectiveSpec(a)) : '';
 }

@@ -29,6 +29,7 @@ import { DEFAULT_NAME_TEMPLATE } from './name-template';
 import type { PreviousLights } from './previous-lights';
 import { DEFAULT_DPI } from './print-size';
 import { patchSettings, type Destination, type OutputFormat } from './render';
+import { validShortcutSpec } from './shortcut-spec';
 import type { SelectionLevel } from './scene';
 import type { ProjectState, ThemeSetting } from './store';
 import { validRelease, type ReleaseInfo } from './updates';
@@ -118,6 +119,7 @@ export interface Settings {
   /** Milliseconds before a tooltip shows. */
   'a11y.tooltipDelay': number;
   'a11y.announceRender': boolean;
+  /** U8: menus underline one letter each and Alt + letter opens or picks them. */
   'a11y.accessKeys': boolean;
 
   'engine.backend': 'AUTO' | 'NATIVE' | 'WASM';
@@ -185,6 +187,12 @@ export interface Settings {
 
   /** Look for a newer version once, in the background, when the application starts. */
   'updates.atStartup': boolean;
+
+  /**
+   * U8: the shortcuts the person changed, by action id (`{ undo: 'mod+alt+z' }`). Only the ids and specs that
+   * differ from the factory ones are kept; what is not here runs its factory shortcut (ui/shortcuts.ts).
+   */
+  'shortcuts.map': Record<string, string>;
 }
 
 export type SettingKey = keyof Settings;
@@ -331,6 +339,8 @@ export function defaultSettings(): Settings {
     'storage.historyMB': 500,
 
     'updates.atStartup': true,
+
+    'shortcuts.map': {},
   };
 }
 
@@ -440,8 +450,8 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('general.theme', 'general', 'language', choice(['dark', 'light', 'system']), kw('theme, dark, light, system, appearance, colour', 'tema, oscuro, claro, sistema, apariencia')),
   setting('general.onStart', 'general', 'start', choice(['EXAMPLE', 'EMPTY', 'LAST']), kw('start, startup, open, example, empty, last project', 'arranque, inicio, abrir, ejemplo, vacío, último proyecto'), { aux: true }),
   setting('general.units', 'general', 'start', choice(LENGTH_UNITS), kw('units, millimetres, centimetres, metres, inches, length', 'unidades, milímetros, centímetros, metros, pulgadas, longitud'), { aux: true }),
-  setting('general.autosave', 'general', 'safety', toggle, kw('autosave, recovery, backup, crash', 'autoguardado, recuperación, copia, cierre'), { aux: true, comingSoon: true }),
-  setting('general.autosaveMinutes', 'general', 'safety', num(1, 60, 1, 'min'), kw('autosave, minutes, interval', 'autoguardado, minutos, intervalo'), { comingSoon: true }),
+  setting('general.autosave', 'general', 'safety', toggle, kw('autosave, recovery, backup, crash', 'autoguardado, recuperación, copia, cierre'), { aux: true }),
+  setting('general.autosaveMinutes', 'general', 'safety', num(1, 60, 1, 'min'), kw('autosave, minutes, interval', 'autoguardado, minutos, intervalo')),
   setting('general.confirmClose', 'general', 'safety', toggle, kw('confirm, close, unsaved, quit, leave', 'confirmar, cerrar, sin guardar, salir'), { aux: true }),
 
   // Preferences ▸ Viewport and navigation
@@ -479,11 +489,11 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('a11y.focusAlways', 'accessibility', 'keyboard', toggle, kw('focus, outline, keyboard, visible', 'foco, contorno, teclado, visible'), { aux: true }),
   setting('a11y.tooltipDelay', 'accessibility', 'keyboard', num(0, 2000, 50, 'ms'), kw('tooltip, delay, hint', 'tooltip, retardo, ayuda, sugerencia')),
   setting('a11y.announceRender', 'accessibility', 'screenReader', toggle, kw('screen reader, announce, progress, aria', 'lector de pantalla, anunciar, progreso, aria'), { aux: true }),
-  setting('a11y.accessKeys', 'accessibility', 'screenReader', toggle, kw('access keys, underline, menus, mnemonics', 'letra de acceso, subrayar, menús'), { comingSoon: true }),
+  setting('a11y.accessKeys', 'accessibility', 'screenReader', toggle, kw('access keys, underline, menus, mnemonics, alt', 'letra de acceso, subrayar, menús, alt'), { aux: true }),
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts: the list block, and the remaps (U8) drawn by its own code.
   row('shortcuts.list', 'shortcuts', 'list', kw('shortcuts, keys, keyboard, hotkeys', 'atajos, teclas, teclado')),
-  row('shortcuts.remap', 'shortcuts', 'list', kw('remap, change shortcut, customise', 'cambiar atajo, personalizar'), { comingSoon: true }),
+  setting('shortcuts.map', 'shortcuts', 'list', { kind: 'custom' }, kw('remap, change shortcut, customise, conflict, swap, reset', 'cambiar atajo, personalizar, conflicto, intercambiar, restablecer'), { aux: true }),
 
   // Render engine
   setting('engine.backend', 'engine', 'engine', choice(['AUTO', 'NATIVE', 'WASM'], true), kw('engine, backend, native, webassembly, wasm, browser', 'motor, nativo, webassembly, wasm, navegador'), { aux: true }),
@@ -638,6 +648,23 @@ function validConsent(v: unknown): string[] | null {
   return out;
 }
 
+/**
+ * U8: the shortcuts the person changed, by action id. Every value is a spec as `validShortcutSpec` writes one
+ * (the interface writes only such specs, and only for actions that exist); an id that is not a name a setting
+ * can hold is dropped. An id no action of this version has — a stale one from a document of a later version —
+ * is kept and never read; what the interface stores are only the changes from the factory shortcuts.
+ */
+function validShortcutMap(v: unknown): Record<string, string> | null {
+  if (!isRecord(v)) return null;
+  const out: Record<string, string> = {};
+  for (const [id, spec] of Object.entries(v).slice(0, 256)) {
+    if (!/^[a-z][a-z0-9_.-]{0,63}$/i.test(id)) continue;
+    const s = validShortcutSpec(spec);
+    if (s !== null) out[id] = s;
+  }
+  return out;
+}
+
 const MODEL_KEY_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$/;
 
 /** A valid value for one setting, or null when `raw` cannot be one (the caller keeps or restores the factory value). */
@@ -649,6 +676,7 @@ export function validateValue<K extends SettingKey>(key: K, raw: unknown): Setti
   if (key === 'ai.systemPrompt') return normaliseSystemPrompt(raw) as Settings[K] | null;
   if (key === 'ai.apiEndpoint') return validEndpoint(raw) as Settings[K] | null;
   if (key === 'ai.apiConsent') return validConsent(raw) as Settings[K] | null;
+  if (key === 'shortcuts.map') return validShortcutMap(raw) as Settings[K] | null;
   if (key === 'ai.gpu') return (typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw < 16 ? raw : null) as Settings[K] | null;
   switch (c.kind) {
     case 'choice':
