@@ -361,6 +361,18 @@ pub fn scene_camera_gpu(handle: u32) -> Option<Vec<u8>> {
     Some(block.iter().flat_map(|v| v.to_le_bytes()).collect())
 }
 
+/// G12: the effects of scene `handle` prepared for the GPU's shader (`rt_core::gpu_effects::gpu_effects_block`: the section's caps,
+/// the weather's meshes, the evaluated particles), as little-endian 32-bit words; `None` for a bad handle.
+pub fn scene_effects_gpu(handle: u32) -> Option<Vec<u8>> {
+    let reg = registry();
+    let loaded = handle
+        .checked_sub(1)
+        .and_then(|i| reg.scenes.get(i as usize))
+        .and_then(Option::as_ref)?;
+    let block = rt_core::gpu_effects::gpu_effects_block(&loaded.scene);
+    Some(block.iter().flat_map(|v| v.to_le_bytes()).collect())
+}
+
 /// F1, focus with a click: the chief ray of image point `(u, v)` of scene `handle` (0 to 1 over the
 /// image, `v` down) and the front-most part it meets, as the [`rt_core::focus::PICK_FLOATS`]
 /// floats of [`rt_core::focus::Pick::to_floats`]; `None` for a bad handle. A scene of only a

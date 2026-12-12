@@ -5,6 +5,8 @@
 //
 // `render` depends on `core` only: the scene is taken by its shape (`GpuScene`), which `RsbScene` has.
 
+import { FX_PARTICLE_WORDS, type FxMesh, type FxSet, type GpuEffects } from './effects';
+import { Words, instanceBox, packFloor, packPart, packSection, sectionPlane, type SectionBox, type WetFloor, type WetPart } from './effects-pack';
 import { iesEfficiency, iesIntensityDir, iesProfileOf, type IesProfile } from '../../core/ies';
 import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
@@ -58,6 +60,20 @@ export interface GpuScene {
   wetFalling?: unknown[];
   wetFloor?: unknown;
   priorities?: number[];
+  /** G12: what the engine prepared of the scene's effects (render/gpu/effects.ts): the cut's caps, the weather's meshes, the evaluated particles. Absent: not asked of the engine (a scene that needs it has the gaps `EFFECTS`, `SECTION` or `WEATHER`). */
+  fx?: GpuEffects;
+  /** G12: the same, laid out among the scene's instances by `expandEffects` (never given by the page). */
+  fxPlan?: FxPlan;
+}
+
+/** G12: where `expandEffects` put what the engine prepared, among the scene's instances. */
+export interface FxPlan {
+  /** The instance of the water (drops on the parts and in the air), or -1. */
+  caps: number;
+  /** The instance of the dust's grains, or -1. */
+  motes: number;
+  /** Each particle set, with the instance that stands for it (its record is the effect's material). */
+  sets: { instance: number; set: FxSet }[];
 }
 
 // The codes of the scene file (src/io/rsb.ts), stable.
@@ -69,7 +85,11 @@ const FLAG_CAMERA = 2;
 const FLAG_NO_SHADOW = 4;
 /** `INST.flags` (geometry/mod.rs): back faces are not hit; the section view does not cut it; the camera does not see it. */
 const INSTANCE_ONE_SIDED = 1;
+const INSTANCE_NO_SECTION = 2;
 const INSTANCE_NO_CAMERA = 4;
+/** G12, the card's own flags of an instance (the file has none above 4): the drops of the weather (water), and a stand-in for a set of particles. */
+const INSTANCE_CAPS = 0x100;
+const INSTANCE_PARTICLES = 0x200;
 const ENV_FLAT = 1;
 const ENV_SKY = 2;
 const BACKGROUND_COLOR = 1;
@@ -194,9 +214,10 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
     if (used.has(i) && programs[i]?.tooBig) out.add('PROGRAMS');
   });
   if (unreadablePrograms(s.programs, s.materials.length)) out.add('PROGRAMS');
-  if (some(s.effects)) out.add('EFFECTS');
-  if (s.section) out.add('SECTION');
-  if (some(s.wetParts) || some(s.wetFalling) || s.wetFloor) out.add('WEATHER');
+  // G12: what the engine prepares: without its block the CPU's. The weather's layers, the floor's and a section that does not cap are the shader's own.
+  if (some(s.effects) && !s.fx) out.add('EFFECTS');
+  if ((s.section as { cap?: boolean } | undefined)?.cap && !s.fx) out.add('SECTION');
+  if ((some(s.wetFalling) || (s.wetParts as { drops?: unknown[]; motes?: unknown }[] | undefined)?.some((p) => (p.drops?.length ?? 0) > 0 || !!p.motes)) && !s.fx) out.add('WEATHER');
   if (s.render.causticPhotons > 0) out.add('CAUSTICS');
   // G11: a panorama is the card's; so is a lens or a front glass, with the camera as the engine prepared it (the traced lens's focusing is its own).
   if (((s.camera.lens && throughLens(s.camera)) || (s.camera.glass && !panoramic(s.camera))) && !s.camera.gpu) out.add('LENS');
@@ -318,7 +339,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 23;
+export const SURFACE_VEC4 = 25;
 
 interface Axes {
   centre: Vec;
@@ -379,6 +400,8 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     -1, 0, 0, 0, // G5: where its mesh's own texture coordinates are; G7: its program, its mesh's UV sets: packScene
     0, 0, 0, 1, // G7: its mesh's bends, and the scale of its transform: packScene
     0, 0, 0, 0, // G8: its patterns' placements, and its material's own pattern (its numbers, its kind): packScene
+    0, 0, 0, 0, // G12: its section flags, its particle set's flags, where its weather is, its drops' tip: packScene
+    0, 0, 0, 0, // G12: its particles' forward lobe (share, asymmetry), its porosity: packScene
   ];
 }
 
@@ -623,6 +646,75 @@ export interface GeometryJob {
   /** G7: the instances whose program reads the part's sharp edges, and the meshes whose bends one reads. */
   curvature: boolean[];
   bends: boolean[];
+  /** G12: the particles of the ambient effects as the triangles' records (`TRI_FLOATS` each) that stand for them in the BVH. */
+  prims: Float32Array;
+}
+
+/** G12, the identity of an instance that stands for nothing: the weather's meshes sit in the world already. */
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
+
+/**
+ * G12: the scene with what the engine prepared of its effects (`fx`) among its parts: the weather's meshes as one more mesh each with one more
+ * instance and material (the engine's own order: after the file's, the water, then the dust), and an instance for each set of particles that
+ * stands for its material. The particles themselves are records in the BVH (`particleRecords`).
+ */
+export function expandEffects(s: GpuScene): GpuScene {
+  const fx = s.fx;
+  if (!fx || s.fxPlan) return s;
+  const meshes = [...s.meshes];
+  const instances = [...instancesOf(s)];
+  const materials = [...s.materials];
+  const plan: FxPlan = { caps: -1, motes: -1, sets: [] };
+  const material = (m: FxMesh['material']): number =>
+    materials.push({ kind: m.kind, baseColor: m.baseColor, metallic: m.metallic, roughness: m.roughness, ior: m.ior, transmission: m.transmission, coat: m.coat, coatRoughness: m.coatRoughness, emission: [0, 0, 0], emissionPower: 0, flags: m.flags, opacity: m.opacity, anisotropy: 0, bevelMm: 0 }) - 1;
+  for (const w of fx.meshes) {
+    if (w.indices.length < 3) continue;
+    const materialId = material(w.material);
+    meshes.push({ positions: w.positions, normals: w.normals, indices: w.indices, materialId });
+    instances.push({ mesh: meshes.length - 1, transform: IDENTITY, materialId, flags: w.kind === 0 ? INSTANCE_CAPS : 0 });
+    if (w.kind === 0) plan.caps = instances.length - 1;
+    else plan.motes = instances.length - 1;
+  }
+  // A mesh of no triangles: the set's instance has nothing to hit.
+  const none = meshes.push({ positions: new Float32Array(0), normals: new Float32Array(0), indices: new Uint32Array(0), materialId: 0 }) - 1;
+  for (const set of fx.sets) {
+    if (set.count === 0) continue;
+    const materialId = Math.min(set.material, s.materials.length - 1);
+    instances.push({ mesh: none, transform: IDENTITY, materialId: Math.max(0, materialId), flags: INSTANCE_PARTICLES });
+    plan.sets.push({ instance: instances.length - 1, set });
+  }
+  return { ...s, meshes, instances, materials, fxPlan: plan };
+}
+
+/** G12: the records of a scene's particles, one per particle, that stand for it in the BVH: the box in the corners, the particle in the normals (wgsl.ts `particleHit`). */
+function particleRecords(s: Pick<GpuScene, 'fxPlan'>): Float32Array<ArrayBuffer> {
+  const sets = s.fxPlan?.sets ?? [];
+  const out = new Float32Array(sets.reduce((n, p) => n + p.set.count, 0) * 24);
+  let o = 0;
+  for (const { instance, set } of sets) {
+    for (let j = 0; j < set.count; j++, o += 24) {
+      const f = set.floats.subarray(j * FX_PARTICLE_WORDS, (j + 1) * FX_PARTICLE_WORDS);
+      const shape = set.words[j * FX_PARTICLE_WORDS + 7];
+      const [cx, cy, cz, r, ax, ay, az] = f;
+      const c = [cx, cy, cz];
+      const a = [ax, ay, az];
+      const lo: number[] = [];
+      const hi: number[] = [];
+      for (let k = 0; k < 3; k++) {
+        if (shape === 2) (lo[k] = -(Math.abs(a[k]) + r)), (hi[k] = Math.abs(a[k]) + r);
+        else if (shape === 3) (lo[k] = Math.min(-r, a[k] - r * set.tip)), (hi[k] = Math.max(r, a[k] + r * set.tip));
+        else (lo[k] = -r), (hi[k] = r);
+      }
+      const near = Math.max(Math.abs(cx), Math.abs(cy), Math.abs(cz)) * 1e-6;
+      const box = [0, 1, 2].map((k) => {
+        const pad = Math.max(Math.abs(lo[k]), Math.abs(hi[k])) * 1e-4 + near + (set.widened ? set.cameraPad : 0);
+        return [c[k] + lo[k] - pad, c[k] + hi[k] + pad];
+      });
+      out.set([box[0][0], box[1][0], box[2][0], FIRST_RECORD + instance, box[0][1], box[1][1], box[2][1], set.words[j * FX_PARTICLE_WORDS + 11], box[0][0], box[1][0], box[2][0], 1e30], o);
+      out.set([cx, cy, cz, -1, ax, ay, az, r, f[8], f[9], f[10], shape], o + 12);
+    }
+  }
+  return out;
 }
 
 export function geometryJob(s: GpuScene): GeometryJob {
@@ -637,6 +729,7 @@ export function geometryJob(s: GpuScene): GeometryJob {
     uvs,
     curvature: instances.map((i) => !!programs[i.materialId]?.curvature),
     bends: s.meshes.map((_, k) => instances.some((i) => i.mesh === k && !!programs[i.materialId]?.rounded)),
+    prims: particleRecords(s),
   };
 }
 
@@ -690,6 +783,14 @@ export interface GpuFeatures {
   LENS: boolean;
   /** G11: the camera has a front glass with drops or dust on it. */
   PANE: boolean;
+  /** G12: the section view cuts the model. */
+  SECTION: boolean;
+  /** G12: the rain, dust or snow lies on some part. */
+  WEATHER: boolean;
+  /** G12: the rain, dust or snow lies on the studio floor. */
+  FLOORWET: boolean;
+  /** G12: the scene has ambient effects: particles of analytic shapes. */
+  EFFECTS: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -724,7 +825,8 @@ export const TRI_FLOATS = 24;
 /** The triangles of the parts in the world, before their BVH puts them in order. */
 function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[]): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
   const instances = s.instances;
-  const count = instances.reduce((n, i) => n + Math.floor(s.meshes[i.mesh].indices.length / 3), 0);
+  const parts = instances.reduce((n, i) => n + Math.floor(s.meshes[i.mesh].indices.length / 3), 0);
+  const count = parts + s.prims.length / 24;
   const raw = new Float32Array(count * 24);
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
@@ -756,6 +858,8 @@ function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[]): { raw: Float3
       if (!smooth) raw.fill(0, o + 12, o + 24);
     }
   });
+  // G12: the particles go after the triangles, and are in no bounds (geometry/mod.rs: what lights the scene is framed by the parts).
+  raw.set(s.prims, parts * 24);
   return { raw, count, lo, hi };
 }
 
@@ -890,8 +994,16 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   // G5: a block for each material whose numbers are needed at a point: one with images, an opacity or (G6) a clear part.
   const blocks: number[] = [];
   const blocksAt = solidsAt + solids.records.length / 4;
+  // G12: a material the effects change at a point (a particle's tint, the weather's layers) has its numbers at hand too.
+  const fxPlan = s.fxPlan;
+  const changed = new Set<number>(fxPlan?.sets.map((p) => instancesOf(s)[p.instance].materialId));
+  const weatherParts = (s.wetParts ?? []) as unknown as WetPart[];
+  for (const w of weatherParts) {
+    const inst = instancesOf(s)[w.instance];
+    if (inst) changed.add(inst.materialId);
+  }
   const blockOf = s.materials.map((m, i) => {
-    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images) && !programs[i] && !patternOf(s, i, programs)) return 0;
+    if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images) && !programs[i] && !patternOf(s, i, programs) && !changed.has(i)) return 0;
     const own = blocksAt + blocks.length / 4;
     const absorption = m.absorptionMm ?? 0;
     // A medium that scatters has the absorption in its own coefficients (integrator/mod.rs: `medium::of(m).map_or_else(|| medium_of(m), |_| None)`).
@@ -937,6 +1049,12 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
   let emits = false;
   let hidden = false;
+  // G12: what lies in the tail of the surfaces (the section's numbers, the parts' and the floor's weather), by place from its start.
+  const tail = new Words();
+  const sectionPlaneOf = s.section ? sectionPlane(s.section as { normal: readonly number[]; distance: number }) : null;
+  const sectionBoxes: SectionBox[] = [];
+  const patches: { record: number; rel: number }[] = [];
+  let weather = false;
   instancesOf(s).forEach((inst, k) => {
     const m = s.materials[inst.materialId];
     let axes: Axes | null = null;
@@ -974,7 +1092,13 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     }
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
-      const through = m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images) || !!program?.seeThrough || (isThin(m) && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1)));
+      // G12 (integrator `passable`): the drops' caps are crossed straight by shadow rays, so are small clear particles that cast shadows; a set with a disc is a thin wall.
+      const fxSet = fxPlan?.sets.find((p) => p.instance === k)?.set;
+      const caps = (inst.flags & INSTANCE_CAPS) !== 0;
+      const thin = isThin(m) || !!fxSet?.hasDiscs;
+      const through =
+        caps ||
+        (m.kind !== MATERIAL_EMISSIVE && (m.opacity < 1 || hasAlpha(m.textures, images) || !!program?.seeThrough || (!!fxSet?.clear && (fxSet.flags & 4) !== 0) || (thin && m.transmission > 0 && (m.kind === MATERIAL_GLASS || m.metallic < 1))));
       // The shadow rays run the program of whatever they cross (integrator `straight_through`): a cut-out, a thin wall.
       seeThrough ||= through && !!program;
       glass ||= isClear(m, images) || !!program?.transmits;
@@ -1019,8 +1143,40 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
       record[91] = 1;
       hidden = true;
     }
+    // G12: the section view's flags (exempt from the cut, how it caps, the way the winding turns), the set of particles it stands for, its weather.
+    {
+      const rows = rowsOf(inst.transform);
+      const exempt = (inst.flags & INSTANCE_NO_SECTION) !== 0;
+      const code = sectionPlaneOf && !exempt && (s.section as { cap?: boolean }).cap ? (s.fx?.caps[k] ?? 0) : 0;
+      const set = fxPlan?.sets.find((p) => p.instance === k)?.set;
+      record[92] = (exempt ? 1 : 0) | (code << 1) | ((inst.flags & INSTANCE_CAPS) !== 0 ? 8 : 0) | (set ? 16 : 0) | (dot(rows[0], cross(rows[1], rows[2])) < 0 ? 32 : 0);
+      if (sectionPlaneOf && (exempt || code > 0) && s.meshes[inst.mesh].indices.length > 0) {
+        const box = instanceBox(s.meshes[inst.mesh].positions, inst.transform);
+        if (box) sectionBoxes.push({ box, exempt: exempt ? FIRST_RECORD + k : -1 });
+      }
+      if (set) {
+        record[93] = (set.flags & 7) | (set.clear ? 8 : 0) | (set.widened ? 16 : 0) | (set.hasDiscs ? 32 : 0) | (set.forward ? 64 : 0) | (set.tinted ? 128 : 0);
+        record[95] = set.tip;
+        record[96] = set.forwardShare;
+        record[97] = set.forwardG;
+      }
+      const part = weatherParts.find((p) => p.instance === k);
+      if (part) {
+        const rel = packPart(tail, part);
+        if (rel >= 0) {
+          weather = true;
+          patches.push({ record: surfaces.length + 94, rel });
+          record[98] = Math.fround(Math.min(1, Math.max(0, part.porosity)));
+        }
+      }
+      if ((inst.flags & INSTANCE_CAPS) !== 0 || fxPlan?.motes === k) weather = true;
+    }
     surfaces.push(...record);
   });
+  // G12: the section's numbers and the floor's weather, after the parts'.
+  const sectionAt = sectionPlaneOf ? tail.at : -1;
+  if (sectionPlaneOf) packSection(tail, sectionPlaneOf, !!(s.section as { cap?: boolean }).cap, sectionBoxes);
+  const floorRel = s.wetFloor ? packFloor(tail, s.wetFloor as unknown as WetFloor) : -1;
 
   // Camera (scene/mod.rs `generate_ray`).
   const c = s.camera;
@@ -1045,8 +1201,13 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const background = mode === BACKGROUND_BACKPLATE ? (plate ? mode : BACKGROUND_COLOR) : mode === BACKGROUND_COLOR || mode === BACKGROUND_TRANSPARENT ? mode : 0;
   const placing = envPlacing(s);
   // CameraCone (texture/shade.rs): a panorama's pixel is its field of view over the width, as an angle, with a focal length of 1.
+  // G12: the tail starts where the others end.
+  const headLen = surfaces.length + l.records.length + solids.records.length + blocks.length + laidPrograms.length + laidPatterns.length;
+  const tailStart = headLen / 4;
+  for (const p of patches) surfaces[p.record] = tailStart + p.rel;
   const pixel = pano ? fovX / width : ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
   const block = c.gpu ?? new Float32Array(0);
+  const footprint = fxPlan?.sets[0]?.set;
   const blockAt = FIXED_TABLES.length + (map?.table.length ?? 0);
   const parts = block.length > 0 ? block[1] : 0;
   const uniforms = new Float32Array([
@@ -1067,6 +1228,9 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     pixel, ortho ? 0 : (FOOTPRINT_SCALE * pixel) / (pano ? 1 : Math.max(1e-3, c.focalMm)), ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
     // G11: the panorama's projection and fields of view, and where the camera's block starts (0: none).
     pano ? c.projection! : 0, fovX, pano ? (c.fovYDeg ?? 180) * RAD_F32 : 0, block.length > 0 ? blockAt : 0,
+    // G12: the camera's footprint for the particles (where its rays start, the width of a pixel per unit of distance, and at any distance), then where the section's numbers and the floor's weather start in the surfaces (0: none).
+    ...(footprint ? [...footprint.origin, footprint.perDistance, footprint.constant] : [0, 0, 0, 0, 0]),
+    sectionAt >= 0 ? tailStart + sectionAt : 0, floorRel >= 0 ? tailStart + floorRel : 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? clearTables!.length : 0));
@@ -1075,9 +1239,18 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   tables.set(block, blockAt);
   if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
-    width, height, surfaces: Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0 },
+    width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0 },
   };
+}
+
+/** The head of the surfaces' buffer and its tail (G12), which starts on a vec4. */
+function joined(head: Float32Array<ArrayBuffer>, tail: Words): Float32Array<ArrayBuffer> {
+  if (tail.n === 0) return head;
+  const out = new Float32Array(head.length + tail.n);
+  out.set(head);
+  out.set(tail.f.subarray(0, tail.n), head.length);
+  return out;
 }
 
 const FOOTPRINT_SCALE = 0.25;

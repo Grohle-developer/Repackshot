@@ -19,12 +19,12 @@ const GLOSSY = 1;
 const CAMERA = 2;
 const NO_SHADOW = 4;
 const at = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
-const material = (m: Partial<RsbMaterial>): RsbMaterial => ({ ...defaultMaterial(), ...m });
+export const material = (m: Partial<RsbMaterial>): RsbMaterial => ({ ...defaultMaterial(), ...m });
 const light = (l: Partial<RsbLight>): RsbLight => ({ ...defaultLight(), flags: GLOSSY, spreadDeg: 180, angleDeg: 0, color: [1, 1, 1], ...l });
 const KEY = light({ kind: 0, position: [-260, -220, 320], direction: [0.62, 0.5, -0.65], up: [0, 0, 1], sizeX: 220, sizeY: 160, power: 5 });
 
 /** A box, a cylinder on it, two balls beside them, on a visible floor, under a soft box and the studio's ramp. */
-function base(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}, render: Partial<RsbScene['render']> = {}): RsbScene {
+export function base(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}, render: Partial<RsbScene['render']> = {}): RsbScene {
   const meshes = [moved(box([-55, -45, 0], [55, 45, 40])), cylinder(), sphere(32), sphere(20)].map((m, i) => ({ positions: m.positions, normals: m.normals, indices: m.indices, materialId: i % materials.length }));
   // programs-scene.ts's spheres are about their own centre or stand on the ground: place them by their lowest point.
   const low = meshes.map((m) => m.positions.reduce((z, v, i) => (i % 3 === 2 ? Math.min(z, v) : z), Infinity));
@@ -42,9 +42,9 @@ function base(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}, 
   };
 }
 
-const RED = { baseColor: [0.6, 0.08, 0.05], roughness: 0.45 } as Partial<RsbMaterial>;
-const WHITE = { baseColor: [0.8, 0.8, 0.8], roughness: 0.6 } as Partial<RsbMaterial>;
-const MIXED = [RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE] as Partial<RsbMaterial>[];
+export const RED = { baseColor: [0.6, 0.08, 0.05], roughness: 0.45 } as Partial<RsbMaterial>;
+export const WHITE = { baseColor: [0.8, 0.8, 0.8], roughness: 0.6 } as Partial<RsbMaterial>;
+export const MIXED = [RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE] as Partial<RsbMaterial>[];
 
 /** A Radiance file of a panorama: `at` of each pixel's centre, u from the left and v from the top. */
 export function hdrFile(w: number, h: number, at: (u: number, v: number) => number[]): Uint8Array {
@@ -113,7 +113,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
