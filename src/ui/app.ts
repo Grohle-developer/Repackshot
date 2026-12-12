@@ -261,7 +261,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
 
   // Palette.
   ui.subscribe((u, prev) => {
-    if (u.paletteOpen && !prev.paletteOpen) openPalette(ctx);
+    if (u.paletteOpen && !prev.paletteOpen && !u.presenting) openPalette(ctx);
+    if (u.paletteOpen && u.presenting) ui.set({ paletteOpen: false });
     if (!u.paletteOpen && prev.paletteOpen) closePalette();
   });
 

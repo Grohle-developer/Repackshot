@@ -3,6 +3,7 @@
 // shown in, the full screen, the layer) is ui/presentation.ts; what is changed here is a temporary copy, never the project.
 
 import { activeCamera, type CameraState } from './camera';
+import type { Library } from './library';
 import { showsVariant } from './variants';
 import type { ProjectState } from './store';
 
@@ -10,6 +11,24 @@ import type { ProjectState } from './store';
 export const KEY_STEP_DEG = 15;
 /** How fast the turntable turns, degrees a second (a turn in half a minute). */
 export const TURNTABLE_DEG_PER_S = 12;
+/**
+ * In Full the turntable steps: a continuous spin would restart the path tracer every frame and the picture would only
+ * ever be noise. It turns `STEP_DEG` with an eased move of `STEP_MOVE_S`, then holds `STEP_HOLD_S` so the picture refines.
+ */
+export const STEP_DEG = 18;
+export const STEP_MOVE_S = 0.6;
+export const STEP_HOLD_S = 4;
+
+/** How far a stepped turntable has turned `seconds` after it started, degrees (smoothstep inside each move, flat while it holds). */
+export function steppedTurn(seconds: number): number {
+  const cycle = STEP_MOVE_S + STEP_HOLD_S;
+  const t = Math.max(0, seconds);
+  const n = Math.floor(t / cycle);
+  const r = t - n * cycle;
+  const x = Math.min(1, r / STEP_MOVE_S);
+  return (n + x * x * (3 - 2 * x)) * STEP_DEG;
+}
+
 /** The elevation the keys and the drag stay within, degrees: the product is never seen upside down. */
 export const ELEVATION_LIMIT_DEG = 85;
 /** How near and how far the product may be zoomed to, as a fraction and a multiple of the distance the camera had. */
@@ -38,6 +57,11 @@ export function keyOrbit(cam: Pick<CameraState, 'azimuth' | 'elevation'>, key: A
     default:
       return { azimuth: cam.azimuth, elevation: clampElevation(cam.elevation - step) };
   }
+}
+
+/** The azimuth of a stepped turntable that started at `base` `seconds` ago. */
+export function steppedAzimuth(base: number, seconds: number): number {
+  return wrap(base + steppedTurn(seconds));
 }
 
 /** The azimuth the turntable reaches after `seconds` (the longest step is a tenth of a second: a stalled frame does not jump). */
@@ -96,6 +120,8 @@ export interface StripCamera {
 export interface StripStudio {
   id: string;
   name: string;
+  /** Saved with the project, or one of the person's library (the Studios tab's). */
+  source: 'project' | 'library';
 }
 
 export interface Strips {
@@ -104,13 +130,16 @@ export interface Strips {
   studios: StripStudio[];
 }
 
-/** What the strips offer: the project's variants, its saved cameras and the studios saved with it. */
-export function stripsOf(state: ProjectState): Strips {
+/** What the strips offer: the project's variants, its saved cameras, the studios saved with it and then the library's. */
+export function stripsOf(state: ProjectState, library?: Pick<Library, 'studios'>): Strips {
   const active = activeCamera(state)?.id;
   return {
     variants: state.variants.list.map((v) => ({ id: v.id, name: v.name, ...(v.thumb ? { thumb: v.thumb } : {}), shown: showsVariant(state, v) })),
     cameras: Object.values(state.camera.cameras).map((c) => ({ id: c.id, name: c.name, active: c.id === active })),
-    studios: state.studio.saved.map((s) => ({ id: s.id, name: s.name })),
+    studios: [
+      ...state.studio.saved.map((s): StripStudio => ({ id: s.id, name: s.name, source: 'project' })),
+      ...(library?.studios ?? []).filter((l) => !state.studio.saved.some((s) => s.id === l.id)).map((l): StripStudio => ({ id: l.id, name: l.name, source: 'library' })),
+    ],
   };
 }
 

@@ -451,6 +451,12 @@ export interface Store {
   beginSandbox(): void;
   endSandbox(): void;
   sandboxed(): boolean;
+  /**
+   * The project itself: the state the sandbox began with while one is open, else the current state. Whatever writes
+   * the project (save, export, a copy for the queue) reads this, never `get()`, so the presentation's temporary
+   * look can not end up in a file.
+   */
+  projectState(): ProjectState;
 }
 
 interface HistoryEntry {
@@ -530,7 +536,18 @@ export function createStore(initial: ProjectState = createInitialState()): Store
     const prev = state;
     if (sandbox) {
       // Nothing that happens here is the project's: it is reduced and shown, never recorded.
-      if (action.type === 'meta/saved') return;
+      if (action.type === 'meta/saved') {
+        // The file holds the project (`projectState`) as it was at `revision`: the sandbox's snapshot is as clean
+        // as that makes it, and so is what is shown.
+        savedRev = action.revision ?? rev;
+        const dirty = rev !== savedRev;
+        sandbox = withDirty(sandbox, dirty);
+        if (prev.meta.dirty !== dirty) {
+          state = withDirty(prev, dirty);
+          notify(state, prev, action);
+        }
+        return;
+      }
       const reduced = reduce(prev, action);
       if (reduced === prev) return;
       state = withDirty(reduced, sandbox.meta.dirty);
@@ -667,6 +684,7 @@ export function createStore(initial: ProjectState = createInitialState()): Store
       drain();
     },
     sandboxed: () => sandbox !== null,
+    projectState: () => sandbox ?? state,
   };
   return store;
 }

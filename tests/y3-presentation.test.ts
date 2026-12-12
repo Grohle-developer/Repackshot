@@ -4,9 +4,11 @@
 // DOM and the browser's full screen are in tests/y3-presentation-browser.test.ts.
 
 import { afterEach, describe, expect, it } from 'vitest';
+import { emptyLibrary } from '../src/core/library';
 import { activeCamera } from '../src/core/camera';
-import { ELEVATION_LIMIT_DEG, KEY_STEP_DEG, ZOOM_MAX, ZOOM_MIN, keyOrbit, limitView, stripsEmpty, stripsOf, turntableAzimuth, turntableDefault, viewOf } from '../src/core/presentation';
-import { createStore, type Store } from '../src/core/store';
+import { ELEVATION_LIMIT_DEG, KEY_STEP_DEG, STEP_DEG, STEP_HOLD_S, STEP_MOVE_S, steppedTurn, ZOOM_MAX, ZOOM_MIN, keyOrbit, limitView, stripsEmpty, stripsOf, turntableAzimuth, turntableDefault, viewOf } from '../src/core/presentation';
+import { createStore, type ProjectState, type Store } from '../src/core/store';
+import { paletteItems } from '../src/ui/components/palette';
 import { showsVariant } from '../src/core/variants';
 import { ACTIONS, actionById, effectiveSpec, remapConflict, shortcutGroup } from '../src/ui/shortcuts';
 import {
@@ -96,22 +98,48 @@ describe('entering and leaving', () => {
     expect(store.get().meta.dirty).toBe(false);
   });
 
-  it('a project with unsaved changes stays exactly as dirty, and a save inside does not mark the sandbox as saved', () => {
+  it('a project with unsaved changes stays exactly as dirty', () => {
     const { store, ctx } = project();
     expect(store.get().meta.dirty).toBe(true);
     const before = record(store);
     enterPresentation(ctx);
     chooseVariant(ctx, 'v1');
     expect(store.get().meta.dirty).toBe(true);
-    // A save while inside (nothing offers one, but the store must not take it for the project's).
-    store.dispatch({ type: 'meta/saved' });
-    expect(store.get().meta.dirty).toBe(true);
     exitPresentation(ctx);
     expect(store.get()).toEqual(before.state);
     expect(store.revision()).toBe(before.revision);
     expect(store.get().meta.dirty).toBe(true);
-    // Undo still takes the steps it had.
     expect(store.history()).toEqual(before.history);
+  });
+
+  it('a save while presenting (Ctrl+S, the close prompt) writes the real project, never the presentation, and marks that project saved', async () => {
+    const { store, ctx } = project();
+    const real = store.get();
+    const written: ProjectState[] = [];
+    ctx.services = {
+      project: { serialize: (st: ProjectState) => (written.push(st), new Blob(['x'])) },
+      projectFiles: { save: async (make: () => Blob) => (make(), { kind: 'SAVED', name: 'p.repack' }) },
+    } as unknown as AppServices;
+    enterPresentation(ctx);
+    chooseVariant(ctx, 'v1');
+    chooseCamera(ctx, 'cam2');
+    expect(store.get()).not.toEqual(real);
+    expect(store.projectState()).toBe(real);
+    // The shortcut's own action: Ctrl/⌘ S.
+    await actionById('save')!.run(ctx);
+    expect(written).toHaveLength(1);
+    expect(written[0]).toBe(real);
+    expect(store.get().meta.dirty).toBe(false);
+    exitPresentation(ctx);
+    expect(store.get()).toEqual({ ...real, meta: { ...real.meta, dirty: false } });
+  });
+
+  it('the palette offers only the way out while presenting, and the editor keys do nothing', () => {
+    const { ctx } = project();
+    enterPresentation(ctx);
+    expect(paletteItems(ctx).map((i) => i.id)).toEqual(['action:present']);
+    exitPresentation(ctx);
+    expect(paletteItems(ctx).length).toBeGreaterThan(50);
   });
 
   it('undo and redo do nothing inside, and still work after', () => {
@@ -218,6 +246,21 @@ describe('inside, nothing reaches the project', () => {
     expect(store.get()).toEqual(before.state);
   });
 
+  it('the strip offers the project’s studios first and then the library’s, and applying either stays in the sandbox', () => {
+    const { store, ctx } = project();
+    const saved = store.get().studio.saved[0];
+    const lib = { ...emptyLibrary(), studios: [{ id: 'lib1', kind: 'studio' as const, name: 'Warm', studio: { ...saved, id: 'lib1', name: 'Warm', environment: { ...saved.environment, strength: 3 } } }] };
+    ctx.ui.set({ library: lib as never });
+    expect(stripsOf(store.get(), lib as never).studios.map((x) => [x.name, x.source])).toEqual([['Neutral', 'project'], ['Warm', 'library']]);
+    const before = record(store);
+    enterPresentation(ctx);
+    chooseStudio(ctx, 'lib1');
+    expect(store.get().environment.strength).toBe(3);
+    expect(ctx.ui.get().presenting?.studio).toBe('lib1');
+    exitPresentation(ctx);
+    expect(store.get()).toEqual(before.state);
+  });
+
   it('what is not in the project is ignored: no such variant, camera or studio', () => {
     const { store, ctx } = project();
     enterPresentation(ctx);
@@ -294,6 +337,34 @@ describe('the view', () => {
     expect(ctx.ui.get().presenting?.turntable).toBe(true);
     turntableStep(ctx, 0.05);
     expect(activeCamera(store.get()).azimuth).toBeGreaterThan(start);
+  });
+
+  it('in Full the turntable steps and holds, so the path tracer can refine; Fast spins continuously', () => {
+    expect(steppedTurn(0)).toBe(0);
+    expect(steppedTurn(STEP_MOVE_S / 2)).toBeCloseTo(STEP_DEG / 2, 6);
+    expect(steppedTurn(STEP_MOVE_S)).toBeCloseTo(STEP_DEG, 6);
+    expect(steppedTurn(STEP_MOVE_S + STEP_HOLD_S / 2)).toBeCloseTo(STEP_DEG, 6);
+    expect(steppedTurn(2 * (STEP_MOVE_S + STEP_HOLD_S))).toBeCloseTo(2 * STEP_DEG, 6);
+    const { store, ctx } = project();
+    ctx.ui.set({ viewportMode: 'FULL', engine: 'READY' });
+    enterPresentation(ctx);
+    if (!ctx.ui.get().presenting!.turntable) toggleTurntable(ctx);
+    const az = () => activeCamera(store.get()).azimuth;
+    const start = az();
+    let changes = 0;
+    store.subscribe((_s, _p, a) => a.type === 'camera/set' && changes++);
+    for (let i = 0; i < 6; i++) turntableStep(ctx, 0.1); // 0.6 s: one move, done
+    expect(az() - start).toBeCloseTo(STEP_DEG, 4);
+    const moves = changes;
+    for (let i = 0; i < 30; i++) turntableStep(ctx, 0.1); // 3 s of holding: the camera is not touched at all
+    expect(changes).toBe(moves);
+    // Fast: every frame moves it.
+    ctx.ui.set({ viewportMode: 'FAST' });
+    const a0 = az();
+    turntableStep(ctx, 0.05);
+    turntableStep(ctx, 0.05);
+    expect(az()).toBeGreaterThan(a0);
+    expect(changes).toBe(moves + 2);
   });
 
   it('zoom stays within limits of the distance the camera had', () => {

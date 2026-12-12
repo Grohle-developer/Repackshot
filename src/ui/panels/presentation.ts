@@ -29,10 +29,10 @@ export function presentationLayer(ctx: Ctx, scope: Scope): HTMLElement {
   const group = (label: string, kind: string, ...items: HTMLElement[]) => h('div', { class: 'pres-strip', 'data-strip': kind, role: 'group', 'aria-label': label }, h('span', { class: 'pres-strip-title' }, label), h('div', { class: 'pres-items' }, ...items));
   scope.watch(
     // Not `s.camera` itself: it changes on every frame of the turntable and a strip rebuilt that often cannot be pressed.
-    (s, u) => [s.variants.list, s.scene.nodes, s.materials, s.camera.active, Object.values(s.camera.cameras).map((c) => `${c.id}${c.name}`).join(''), s.studio.saved, u.presenting?.studio ?? null] as const,
-    ([, , , , , , studio]) => {
+    (s, u) => [u.library.studios, s.variants.list, s.scene.nodes, s.materials, s.camera.active, Object.values(s.camera.cameras).map((c) => `${c.id}${c.name}`).join(''), s.studio.saved, u.presenting?.studio ?? null] as const,
+    ([, , , , , , , studio]) => {
       const s = store.get();
-      const list = stripsOf(s);
+      const list = stripsOf(s, ui.get().library);
       const parts: HTMLElement[] = [];
       if (list.variants.length > 0) {
         parts.push(

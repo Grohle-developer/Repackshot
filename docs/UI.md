@@ -3291,14 +3291,15 @@ glyphs or composition guides; the part is not selected and the camera is
 unlocked while it lasts. Drag or one finger orbits, pinch or the wheel zooms
 (from a quarter to four times the distance the camera had) and two fingers
 pan. The arrow keys turn the product by 15° steps (left and right) or tilt the
-view (up and down). *Turntable* (`T`) turns it slowly; with
+view (up and down). *Turntable* (`T`) turns it slowly (in Full it steps, 18° at a time with a pause
+to let the picture refine); with
 `prefers-reduced-motion` it is off when the mode opens. *Reset view* (`R`) goes
 back to the active camera as the project had it.
 
 **The strips.** Small strips at the bottom, each shown only when it has
 something to offer: the project's **variants** (their picture and name), its
-saved **cameras** (when there are two or more) and the **studios** saved with
-it. Choosing one shows it for the presentation. The strips and the two buttons
+saved **cameras** (when there are two or more) and the **studios**: the
+project's, then the library's. Choosing one shows it for the presentation. The strips and the two buttons
 at the top (*Turntable*, *Reset view*) and the *Exit* button hide after three
 seconds without movement and come back with the pointer or a touch. Chips are at
 least 40 px high.

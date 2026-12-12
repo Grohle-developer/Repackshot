@@ -4,12 +4,13 @@
 // was. Leaving ends the sandbox and the project is back exactly as it was. The layer that draws the strips and the exit
 // button is panels/presentation.ts; this file is the commands, the keys and the browser's full screen and back gesture.
 
+import { findItem, savedStudioOf } from '../core/library';
 import { activeCamera, type CameraId, type CameraState } from '../core/camera';
-import { isArrowKey, keyOrbit, limitView, turntableAzimuth, turntableDefault, viewOf } from '../core/presentation';
+import { isArrowKey, keyOrbit, limitView, steppedAzimuth, turntableAzimuth, turntableDefault, viewOf } from '../core/presentation';
 import * as cmd from './commands';
 import type { Ctx, Scope } from './reactive';
 import { t } from './strings';
-import type { Tool } from './ui-state';
+import { effectiveMode, type Tool } from './ui-state';
 
 /** What the mode keeps of the interface to give it back, and of the project's cameras to reset to. */
 interface Session {
@@ -115,10 +116,13 @@ export function chooseCamera(ctx: Ctx, id: CameraId): void {
   unlockActive(ctx);
 }
 
-/** Lights the product with a studio saved with the project. */
+/** Lights the product with a studio saved with the project or one of the library's. Still inside the sandbox. */
 export function chooseStudio(ctx: Ctx, id: string): void {
-  if (!ctx.ui.get().presenting || !ctx.store.get().studio.saved.some((s) => s.id === id)) return;
-  ctx.store.dispatch({ type: 'studio/restore', id });
+  if (!ctx.ui.get().presenting) return;
+  const own = ctx.store.get().studio.saved.some((s) => s.id === id);
+  const item = own ? undefined : findItem(ctx.ui.get().library, 'studio', id);
+  if (!own && !item) return;
+  ctx.store.dispatch(item ? { type: 'studio/restore', id, snapshot: savedStudioOf(item) } : { type: 'studio/restore', id });
   unlockActive(ctx);
   ctx.ui.set({ presenting: { ...ctx.ui.get().presenting!, studio: id } });
 }
@@ -138,10 +142,29 @@ export function toggleTurntable(ctx: Ctx): void {
   if (p) ctx.ui.set({ presenting: { ...p, turntable: !p.turntable } });
 }
 
-/** One frame of the turntable: the active camera moves on by `seconds` of its turn. */
+/** Where a stepped turntable (Full) is: when it started, the azimuth it started from and the last one it set. */
+const stepClocks = new WeakMap<object, { t: number; base: number; last: number }>();
+
+/**
+ * One frame of the turntable. In Fast the active camera turns continuously by `seconds` of its turn. In Full it steps
+ * (core/presentation.ts): the camera is only touched while a move lasts, so the path tracer is left alone to refine
+ * while it holds. A camera the person moved meanwhile (a drag, a key, another camera) starts the steps again from there.
+ */
 export function turntableStep(ctx: Ctx, seconds: number): void {
   const cam = activeCamera(ctx.store.get());
   if (!ctx.ui.get().presenting?.turntable || !cam) return;
+  if (effectiveMode(ctx.ui.get()) === 'FULL') {
+    let clock = stepClocks.get(ctx.ui);
+    if (!clock || Math.abs(cam.azimuth - clock.last) > 1e-6) clock = { t: 0, base: cam.azimuth, last: cam.azimuth };
+    clock.t += Math.min(0.1, Math.max(0, seconds));
+    const azimuth = steppedAzimuth(clock.base, clock.t);
+    stepClocks.set(ctx.ui, clock);
+    if (azimuth !== clock.last) {
+      clock.last = azimuth;
+      ctx.store.dispatch({ type: 'camera/set', id: cam.id, patch: { azimuth } });
+    }
+    return;
+  }
   ctx.store.dispatch({ type: 'camera/set', id: cam.id, patch: { azimuth: turntableAzimuth(cam.azimuth, seconds) } });
 }
 

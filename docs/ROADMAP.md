@@ -9599,6 +9599,13 @@ and `F11` its own full screen, so the shortcut is `Shift P`.
   already does). So the presentation reuses every existing action: `variant/apply`,
   `camera/activate`, `studio/restore`, the orbit's `camera/set`. The automatic
   recovery copy does not run inside it. A `store.reset` (another project) ends it.
+- **Nothing saves the presentation.** `store.projectState()` returns the state the
+  sandbox began with; `saveProject` serialises that, so a save while presenting
+  (Ctrl+S is blocked anyway, but the desktop's close-with-save prompt is not) writes
+  the real project, and `meta/saved` inside marks that project saved. Chosen over
+  refusing to save because a refusal would leave the close prompt with no way to
+  keep the work. Every shortcut is off while presenting and the palette offers only
+  the way out.
 - **The view.** The viewport is the same viewport, made `position: fixed` over
   the page: Fast or Full, whichever it was. The editor's overlays are hidden
   by CSS and the handlers that select, hover, open menus or take dropped files
@@ -9612,7 +9619,8 @@ and `F11` its own full screen, so the shortcut is `Shift P`.
   view, `Esc`. Reset view and the zoom limits read the cameras as the project
   had them when the mode opened. The arithmetic is `core/presentation.ts`.
 - **Strips.** Variants (picture and name), saved cameras (two or more) and
-  `studio.saved`; each hides when empty; all auto-hide after 3 s and return
+  the project's saved studios and then the library's (the Studios tab's), applied
+  inside the sandbox; each hides when empty; all auto-hide after 3 s and return
   with the pointer or a touch; chips are 40 px high. Achromatic, both themes.
 - **Full screen and leaving.** `requestFullscreen` on the page when allowed,
   else the fixed layer. Leaving: `Esc`, *Exit*, `fullscreenchange` to out, and
@@ -9621,7 +9629,7 @@ and `F11` its own full screen, so the shortcut is `Shift P`.
 - **First-use guide** `presentation` (3 steps, the strips one skipped when
   there are none), registered in `first-use.ts`; Esc ends the guide before it
   leaves the mode.
-- Tests: `tests/y3-presentation.test.ts` (23: entering and leaving restore
+- Tests: `tests/y3-presentation.test.ts` (27: entering and leaving restore
   the same state, undo stacks, revision and dirty flag, clean and dirty; variants,
   cameras, studios and even edits inside do not reach the project; keys, reset,
   turntable, zoom limits; both languages; the shortcut collides with nothing)
@@ -9633,18 +9641,12 @@ and `F11` its own full screen, so the shortcut is `Shift P`.
 
 **What did not fit the plan.**
 
-- The studios offered are the ones saved **inside the project**
-  (`studio.saved`), as the plan says. Studios are saved to the library now, and
-  the project's own list only holds those of older files, so on a new project the
-  Studios strip is usually absent. Offering the library's studios too is a
-  decision for the lead.
 - Real full screen was not tried on iOS, the desktop window (WebView2) nor the
   Android tablet; the page-filling layer and the `popstate` back gesture are the
   fallback and were only run in headless Chromium.
-- In Full the turntable moves the camera by a store action every frame, so the
-  path tracer restarts each time and the picture stays noisy while it turns
-  (the same as playing a camera animation); it converges when the turntable is
-  off or the pointer goes down.
+- In Full the turntable steps (18° in an eased 0.6 s, then a 4 s hold) so the path
+  tracer can refine; Fast spins continuously. The step and hold times are my
+  choice inside the lead's ranges and were not judged by eye in Full.
 - The menu entry is worded *Full screen presentation* (*Vista a pantalla
   completa*) so that the application menu's access letters stay unique in both
   languages (`tests/u8-access-keys.test.ts`); the palette finds it as *Present the
