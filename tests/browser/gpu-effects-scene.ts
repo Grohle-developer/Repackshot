@@ -107,7 +107,7 @@ Object.assign(GPU_CASES, {
   /** Rain: streaks of clear water, which the rough paths cross straight. */
   rain: () => withEffects(base(MIXED), GLASS, { count: 1200, sizeMm: 1.4, shape: 2, streak: 0.05, fallSpeed: 6, wind: [0.4, 0, 0] }),
   /** Drops with their tails, in a mix of shapes, with a tint and the camera not seeing the discs' effect. */
-  drops: () => withEffects(base(MIXED), GLASS, { count: 900, sizeMm: 3, shape: 3, shapeVar: 0.4 }),
+  dropShapes: () => withEffects(base(MIXED), GLASS, { count: 900, sizeMm: 3, shape: 3, shapeVar: 0.4 }),
   rainCam: () => withEffects(base(MIXED), GLASS, { count: 1200, sizeMm: 1.4, shape: 2, streak: 0.05, fallSpeed: 6, flags: 1 }),
   rainNoShadow: () => withEffects(base(MIXED), GLASS, { count: 1200, sizeMm: 1.4, shape: 2, streak: 0.05, fallSpeed: 6, flags: 3 }),
   rainShadowOnly: () => withEffects(base(MIXED), GLASS, { count: 1200, sizeMm: 1.4, shape: 2, streak: 0.05, fallSpeed: 6, flags: 5 }),

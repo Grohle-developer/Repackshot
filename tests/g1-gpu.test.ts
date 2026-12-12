@@ -12,6 +12,8 @@ import { glassTables } from '../src/render/gpu/glass-tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
 import { rustTable } from '../tools/gpu-tables.mjs';
 import { GPU_CASES, withCamera } from './browser/gpu-scene';
+import { withEffectsBlock } from './browser/gpu-effects-scene';
+import { writeRsb } from '../src/io/rsb';
 import { loadRt, RT_WASM } from './wasm-engine';
 
 const packScene = (s: GpuScene, withGlass = true) => {
@@ -114,7 +116,12 @@ describe('what is the GPU’s', () => {
       // What needs the engine's preparation (scene.ts `gpuGaps`): a lens unless the camera is orthographic or a panorama, a front glass
       // unless it is a panorama (an orthographic camera keeps its pane).
       const needs = (!!s.camera.lens && !s.camera.ortho && !s.camera.projection) || (!!s.camera.glass && !s.camera.projection);
-      expect([name, gpuGaps(rt ? withCamera(s, rt) : s)]).toEqual([name, !rt && needs ? ['LENS'] : []]);
+      // G12: and what the engine prepares of the effects (the particles, the weather's meshes, the cut's caps); the weather's layers and the floor's are the shader's own.
+      const fx: GpuGap[] = [];
+      if (s.effects?.length) fx.push('EFFECTS');
+      if ((s.section as { cap?: boolean } | undefined)?.cap) fx.push('SECTION');
+      if (s.wetFalling?.length || s.wetParts?.some((p) => p.drops.length > 0 || p.motes)) fx.push('WEATHER');
+      expect([name, gpuGaps(rt ? withEffectsBlock(withCamera(s, rt), rt, writeRsb(s)) : s)]).toEqual([name, rt ? [] : [...fx, ...(needs ? ['LENS'] : [])]]);
     }
   });
 
@@ -122,8 +129,7 @@ describe('what is the GPU’s', () => {
     ['PROGRAMS', 'what is not a material program', (s) => void (s.programs = [{ material: 0, bytes: new Uint8Array(4) }])],
     ['EFFECTS', 'a dust in the air', (s) => void (s.effects = [{} as never])],
     ['SECTION', 'a section', (s) => void (s.section = { normal: [0, 0, 1], distance: 0, cap: true })],
-    ['WEATHER', 'a wet part', (s) => void (s.wetParts = [{} as never])],
-    ['WEATHER', 'a wet floor', (s) => void (s.wetFloor = {} as never)],
+    ['WEATHER', 'a part with drops', (s) => void (s.wetParts = [{ drops: [{}] } as never])],
     ['WEATHER', 'a drop falling', (s) => void (s.wetFalling = [{} as never])],
     ['CAUSTICS', 'caustics', (s) => void (s.render.causticPhotons = 1000)],
     ['LENS', 'a lens the engine has not prepared', (s) => void (s.camera.lens = {} as never)],
@@ -165,7 +171,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -227,15 +233,15 @@ describe('the emitting parts (G4)', () => {
 
 describe('the buffers', () => {
   it('have whole records, finite numbers and the sizes the shader reads', () => {
-    for (const make of Object.values(GPU_CASES)) {
+    for (const [name, make] of Object.entries(GPU_CASES)) {
       const s = make();
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4]);
       // G8: the noise's permutation, twice, after the engine's tables.
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
-      expect(p.uniforms.length).toBe(15 * 4);
+      expect(p.uniforms.length).toBe(17 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }
