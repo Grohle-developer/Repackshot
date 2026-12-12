@@ -1930,6 +1930,25 @@ export function lensInfoRsb(cam: CameraState, outW: number, outH: number): Uint8
   });
 }
 
+/**
+ * G11: the scene the engine reads to prepare a camera's optics for the graphics card (`rt_scene_camera_gpu`, render/gpu/camera.ts):
+ * the camera with its LENS and GLAS, for the render's frame, nothing else, and at a fixed place: what the engine prepares (the traced
+ * lens's focusing and pupil bounds, the pupil, the filters, the pane's drops) does not depend on where the camera stands.
+ */
+export function cameraGpuRsb(scene: Pick<RsbScene, 'camera' | 'render'>): Uint8Array {
+  return writeRsb({
+    camera: { ...scene.camera, position: [0, -1000, 0], target: [0, 0, 0], up: [0, 0, 1] },
+    materials: [],
+    meshes: [],
+    instances: null,
+    lights: [],
+    environment: defaultEnvironment(),
+    floor: defaultFloor(),
+    render: { ...defaultRender(), width: Math.max(1, scene.render.width), height: Math.max(1, scene.render.height) },
+    bitmaps: [],
+  });
+}
+
 /** Half the diagonal of the output frame on the reference sensor (36 mm along its longer side), mm. */
 export function frameFieldMm(outW: number, outH: number): number {
   const aspect = outW > 0 && outH > 0 ? outW / outH : 16 / 9;

@@ -7,6 +7,10 @@ import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
+import { normalizeOptics, type CameraOptics } from '../../src/core/optics';
+import { newTracedLens } from '../../src/core/traced-lens';
+import { cameraGpuRsb, glassToRsb, lensToRsb } from '../../src/io/rsb';
+import { readCameraBlock, wantsCameraBlock } from '../../src/render/gpu/camera';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import type { MeshData } from '../../src/core/meshes';
 import { box, cylinder, moved, sphere } from './programs-scene';
@@ -73,8 +77,43 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
   return { format: 1, width, height, data };
 }
 
+/**
+ * G11: a scene for the camera's optics: the soft box and the small lights out of focus around the frame (seen by the camera, so they
+ * are discs of light), the parts in focus at the middle. `optics` is the app's own (core/optics.ts) and is written as the page writes it.
+ */
+function bokeh(optics: Partial<CameraOptics>, fstop: number, patch: (lens: ReturnType<typeof lensToRsb>) => ReturnType<typeof lensToRsb> = (l) => l, scene: Partial<RsbScene> = {}, render: Partial<RsbScene['render']> = {}, materials: Partial<RsbMaterial>[] = MIXED, glow = 0.7): RsbScene {
+  const s = base(materials, {}, { pixelFilter: 3, ...render });
+  const dots = [[-210, 180, 70], [150, 230, 190], [260, 120, 30], [-60, 300, 150], [20, 170, 260], [-260, 40, 120]].map(([x, y, z]) => ({ ...KEY, kind: 3, position: [x, y, z] as [number, number, number], direction: [0, 0, -1] as [number, number, number], sizeX: 16, sizeY: 16, power: glow, flags: CAMERA }));
+  const camera = { ...s.camera, fstop, focusDist: 430, focalMm: 50, ...(scene.camera ?? {}) };
+  const lens = patch(lensToRsb(normalizeOptics(optics), s.render.width, s.render.height));
+  return { ...s, lights: [{ ...KEY, power: 2.5 }, ...dots], environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.02, 0.02, 0.025] }, ...scene, camera: { ...camera, lens } };
+}
+
+/** G11: `bokeh` through a catalogue lens of the traced lens (core/traced-lens.ts) at `focalMm` and `fstop`. */
+function tracedScene(key: string, fstop: number, focalMm: number, optics: Partial<CameraOptics> = {}, at?: [number, number, number], glow = 0.08): RsbScene {
+  const s = bokeh({ traced: newTracedLens(key), ...optics }, fstop, (l) => l, { camera: { focalMm } as never }, {}, MIXED, glow);
+  return at ? { ...s, camera: { ...s.camera, position: at, target: [0, 0, 40] } } : s;
+}
+
+/** G11: `bokeh` with a front glass (core/optics.ts `FrontGlass`) on the camera, a lens of the optics given. */
+function pane(glass: Parameters<typeof glassToRsb>[0], optics: Partial<CameraOptics>, fstop: number, focalMm = 50): RsbScene {
+  const s = bokeh(optics, fstop, (l) => l, { camera: { focalMm } as never }, {}, MIXED, 0.08);
+  return { ...s, camera: { ...s.camera, glass: glassToRsb(glass) } };
+}
+
+/**
+ * G11: the scene as the card gets it: with its camera as `rt` (an instance of the engine's module) prepares it, when it has a lens or a front
+ * glass (src/main.ts does the same with the page's own module). Throws when the engine refuses the camera.
+ */
+export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
+  if (!wantsCameraBlock(scene.camera)) return scene;
+  const gpu = readCameraBlock(rt as never, cameraGpuRsb(scene));
+  if (!gpu) throw new Error('the engine refuses this camera');
+  return { ...scene, camera: { ...scene.camera, gpu } };
+}
+
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -250,6 +289,33 @@ const WATER = { kind: 1, transmission: 1, roughness: 0, ior: 1.33, baseColor: [0
 const MILK = { kind: 1, transmission: 1, roughness: 0, ior: 1.35, baseColor: [1, 1, 1], scatterMm: 0.35, scatterColor: [0.997, 0.993, 0.975], scatterG: 0 } as Partial<RsbMaterial>;
 const JUICE = { kind: 1, transmission: 1, roughness: 0, ior: 1.35, baseColor: [1, 1, 1], scatterMm: 0.9, scatterColor: [0.997, 0.74, 0.3], scatterG: 0 } as Partial<RsbMaterial>;
 
+// ---------------------------------------------------------------- G10: the lights left
+/** An IES file (LM-63, type C, `TILT=NONE`, candela) of `f(gamma, phi)` over the given angles, in degrees. */
+function iesFile(vertical: number[], horizontal: number[], f: (gamma: number, phi: number) => number): string {
+  const rows = horizontal.map((phi) => vertical.map((g) => f(g, phi).toFixed(3)).join(' ')).join('\n');
+  return `IESNA:LM-63-2002\n[LUMINAIRE] generated\nTILT=NONE\n1 1000 1 ${vertical.length} ${horizontal.length} 1 2 0 0 0\n1 1 10\n${vertical.join(' ')}\n${horizontal.join(' ')}\n${rows}\n`;
+}
+const steps = (from: number, to: number, step: number): number[] => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
+const RADIANS = Math.PI / 180;
+/** A beam about the axis, nothing above the horizon of the light: rotational. */
+const BEAM = iesFile(steps(0, 90, 5), [0], (g) => 20 + 980 * Math.cos(g * RADIANS) ** 6);
+/** A lobe at 45 degrees from the axis that is strong on one side only (its horizontal angle 70): all 360 degrees given. */
+const WASHER = iesFile(steps(0, 180, 10), steps(0, 360, 30), (g, p) => 15 + 985 * Math.exp(-(((g - 45) / 25) ** 2)) * (0.08 + 0.92 * Math.max(0, Math.cos((p - 70) * RADIANS)) ** 2));
+/** Wide along the horizontal angle 0 and narrow across it: the quadrant of it (0 to 90) given. */
+const BLADE = iesFile(steps(0, 180, 15), steps(0, 90, 30), (g, p) => 10 + 990 * Math.exp(-(((g - 55) / 30) ** 2)) * (0.05 + 0.95 * Math.cos(p * RADIANS) ** 4));
+/** Bright towards the horizontal angle 0 and dim towards 180: its half (0 to 180) given. */
+const SIDE = iesFile(steps(0, 90, 10), steps(0, 180, 30), (g, p) => 10 + 990 * Math.cos((g * RADIANS) / 1.4) ** 3 * Math.cos((p * RADIANS) / 2) ** 2);
+/** Bright at 270 and dim at 90, nothing in between given beyond them: its half (90 to 270). */
+const EDGE = iesFile(steps(0, 90, 10), steps(90, 270, 30), (g, p) => 10 + 990 * Math.cos((g * RADIANS) / 1.2) ** 4 * (0.1 + 0.9 * (0.5 - 0.5 * Math.cos((p - 90) * RADIANS))));
+const iesLight = (l: Partial<RsbLight>, ies: string): RsbLight => ({ ...light({ kind: 5, flags: GLOSSY, ...l }), ies });
+
+/** A deterministic scatter of numbers in [0, 1). */
+function scatter(seed: number): () => number {
+  let x = seed >>> 0;
+  return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
   plastics: () => base([WHITE, RED, { baseColor: [0.05, 0.3, 0.1], roughness: 0.08 }, { baseColor: [0.8, 0.8, 0.8], roughness: 1 }]),
@@ -283,6 +349,13 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] } }, { width: 160, height: 240, pixelFilter: 2 });
     return { ...s, camera: { ...s.camera, ortho: true, orthoWidth: 230 } };
   },
+  /** G11: a front glass under an orthographic camera (it has a pane, though no lens): the pane's drops cross the parallel rays. */
+  dropsOrtho: () => {
+    const s = base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] } }, { width: 200, height: 200 });
+    return { ...s, camera: { ...s.camera, ortho: true, orthoWidth: 230, glass: glassToRsb({ on: true, drops: 0.3, dropSizeMm: 14, dust: 0.1, seed: 4, distanceMm: 40 }) } };
+  },
+  /** G11: a macro lens with a floating focus, close up: the gaps that move to focus, a magnification of the lens at its near state. */
+  tracedMacro: () => tracedScene('macro_floating', 4, 100, {}, [0, -330, 70], 0.03),
   /** G3: rounded edges, wide: a box's corners, a cylinder's rim on it, and a wall thinner than its own rounding. */
   bevel: () => {
     const s = base([{ ...RED, bevelMm: 6, roughness: 0.25 }, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3, bevelMm: 5 }, { ...WHITE, bevelMm: 6 }, WHITE]);
@@ -625,6 +698,152 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
     );
   },
+  /** G10: lights that follow a photometric profile: a rotational beam, an asymmetric one over all 360 degrees, a quadrant of a blade. */
+  ies: () =>
+    base(MIXED, {
+      lights: [
+        iesLight({ position: [-110, -60, 330], direction: [0.2, 0.1, -1], up: [0, 1, 0], sizeX: 30, power: 6 }, BEAM),
+        iesLight({ position: [230, -110, 190], direction: [-0.8, 0.45, -0.35], up: [0, 0, 1], sizeX: 0, power: 5, color: [1, 0.85, 0.7] }, WASHER),
+        iesLight({ position: [-20, -330, 120], direction: [0.05, 1, -0.2], up: [0.4, 0, 1], sizeX: 36, power: 4, color: [0.7, 0.85, 1] }, BLADE),
+      ],
+      environment: { ...defaultEnvironment(), strength: 0.15 },
+    }),
+  /** G10: the other two symmetries (a half to 180, a half from 90 to 270), turned about their axis, a light with no size, and one of the same profile as another. */
+  ies2: () =>
+    base(MIXED, {
+      lights: [
+        iesLight({ position: [180, -200, 260], direction: [-0.5, 0.5, -0.7], up: [1, 0, 0], sizeX: 0, power: 6, flags: 0 }, SIDE),
+        iesLight({ position: [-210, 40, 220], direction: [0.8, -0.2, -0.6], up: [0, 1, 0.3], sizeX: 30, power: 5, color: [1, 0.9, 0.75], flags: 0 }, EDGE),
+        iesLight({ position: [60, 220, 150], direction: [-0.2, -1, -0.15], up: [0, 0, 1], sizeX: 40, power: 3, color: [0.8, 0.9, 1] }, SIDE),
+      ],
+      environment: { ...defaultEnvironment(), strength: 0.1 },
+    }),
+  /** G10: more than 63 lights and emitting parts: 120 lights of every kind but the sun on a grid over the scene, and 100 small parts that emit, in a ring, with the environment. */
+  many: () => {
+    const s = base([RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE, { kind: 2, flags: 1, emission: [1, 0.75, 0.5], emissionPower: 4 }, { kind: 2, flags: 1, emission: [0.5, 0.7, 1], emissionPower: 3 }]);
+    const r = scatter(11);
+    const lights: RsbLight[] = [];
+    for (let k = 0; k < 120; k++) {
+      const [gx, gy] = [(k % 12) - 5.5, Math.floor(k / 12) - 4.5];
+      const position: [number, number, number] = [gx * 55 + (r() - 0.5) * 30, gy * 45 + (r() - 0.5) * 30, 260 + r() * 120];
+      const color: [number, number, number] = [0.5 + 0.5 * r(), 0.5 + 0.5 * r(), 0.5 + 0.5 * r()];
+      const kind = k % 4;
+      const target = [(r() - 0.5) * 80, (r() - 0.5) * 80, 20];
+      const direction = target.map((v, i) => v - position[i]) as [number, number, number];
+      if (kind === 0) lights.push(light({ kind: 0, position, direction, up: [0, 0, 1], sizeX: 18 + 10 * r(), sizeY: 12 + 10 * r(), power: 0.03 * (0.5 + r()), color }));
+      else if (kind === 1) lights.push(light({ kind: 1, position, direction, up: [0, 1, 0], sizeX: 20, power: 0.025 * (0.5 + r()), color, spreadDeg: 100 }));
+      else if (kind === 2) lights.push(light({ kind: 3, position, sizeX: 8 * r(), power: 0.06 * (0.5 + r()), color }));
+      else lights.push(light({ kind: 4, position, direction, sizeX: 4, spreadDeg: 45 + 30 * r(), angleDeg: 10, power: 0.08 * (0.5 + r()), color }));
+    }
+    s.lights = lights;
+    const cube = moved(box([-4, -4, -4], [4, 4, 4]));
+    s.meshes.push({ positions: cube.positions, normals: cube.normals, indices: cube.indices, materialId: 4 });
+    const at = s.instances!.length;
+    for (let k = 0; k < 100; k++) {
+      const a = (k / 100) * 2 * Math.PI + r() * 0.05;
+      const ring = 170 + 70 * r();
+      s.instances!.push({ mesh: 4, transform: [1 + r(), 0.3 * r(), 0, ring * Math.cos(a), 0, 1 + r(), 0.3 * r(), ring * Math.sin(a), 0, 0, 1, 30 + 130 * r()], materialId: 4 + (k % 2), flags: 0 });
+    }
+    void at;
+    s.environment = { ...defaultEnvironment(), strength: 0.2 };
+    return s;
+  },
+  /** G10: parts the camera does not see, and light that does: a hidden ceiling over half the scene (its shadow falls, a polished ball shows its underside), a hidden emitter, a hidden wall seen through a glass ball. */
+  hidden: () => {
+    const s = base([RED, WHITE, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [1, 1, 1] }, { baseColor: [0.95, 0.93, 0.88], metallic: 1, roughness: 0.04 }, { kind: 2, flags: 1, emission: [1, 0.8, 0.55], emissionPower: 6 }, { baseColor: [0.7, 0.15, 0.1], roughness: 0.5 }]);
+    const parts = [
+      { mesh: moved(box([-230, -130, 168], [0, 130, 172])), material: 1 },
+      { mesh: moved(box([-185, -20, 40], [-175, 60, 110])), material: 4 },
+      { mesh: moved(box([-220, 130, 0], [220, 136, 170])), material: 5 },
+    ];
+    for (const p of parts) s.meshes.push({ positions: p.mesh.positions, normals: p.mesh.normals, indices: p.mesh.indices, materialId: p.material });
+    parts.forEach((p, k) => s.instances!.push({ mesh: 4 + k, transform: at(0, 0, 0), materialId: p.material, flags: 4 }));
+    s.lights = [{ ...KEY, power: 7 }];
+    return s;
+  },
+  /** G11: an equirectangular panorama of the whole sphere from inside the scene: the floor, the four parts, the studio's ramp overhead. */
+  equirect: () => {
+    const s = base(MIXED, {}, { width: 320, height: 160 });
+    return { ...s, camera: { ...s.camera, position: [30, -150, 60], target: [30, 0, 60], up: [0, 0, 1], projection: 1, fovXDeg: 360, fovYDeg: 180 } as never, environment: { ...defaultEnvironment(), strength: 1 } };
+  },
+  /** G11: part of the sphere (220° by 100°) from a camera that looks down and to the side, its image taller than a frame of the full one: the axes of the longitude and the latitude. */
+  panoramaPart: () => {
+    const s = base(MIXED, {}, { width: 264, height: 120 });
+    return { ...s, camera: { ...s.camera, position: [-60, -200, 150], target: [10, 0, 20], up: [0, 0, 1], projection: 1, fovXDeg: 220, fovYDeg: 100, exterior: 1 } as never };
+  },
+  /** G11: a fisheye of 150° across a 4:3 frame, from a low camera. */
+  fisheye: () => {
+    const s = base(MIXED, {}, { width: 240, height: 180 });
+    return { ...s, camera: { ...s.camera, position: [40, -230, 40], target: [0, 0, 30], up: [0, 0, 1], projection: 2, fovXDeg: 150 } as never };
+  },
+  /** G11: a fisheye of 330°: its corners see nothing (past 180° from its axis), black over a transparent background's alpha. */
+  fisheyeFull: () => {
+    const s = base(MIXED, {}, { width: 240, height: 180 });
+    return { ...s, camera: { ...s.camera, position: [0, -120, 50], target: [0, 0, 50], up: [0, 0, 1], projection: 2, fovXDeg: 330 } as never };
+  },
+  /** G11, the thin lens: an iris of six curved blades turned, a bright ring, a central obstruction, the cat's eye and the swirl, small lights out of focus around the frame. */
+  iris: () => bokeh({ blades: 6, roundness: 0.35, rotationDeg: 15, profile: 'ringBright', profileParam: 0.6, obstruction: 0.3, catsEye: 0.6, swirl: 0.4 }, 1.4),
+  /** G11: an anamorphic squeeze, a bright centre, the shift of the sensor and a tilt of the lens about a slanted axis (the plane of sharp focus leans). */
+  squeeze: () => bokeh({ blades: 0, squeeze: 1.6, profile: 'centreBright', profileParam: 0.7, shiftXMm: 3, shiftYMm: -2, tiltDeg: 12, tiltAxisDeg: 30 }, 1.2, (l) => l, { camera: { focusDist: 320 } as never }),
+  /** G11: the chromatic aberration by bands (strong), with a swirl and a cat's eye wide open: coloured rims that grow towards the corner. */
+  fringe: () => bokeh({ blades: 5, roundness: 0, caAmount: 1, swirl: 0.8, catsEye: 0.8, profile: 'apodized', profileParam: 0.4 }, 2.4, (l) => l, {}, {}, [RED, WHITE, { baseColor: [0.2, 0.35, 0.7], roughness: 0.8 }, WHITE], 0.15),
+  /** G11: a picture as the aperture (a cross with a short arm to the left and one down, so that no flip of it is the same), turned. */
+  mask: () => {
+    const size = 64;
+    const mask = new Uint8Array(size * size).map((_, i) => {
+      const [x, y] = [(i % size) - 31.5, Math.floor(i / size) - 31.5];
+      return (Math.abs(x) < 7 && y > -16) || (Math.abs(y) < 7 && x > -26) ? 255 : 0;
+    });
+    return bokeh({ blades: 0, rotationDeg: 20 }, 1.6, (lens) => ({ ...lens, maskKind: 1, maskWidth: size, maskHeight: size, mask }));
+  },
+  /** G11, a traced lens (O2): a catalogue triplet at 50 mm, f/2.8: its surfaces, its stop, the three bands through its glasses, the coatings. */
+  traced: () => tracedScene('triplet', 2.8, 50),
+  /** G11: a wide traced lens (an inverted telephoto at 20 mm): the corner's pupil bounds, the falloff, the distortion. */
+  tracedWide: () => tracedScene('inverted_telephoto_wide', 2.8, 20, {}, undefined, 0.04),
+  /** G11: a fisheye of 180° (the pupil's rectangle at the edge of the field, rays that miss a surface or reflect inside). */
+  tracedFisheye: () => tracedScene('fisheye_180', 4, 8, {}, [-12, -150, 60], 0.01),
+  /** G11: the anamorphic adapter (cylinders, a squeeze that the image is desqueezed by) in front of a normal lens. */
+  tracedAnamorphic: () => tracedScene('anamorphic_adapter_2x', 2.8, 50, { traced: { ...newTracedLens('anamorphic_adapter_2x'), master: 'double_gauss_normal' } }),
+  /** G11: a tilt of the lens (O4): the plane of sharp focus leans, the sensor's grid of pupil bounds, with a shift. */
+  tracedTilt: () => tracedScene('double_gauss_normal', 2, 50, { tracedTiltDeg: 6, tracedTiltAxisDeg: 20, shiftXMm: 2, shiftYMm: 1.5 }),
+  /** G11: a mirror lens (reflecting surfaces, a central obstruction: doughnut bokeh). */
+  tracedMirror: () => tracedScene('catadioptric_mirror', 5.6, 250, {}, [0, -1900, 330]),
+  /** G11: a single meniscus lens wide open: its chromatic aberration and spherical aberration are strong, the coloured rims in the blur. */
+  tracedFringe: () => tracedScene('meniscus_single', 5.6, 50, {}, undefined, 0.03),
+  /** G11: the lens's artistic overrides (distortion, vignetting, spherical aberration, breathing), a swirl, and an iris of seven turned blades at its stop. */
+  tracedOverrides: () => tracedScene('double_gauss_fast', 1.8, 50, { traced: { ...newTracedLens('double_gauss_fast'), distortion: 0.5, vignetting: 0.6, spherical: 0.4, breathing: 0.3, coating: 'single' }, blades: 7, roundness: 0.3, rotationDeg: 10, swirl: 0.5 }),
+  /** G11, the effect filters (O3a): a gold diffusion and a six-pointed star in front of the thin lens, the small lights around the frame scattering into halos and rays. */
+  filters: () => bokeh({ filters: [{ type: 'DIFFUSION_GOLD', grade: 1, tint: null, angleDeg: 0, points: 6 }, { type: 'STAR', grade: 1, angleDeg: 15, tint: null, points: 6 }] }, 2.8, (l) => l, {}, {}, MIXED, 0.4),
+  /** G11: a glimmer (a cloud of sparkles), a streak and a net, three in a stack: the lobes of lines, of sparkles and of the radial table. */
+  filters2: () => bokeh({ filters: [{ type: 'GLIMMER', grade: 2, tint: null, angleDeg: 0, points: 0 }, { type: 'STREAK', grade: 1, angleDeg: 10, tint: null, points: 0 }, { type: 'NET', grade: 1, angleDeg: 20, tint: null, points: 0 }] }, 4, (l) => l, {}, {}, MIXED, 0.4),
+  /** G11: a black diffusion and a soft filter in front of a traced lens (the bands of its samples share the filters' draws). */
+  filters3: () => tracedScene('triplet', 2.8, 50, { filters: [{ type: 'DIFFUSION_BLACK', grade: 2, tint: null, angleDeg: 0, points: 0 }, { type: 'SOFT', grade: 1, tint: null, angleDeg: 0, points: 0 }] }, undefined, 0.1),
+  /** G11, the front glass (S3): rain (drops that merge, refract the scene upside down, go dark at the rim) and dust on the pane, in front of a thin lens at f/2.8. */
+  drops: () => pane({ on: true, drops: 0.25, dropSizeMm: 7, dust: 0.08, seed: 5, distanceMm: 0 }, {}, 16),
+  /** G11: the same pane in front of a traced lens (the pane sits 5 mm before its front vertex at least), the camera a little further so that the drops are bigger than the pixels. */
+  dropsTraced: () => pane({ on: true, drops: 0.2, dropSizeMm: 9, dust: 0.05, seed: 11, distanceMm: 0 }, { traced: newTracedLens('triplet') }, 11, 50),
+  /** G11: a pane given drop by drop (what the simulation of rain on the lens leaves: S3b), with dust. */
+  dropsLaid: () => {
+    const rng = scatter(3);
+    const drops = new Float32Array(3 * 60).map((_, i) => (i % 3 === 2 ? 1.5 + 3 * rng() : (rng() - 0.5) * 70));
+    const motes = new Float32Array(3 * 80).map((_, i) => (i % 3 === 2 ? 0.2 + 0.5 * rng() : (rng() - 0.5) * 70));
+    const g = { ...glassToRsb({ on: true, drops: 0, dropSizeMm: 3, dust: 0, seed: 1, distanceMm: 30 }), layout: { drops, motes } };
+    const s = bokeh({}, 12);
+    return { ...s, camera: { ...s.camera, glass: g } };
+  },
+  /** G11, a project as the app writes it, in a viewport that is not the frame's shape: the example seen through a traced lens (a double Gauss at f/2.8) with a gold diffusion in front. */
+  tracedExample: () => {
+    let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
+    s = reduce(s, { type: 'camera/frame' });
+    const cam = s.camera.cameras[s.camera.active];
+    s = { ...s, camera: { ...s.camera, cameras: { ...s.camera.cameras, [s.camera.active]: { ...cam, fstop: 2.8, optics: normalizeOptics({ traced: newTracedLens('double_gauss_normal'), filters: [{ type: 'DIFFUSION_GOLD', grade: 0.5, tint: null, angleDeg: 0, points: 6 }] }) } } } };
+    return projectScene(s, { width: 390, height: 318, maxSamples: 64, maxSeconds: 0, viewport: { viewW: 390, viewH: 318 } }).scene;
+  },
+  /** G11: the same pane over a background image (the picture a bent ray sees is the one in the direction it leaves the drop by). */
+  dropsPlate: () => {
+    const s = pane({ on: true, drops: 0.3, dropSizeMm: 7, dust: 0, seed: 9, distanceMm: 0 }, {}, 16);
+    return { ...s, floor: { mode: 0, z: 0, color: [0, 0, 0] }, environment: { ...defaultEnvironment(), backgroundMode: 3, backplateMap: 0, backplateFit: 0 }, bitmaps: [plateImage(90, 120)] };
+  },
   /** The app's example as it opens. */
   example: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
@@ -633,3 +852,4 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     return scene;
   },
 };
+

@@ -507,6 +507,21 @@ impl Grid {
         grid
     }
 
+    /// G11: the grid as the shader reads it: its cell size, lower corner, columns, rows and items' count, then the starts
+    /// (`cols × rows + 1`) and the items.
+    fn gpu_block(&self, out: &mut Vec<f32>) {
+        out.extend_from_slice(&[
+            self.cell,
+            self.x0,
+            self.y0,
+            self.cols as f32,
+            self.rows as f32,
+            self.items.len() as f32,
+        ]);
+        out.extend(self.starts.iter().map(|&v| v as f32));
+        out.extend(self.items.iter().map(|&v| v as f32));
+    }
+
     #[inline]
     fn cell_of(&self, x: f32, y: f32) -> (i32, i32) {
         let col = ((x - self.x0) / self.cell).floor();
@@ -791,6 +806,39 @@ impl FrontGlass {
             .map(|d| fmath::PI * d.a * d.a)
             .sum();
         area / (4.0 * h * h)
+    }
+
+    /// G11: the pane as the GPU's shader reads it (`render/gpu/wgsl.ts`, `crossPane`), in `f32` numbers: a header of 16 (the
+    /// pane's distance, the half extent, the contact angle's sine and cosine, the height of the tallest drop, the factor
+    /// of the drops' reach in the grid, the drops' index, the dust's opacity, the drops' and the motes' counts, 6 spare),
+    /// the drops (x, y, a), the motes (x, y, r), then the drops' grid and the motes' (`Grid::gpu_block`).
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        out.extend_from_slice(&[
+            self.distance,
+            self.half_extent,
+            self.sin_t,
+            self.cos_t,
+            self.top,
+            self.reach,
+            self.params.ior,
+            self.params.dust_opacity,
+            self.drops.len() as f32,
+            self.motes.len() as f32,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ]);
+        for d in &self.drops {
+            out.extend_from_slice(&[d.x, d.y, d.a]);
+        }
+        for m in &self.motes {
+            out.extend_from_slice(&[m.x, m.y, m.r]);
+        }
+        self.drop_grid.gpu_block(out);
+        self.mote_grid.gpu_block(out);
     }
 
     /// The radius and the height of the centre of drop `d`'s ball (mm; negative: behind the pane).

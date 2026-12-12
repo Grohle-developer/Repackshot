@@ -5,6 +5,7 @@
 //
 // `render` depends on `core` only: the scene is taken by its shape (`GpuScene`), which `RsbScene` has.
 
+import { iesEfficiency, iesIntensityDir, iesProfileOf, type IesProfile } from '../../core/ies';
 import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
@@ -27,11 +28,16 @@ interface GpuLabel {
 }
 
 export interface GpuScene {
-  camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown };
+  camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown;
+    /** K3, a panorama's fields of view across the image's width and height, degrees (src/io/rsb.ts `fovXDeg`, `fovYDeg`; absent: 360 and 180). */
+    fovXDeg?: number; fovYDeg?: number;
+    /** G11: the camera prepared by the engine for the card (rt-core `optics::gpu_camera_block`, read by camera.ts): the traced lens's focusing and pupil bounds, the pupil, the filters' tables, the front glass's drops. Absent: not asked of the engine (a lens or a pane is then `LENS`); empty: the camera has none of it. */
+    gpu?: Float32Array };
   materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
-  lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number }[];
+  /** G10: an IES light (kind 5) carries its profile's file, one character per byte (src/io/rsb.ts `RsbLight.ies`). */
+  lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number; ies?: string }[];
   environment: {
     kind: number; floor: number; horizon: number; zenith: number; strength: number; rotationDeg: number; backgroundColor: Vec; backgroundMode: number;
     hdriMap: number; backplateMap: number; backplateFit: number; backplateRect: readonly number[]; skyTurbidity: number; sunAzimuthDeg: number; sunElevationDeg: number; skyModel: number;
@@ -57,10 +63,13 @@ export interface GpuScene {
 // The codes of the scene file (src/io/rsb.ts), stable.
 const MATERIAL_GLASS = 1;
 const MATERIAL_EMISSIVE = 2;
-const LIGHT = { RECT: 0, DISK: 1, SUN: 2, POINT: 3, SPOT: 4 } as const;
+const LIGHT = { RECT: 0, DISK: 1, SUN: 2, POINT: 3, SPOT: 4, IES: 5 } as const;
 const FLAG_GLOSSY = 1;
 const FLAG_CAMERA = 2;
 const FLAG_NO_SHADOW = 4;
+/** `INST.flags` (geometry/mod.rs): back faces are not hit; the section view does not cut it; the camera does not see it. */
+const INSTANCE_ONE_SIDED = 1;
+const INSTANCE_NO_CAMERA = 4;
 const ENV_FLAT = 1;
 const ENV_SKY = 2;
 const BACKGROUND_COLOR = 1;
@@ -74,10 +83,8 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
+export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'EMPTY';
 
-/** The most lights a point chooses among by what each sends to it (light.rs `MAX_LOCAL_LIGHTS`, the environment counted). */
-const MAX_LIGHTS = 64;
 /** The widest and tallest background image every card with WebGPU takes. */
 const MAX_PLATE = 8192;
 
@@ -171,6 +178,11 @@ function mediumRecords(s: GpuScene, used: ReadonlySet<number>): { records: numbe
 }
 const radianceOf = (m: GpuScene['materials'][number]): V3 => v3(m.emission).map((v) => Math.max(0, v * m.emissionPower)) as V3;
 
+/** K3: the projection, 1 equirectangular or 2 fisheye; any other value is the standard camera, as the engine reads it. */
+const panoramic = (c: GpuScene['camera']): boolean => c.projection === 1 || c.projection === 2;
+/** True when the camera's rays go through its lens: not orthographic and not a panorama (`Camera::through_lens`). */
+const throughLens = (c: GpuScene['camera']): boolean => !c.ortho && !panoramic(c);
+
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
 export function gpuGaps(s: GpuScene): GpuGap[] {
   const out = new Set<GpuGap>();
@@ -186,14 +198,15 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   if (s.section) out.add('SECTION');
   if (some(s.wetParts) || some(s.wetFalling) || s.wetFloor) out.add('WEATHER');
   if (s.render.causticPhotons > 0) out.add('CAUSTICS');
-  if (s.camera.lens || s.camera.glass) out.add('LENS');
-  if (s.camera.projection) out.add('PANORAMA');
+  // G11: a panorama is the card's; so is a lens or a front glass, with the camera as the engine prepared it (the traced lens's focusing is its own).
+  if (((s.camera.lens && throughLens(s.camera)) || (s.camera.glass && !panoramic(s.camera))) && !s.camera.gpu) out.add('LENS');
   if (unreadHdri(s)) out.add('ENVIRONMENT');
   const plate = plateOf(s);
   if (plate && (plate.format !== BITMAP_RGBA8 || Math.max(plate.width, plate.height) > MAX_PLATE)) out.add('BACKPLATE');
-  if (s.lights.some((l) => l.kind > LIGHT.SPOT)) out.add('IES');
-  if (s.lights.length + (s.instances ?? s.meshes).filter((i) => isLight(s.materials[i.materialId], imagesOf(s), programs[i.materialId])).length >= MAX_LIGHTS) out.add('LIGHTS');
-  if (s.instances?.some((i) => i.flags !== 0)) out.add('INSTANCE_FLAGS');
+  // G10: an IES light whose profile is not there, or does not read (the page writes none): the engine leaves it out.
+  if (s.lights.some((l) => l.kind > LIGHT.IES || (l.kind === LIGHT.IES && (l.ies === undefined || !iesProfileOf(l.ies))))) out.add('IES');
+  // G10: a one-sided part (back faces not hit, a one-sided emitter): the page never writes it. The camera's flag is the GPU's.
+  if (s.instances?.some((i) => (i.flags & INSTANCE_ONE_SIDED) !== 0)) out.add('INSTANCE_FLAGS');
   if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
   return [...out];
 }
@@ -437,7 +450,7 @@ function makeEmitter(positions: ArrayLike<number>, indices: ArrayLike<number>, t
 }
 
 /** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. `start`: where the records go, in vec4. */
-function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[]): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number> } {
+function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[]): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean } {
   const centre = add(lo, hi).map((v) => v / 2) as V3;
   const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
   const reach = (p: Vec, normal: Vec | null): number => {
@@ -445,7 +458,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     const d = Math.max(length(to) * 1e-3, radius * 1e-3);
     return (normal ? 0.05 + 0.95 * Math.max(0, dot(normal, unit(to))) : 1) / (d * d);
   };
-  const list: { record: number[]; weight: number }[] = [];
+  const list: { record: number[]; weight: number; ies?: string }[] = [];
   for (const l of s.lights) {
     const glossy = l.flags & FLAG_GLOSSY ? 1 : 0;
     const camera = l.flags & FLAG_CAMERA ? 1 : 0;
@@ -477,6 +490,10 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       list.push({ weight: Math.PI * lum(irradiance), record: [2, glossy, camera, shadow, 0, 0, 0, 0, ...x, 0, ...y, 0, ...z, 0, ...radiance, lum(irradiance), 0, 0, 0, 0, 1 - omc, omc, 2 * Math.PI * omc, delta ? 1 : 0] });
     } else {
       const spot = l.kind === LIGHT.SPOT;
+      // G10 (light.rs): an IES light is the point light masked by its profile in the frame of its axis and its `up`; one without a profile, or without an axis, is no light.
+      const profile = l.kind === LIGHT.IES && l.ies !== undefined ? iesProfileOf(l.ies) : null;
+      const frame = profile ? lightFrame(l.direction, l.up) : null;
+      if (l.kind === LIGHT.IES && (!profile || !frame || dot(frame[2], frame[2]) < 0.5)) continue;
       const axis = spot ? unit(l.direction) : ([0, 0, -1] as V3);
       const flux = lum(color) * power;
       if (dot(axis, axis) < 0.5 || !(flux > 0)) continue;
@@ -487,10 +504,19 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const intensity = times(power / (4 * Math.PI));
       const rm = r * 1e-3;
       const radiance = r > 0 ? times(power / (4 * Math.PI) / (Math.PI * rm * rm)) : ([0, 0, 0] as V3);
-      const c = dot(unit(add(centre, l.position, -1)), axis);
-      const t = clamp((c - outer) / (inner - outer || 1), 0, 1);
-      const mask = !spot ? 1 : c <= outer ? 0 : c >= inner ? 1 : t * t * (3 - 2 * t);
-      list.push({ weight: flux * (0.05 + 0.95 * mask) * reach(l.position, null), record: [3, glossy, camera, shadow, ...v3(l.position), r, 0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
+      const toScene = add(centre, l.position, -1);
+      let toward: number;
+      if (profile && frame) {
+        // What matters is how bright it is where the scene is: inside the sphere that bounds it, the light's whole flux goes there, in whatever directions the profile has it.
+        const local = unit(toScene);
+        toward = length(toScene) <= radius ? iesEfficiency(profile) : length(toScene) > 0 ? Math.min(1, iesIntensityDir(profile, [dot(local, frame[0]), dot(local, frame[1]), dot(local, frame[2])]) / profile.peak) * 0.95 + 0.05 : 0.05;
+      } else {
+        const c = dot(unit(toScene), axis);
+        const t = clamp((c - outer) / (inner - outer || 1), 0, 1);
+        toward = 0.05 + 0.95 * (!spot ? 1 : c <= outer ? 0 : c >= inner ? 1 : t * t * (3 - 2 * t));
+      }
+      const axes: number[] = frame ? [...frame[0], 0, ...frame[1], 0, ...frame[2], 0] : [0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0];
+      list.push({ weight: flux * toward * reach(l.position, null), ies: profile ? l.ies : undefined, record: [3, glossy, camera, shadow, ...v3(l.position), r, ...axes, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
     }
   }
   // G4: the emitting parts, after the lights, and their triangles, after every record.
@@ -514,6 +540,20 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     l.record[28] = at;
     at += own;
   }
+  // G10: the profiles of the IES lights, once each, after the triangles; a light's record says where its own is.
+  const profiles = new Map<string, number>();
+  const blocks: number[][] = [];
+  for (const l of list) {
+    if (l.ies === undefined) continue;
+    let where = profiles.get(l.ies);
+    if (where === undefined) {
+      const block = iesBlock(iesProfileOf(l.ies)!);
+      profiles.set(l.ies, (where = at));
+      blocks.push(block);
+      at += block.length / 4;
+    }
+    l.record[30] = where;
+  }
   const e = s.environment;
   const k = Math.max(0, e.strength);
   const flat = e.kind === ENV_FLAT;
@@ -521,14 +561,35 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
   // Twice the mean radiance over the sphere.
   const mass = map ? 2 * map.mean * envPlacing(s).scale : 0.5 * (ramp[0] + ramp[1]) + 0.5 * (ramp[1] + ramp[2]);
   const envWeight = mass > 0 ? 4 * Math.PI * Math.PI * 0.5 * mass : 0;
-  const total = list.reduce((a, l) => a + l.weight, 0) + envWeight;
+  // G10, `Lights::new` and `build_cdf`: the static selection, in `f32` as the engine adds it up: the cumulative share of each entry (the last is exactly 1) and its own, the bucket's width.
+  const weights = [...list.map((l) => Math.fround(l.weight)), ...(envWeight > 0 ? [Math.fround(envWeight)] : [])];
+  let total = 0;
+  for (const w of weights) total = Math.fround(total + w);
+  const cdf: number[] = [];
+  if (total > 0 && Number.isFinite(total)) {
+    let acc = 0;
+    for (const w of weights) cdf.push(Math.fround((acc = Math.fround(acc + w)) / total));
+    cdf[cdf.length - 1] = 1;
+  } else weights.forEach(() => cdf.push(0));
+  const share = (i: number): number => (total > 0 ? Math.fround(cdf[i] - (i === 0 ? 0 : cdf[i - 1])) : 0);
   return {
-    records: [list.flatMap((l) => [...l.record, total > 0 ? l.weight / total : 0, 0, 0, 0]), ...triangles].flat(),
+    records: [list.flatMap((l, i) => [...l.record, share(i), cdf[i], 0, 0]), ...triangles, ...blocks].flat(),
     count: list.length,
     emitters,
-    envWeight: total > 0 ? envWeight / total : 0,
+    ies: profiles.size > 0,
+    envWeight: envWeight > 0 ? share(list.length) : 0,
     env: [...ramp, mass],
   };
+}
+
+/** G10: the symmetries of a profile as the shader reads them. */
+const IES_SYMMETRY = { ROTATIONAL: 0, QUADRANT: 1, BILATERAL_0: 2, BILATERAL_90: 3, FULL: 4 } as const;
+
+/** G10: a profile for the shader, in floats padded to a vec4: the counts of its vertical and horizontal angles, its symmetry, its peak; the angles; the candela. */
+function iesBlock(p: IesProfile): number[] {
+  const out = [p.vertical.length, p.horizontal.length, IES_SYMMETRY[p.symmetry], p.peak, ...p.vertical, ...p.horizontal, ...p.candela];
+  while (out.length % 4 !== 0) out.push(0);
+  return out;
 }
 
 // ------------------------------------------------------------------ everything
@@ -619,6 +680,16 @@ export interface GpuFeatures {
   MEDIA: boolean;
   /** G9: some part is a clear solid in a scene where materials have priorities (a liquid in its glass). */
   NESTED: boolean;
+  /** G10: some light follows an IES profile. */
+  IES: boolean;
+  /** G10: some part is hidden to the camera (`INST.flags` bit 2): the camera's rays step over it. */
+  HIDDEN: boolean;
+  /** G11: the camera is a panorama (equirectangular or a fisheye). */
+  PANORAMA: boolean;
+  /** G11: the camera has a lens (the enhanced thin lens or a traced one, with or without filters). */
+  LENS: boolean;
+  /** G11: the camera has a front glass with drops or dust on it. */
+  PANE: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -865,6 +936,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   let seeThrough = false;
   const surfaces: number[] = [...lambertRecord(s.floor.color), ...lambertRecord([1, 1, 1])];
   let emits = false;
+  let hidden = false;
   instancesOf(s).forEach((inst, k) => {
     const m = s.materials[inst.materialId];
     let axes: Axes | null = null;
@@ -942,6 +1014,11 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
         laidPatterns.push(placements.length, 0, 0, 0, ...placements.flat());
       }
     }
+    // G10: hidden to the camera: what only a camera ray (a straight one from it) does not hit.
+    if ((inst.flags & INSTANCE_NO_CAMERA) !== 0) {
+      record[91] = 1;
+      hidden = true;
+    }
     surfaces.push(...record);
   });
 
@@ -956,43 +1033,56 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const aspect = width / height;
   const sensorW = aspect >= 1 ? c.sensorMm : c.sensorMm * aspect;
   const sensorH = aspect >= 1 ? c.sensorMm / aspect : c.sensorMm;
-  const lens = !c.ortho && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
+  // K3: a panorama ignores the orthographic flag, the focal length, the sensor and the aperture (`Camera::panoramic`).
+  const pano = panoramic(c);
+  const ortho = c.ortho && !pano;
+  const lens = !ortho && !pano && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
+  const fovX = (pano ? (c.fovXDeg ?? 360) : 0) * RAD_F32;
   const depth = s.render.maxDepth === 0 ? DEFAULT_DEPTH : s.render.maxDepth;
   const plate = plateOf(s);
   // As the engine: a background image that is not there is the colour, a mode it does not know the environment.
   const mode = s.environment.backgroundMode;
   const background = mode === BACKGROUND_BACKPLATE ? (plate ? mode : BACKGROUND_COLOR) : mode === BACKGROUND_COLOR || mode === BACKGROUND_TRANSPARENT ? mode : 0;
   const placing = envPlacing(s);
-  const pixel = c.ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
+  // CameraCone (texture/shade.rs): a panorama's pixel is its field of view over the width, as an angle, with a focal length of 1.
+  const pixel = pano ? fovX / width : ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
+  const block = c.gpu ?? new Float32Array(0);
+  const blockAt = FIXED_TABLES.length + (map?.table.length ?? 0);
+  const parts = block.length > 0 ? block[1] : 0;
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
-    ...forward, c.ortho ? 1 : 0,
-    ...right, c.ortho ? c.orthoWidth : sensorW,
-    ...up, c.ortho ? c.orthoWidth / aspect : sensorH,
+    ...forward, ortho ? 1 : 0,
+    ...right, ortho ? c.orthoWidth : sensorW,
+    ...up, ortho ? c.orthoWidth / aspect : sensorH,
     c.focalMm, c.focusDist, c.exterior ?? 1, s.render.pixelFilter,
     ...l.env,
     ...v3(s.environment.backgroundColor).map((v) => Math.max(0, v)), background,
     s.floor.mode, s.floor.z, depth, s.render.clampIndirect,
     l.count, l.envWeight, width, height,
     placing.scale, Math.sin(placing.rotationDeg * DEG), Math.cos(placing.rotationDeg * DEG), 0,
-    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, FIXED_TABLES.length + (map?.table.length ?? 0),
+    map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, blockAt + block.length,
     ...(plate ? platePlacing(s, plate) : [1, 0, 1, 0]),
     plate?.width ?? 0, plate?.height ?? 0, s.environment.backplateFit === BACKPLATE_FIT ? 1 : 0, 0,
     // CameraCone (texture/shade.rs), a quarter of a pixel.
-    pixel, c.ortho ? 0 : (FOOTPRINT_SCALE * pixel) / Math.max(1e-3, c.focalMm), c.ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
+    pixel, ortho ? 0 : (FOOTPRINT_SCALE * pixel) / (pano ? 1 : Math.max(1e-3, c.focalMm)), ortho ? FOOTPRINT_SCALE * pixel : 0, lightsAt,
+    // G11: the panorama's projection and fields of view, and where the camera's block starts (0: none).
+    pano ? c.projection! : 0, fovX, pano ? (c.fovYDeg ?? 180) * RAD_F32 : 0, block.length > 0 ? blockAt : 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + (glass ? clearTables!.length : 0));
+  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? clearTables!.length : 0));
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
+  tables.set(block, blockAt);
   if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
     width, height, surfaces: Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0 },
   };
 }
 
 const FOOTPRINT_SCALE = 0.25;
+/** `fmath::DEG_TO_RAD`. */
+const RAD_F32 = Math.fround(Math.PI / 180);
 
 /** What every scene has of the tables; an environment image's distribution goes after it. */
 const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG, ...NOISE_PERMUTATION]);

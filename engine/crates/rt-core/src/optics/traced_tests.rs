@@ -1285,3 +1285,96 @@ fn the_lens_information_tells_the_focal_length_of_the_design_before_the_scale() 
     }
     assert_eq!(checked, 14);
 }
+
+#[test]
+fn the_gpu_block_of_a_camera_holds_what_the_shader_reads() {
+    // G11: the numbers the graphics card's shader takes a lens, its filters and the front glass from: the header says
+    // the parts and where each is, and the traced lens's block has its surfaces, bins and tilt where the shader looks.
+    use super::filters::{FilterParams, FILTER_DIFFUSION_GOLD, FILTER_STAR};
+    use super::glass::{FrontGlass, GlassParams};
+    use super::{gpu_camera_block, Lens};
+    use crate::scene::{Camera, Projection};
+    let mut camera = Camera {
+        position: Vec3::new(0.0, -1500.0, 0.0),
+        target: Vec3::ZERO,
+        focal_mm: 50.0,
+        fstop: 4.0,
+        focus_dist: 1500.0,
+        lens: Some(
+            Lens::new(LensParams {
+                tilt_deg: 5.0,
+                tilt_axis_deg: 20.0,
+                filters: [
+                    FilterParams {
+                        kind: FILTER_DIFFUSION_GOLD,
+                        grade: 1.0,
+                        ..FilterParams::default()
+                    },
+                    FilterParams {
+                        kind: FILTER_STAR,
+                        grade: 1.0,
+                        points: 6,
+                        ..FilterParams::default()
+                    },
+                    FilterParams::default(),
+                ],
+                prescription: Some(crate::example::double_gauss()),
+                ..LensParams::default()
+            })
+            .unwrap(),
+        ),
+        ..Camera::default()
+    };
+    camera.prepare_lens().unwrap();
+    let glass = FrontGlass::new(
+        GlassParams {
+            drop_coverage: 0.2,
+            drop_size_mm: 6.0,
+            dust_coverage: 0.05,
+            ..GlassParams::default()
+        },
+        &camera,
+    );
+    let b = gpu_camera_block(&camera, Some(&glass));
+    assert_eq!(b[0], 1.0);
+    assert_eq!(b[1] as u32, 1 | 2 | 4 | 8);
+    // The parts follow one another: the thin lens's numbers, the traced lens, the filters, the pane.
+    let at = [b[2], b[3], b[4], b[5]].map(|v| v as usize);
+    assert_eq!(at[0], 8);
+    assert!(at.windows(2).all(|w| w[0] < w[1]) && at[3] < b.len());
+    // The traced lens: its header, the iris, each surface, 32 bins of 4 and of 1, and the tilt.
+    let t = at[1];
+    let n = b[t] as usize;
+    assert_eq!(n, crate::example::double_gauss().surfaces.len());
+    assert_eq!(b[t + 20], 1.0);
+    let tilt = t + 24 + 39 + 12 * n + 32 * 4 + 32;
+    assert_eq!(at[2] - tilt, 24 + 81 * 4 + 81 * 2);
+    // Two filters, each with its tables (a gold diffusion has a tail; a star has a line table and six lines).
+    assert_eq!(b[at[2]], 2.0);
+    let (f0, f1) = (b[at[2] + 1] as usize, b[at[2] + 2] as usize);
+    assert_eq!(b[f0] as u32, FILTER_DIFFUSION_GOLD);
+    assert_eq!(b[f1] as u32, FILTER_STAR);
+    assert_eq!(f1 - f0, 16 + 256 + 256 + 16);
+    assert_eq!(b[f1 + 3], 6.0);
+    assert_eq!(at[3] - f1, 16 + 256 + 256 + 16);
+    // The pane: the counts of drops and motes, and their grids at the end.
+    let p = at[3];
+    let (drops, motes) = (b[p + 8] as usize, b[p + 9] as usize);
+    assert_eq!(drops, glass.drops().len());
+    assert_eq!(motes, glass.motes().len());
+    assert!(drops > 0 && motes > 0);
+    assert!((b[p + 2] * b[p + 2] + b[p + 3] * b[p + 3] - 1.0).abs() < 1.0e-5);
+    // No lens and no glass, an orthographic or panoramic camera: nothing.
+    assert!(gpu_camera_block(&Camera::default(), None).is_empty());
+    assert!(gpu_camera_block(
+        &Camera::default(),
+        Some(&FrontGlass::new(GlassParams::default(), &Camera::default()))
+    )
+    .is_empty());
+    let mut panorama = camera.clone();
+    panorama.projection = Projection::Fisheye;
+    assert!(gpu_camera_block(&panorama, Some(&glass)).is_empty());
+    let mut ortho = camera.clone();
+    ortho.ortho = true;
+    assert_eq!(gpu_camera_block(&ortho, Some(&glass))[1] as u32, 8);
+}

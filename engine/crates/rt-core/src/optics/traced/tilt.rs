@@ -623,3 +623,44 @@ impl TracedLens {
         tilt.to_body(self.trace(film, unit(q - film), 1, false))
     }
 }
+
+impl Tilt {
+    /// G11: the tilt as the GPU's shader reads it: 24 numbers (the axis `a`, the turn's sine and cosine, the pivot's `z`, the
+    /// sensor's centre, `ex`, `ey`, the sensor's normal, the grid's reach and step, 2 spare), then the grid's rectangles
+    /// (4 each) and chief points (2 each), `TILT_GRID`² of each, rows of increasing sensor y.
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        let (a, s, c) = (self.rot.a, self.rot.s, self.rot.c);
+        out.extend_from_slice(&[
+            a.x,
+            a.y,
+            a.z,
+            s,
+            c,
+            self.pivot.z,
+            self.centre.x,
+            self.centre.y,
+            self.centre.z,
+            self.ex.x,
+            self.ex.y,
+            self.ex.z,
+            self.ey.x,
+            self.ey.y,
+            self.ey.z,
+            self.normal.x,
+            self.normal.y,
+            self.normal.z,
+            self.reach,
+            self.step,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ]);
+        for b in &self.bounds {
+            out.extend_from_slice(b);
+        }
+        for c in &self.chief {
+            out.extend_from_slice(&[c.0, c.1]);
+        }
+    }
+}
