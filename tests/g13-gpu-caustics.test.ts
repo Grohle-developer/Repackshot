@@ -194,7 +194,7 @@ describe('the scene’s caustics, packed (G13)', () => {
   });
 
   it('is the shader’s own for the scenes of its own kind, and the engine’s for the scenes with effects it has not been taught to cross', () => {
-    for (const name of ['causticBall', 'causticTiny', 'causticOff', 'causticCylinder', 'causticMetal', 'causticDispersive', 'causticLiquid', 'causticMilk', 'causticWall', 'causticPane', 'causticCatcher', 'causticSoft']) expect([name, gpuGaps(GPU_CASES[name]())]).toEqual([name, []]);
+    for (const name of ['causticBall', 'causticTiny', 'causticOff', 'causticCylinder', 'causticMetal', 'causticDispersive', 'causticLiquid', 'causticMilk', 'causticWall', 'causticReceivers', 'causticPane', 'causticCatcher', 'causticSoft']) expect([name, gpuGaps(GPU_CASES[name]())]).toEqual([name, []]);
     const s = GPU_CASES.causticBall();
     s.effects = [{} as never];
     expect(gpuGaps(s)).toContain('CAUSTICS');

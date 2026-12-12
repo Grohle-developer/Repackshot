@@ -31,7 +31,7 @@ What is inside a solid, the lights left, the camera, the effects and the caustic
 #### G13 · The caustics on the GPU
 
 <a id="c-gpu-caustics"></a><img src="ui/gpu-caustics.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A glass ball on a floor with its bright focus and its shadow; a glass cylinder and a small ball with a line of light behind them; a chrome ball and a gold cylinder throwing light on the floor; a crystal ball with coloured fringes and a green tinted ball under a sun; milk in a glass box and an orange juice flask, lit through the glass; and a glass ball over a shadow catcher on a flat background. The first two columns look the same; the third is noise."><br>
-`gpu-caustics.png` · `e28fca8d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
+`gpu-caustics.png` · `19daa72d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
 
 #### G12 · The effects on the GPU
 

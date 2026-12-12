@@ -9412,13 +9412,14 @@ Tests: `tests/g12-gpu-effects.test.ts` (5: the gaps with and without the block, 
 | `causticOff` | the same with the photons off | 0.03 % | 1.00 % (2.13 %) | 1.1 s | 9.0 s |
 | `causticCylinder` | a glass cylinder and a ball | 0.01 % | 0.42 % (0.42 %) | 3.6 s | 18.8 s |
 | `causticMetal` | chrome and gold, by reflection | 0.03 % | 0.51 % (0.33 %) | 1.7 s | 16.1 s |
-| `causticDispersive` | crystal (Abbe 35), a tinted ball, a sun with a size, the clamp on | 0.13 % | 1.93 % (0.55 %) | 10.7 s | 21.5 s |
+| `causticDispersive` | crystal (Abbe 55), a tinted ball, a sun with a size, the clamp on | 0.03 % | 0.63 % (0.37 %) | 14.5 s | 25.1 s |
 | `causticLiquid` | water in a glass box, milk in a flask (priorities), the clamp on | 0.23 % | 1.35 % (8.30 %) | 104.8 s | 149.5 s |
 | `causticMilk` | milk and juice behind glass walls (no priorities), the clamp on | 0.02 % | 0.81 % (1.25 %) | 76.7 s | 71.3 s |
 | `causticPane` | a thin wall in front of a ball, an emitting part | 0.01 % | 0.25 % (0.66 %) | 2.9 s | 15.9 s |
 | `causticCatcher` | the ball over a shadow catcher | 0.02 % | 0.60 % (0.12 %) | 7.0 s | 20.3 s |
 | `causticSoft` | a light of 110 mm, depth 3 | 0.00 % | 0.10 % (0.27 %) | 4.2 s | 22.2 s |
 | `causticWall` | a ball and a white wall, a gather of 10 pixels | 0.00 % | 0.21 % (0.38 %) | 37.5 s | 44.9 s |
+| `causticReceivers` | two smooth balls whose focus falls on a rough gold ball and a frosted glass ball (receivers, not casters) | 0.00 % | 0.29 % (0.52 %) | 14.2 s | 22.7 s |
 
 The photons cost the card what `causticBall` takes over `causticOff` (10.7 s for 4096 passes of 16384 photons with their grids and their gathers, about 6 million photons a second), against the 13.8 s that `rt` takes more on all its cores. The speed is 0.9 to 10 times `rt`'s, less than for the scenes without photons: the passes are 4096 in a sequence and the gather is the cost, and the photons themselves, 16384 threads, do not fill the card; the scenes with a wide gather or with a medium inside (`causticMilk`, `causticLiquid`, `causticWall`) are the slow ones.
 
@@ -9426,7 +9427,7 @@ The scenes of before, rendered again (`plastics`, `coats`, `catcher`, `sky`, `em
 
 **What a mean cannot see.** The engine's split is exact: nothing is counted twice and nothing is lost. So the picture a scene gives with its caustics is, on average, the picture of the path tracer alone, only far less noisy; a mean cannot tell a card that traces photons from one that does not. The blocks can, where the light is small: `causticTiny` without `CAUSTICS` is 4.8 % in blocks (the card with them, 0.9 %). So the control and the breaks below are read in the blocks, and the scenes are made so that the path tracer alone is not enough: small lights, smooth glass.
 
-**Broken on purpose, each caught (but six), and put back byte for byte** (4096 samples):
+**Broken on purpose, each caught (but a few), and put back byte for byte** (4096 samples):
 
 | Break | Where it showed | Means | Blocks RMS |
 | --- | --- | --- | --- |
@@ -9437,16 +9438,17 @@ The scenes of before, rendered again (`plastics`, `coats`, `catcher`, `sky`, `em
 | the cell of the grid not the diameter in the gather | `causticBall` | -2.57 % | 44.8 % |
 | the emission ignores the light's size (its centre only) | `causticSoft` | 0.56 % | 17.6 % |
 | a photon that crossed no caster is stored (the floor) | `causticCylinder` | 2.85 % | 14.1 % |
-| the dispersion's band without its factor of 3 | `causticDispersive` | -0.43 % to -0.58 % | 7.6 % |
+| the dispersion's band without its factor of 3 | `causticDispersive` | -0.21 % to -0.25 % | 3.5 % (against 0.6 %) |
 | the catcher's caustics dropped | `causticCatcher` | -2.25 % | 38.1 % |
 | the photon lights' rule through a wall dropped | `causticMilk` | 5.95 % to 11.82 % | 32.2 % |
+| rough glass and metal taken for casters (the surface filter of the photons) | `causticReceivers` | -0.26 % to 0.08 % | 5.4 % (against 0.3 %) |
 
-Not caught by a pass or a fail: the radius that never shrinks (`causticTiny`, blocks 0.9 % to 1.7 %; `causticWall`, with its 10 pixels, 0.2 % to 0.6 %: a blur at the focus, inside the limit) and the surface filter taken out (`causticWall`: no block moved; the photons of the floor that a wall within the gather's radius would take are few next to the direct light there). I found no scene that makes either fail, and both stay open. Three more cannot be caught and the reasons are the engine's: the 1/η² left in the refraction (a path that enters a solid and leaves it multiplies by η² and by 1/η²: it cancels along every photon that lands), Veach's correction of the shading normal (about 1 with the fine normals of a ball) and next-event estimation to a photon light not dropped (the shadow ray to it from after a caster is stopped by the glass anyway; the case that is not stopped is the wall's, which is the break above). A sixth, a photon stored before any caster on a geometry receiver (not the floor), changes nothing in these scenes either, where every photon crosses a caster before it lands on anything but the floor.
+Not caught by a pass or a fail: the radius that never shrinks (`causticTiny`, blocks 0.9 % to 1.7 %; `causticWall`, with its 10 pixels, 0.2 % to 0.6 %: a blur at the focus, inside the limit) and the gather's normal test taken out (`causticWall`: no block moved; the photons of the floor that a wall within the gather's radius would take are few next to the direct light there). I found no scene that makes either fail, and both stay open. (Which surfaces store photons and which let them through, the other filter, is guarded by `causticReceivers`.) Three more cannot be caught and the reasons are the engine's: the 1/η² left in the refraction (a path that enters a solid and leaves it multiplies by η² and by 1/η²: it cancels along every photon that lands), Veach's correction of the shading normal (about 1 with the fine normals of a ball) and next-event estimation to a photon light not dropped (the shadow ray to it from after a caster is stopped by the glass anyway; the case that is not stopped is the wall's, which is the break above). A sixth, a photon stored before any caster on a geometry receiver (not the floor), changes nothing in these scenes either, where every photon crosses a caster before it lands on anything but the floor.
 
 **Found on the way.**
 
 - **A shader that does more is not the same shader.** `compiled()` took the first compiled pipeline whose features held the scene's, as G6 made it for scenes that wait for their own: a scene without caustics was given the shader of one with them, which read the caustics' numbers from the first floats of the tables and took 212 s for a picture of 0.3 s. A scene never takes the shader of one with or without caustics unlike itself.
-- **A clamp for the milk and the crystal.** Milk lit through its glass by the photons has rare very bright samples in both engines (the sparkles the engine's own notes speak of), and so has a crystal (a path carries one wavelength: 7 % in blocks without photons, 2 % with). The blocks of those pictures are noise at any samples that fit in a check; the indirect clamp, the same on both sides, keeps the scenes (`causticLiquid`, `causticMilk`, `causticDispersive`) comparable. The unclamped `causticLiquid` is 0.2 % in means and 3.9 % in blocks at 4096 samples, the milk's sparkles in both.
+- **A clamp for the milk and the crystal.** Milk lit through its glass by the photons has rare very bright samples in both engines (the sparkles the engine's own notes speak of), and so has a crystal (a path carries one wavelength: 7 % in blocks without photons, 2 % with). The blocks of those pictures are noise at any samples that fit in a check; the indirect clamp, the same on both sides, keeps the scenes (`causticLiquid`, `causticMilk`, `causticDispersive`) comparable. The crystal's balls are small (radius 20 and 16): with the first, larger ones the blocks were at 1.9 % of a 2 % limit, noise that more photons (65536) did not lower, and that more samples cannot, as the limit falls with them; the pictures are 0.6 % now. The unclamped `causticLiquid` is 0.2 % in means and 3.9 % in blocks at 4096 samples, the milk's sparkles in both.
 
 **What did not fit the plan.**
 

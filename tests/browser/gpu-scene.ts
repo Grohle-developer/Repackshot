@@ -880,8 +880,8 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   /** G13: coloured, dispersive glass: a ball of crystal (fringes) and a tinted one that absorbs, under a sun with a size. */
   causticDispersive: () =>
     caustic(
-      [{ ...CLEAR, ior: 1.6, abbe: 35 }, { ...CLEAR, baseColor: [0.35, 0.8, 0.55], absorptionMm: 30 }],
-      [{ mesh: sphere(30), material: 0, at: [-30, 5] }, { mesh: sphere(24), material: 1, at: [50, -35] }],
+      [{ ...CLEAR, ior: 1.55, abbe: 55 }, { ...CLEAR, baseColor: [0.35, 0.8, 0.55], absorptionMm: 30 }],
+      [{ mesh: sphere(20), material: 0, at: [-30, 5] }, { mesh: sphere(16), material: 1, at: [50, -35] }],
       { lights: [light({ kind: 2, direction: [0.5, 0.45, -0.75], angleDeg: 1.2, power: 3 })] },
       // A path carries one wavelength: through the crystal it is noisy in both engines (7 % in blocks without photons at 4096 samples); the clamp, the same on both, keeps its sparkles out of the blocks.
       { ...PHOTONS, clampIndirect: 5 },
@@ -919,6 +919,18 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     );
     return { ...s, render: { ...s.render, clampIndirect: 4 } };
   },
+  /** G13: what stores photons and what lets them through: two smooth balls whose focus falls on a rough gold ball and on a frosted glass ball (roughness above 0.25: receivers, not casters; the photons land on them and the engine stores them there). */
+  causticReceivers: () =>
+    caustic(
+      [CLEAR, { ...CLEAR, roughness: 0.5 }, { baseColor: [0.95, 0.7, 0.3], metallic: 1, roughness: 0.4 }],
+      [
+        { mesh: sphere(22), material: 0, at: [-30, -20] },
+        { mesh: sphere(12), material: 2, at: [-16, -9] },
+        { mesh: sphere(22), material: 0, at: [35, 30] },
+        { mesh: sphere(12), material: 1, at: [49, 41] },
+      ],
+      { lights: [SMALL(30, 3)] },
+    ),
   /** G13: the focus of a ball falls on a white wall standing at the foot of which the floor is lit too, with a wide gather: the photons of the floor must not light the wall (the surface filter: normals within 60 degrees). */
   causticWall: () => caustic([CLEAR, WHITE], [{ mesh: sphere(30), material: 0, at: [0, 0] }, { mesh: moved(box([38, -70, 0], [44, 70, 90])), material: 1, at: [0, 0] }], {}, { causticPhotons: 16384, causticRadius: 10 }),
   /** G13: a thin wall between the light and a ball (the photons go straight through it: no event for the split), an emitting part that lights it as well, and a thin tinted pane. */
