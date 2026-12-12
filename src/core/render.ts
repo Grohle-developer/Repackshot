@@ -27,12 +27,13 @@ import { COLOUR_SPACES, type ColourSpace } from './colour-space';
 import { NO_PASSES, normalisePasses, type PassesOutput } from './pass-files';
 import { addTemplate, NO_OUTPUTS, normaliseOutputs, outputsOf, patchTemplate, resolveTemplate, sanitizeJobOutput, sanitizeTemplates, specOfWindow, withTemplate, type OutputsChoice, type OutputTemplate, type OwnTemplate } from './outputs';
 import { normalisePlugins, NO_PLUGINS, type PluginsSettings } from './plugins';
+import { DEFAULT_LINE_STYLE, normaliseLines, type LineStyle } from './line-drawing';
 import { DEFAULT_VIEWER, normaliseViewer, type ViewerOutput } from './viewer-output';
 import { clampDpi, DEFAULT_DPI, lockedSide, PRINT_UNITS, type PrintUnit } from './print-size';
 
 export type RenderQuality = QualityKey | 'CUSTOM';
 /** R2: VIEWER is the 360° viewer: an image job (its camera, studio, variant and size) of many views, written as one package. */
-export type RenderMode = 'IMAGE' | 'ANIMATION' | 'VIEWER';
+export type RenderMode = 'IMAGE' | 'ANIMATION' | 'VIEWER' | 'LINES';
 export type OutputFormat = 'PNG' | 'JPEG' | 'EXR' | 'TIFF' | 'DNG';
 /** Bits per channel: 8 and 16 are sRGB (PNG, TIFF); 32 is the float TIFF in linear light. */
 export type BitDepth = 8 | 16 | 32;
@@ -291,6 +292,8 @@ export interface RenderSettings {
   animation: AnimationOutput;
   /** R2: the 360° viewer's views, what turns, its pictures and its page (core/viewer-output.ts). */
   viewer: ViewerOutput;
+  /** Y6: the line drawing's style (core/line-drawing.ts); LINES mode renders the edges of the model as PNG and SVG, without ray tracing. */
+  lines: LineStyle;
   ai: AiSettings;
   /**
    * P6, Render window ▸ Plugins: each plugin's recipe and controls, by plugin id (core/plugins.ts). Undoable and saved
@@ -520,6 +523,7 @@ export function defaultRenderSettings(): RenderSettings {
     advanced: { ...DEFAULT_ADVANCED },
     animation: { range: 'ALL', rangeUnit: 'FRAMES', from: 1, to: 1, fps: 24, output: 'FRAMES', video: 'MP4' },
     viewer: DEFAULT_VIEWER,
+    lines: DEFAULT_LINE_STYLE,
     ai: DEFAULT_AI,
     plugins: NO_PLUGINS,
   };
@@ -564,6 +568,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     advanced: r.advanced,
     animation: r.animation,
     viewer: r.viewer ?? DEFAULT_VIEWER,
+    lines: r.lines ?? DEFAULT_LINE_STYLE,
     ai: r.ai,
     plugins: r.plugins ?? NO_PLUGINS,
   };
@@ -705,11 +710,13 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
   }
   // R2: the 360° viewer; a settings object of before has none.
   next.viewer = normaliseViewer(p.viewer, s.viewer ?? DEFAULT_VIEWER);
+  // Y6: the line drawing's style; a settings object of before has none.
+  next.lines = p.lines !== undefined ? normaliseLines(p.lines, s.lines ?? DEFAULT_LINE_STYLE) : (s.lines ?? DEFAULT_LINE_STYLE);
   // AI post-processing: merged into the current settings, then every control clamped (a slider drag is many patches).
   next.ai = normaliseAi(p.ai !== undefined ? { ...s.ai, ...p.ai } : s.ai, s.ai);
   // Plugins: the shape checked, the entries that did not change kept as they were (watchers compare by reference).
   next.plugins = p.plugins !== undefined ? normalisePlugins(p.plugins, s.plugins ?? NO_PLUGINS) : (s.plugins ?? NO_PLUGINS);
-  if (next.mode !== 'ANIMATION' && next.mode !== 'VIEWER') next.mode = 'IMAGE';
+  if (next.mode !== 'ANIMATION' && next.mode !== 'VIEWER' && next.mode !== 'LINES') next.mode = 'IMAGE';
   return next;
 }
 
@@ -1209,7 +1216,7 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
   const height = num(raw.height);
   const maxSeconds = num(raw.maxSeconds);
   const patch: Partial<RenderSettings> = defined({
-    mode: oneOf<RenderMode>(raw.mode, ['IMAGE', 'ANIMATION', 'VIEWER']),
+    mode: oneOf<RenderMode>(raw.mode, ['IMAGE', 'ANIMATION', 'VIEWER', 'LINES']),
     name: str(raw.name),
     destination: dest,
     showWhenDone: bool(raw.showWhenDone),
@@ -1269,6 +1276,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
       : undefined,
     // Before R2 there was no viewer: the defaults (the patch checks every field).
     viewer: isObj(raw.viewer) ? (raw.viewer as unknown as ViewerOutput) : undefined,
+    // Before Y6 there were no line drawings: the defaults.
+    lines: isObj(raw.lines) ? (raw.lines as unknown as LineStyle) : undefined,
   });
   // The quality goes with its samples: set both together so the tier is not lost to "custom".
   const quality = patch.quality;

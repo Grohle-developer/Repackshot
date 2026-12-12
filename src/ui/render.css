@@ -220,6 +220,17 @@
 .rw-stack > .rw-name {
   align-self: stretch;
 }
+.rw-lines-preview {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+.rw-lines-canvas {
+  width: 100%;
+  max-width: 480px;
+  height: auto;
+  border: 1px solid var(--line);
+}
 .rw-inline {
   display: flex;
   flex-wrap: wrap;
