@@ -238,6 +238,23 @@ impl Geometry {
         })
     }
 
+    /// G12: how the section caps each instance, by instance index: 0 not capped (open mesh, thin wall, exempt
+    /// instance, or no cap asked for), 1 a closed solid wound counter-clockwise, 2 one wound clockwise. Empty
+    /// without a section. What the graphics card's shader needs to tell the inside of a solid
+    /// ([`Solid::inside_before`]).
+    pub fn capped_solids(&self) -> Vec<u8> {
+        self.section.as_ref().map_or_else(Vec::new, |s| {
+            s.caps
+                .iter()
+                .map(|c| match c {
+                    Solid::Open => 0,
+                    Solid::Outward => 1,
+                    Solid::Inward => 2,
+                })
+                .collect()
+        })
+    }
+
     /// The nearest hit of a query against the geometry with its section: [`Geometry::trace_class`]
     /// when there is one.
     pub(super) fn trace_sectioned(

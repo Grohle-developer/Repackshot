@@ -9,6 +9,7 @@ import { EDGE_VEC4 } from './edges';
 import { LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
 import { wgslCamera } from './wgsl-camera';
+import { wgslEffects } from './wgsl-effects';
 import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
 
@@ -36,6 +37,8 @@ struct Scene {
   plateAt: vec4f,  // G4: its width and height, and whether the background colour is around it
   cone: vec4f,     // G5, the camera's pixel for the texture reads: its size on the sensor, the spread, the width a ray starts with; where the lights start
   view: vec4f,     // G11, the camera: the panorama's projection (0 none, 1 equirectangular, 2 fisheye), its two fields of view (radians), where the camera's block starts in the tables (0: none)
+  fx: vec4f,       // G12, the camera's footprint for the particles: where its rays start, the width of a pixel per unit of distance
+  fx2: vec4f,      // G12: its width at any distance; where the section's numbers start in the surfaces (0: none); where the floor's weather does (0: none)
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -61,6 +64,11 @@ override HIDDEN: bool = false;
 override PANORAMA: bool = false;
 override LENS: bool = false;
 override PANE: bool = false;
+// G12: the section view cuts the model; rain, dust or snow lies on some part, or on the floor; the scene has ambient effects.
+override SECTION: bool = false;
+override WEATHER: bool = false;
+override FLOORWET: bool = false;
+override EFFECTS: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -122,40 +130,54 @@ fn heuristic(a: f32, b: f32) -> f32 { if (!(a > 0.0)) { return 0.0; } let r = b 
 
 // ---------------------------------------------------------------- rays
 struct Hit { t: f32, tri: u32, b: vec2f }
-fn slab(n: Node, o: vec3f, inv: vec3f, t: f32) -> f32 {
+fn slab(n: Node, o: vec3f, inv: vec3f, lo: f32, t: f32) -> f32 {
   let a = (n.lo - o) * inv; let b = (n.hi - o) * inv;
   let near = min(a, b); let far = max(a, b);
-  let e = max(max(near.x, near.y), max(near.z, 0.0));
+  let e = max(max(near.x, near.y), max(near.z, lo));
   let x = min(min(far.x, far.y), min(far.z, t)) * 1.0000004;
   return select(FAR, e, e <= x);
 }
-fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceFor(o, d, tmax, any, false); }
-/// G10, \`RayClass::Camera\`: a camera ray (the first one, and what continues it straight) steps over the parts hidden to the camera (\`INSTANCE_NO_CAMERA\`, the last number of a part's record); every other ray hits them.
-fn traceFor(o: vec3f, d: vec3f, tmax: f32, any: bool, camera: bool) -> Hit {
+/// A ray of a path since the camera: G12, the engine's RayClass (which sets of particles it sees; the camera's ray steps over the parts hidden to it, G10).
+fn traceKind(o: vec3f, d: vec3f, tmax: f32, any: bool, kind: u32) -> Hit {
+  if (SECTION && sc.fx2.y > 0.0) { return traceSection(o, d, tmax, any, kind); }
+  return traceRaw(o, d, 0.0, tmax, any, kind);
+}
+fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SECONDARY); }
+fn traceShadow(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SHADOW); }
+/// The traversal, over [lo, tmax] of the ray (without the section view): G10, RayClass::Camera steps over the parts hidden to the camera (INSTANCE_NO_CAMERA, the last number of a part's record); G12, the particles are records in the leaves.
+fn traceRaw(o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32) -> Hit {
   var h = Hit(tmax, 0xffffffffu, vec2f(0.0));
   // A zero component would make a NaN of 0 × infinity on a box's plane.
   let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
   var stack: array<u32, ${STACK}>;
   var sp = 0u;
   var at = 0u;
-  if (slab(nodes[0], o, inv, tmax) >= FAR) { return h; }
+  let first = max(lo, EPS);
+  if (slab(nodes[0], o, inv, lo, tmax) >= FAR) { return h; }
   loop {
     let n = nodes[at];
     if (n.count > 0u) {
       for (var k = n.next; k < n.next + n.count; k++) {
+        if (EFFECTS && tris[k].n0.w < -0.5) {
+          if (sees(tris[k].p0.w, kind)) {
+            let t = particleHit(k, o, d, kind == KIND_CAMERA, first, h.t);
+            if (t < h.t) { h = Hit(t, k, vec2f(0.0)); if (any) { return h; } }
+          }
+          continue;
+        }
         let a = tris[k].p0.xyz; let e1 = tris[k].p1.xyz - a; let e2 = tris[k].p2.xyz - a;
         let p = cross(d, e2); let det = dot(e1, p);
         if (det == 0.0) { continue; }
         let i = 1.0 / det; let s = o - a; let u = dot(s, p) * i; let q = cross(s, e1); let v = dot(d, q) * i; let t = dot(e2, q) * i;
-        if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > EPS && t < h.t) {
-          if (HIDDEN && camera && surfaces[u32(tris[k].p0.w) * ${SURFACE_VEC4}u + 22u].w > 0.5) { continue; }
+        if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > first && t < h.t) {
+          if (HIDDEN && kind == KIND_CAMERA && surfaces[u32(tris[k].p0.w) * ${SURFACE_VEC4}u + 22u].w > 0.5) { continue; }
           h = Hit(t, k, vec2f(u, v));
           if (any) { return h; }
         }
       }
     } else {
       let l = at + 1u; let r = n.next;
-      let a = slab(nodes[l], o, inv, h.t); let b = slab(nodes[r], o, inv, h.t);
+      let a = slab(nodes[l], o, inv, lo, h.t); let b = slab(nodes[r], o, inv, lo, h.t);
       if (a < FAR || b < FAR) {
         if (a <= b) { if (b < FAR && sp < ${STACK}u) { stack[sp] = r; sp++; } at = l; }
         else { if (a < FAR && sp < ${STACK}u) { stack[sp] = l; sp++; } at = r; }
@@ -171,7 +193,7 @@ fn blocked(o: vec3f, d: vec3f, distance: f32) -> bool {
   let tmax = select(FAR, distance * 0.9999, distance < FAR);
   // The visible floor is in the way too (light from under it).
   if (sc.floor.x == 1.0 && d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS && t < tmax) { return true; } }
-  return trace(o, d, tmax, true).tri != 0xffffffffu;
+  return traceShadow(o, d, tmax, true).tri != 0xffffffffu;
 }
 // offset_origin (math.rs; C. Wächter and N. Binder, "A Fast and Robust Method for Avoiding Self-Intersection", 2019).
 fn lift(p: vec3f, n: vec3f) -> vec3f {
@@ -324,6 +346,17 @@ fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool) -> Eva
   if (s.coatNorm > 0.0) { top += s.coatMs * lost(s.coatA, wo.z) * lost(s.coatA, wi.z) * s.coatNorm; }
   if (diffuseOnly) { return Eval(diffuse * under, pdf); }
   return Eval(below * under + top, pdf);
+}
+/// G12 (Bsdf::eval and pdf with a forward lobe): the particle's lobe over the surface's, each by its share.
+fn respondF(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool, fs: f32, fg: f32, fa: vec3f) -> Eval {
+  let e = respond(s, wo, wi, w, diffuseOnly);
+  if (!(EFFECTS && fs > 0.0)) { return e; }
+  if (wo.z <= 0.0) { return Eval(vec3f(0.0), 0.0); }
+  let cosv = abs(wi.z);
+  let ph = forwardPhase(fg, -dot(wi, wo));
+  var lobe = vec3f(0.0);
+  if (cosv > 1.0e-6) { lobe = fa * (fs * ph / cosv); }
+  return Eval(e.f * (1.0 - fs) + lobe, e.pdf * (1.0 - fs) + ph * fs);
 }
 /// The next direction in the local frame (z 0: none; below: through the surface). A thin wall's straight way is -wo itself.
 fn scatter(s: Surface, wo: vec3f, w: vec4f, u: vec2f) -> vec3f {
@@ -827,6 +860,7 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent, scale: 
 ${wgslPrograms(SURFACE_VEC4)}
 ${wgslPatterns(SURFACE_VEC4, PERMUTATION_AT)}
 ${wgslCamera()}
+${wgslEffects(SURFACE_VEC4)}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -1146,9 +1180,35 @@ fn behind(d: vec3f) -> vec3f {
   return sc.back.xyz;
 }
 /// What a straight ray keeps of its light crossing the passable part \`id\` at a hit (Prepared::straight_through): a cut-out lets \`1 - opacity\` through, a thin wall its straight transmittance.
-fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3f) -> vec3f {
+/// G12: what a hit is of a particle (its tint, and its shape plus one; 0: not a particle).
+fn partOf(h: Hit) -> vec4f {
+  if (EFFECTS && isParticle(h)) { let r = tris[h.tri]; return vec4f(r.n2.xyz, r.n2.w + 1.0); }
+  return vec4f(0.0);
+}
+/// The particle's own material: its tint, a disc a thin wall (integrator particle_material); the weather's drops are thin walls of water.
+fn particleMat(id: u32, m0: Mat, pt: vec4f) -> Mat {
+  var m = m0;
+  if (EFFECTS && pt.w > 0.5) {
+    let f = setFlags(id);
+    if ((f & 128u) != 0u) { m.base *= pt.xyz; }
+    if (u32(pt.w) == 2u && (f & 32u) != 0u) { m.thin = 1.0; }
+  }
+  return m;
+}
+/// Where a ray that crossed the surface it met straight goes on from (Prepared::straight_through): from just behind the surface, or, from a small clear particle that is not a thin wall, from beyond its far side.
+fn crossOrigin(h: Hit, o: vec3f, d: vec3f, hit: vec3f, n: vec3f, id: u32, pt: vec4f) -> vec3f {
+  if (EFFECTS && pt.w > 0.5 && (setFlags(id) & 8u) != 0u) {
+    let m = particleMat(id, matAt(u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w)), pt);
+    if (m.thin < 0.5) {
+      let far = o + d * particleExit(h.tri, o, d, h.t, false);
+      return lift(far, particleNormal(h.tri, far));
+    }
+  }
+  return lift(hit, -n);
+}
+fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3f, pt: vec4f) -> vec3f {
   let block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
-  var m = matAt(block);
+  var m = particleMat(id, matAt(block), pt);
   let prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z);
   let runs = SEE_PROGRAMS && prog > 0u;
   if (runs || (TEXTURES && m.images > 0.5)) {
@@ -1156,6 +1216,15 @@ fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3
     // ProgramSetup::at_shadow: the program at the hit's own normal, every image on level 0.
     if (runs) { hostAt(id, t, b, hit, wound, d, &l); _ = shadingPoint(&l, host.normal, -d); runProgram(prog); m = resolved(m); }
     if (TEXTURES && m.images > 0.5) { m = evaluate(block, m, &l, vec3f(0.0), vec3f(0.0), l.n, false).m; }
+  }
+  if (WEATHER) {
+    // S3c: the rain, dust and snow on it; the drops' caps are thin walls of water.
+    let wat = u32(surfaces[id * ${SURFACE_VEC4}u + 23u].z);
+    if (wat != 0u && pt.w < 0.5 && m.emitter < 0.5) {
+      let lay = partLayers(wat, u32(t.p1.w), b);
+      if (lay.x > 0.0 || lay.y > 0.0 || lay.z > 0.0) { m = weathered(m, lay, surfaces[id * ${SURFACE_VEC4}u + 24u].z); }
+    }
+    if ((recFlags(id) & 8u) != 0u) { m.thin = 1.0; }
   }
   let there = clamp(m.opacity, 0.0, 1.0);
   var kept = vec3f(1.0 - there);
@@ -1165,20 +1234,21 @@ fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3
 /// Prepared::walk: what a straight ray keeps of its light up to the first surface that stops it, and where that is (FAR: nothing does; not nearest: only whether something does).
 struct Walk { keep: vec3f, t: f32 }
 fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
-  if (!PASSABLE) { let h = trace(o0, d, limit, !nearest); return Walk(vec3f(1.0), min(select(FAR, h.t, h.tri != 0xffffffffu), floorAt)); }
+  if (!PASSABLE) { let h = traceShadow(o0, d, limit, !nearest); return Walk(vec3f(1.0), min(select(FAR, h.t, h.tri != 0xffffffffu), floorAt)); }
   var keep = vec3f(1.0); var o = o0; var travelled = 0.0; var tmax = limit;
   for (var k = 0u; k < 32u; k++) {
-    let h = trace(o, d, tmax, false);
+    let h = traceShadow(o, d, tmax, false);
     if (h.tri == 0xffffffffu || travelled + h.t >= floorAt) { return Walk(keep, floorAt); }
-    let t = tris[h.tri]; let id = u32(t.p0.w);
+    let t = hitTri(h, o, d); let id = u32(t.p0.w);
     if (surfaces[id * ${SURFACE_VEC4}u + 10u].w < 0.5) { return Walk(keep, travelled + h.t); }
     let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
     let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
     let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
     var n = normalize(wound); if (dot(n, d) > 0.0) { n = -n; }
-    keep *= keepAt(id, t, b, hit, wound, d, n);
+    let pt = partOf(h);
+    keep *= keepAt(id, t, b, hit, wound, d, n, pt);
     if (peak(keep) <= 0.0) { return Walk(vec3f(0.0), travelled + h.t); }
-    let next = lift(hit, -n);
+    let next = crossOrigin(h, o, d, hit, n, id, pt);
     travelled += dot(next - o, d); o = next; tmax = select(FAR, limit - travelled, limit < FAR);
     if (!(tmax > EPS)) { return Walk(keep, FAR); }
   }
@@ -1307,7 +1377,7 @@ fn walkMedium(o: ptr<function, vec3f>, d: ptr<function, vec3f>, through: ptr<fun
     if (!(peak(*through) > 0.0 && finite(*through))) { return Walked(3u, h, 0.0); }
     if (!hits) { return Walked(2u, h, pdf); }
     if (count == 0u) { return Walked(0u, h, pdf); }
-    let t3 = tris[h.tri];
+    let t3 = hitTri(h, *o, *d);
     let wound = cross(t3.p1.xyz - t3.p0.xyz, t3.p2.xyz - t3.p0.xyz);
     var ng = normalize(wound); if (dot(ng, *d) > 0.0) { ng = -ng; }
     let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
@@ -1390,9 +1460,10 @@ fn farFace(id: u32, point: vec3f, n: vec3f, d: vec3f) -> Far {
   let ci = -dot(d, n); let s2 = (1.0 - ci * ci) / (ior * ior);
   if (s2 >= 1.0) { return none; }
   let inside = normalize(n * (ci / ior - sqrt(1.0 - s2)) + d / ior);
-  let h = trace(lift(point, -n), inside, 5.0, false);
+  let start = lift(point, -n);
+  let h = traceShadow(start, inside, 5.0, false);
   if (h.tri == NONE) { return none; }
-  let t3 = tris[h.tri];
+  let t3 = hitTri(h, start, inside);
   let wound = cross(t3.p1.xyz - t3.p0.xyz, t3.p2.xyz - t3.p0.xyz);
   var n2 = normalize(wound); if (dot(n2, inside) > 0.0) { n2 = -n2; }
   if (u32(t3.p0.w) != id || outsideOf(id, wound, inside) || dot(n, n2) < WALL_MIN_COS) { return none; }
@@ -1407,18 +1478,19 @@ fn exitArrives(o0: vec3f, d: vec3f, distance: f32) -> Exited {
   if (sc.floor.x == 1.0 && d.z != 0.0) { let t = (sc.floor.y - o0.z) / d.z; if (t > EPS && t < limit) { floorAt = t; } }
   var keep = vec3f(1.0); var o = o0; var travelled = 0.0; var tmax = limit; var walls = false;
   for (var k = 0u; k < 32u; k++) {
-    let h = trace(o, d, tmax, false);
+    let h = traceShadow(o, d, tmax, false);
     if (h.tri == NONE) { return Exited(keep, floorAt >= FAR && peak(keep) > 0.0, walls); }
     if (travelled + h.t >= floorAt) { return Exited(keep, false, walls); }
-    let t = tris[h.tri]; let id = u32(t.p0.w);
+    let t = hitTri(h, o, d); let id = u32(t.p0.w);
     let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
     let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
     let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
     var n = normalize(wound); if (dot(n, d) > 0.0) { n = -n; }
     var next: vec3f;
     if (PASSABLE && surfaces[id * ${SURFACE_VEC4}u + 10u].w >= 0.5) {
-      keep *= keepAt(id, t, b, hit, wound, d, n);
-      next = lift(hit, -n);
+      let pt = partOf(h);
+      keep *= keepAt(id, t, b, hit, wound, d, n, pt);
+      next = crossOrigin(h, o, d, hit, n, id, pt);
     } else {
       if (!outsideOf(id, wound, d)) { return Exited(keep, false, walls); }
       let f = farFace(id, hit, n, d);
@@ -1452,6 +1524,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   // G9: the steps of the path's walks in a medium; where a walk left (the albedo of the exit lobe: 0 at any other vertex); the false hits crossed; the light selection and density of the last exit vertex, and the wall its rays are inside (E9b).
   var events = 0u; var falseHits = 0u;
   var exitPdf = -1.0; var exitPrior = prior; var wallId = NONE; var wallBefore = 0.0;
+  // G12: every vertex since the camera scattered by a narrow lobe (the path still sees small clear particles refract); small clear particles crossed straight since the last vertex; the weight of the widened particles the camera ray went through or shaded (their coverage).
+  var sharp = true; var crossings = 0u; var alphaW = 1.0;
   scat = false; lLen = 0u;
   loop {
     var h = Hit(FAR, NONE, vec2f(0.0));
@@ -1462,7 +1536,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (wk.kind == 3u) { break; }
       h = wk.h;
       if (wk.kind == 1u) { exitEta2 = mIor * mIor; pdf = wk.pdf; offset = 0.0; scat = false; }
-    } else { h = traceFor(o, d, FAR, false, pdf < 0.0); }
+    } else { h = traceKind(o, d, FAR, false, select(select(KIND_ROUGH, KIND_SECONDARY, sharp), KIND_CAMERA, pdf < 0.0)); }
     var tf = FAR;
     if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);
@@ -1481,12 +1555,71 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     // G9: the record of the solid the part is, and its index; whether it nests (S7), and the index of what is beyond its surface.
     var rec = 0u; var solidIor = 1.0; var solid = false; var nestedOther = 0.0;
     let onFloor = tf < h.t;
+    var floorMat = false;
+    var virt = false; var isPart = false; var pt = vec4f(0.0); var fs = 0.0; var fg = 0.0; var fa = vec3f(0.0); var mirror = false;
     if (tf < h.t) {
-      if (sc.floor.x == 2.0) { let c = catcher(o, d, tf); return vec4f(sum + through * c.xyz, c.w); }
       x = o + d * tf; x.z = sc.floor.y;
+      // S3e: the rain, dust and snow on the studio floor: (valid, wet, dust, snow).
+      var lay = vec4f(0.0); var por = 0.0;
+      if (FLOORWET && sc.fx2.z > 0.0) {
+        lay = floorLayers(x.x, x.y); por = surfaces[u32(sc.fx2.z) + 1u].z;
+        if (!(lay.y > 0.0 || lay.z > 0.0 || lay.w > 0.0)) { lay = vec4f(0.0); }
+      }
+      if (sc.floor.x == 2.0) {
+        // Where dust and snow cover the catcher it shows them, and its water film reflects by Fresnel; the rest is the catcher (one choice by their shares).
+        if (lay.x > 0.5 && cutouts < 64u) {
+          let sh = catcherShares(lay.yzw, d.z); let u = rnd(); cutouts++;
+          if (u < sh.x) { m = catcherCover(lay.yzw, por); floorMat = true; }
+          else if (u < sh.x + sh.y) { m = plainMat(vec3f(1.0), WET_COAT_ROUGHNESS, 1.0); floorMat = true; }
+        }
+        if (!floorMat) {
+          var c = catcher(o, d, tf);
+          // Where its film wets it, the catcher darkens what is behind it as a wet porous floor darkens.
+          if (lay.x > 0.5 && lay.y > 0.0) {
+            let k = catcherWet(lay.yzw, por);
+            if (sc.back.w == 2.0) { c.w = 1.0 - (1.0 - c.w) * k; } else { c = vec4f(c.xyz * k, c.w); }
+          }
+          return vec4f(sum + through * c.xyz, c.w * alphaW);
+        }
+      } else if (lay.x > 0.5) { m = weathered(plainMat(surfaces[0].xyz, 1.0, 0.0), lay.yzw, por); floorMat = true; }
       ng = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); ns = ng; from0 = x;
     } else {
-      let t = tris[h.tri]; id = u32(t.p0.w);
+      let t = hitTri(h, o, d); id = u32(t.p0.w);
+      virt = h.tri == CAP || isParticle(h); isPart = EFFECTS && virt && h.tri != CAP;
+      if (isPart) { pt = partOf(h); }
+      if (isPart) {
+        let sf = setFlags(id);
+        if (!sharp && (sf & 8u) != 0u && exitEta2 == 0.0) {
+          // S4b: a path that scattered off a rough lobe crosses a small clear particle (a drop) straight, as a shadow ray does, so the drops make no caustics: a straight event, which keeps the density and the light selection of the last vertex.
+          crossings++;
+          if (crossings > 32u) { break; }
+          let w0 = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
+          var n0 = normalize(w0); if (dot(n0, d) > 0.0) { n0 = -n0; }
+          through *= keepAt(id, t, vec3f(1.0, 0.0, 0.0), t.p0.xyz, w0, d, n0, pt);
+          if (!(peak(through) > 0.0 && finite(through))) { break; }
+          let next = crossOrigin(h, o, d, t.p0.xyz, n0, id, pt);
+          offset += dot(next - o, d); o = next; continue;
+        }
+        if (pdf < 0.0 && (sf & 16u) != 0u) {
+          // A particle widened to the minimum size on screen: the camera ray shades it with probability q, weighted by its real share of the widened area over q, or goes on through it, weighted by the rest over 1 - q, to see what is behind.
+          let cover = particleCoverage(h.tri);
+          if (cover < 1.0) {
+            let q = max(cover, 0.5);
+            var weight = cover;
+            if (cutouts < 64u) {
+              let u = rnd(); cutouts++;
+              if (u < q) { weight = cover / q; }
+              else {
+                let keepOn = (1.0 - cover) / (1.0 - q);
+                through *= keepOn; alphaW *= keepOn;
+                let step = particleExit(h.tri, o, d, h.t, true) * (1.0 + 1.0e-6) + EPS;
+                o = o + d * step; offset += step; continue;
+              }
+            }
+            through *= weight; alphaW *= weight;
+          }
+        }
+      }
       let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
       let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
       let wound = cross(t.p1.xyz - t.p0.xyz, t.p2.xyz - t.p0.xyz);
@@ -1505,16 +1638,23 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
         }
       }
-      if (TEXTURES || PASSABLE || GLASS || PROGRAMS || PATTERNS) {
+      if (TEXTURES || PASSABLE || GLASS || PROGRAMS || PATTERNS || WEATHER || EFFECTS) {
         // G5: the material here.
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
         if (block > 0u) { m = matAt(block); }
       }
+      // G12: a cap of the section and a particle have no texture, pattern, program or bevel; a particle's tint, a disc a thin wall.
+      if (virt && block > 0u) { m.images = 0.0; }
+      if (isPart && block > 0u) {
+        let sm = particleMat(id, m, pt);
+        tinted = sm.thin != m.thin || any(sm.base != m.base);
+        m = sm;
+      }
       if ((MEDIA || NESTED) && block > 0u) { rec = u32(m.medium); solidIor = max(m.ior, 1.0); }
-      if (PROGRAMS) { prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z); }
+      if (PROGRAMS && !virt) { prog = u32(surfaces[id * ${SURFACE_VEC4}u + 20u].z); }
       // G8: the material's own pattern: where its numbers are (0: none), and its kind.
       var own = vec2f(0.0);
-      if (PATTERNS) { own = surfaces[id * ${SURFACE_VEC4}u + 22u].yz; }
+      if (PATTERNS && !virt) { own = surfaces[id * ${SURFACE_VEC4}u + 22u].yz; }
       var foot = Footprint(vec3f(0.0), vec3f(0.0));
       if (block > 0u && (prog > 0u || (TEXTURES && m.images > 0.5))) { let far = offset + h.t; foot = footprintOf(d, far, facing, select(cone + sc.cone.y * far, -1.0, pdf < 0.0)); }
       // G7 (ProgramSetup::apply): a material's program gives the material here, bends the normal and weighs the bevel: with a
@@ -1527,7 +1667,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if ((PROGRAMS && prog > 0u) || (PATTERNS && own.x > 0.0)) { local = localOf(id, t, b, hit, wound); hostAt(id, t, b, hit, wound, d, &local); hostFootprint(foot, &local); }
       for (var turn = 0u; turn < 2u; turn++) {
         bent = Bent(x, ns, ng);
-        if (scale > 0.0) { bent = bend(id, t, hit, wound, d, bent, scale); }
+        if (scale > 0.0 && !virt) { bent = bend(id, t, hit, wound, d, bent, scale); }
         if (!PROGRAMS || prog == 0u) { break; }
         side = shadingPoint(&local, bent.normal, -d);
         runProgram(prog);
@@ -1581,6 +1721,20 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         let look = textured(id, block, m, t, b, hit, wound, ns, d, foot);
         m = look.m; ns = look.normal;
       }
+      if (WEATHER && !virt && block > 0u && m.emitter < 0.5) {
+        // S3c: the rain, dust and snow over all of it.
+        let wat = u32(surfaces[id * ${SURFACE_VEC4}u + 23u].z);
+        if (wat != 0u) {
+          let lay = partLayers(wat, u32(t.p1.w), b);
+          if (lay.x > 0.0 || lay.y > 0.0 || lay.z > 0.0) { m = weathered(m, lay, surfaces[id * ${SURFACE_VEC4}u + 24u].z); tinted = true; }
+        }
+      }
+      if (isPart && block > 0u) {
+        // S4b: the forward lobe of a particle that has one (dust, pollen, a dust cloud); a smooth clear one only reflects and refracts like a mirror.
+        let sf = setFlags(id);
+        if ((sf & 64u) != 0u) { fs = surfaces[id * ${SURFACE_VEC4}u + 24u].x; fg = surfaces[id * ${SURFACE_VEC4}u + 24u].y; fa = clamp(m.base, vec3f(0.0), vec3f(1.0)); }
+        mirror = (sf & 8u) != 0u && m.emitter < 0.5 && select(m.metallic, 0.0, m.glass > 0.5) <= 0.0 && m.transmission >= 1.0 && m.roughness * m.roughness <= MIN_ALPHA && (m.coat <= 0.0 || m.coatRoughness * m.coatRoughness <= MIN_ALPHA);
+      }
       if (NESTED && rec > 0u) {
         // S7: a surface of a clear solid: a false hit is crossed straight (the list notes the solid or forgets it), a true one refracts against the medium beyond it. An exit vertex of a walk is always a way out.
         solid = true;
@@ -1617,8 +1771,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { sum += capped(through * m.emission, bounce >= 2u); }
     }
     if (bounce >= depth) { break; }
+    let onFirst = pdf < 0.0;
     var s = load(id);
-    if ((TEXTURES || GLASS || PROGRAMS || PATTERNS) && block > 0u) {
+    if (floorMat) { s = principled(m, s, true); }
+    if ((TEXTURES || GLASS || PROGRAMS || PATTERNS || WEATHER || EFFECTS) && block > 0u) {
       let solid = GLASS && m.transmission > 0.0 && m.thin < 0.5 && m.ior >= 1.0001 && (m.glass > 0.5 || m.metallic < 1.0);
       if (GLASS && m.abbe > 0.0 && solid) {
         // The first dispersive glass chooses the path's channel and its wavelength (dispersion.rs).
@@ -1652,16 +1808,22 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     let start = lift(x, ng);
     let here = choose(x);
     let us = rnd(); let ls = lightSample(here, us, rnd2());
-    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0) {
+    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && (ls.delta || !mirror)) {
       let wi = ls.wi * f;
       var e: Eval;
-      if (ex) { e = Eval(vec3f(select(0.0, exitEta2 / PI, wi.z < 0.0)), max(-wi.z, 0.0) / PI); } else { e = respond(s, wo, wi, w, !ls.glossy); }
+      if (ex) { e = Eval(vec3f(select(0.0, exitEta2 / PI, wi.z < 0.0)), max(-wi.z, 0.0) / PI); } else { e = respondF(s, wo, wi, w, !ls.glossy, fs, fg, fa); }
       if (peak(e.f) > 0.0) {
         var kept = vec3f(1.0);
         if (ls.shadow) {
           // Light behind a refracting surface: from its other side.
-          var leaves = start; if (GLASS && wi.z < 0.0) { leaves = lift(from0, -ng); }
-          if (ex) { let a = exitArrives(leaves, ls.wi, ls.distance); kept = select(vec3f(0.0), a.keep, a.ok); } else { kept = arrives(leaves, ls.wi, ls.distance); }
+          var leaves = start; var reach = ls.distance;
+          if (wi.z < 0.0) {
+            if (EFFECTS && fs > 0.0) {
+              // From beyond a particle that its forward lobe lights through, that much nearer the light.
+              leaves = beyondOf(h, x, ls.wi, pdf < 0.0); reach = ls.distance - max(dot(leaves - x, ls.wi), 0.0);
+            } else if (GLASS) { leaves = lift(from0, -ng); }
+          }
+          if (ex) { let a = exitArrives(leaves, ls.wi, reach); kept = select(vec3f(0.0), a.keep, a.ok); } else { kept = arrives(leaves, ls.wi, reach); }
         }
         if (peak(kept) > 0.0) {
           var k = 1.0;
@@ -1671,15 +1833,21 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
     }
     var l: vec3f;
-    if (ex) { let c = cosine(rnd2()); l = vec3f(c.x, c.y, -c.z); } else { l = scatter(s, wo, w, rnd2()); }
-    if (select(l.z <= 0.0, l.z == 0.0, GLASS)) { break; }
+    if (ex) { let c = cosine(rnd2()); l = vec3f(c.x, c.y, -c.z); }
+    else if (EFFECTS && fs > 0.0) {
+      // The lobe is chosen with probability its share, and inside it the direction; the surface keeps the rest.
+      let u = rnd2();
+      if (u.x < fs) { l = forwardSample(fg, wo, vec2f(clamp(u.x / fs, 0.0, 0.99999994), u.y)).xyz; }
+      else { l = scatter(s, wo, w, vec2f(clamp((u.x - fs) / (1.0 - fs), 0.0, 0.99999994), u.y)); }
+    } else { l = scatter(s, wo, w, rnd2()); }
+    if (select(l.z <= 0.0, l.z == 0.0, GLASS || (EFFECTS && fs > 0.0))) { break; }
     // Straight through a thin wall: not scattering, the path keeps the density and the distance of its last vertex.
     let passes0 = GLASS && l.z < 0.0 && s.thin > 0.5 && !ex;
     var wi = d; var density = 0.0;
     if (passes0) { through *= straight(m, wo.z) / (w.w * (1.0 - reflectChance(s, wo, 1.0))); if (dot(wi, ng) >= 0.0) { break; } }
     else {
       var e: Eval;
-      if (ex) { e = Eval(vec3f(exitEta2 / PI), -l.z / PI); } else { e = respond(s, wo, l, w, false); }
+      if (ex) { e = Eval(vec3f(exitEta2 / PI), -l.z / PI); } else { e = respondF(s, wo, l, w, false, fs, fg, fa); }
       density = e.pdf;
       if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
       wi = normalize(f * l);
@@ -1692,7 +1860,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
     let travelled = offset + h.t;
     cone += sc.cone.y * (offset + near); offset = 0.0;
-    pdf = density; prior = here;
+    pdf = select(density, 1.0e30, mirror); prior = here;
+    sharp = sharp && density >= 100.0; crossings = 0u;
     if (MEDIA) {
       // E9b: a BSDF sample of an exit vertex that crosses a thin wall in and out is, for multiple importance sampling, one straight event of that vertex, as its shadow rays cross the wall.
       var nextPdf = -1.0; var nextPrior = prior; var nextWall = NONE;
@@ -1707,7 +1876,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       exitPdf = nextPdf; exitPrior = nextPrior; wallId = nextWall;
     }
     o = start; d = wi;
-    if (GLASS && l.z < 0.0) {
+    if (EFFECTS && fs > 0.0 && l.z < 0.0) {
+      // Through the particle by its forward lobe: from its far side, and never into it.
+      o = beyondOf(h, x, wi, onFirst); offset = max(dot(o - x, wi), 0.0);
+    } else if (GLASS && l.z < 0.0) {
       o = lift(from0, -ng);
       if (NESTED && solid) {
         // S7: into the solid or out of it by the list (an exit vertex leaves the walk's medium into what is beyond its surface); the inside is the list's top.
@@ -1719,7 +1891,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
     }
   }
-  return vec4f(sum, alpha);
+  return vec4f(sum, alpha * alphaW);
 }
 
 fn pixel(u: f32) -> f32 {

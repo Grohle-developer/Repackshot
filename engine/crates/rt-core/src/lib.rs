@@ -35,6 +35,7 @@ pub mod exr;
 pub mod fmath;
 pub mod focus;
 pub mod geometry;
+pub mod gpu_effects;
 pub mod hdr;
 pub mod ies;
 pub mod image;
