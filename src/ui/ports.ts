@@ -7,6 +7,7 @@ import type { FastAa, PixelFilterFields, PixelFilterSetting } from '../core/anti
 import type { AiGuardMaterial, AiPipelineSettings, AiPostService, LinearImage } from '../core/ai';
 import type { ComposedPrompt, PromptCaps } from '../core/ai-prompt';
 import type { ApiEndpoint, ApiOptions } from '../core/ai-remote';
+import type { ArHooks, ArOptions, ArResult } from '../core/ar-export';
 import type { Projection, Rect } from '../core/box-select';
 import type { FrameScan } from '../core/doctor-engine';
 import type { CameraId, CameraState } from '../core/camera';
@@ -901,6 +902,8 @@ export interface AppServices {
    * come from the file. STEP and IGES take the tessellation, can be cancelled and report their progress.
    */
   importFile(file: File, options?: ImportReadOptions): Promise<ImportRead>;
+  /** Y4: the scene as a USDZ for AR or a glTF binary, its materials baked (io/ar-export.ts); throws when there is nothing to export. */
+  exportAr(state: ProjectState, opts: ArOptions, hooks?: ArHooks): Promise<ArResult>;
   /** The project file's content, and reading one. */
   project: ProjectPort;
   /**

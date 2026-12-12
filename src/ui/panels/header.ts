@@ -65,7 +65,7 @@ export const APP_MENU_LABEL_KEYS = [
   'menu.import',
   'menu.add',
   'menu.present',
-  'menu.exportImage',
+  'menu.export3d',
   'menu.exportLibrary',
   'menu.importLibrary',
   'lang.en',
@@ -98,7 +98,16 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
       // Add ▸ Primitive (phase U9).
       { label: t('menu.add'), icon: 'plus', submenu: [...primitiveMenuItems(ctx), null, ...lightMenuItems(ctx)] },
       { label: t('menu.present'), icon: 'present', kbd: kbdFor('present'), run: () => togglePresentation(ctx) },
-      { label: t('menu.exportImage'), icon: 'download', run: () => void cmd.exportViewport(ctx) },
+      // Y4: File ▸ Export ▸ USDZ for AR and glTF binary.
+      {
+        label: t('menu.export3d'),
+        icon: 'download',
+        submenu: [
+          { label: t('menu.exportImage'), run: () => void cmd.exportViewport(ctx) },
+          { label: t('menu.exportUsdz'), run: () => cmd.openExportAr(ctx, 'USDZ') },
+          { label: t('menu.exportGlb'), run: () => cmd.openExportAr(ctx, 'GLB') },
+        ],
+      },
       { label: t('menu.exportLibrary'), icon: 'download', run: () => cmd.exportLibraryFile(ctx) },
       { label: t('menu.importLibrary'), icon: 'upload', run: () => void cmd.importLibraryDialog(ctx) },
       null,
