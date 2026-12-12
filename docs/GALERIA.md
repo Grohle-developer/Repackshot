@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6).
+Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); the material sheet (Y9).
 
 #### G13 · The caustics on the GPU
 
@@ -37,6 +37,11 @@ Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF b
 
 <a id="c-line-drawing"></a><img src="ui/line-drawing.png" width="480" alt="The render window in its Line drawing mode. At the top the preview, a thin black line drawing of the example bottle on white: its outline, the rims of the collar and the cap, the label's edges, faint lines for what is behind. Below, the controls: Hidden lines (Faint, Dashed, Removed), Dark on paper or Light on dark, a transparent background switch, the visible and hidden line widths, heavier silhouette, and the edges drawn: CAD face borders, creases over 30 degrees. At the bottom Make line drawing."><br>
 `line-drawing.png` · `cb77cad5` · The render window's Line drawing mode with the example bottle: its live preview (the visible edges and silhouette in black, the hidden ones faint), hidden lines, theme, line widths and which edges are drawn. It writes a PNG and an SVG.
+
+#### Y9 · Material sheet
+
+<a id="c-material-sheet"></a><img src="ui/material-sheet.png" width="480" alt="The Material sheet dialog, white. A title and a line saying one picture with a ball of each material is made. Rows, each with a drop-down or a field: Materials (used by the visible parts), Shape (sphere), Studio (neutral catalogue studio), Columns (4), Ball size in pixels (256), Gap in pixels (32), Under each ball (name), Title (empty), Background (white), Quality (fast) and File (PNG image). Under them the line 7 balls, the sheet is 1,184 by 682 px, and the buttons Make sheet and Cancel."><br>
+`material-sheet.png` · `a541483f` · File ▸ Export ▸ Material sheet… with the example: where the materials come from, the shape of the ball, the studio, the grid, the lines under each ball, the title, the background, Fast or Full and PNG or PDF, with the count of balls and the sheet's size before anything is rendered.
 
 #### Y3 · Presentation mode
 
@@ -1272,6 +1277,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
+- [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
 - [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1

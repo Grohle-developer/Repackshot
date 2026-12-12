@@ -575,6 +575,14 @@ textarea {
 .ar-label {
   color: var(--ink-1);
 }
+/* Y9: the material sheet's rows share one column of labels and one of controls. */
+.sheet-row .ar-label {
+  flex: 0 0 38%;
+}
+.sheet-row > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .ar-notes {
   margin: 4px 0 8px;
   padding-left: 18px;

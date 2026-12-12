@@ -4,6 +4,7 @@
 
 import { NAME_MAX, cleanName, libraryIsEmpty, type LibraryItem } from '../../core/library';
 import * as cmd from '../commands';
+import { openMaterialSheet } from '../material-sheet-commands';
 import { h, icon } from '../dom';
 import type { IconName } from '../icons';
 import type { Ctx, Scope } from '../reactive';
@@ -165,6 +166,9 @@ export function mineEmpty(text = t('catalog.mineEmpty')): HTMLElement {
 export function libraryFoot(ctx: Ctx, scope: Scope): HTMLElement {
   const exp = h('button', { type: 'button', class: 'btn', style: 'flex:1', onclick: () => cmd.exportLibraryFile(ctx) }, icon('download', 14), t('library.export')) as HTMLButtonElement;
   const imp = h('button', { type: 'button', class: 'btn', style: 'flex:1', onclick: () => void cmd.importLibraryDialog(ctx) }, icon('upload', 14), t('library.import')) as HTMLButtonElement;
+  // Y9: one picture with a ball of each material the library holds.
+  const sheet = h('button', { type: 'button', class: 'btn', style: 'flex:1', onclick: () => openMaterialSheet(ctx, 'LIBRARY') }, icon('download', 14), t('sheet.library')) as HTMLButtonElement;
   scope.watch((_s, u) => libraryIsEmpty(u.library), (empty) => (exp.disabled = empty));
-  return h('div', { class: 'row library-foot' }, exp, imp);
+  scope.watch((_s, u) => u.library.materials.length === 0, (none) => (sheet.disabled = none));
+  return h('div', { class: 'library-foot-stack' }, h('div', { class: 'row library-foot' }, exp, imp), h('div', { class: 'row library-foot' }, sheet));
 }

@@ -3,6 +3,7 @@
 // parts worth remembering between sessions go to localStorage.
 
 import type { ArFormat } from '../core/ar-export';
+import type { SheetSource } from '../core/material-sheet';
 import type { LightStyle, MaterialCategory } from '../data/types';
 import type { ImportMessage, ImportOptions, ImportPayload, ImportProgress, TessellationParams } from '../core/import-options';
 import { emptyLibrary, type Library } from '../core/library';
@@ -584,6 +585,8 @@ export interface UiState {
   viewerDone: ViewerDone | null;
   /** Y4: the sheet of the AR export (USDZ or glTF binary), open on that format; null: closed. */
   exportAr: ArFormat | null;
+  /** Y9: the material sheet's dialog, open on a source of materials; null: closed. */
+  materialSheet: { source: SheetSource } | null;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -802,6 +805,7 @@ export function defaultUiState(): UiState {
     liveView: null,
     viewerDone: null,
     exportAr: null,
+    materialSheet: null,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',
