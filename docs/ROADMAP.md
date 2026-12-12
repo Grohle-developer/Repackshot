@@ -9427,7 +9427,7 @@ stands.
 | **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
 | **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
 | **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
-| **Y5** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
+| **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
 | **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
@@ -9436,6 +9436,35 @@ stands.
 | **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
+
+### Y5 · Composition guides — done
+
+**Done.** The view bar's *Composition guides* button and the palette turn
+on any mix of these guides, drawn over the active camera's frame, the region
+the render covers:
+- thirds;
+- the golden ratio;
+- the golden spiral: four quarter-turn arcs in a centred φ:1 rectangle,
+  mirrored horizontally or vertically;
+- the diagonals;
+- the triangles: each diagonal with the perpendiculars from the other two
+  corners;
+- the centre;
+- the action-safe and title-safe areas (90 % and 80 %).
+
+They are thin grey SVG lines in the interface, never pixels of the canvas, so
+no render, capture, thumbnail or export contains them. The choice lives in
+the layout (`Layout.guides`), not in the project, so it is not undoable. The
+geometry is pure functions in `core/composition.ts`. The capture parameter
+`guides=` sets the choice for screenshots. Tests:
+`tests/y5-guides.test.ts` (25). They caught a wrong arc sweep when the spiral
+is mirrored both ways.
+
+**What did not fit the plan.** "Four turns" was read as four quarter-turn
+arcs, one full sweep. Four full revolutions would leave the inner arcs at
+0.05 % of the frame. Built by GLM 5.3 (opencode) and reviewed by the lead.
+The lead also merged `main` into the branch, combining the menu's access
+letters (U8) with the checkable entries that stay open.
 
 ### Y7 · The CAD detail says what it costs — done
 

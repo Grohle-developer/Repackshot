@@ -19,6 +19,7 @@
 
 import type { Lang } from '../data/types';
 import type { AiGuardTolerances } from './ai';
+import { GUIDE_KEYS, defaultGuides, type CompositionGuides, type GuideKey } from './composition';
 import { DEFAULT_FAST_AA, DEFAULT_PIXEL_FILTER, FAST_AA, PIXEL_FILTERS, type FastAa, type PixelFilterSetting } from './antialias';
 import { QUALITY_KEYS, QUALITY_PRESETS } from '../data/quality';
 import { DEFAULT_SYSTEM_PROMPT, normaliseSystemPrompt } from './ai-prompt';
@@ -235,6 +236,8 @@ export interface Layout {
   updateSkipped: string | null;
   /** Where the material editor (M3a) was moved to and how large it was made (CSS pixels); null: centred, its own size. */
   materialEditorRect: EditorRect | null;
+  /** Y5: the composition guides the viewport draws inside the camera frame (never in the render). */
+  guides: CompositionGuides;
 }
 
 /** The size of a catalogue thumbnail (L7): small, medium (the size every setup had) or large. */
@@ -369,6 +372,7 @@ export function defaultLayout(): Layout {
     updateLatest: null,
     updateSkipped: null,
     materialEditorRect: null,
+    guides: defaultGuides(),
   };
 }
 
@@ -759,6 +763,25 @@ export function validateLayout(raw: unknown): Layout {
     const n = (v: unknown, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v as number)));
     out.materialEditorRect = { x: n(r.x, -4000, 8000), y: n(r.y, -4000, 8000), w: n(r.w, 480, 8000), h: n(r.h, 320, 8000) };
   }
+  out.guides = validGuides(raw.guides);
+  return out;
+}
+
+/**
+ * Y5: the guides choice as stored: known keys only, in the catalogue's order,
+ * without repeats, and booleans for the spiral's flips. Anything else falls
+ * back to the factory choice (all off).
+ */
+function validGuides(raw: unknown): CompositionGuides {
+  const out = defaultGuides();
+  if (!isRecord(raw)) return out;
+  if (Array.isArray(raw.on)) {
+    const on = new Set<GuideKey>();
+    for (const k of raw.on.slice(0, GUIDE_KEYS.length * 2)) if (typeof k === 'string' && (GUIDE_KEYS as readonly string[]).includes(k)) on.add(k as GuideKey);
+    out.on = GUIDE_KEYS.filter((k) => on.has(k));
+  }
+  if (typeof raw.spiralFlipH === 'boolean') out.spiralFlipH = raw.spiralFlipH;
+  if (typeof raw.spiralFlipV === 'boolean') out.spiralFlipV = raw.spiralFlipV;
   return out;
 }
 

@@ -33,6 +33,8 @@ What is inside a solid, the lights left, the camera and the effects, on the grap
 <a id="c-gpu-effects"></a><img src="ui/gpu-effects.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A gold cylinder and a red box cut through the middle with the front half removed and the cut capped; the same cut with a thin glass ball that is not capped and a floor slab that the cut leaves whole; the parts under 4000 specks of dust that glow when lit from behind; the parts under 1200 streaks of rain; a wet film, drops, dust and snow on two parts; and the visible floor under rain, dust and snow. The first two columns look the same; the third is noise."><br>
 `gpu-effects.png` · `38cffcc9` · Six of the scenes of G12, the GPU against the engine (`tools/gpu-check.mjs --only sectionCut,sectionStudio,motes,rain,wetParts,wetFloor --sheet`): the section view with its caps and the studio it does not cut, dust with its forward lobe, rain, the weather on the parts and on the floor.
 
+What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11); composition guides in the viewport (Y5).
+
 #### G11 · The camera on the GPU
 
 <a id="c-gpu-camera"></a><img src="ui/gpu-camera.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. The inside of a studio as a whole-sphere panorama; a 330 degree fisheye whose corners see nothing; a red box, a gold cylinder and two balls through a thin lens wide open with a six-bladed iris and out-of-focus lights; the same through a wide traced lens with its falloff; the same with a gold diffusion and a six-pointed star around the lights; and through a pane with rain and dust on it. The first two columns look the same, but in the filters' row, where the GPU's picture is grainier around the lights; the third column is noise."><br>
@@ -47,6 +49,11 @@ What is inside a solid, the lights left, the camera and the effects, on the grap
 
 <a id="c-gpu-media"></a><img src="ui/gpu-media.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. A wax block, a white soap cylinder, a red translucent plastic ball and a small green jade ball on a floor; milk in a glass jar and orange juice in a glass flask; water in a glass jar and milk in a glass flask, each liquid inside its glass; a glass block with a turned cavity of water over red and blue stripes, a glass block with a gel prism and a milk ball inside it; wax behind a clear and a frosted pane, soap in a glass ball and a milk slab. The first two columns look the same; the third is noise."><br>
 `gpu-media.png` · `854adaf` · The five scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,wedge,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
+
+#### Y5 · Composition guides
+
+<a id="c-composition-guides"></a><img src="ui/composition-guides.png" width="480" alt="The app in dark theme with the example bottle framed in Fast mode: over the camera frame, thin grey guides — the thirds grid, the golden spiral curling in from the top right toward the bottle, and the two safe-area rectangles — with the Composition guides button of the view bar pressed."><br>
+`composition-guides.png` · `7226d2eb` · Thirds, the golden spiral mirrored horizontally and the safe areas over the frame of the active camera, several guides at once (`tools/screenshot.mjs`, `?example=1&mode=fast&guides=thirds,spiral,fliph,safe`, dark).
 
 ### v0.2.5 · 2026-12-12
 
@@ -1198,6 +1205,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`composition-guides.png`](#c-composition-guides) · Unreleased · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
