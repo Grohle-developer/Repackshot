@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 225 files: 223 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 226 files: 224 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,16 +22,21 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 99 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics on the graphics card (G13).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14).
 
 #### G13 · The caustics on the GPU
 
 <a id="c-gpu-caustics"></a><img src="ui/gpu-caustics.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A glass ball on a floor with its bright focus and its shadow; a glass cylinder and a small ball with a line of light behind them; a chrome ball and a gold cylinder throwing light on the floor; a crystal ball with coloured fringes and a green tinted ball under a sun; milk in a glass box and an orange juice flask, lit through the glass; and a glass ball over a shadow catcher on a flat background. The first two columns look the same; the third is noise."><br>
 `gpu-caustics.png` · `19daa72d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
+
+#### G14 · What an image asks for on the GPU
+
+<a id="c-gpu-passes"></a><img src="ui/gpu-passes.png" width="480" alt="Eight rows of three pictures: GPU, CPU (rt) and their difference times ten. A cylinder, a box and two balls on a floor, shown as their albedo (flat colours), their normals (a blue floor and the balls shaded from pink to purple), their depth (white near the camera, fading to black behind), their alpha (white parts on black), the shadow they cast on the floor (white where the floor is dark), the light their surfaces reflect (the highlights of the cylinder and the balls), the light of the first group of lights and the light of the environment's group. The first two columns look the same; the third is black but for noise on the shadow, the reflection and the light.">
+`gpu-passes.png` · `23c4c930` · Eight of the passes of an image, the GPU against the engine (`tools/gpu-check.mjs --passes --samples 2048 --size 120x90 --only lights --keys albedo,normal,depth,alpha,shadow,reflection,light1,light2,light3,light4 --sheet`): the albedo, the normals, the depth and the alpha, the passes of the ray through the centre of each pixel or of each sample; the shadow on the floor and the reflection, and the light of two of the light groups, which follow the image's own paths.
 
 ### v0.2.6 · 2026-12-12
 
@@ -1302,6 +1307,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
 - [`gpu-caustics.png`](#c-gpu-caustics) · Unreleased · G13
+- [`gpu-passes.png`](#c-gpu-passes) · Unreleased · G14
 - [`gpu-effects.png`](#c-gpu-effects) · v0.2.6 · G12
 - [`gpu-camera.png`](#c-gpu-camera) · v0.2.6 · G11
 - [`gpu-lights.png`](#c-gpu-lights) · v0.2.6 · G10

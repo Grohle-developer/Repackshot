@@ -34,10 +34,10 @@
 //
 // --renders (G14) instead of the Full view: Render in the render window, on the card and on the workers, of the app's example:
 //
-//   passes  alpha, depth, normals, part id, shadow and reflection beside the image (Render ▸ Passes), 32 samples at 320 × 180: no job reaches the
-//           workers with the card chosen, and every file (the image, the passes) has the CPU's mean (1 % of its range; the part ids' share of
+//   passes  alpha, depth, normals, part id, shadow and reflection beside the image (Render ▸ Passes), 32 samples at 320 × 180: only the
+//           denoiser's guides reach the workers with the card chosen (8 jobs, the CPU's 48 or 325), and every file (the image, the passes) has the CPU's mean (1 % of its range; the part ids' share of
 //           values that agree).
-//   noise   Finish by Noise at 5 % (the samples as its cap): no job reaches the workers, the image has the CPU's mean, and it stops before the cap.
+//   noise   Finish by Noise at 5 % (512 samples as its cap): the same, and the image has the CPU's mean (2 %) and about its samples.
 //
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
@@ -264,6 +264,8 @@ async function renderOnce(device, how) {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
   // The workers' jobs: what a render the card does leaves them none of.
   await context.addInitScript(() => {
+    // The file pickers off: a project opens through a file chooser and a render is a download.
+    for (const n of ['showSaveFilePicker', 'showOpenFilePicker']) Object.defineProperty(window, n, { value: undefined, configurable: true });
     window.__jobs = 0;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (m, ...rest) {
@@ -277,10 +279,24 @@ async function renderOnce(device, how) {
   page.on('console', (m) => (m.type() === 'error' || /gpu:/.test(m.text())) && !m.text().startsWith('Failed to load resource') && !m.location().url.startsWith('https://api.github.com/') && errors.push(m.text()));
   const files = [];
   page.on('download', async (d) => files.push({ name: d.suggestedFilename(), bytes: readFileSync(await d.path()) }));
-  await page.goto(`${URL_}/?example=1&preset=JEWELLERY&setup=REMBRANDT&theme=dark&lang=en&mode=fast`);
+  // The app's example, opened as a person opens it, its Full view on the engine chosen (the card names itself in the meter); then Fast, so that the viewport asks the workers for nothing while it renders.
+  const file = join(OUT, 'render-example.repack');
+  writeFileSync(file, Buffer.from(await serializeProject(example()).arrayBuffer()));
+  await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`, { timeout: 120000 });
   await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
-  await page.waitForFunction(() => !document.querySelectorAll('.hdr .seg button')[1]?.disabled, null, { timeout: 60000 });
+  const chooser = page.waitForEvent('filechooser', { timeout: 30000 });
+  await page.locator('canvas[aria-label="viewport"]').focus();
+  await page.keyboard.press('Control+o');
+  await (await chooser).setFiles(file);
+  await page.waitForFunction(() => document.querySelectorAll('.tree-name').length > 2, null, { timeout: 60000 });
+  if ((await page.evaluate(() => document.querySelector('.ov-bl')?.dataset.mode)) !== 'full') await page.keyboard.press('Control+Shift+R');
+  await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.mode === 'full', null, { timeout: 90000 });
   await choose(page, device);
+  if (device === 'GPU') await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.gpu, null, { timeout: 120000 });
+  else await page.waitForFunction(() => Number(document.querySelector('.ov-bl')?.dataset.samples) >= 8 && !document.querySelector('.ov-bl')?.dataset.gpu, null, { timeout: 120000 });
+  await page.locator('.hdr .seg button').first().click();
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => (window.__jobs = 0));
   await page.keyboard.press('Control+Enter');
   await page.waitForSelector('.rw');
   const field = async (selector, value) => {
@@ -320,7 +336,8 @@ const RENDERS = {
     const [a, b] = [list(gpu), list(cpu)];
     const names = b.map((f) => f.name).sort();
     const notes = [];
-    let ok = gpu.jobs === 0 && cpu.jobs > 0 && JSON.stringify(a.map((f) => f.name).sort()) === JSON.stringify(names) && names.length >= 7 && gpu.errors.length === 0;
+    // The denoiser's guides are the workers' (a few samples, G2): a handful of jobs, not the render's hundreds.
+    let ok = gpu.jobs <= 16 && cpu.jobs > 3 * gpu.jobs && JSON.stringify(a.map((f) => f.name).sort()) === JSON.stringify(names) && names.length >= 7 && gpu.errors.length === 0;
     for (const f of b) {
       const mine = a.find((g) => g.name === f.name);
       if (!mine) continue;
@@ -354,7 +371,7 @@ const RENDERS = {
     const [x, y] = [decodePng(image(gpu).bytes), decodePng(image(cpu).bytes)];
     const diffs = [0, 1, 2].map((c) => Math.abs(meanOf(x, c) - meanOf(y, c)) / Math.max(meanOf(y, c), 1e-3));
     const samples = (r) => Number(/([0-9][0-9,]*) samples/.exec(r.data)?.[1]?.replace(/,/g, '') ?? NaN);
-    const ok = gpu.jobs === 0 && cpu.jobs > 0 && diffs.every((d) => d < 0.02) && samples(gpu) < 512 && gpu.errors.length === 0;
+    const ok = gpu.jobs <= 16 && cpu.jobs > 3 * gpu.jobs && diffs.every((d) => d < 0.02) && Math.abs(samples(gpu) - samples(cpu)) <= 0.3 * samples(cpu) && gpu.errors.length === 0;
     return { ok, gpuJobs: gpu.jobs, cpuJobs: cpu.jobs, means: diffs, samples: [samples(gpu), samples(cpu)], data: [gpu.data, cpu.data], seconds: [gpu.seconds, cpu.seconds], errors: gpu.errors };
   },
 };
@@ -381,7 +398,7 @@ try {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => (m.type() === 'error' || /gpu:/.test(m.text())) && !m.text().startsWith('Failed to load resource') && errors.push(m.text()));
-    await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`);
+    await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`, { timeout: 120000 });
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
     const chooser = page.waitForEvent('filechooser', { timeout: 30000 });
     await page.locator('canvas[aria-label="viewport"]').focus();

@@ -81,15 +81,15 @@ window.gpuAdaptive = async (name, size, target, cap, seed) => {
   return { ...rest, image: base64(new Uint8Array(image.buffer)), width: size[0], height: size[1], begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
 };
 /** G14: the light groups of the checks: the lights in three, the environment, the background and what the materials emit in groups of their own. */
-function withGroups(s: RsbScene): RsbScene {
-  return { ...s, lightGroups: { environment: 3, backdrop: 4, lights: s.lights.map((_, i) => i % 3), materials: s.materials.map((_, i) => 5 + (i % 2)) } };
+function withGroups(s: RsbScene, shift = 0): RsbScene {
+  return { ...s, lightGroups: { environment: 3, backdrop: 4, lights: s.lights.map((_, i) => (i + shift) % 3), materials: s.materials.map((_, i) => 5 + (i % 2)) } };
 }
 window.gpuPasses = async (name, samples, keys, size, grouped, without = [], seed = 0) => {
   Object.assign(tracer!, { without, everything: false });
   let scene = GPU_CASES[name]();
   if (size) [scene.render.width, scene.render.height] = size;
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
-  if (grouped) scene = withGroups(scene);
+  if (grouped) scene = withGroups(scene, name.startsWith('caustic') ? 1 : 0);
   // Another seed: the same estimator with other noise, the floor the engine's own is compared against.
   // The reference is the engine's own passes, which the file asks for.
   const reference = { ...scene, render: { ...scene.render, passes: passMask(keys), seed: scene.render.seed + seed } };

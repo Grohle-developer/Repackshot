@@ -14,7 +14,7 @@ import { EXACT_BITS, LIGHTS_BITS, LIGHT_BIT, PATH_BITS, SAMPLED_BITS, SHADOW_BIT
 import { passContext, passFeatures, planPasses, resolvePasses, type PassContext } from '../src/render/gpu/passes';
 import { expandEffects, FIRST_RECORD, geometryJob, gpuGaps, LIGHT_VEC4, packGeometry, packScene, SURFACE_VEC4, type GpuScene } from '../src/render/gpu/scene';
 import { glassTables } from '../src/render/gpu/glass-tables';
-import { WGSL } from '../src/render/gpu/wgsl';
+import { GROUP, WGSL } from '../src/render/gpu/wgsl';
 import { Accumulator } from '../src/render/tiles';
 import { adaptiveRun, type AdaptiveSums } from './browser/gpu-adaptive';
 import { withEffectsBlock } from './browser/gpu-effects-scene';
@@ -166,6 +166,10 @@ describe('Finish by Noise on the card (G14)', () => {
   withRt('has no reason in a traced lens, nor in a thin one with a shift', async () => {
     const rt = await loadRt();
     for (const name of ['traced', 'squeeze', 'tracedTilt']) expect([name, gpuReasons('GPU', withCamera(GPU_CASES[name](), rt))]).toEqual([name, []]);
+  });
+
+  it('has a workgroup the size of a block, as the shader takes one for the other', () => {
+    expect(GROUP).toBe(BLOCK);
   });
 
   it('hands the card the blocks of each round, from the sample each has, with the photon map of the round', () => {

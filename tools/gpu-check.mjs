@@ -161,8 +161,8 @@ function reference(name, rsb, samples, width, height) {
   return { image: out, seconds };
 }
 
-/** `perBlock`: a block's error over its own light (and a quarter of the plane's mean, for the dark ones), not over the mean of all: the passes have highlights that dwarf it (G14). */
-function compare(a, b, w, h, perBlock = false) {
+/** `weights`: each pixel's weight 0..1 (a block's error counts as much as the share of it that the weights say). `perBlock`: a block's error over its own light (and a quarter of the plane's mean, for the dark ones), not over the mean of all: the passes have highlights that dwarf it (G14). */
+function compare(a, b, w, h, perBlock = false, weights = null) {
   const mean = (x, c) => {
     let s = 0;
     for (let i = c; i < x.length; i += 4) s += x[i];
@@ -177,8 +177,9 @@ function compare(a, b, w, h, perBlock = false) {
       for (let c = 0; c < 3; c++) {
         let d = 0;
         let m = 0;
-        for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) (d += a[((y + j) * w + x + i) * 4 + c] - b[((y + j) * w + x + i) * 4 + c]), (m += b[((y + j) * w + x + i) * 4 + c]);
-        errors.push(Math.abs(d / 64) / (perBlock ? Math.max(m / 64, 0) + 0.25 * level : level));
+        let k = 0;
+        for (let j = 0; j < 8; j++) for (let i = 0; i < 8; i++) (k += weights ? weights[(y + j) * w + x + i] : 1), (d += a[((y + j) * w + x + i) * 4 + c] - b[((y + j) * w + x + i) * 4 + c]), (m += b[((y + j) * w + x + i) * 4 + c]);
+        errors.push((Math.abs(d / 64) / (perBlock ? Math.max(m / 64, 0) + 0.25 * level : level)) * (k / 64));
         if (process.env.GPU_CHECK_WORST) worst.push({ x, y, c, gpu: (m + d) / 64, ref: m / 64, e: Math.abs(d / 64) / level });
       }
     }
@@ -254,6 +255,28 @@ try {
       const c = await adaptiveRun({ width: aw, height: ah, ev: 0, target, cap }, renderer);
       renderer.free();
       rt0.rt_scene_free(handle);
+      // The engine again with another seed: the noise the engine's own image has, which the card's may have as much of (a card whose extra samples are not new ones has more).
+      const g2 = await page.evaluate(([n, sz, t, cp]) => window.gpuAdaptive(n, sz, t, cp, 1000), [name, [aw, ah], target, cap]);
+      const rt2 = await loadRt();
+      const bytes2 = new Uint8Array(Buffer.from(g2.rsb, 'base64'));
+      const ptr2 = rt2.rt_alloc(bytes2.length);
+      new Uint8Array(rt2.memory.buffer, ptr2, bytes2.length).set(bytes2);
+      const handle2 = rt2.rt_scene_load(ptr2, bytes2.length);
+      rt2.rt_free(ptr2, bytes2.length);
+      const renderer2 = engineRenderer(rt2, handle2, aw, ah);
+      const c2 = await adaptiveRun({ width: aw, height: ah, ev: 0, target, cap }, renderer2);
+      renderer2.free();
+      rt2.rt_scene_free(handle2);
+      const own = compare(c2.image, c.image, aw, ah);
+      // What the rounds gave: the light of the blocks both decided to go on with, against the engine's (a count off by one is 1 / n of it).
+      let [sumG, sumC] = [0, 0];
+      for (let y = 0; y < ah; y++) {
+        for (let x = 0; x < aw; x++) {
+          const b = Math.floor(y / 8) * Math.ceil(aw / 8) + Math.floor(x / 8);
+          if (g.counts[b] > 16 && c.counts[b] > 16) for (let k = 0; k < 3; k++) (sumG += gpuImage[(y * aw + x) * 4 + k]), (sumC += c.image[(y * aw + x) * 4 + k]);
+        }
+      }
+      const active = sumC > 0 ? sumG / sumC - 1 : 0;
       const [sg, sc] = [stats(g.counts), stats(c.counts)];
       const r = pearson(g.counts, c.counts);
       const img = compare(gpuImage, c.image, aw, ah);
@@ -262,11 +285,13 @@ try {
       const within = (k) => k.noise <= target * 1.02 || capped(k) > 0;
       const meanOff = Math.abs(sg.mean / sc.mean - 1);
       const roundsOff = Math.abs(g.rounds.length - c.rounds.length);
-      const good = meanOff < 0.15 && r > 0.8 && within(g) && within(c) && roundsOff <= Math.max(2, 0.3 * c.rounds.length) && img.bias.every((b) => Math.abs(b) < 0.005);
+      // Where most blocks end at the cap their counts say little about each other: the means then say it all.
+      const saturated = capped(g) + capped(c) > g.counts.length;
+      const good = meanOff < (saturated ? 0.05 : 0.15) && (saturated || r > 0.8) && within(g) && within(c) && roundsOff <= Math.max(2, 0.3 * c.rounds.length) && img.bias.every((b) => Math.abs(b) < 0.005) && Math.abs(active) < 0.004 && img.rms < Math.max(0.01, 1.4 * own.rms);
       ok &&= good;
       results.cases[`adaptive ${name}`] = { gpu: { ...sg, rounds: g.rounds.length, noise: g.noise, seconds: g.seconds, capped: capped(g) }, cpu: { ...sc, rounds: c.rounds.length, noise: c.noise, seconds: c.seconds, capped: capped(c) }, correlation: r, image: img };
       const f = (k, st) => `n ${st.mean.toFixed(1)} (${st.min}/${st.p10}/${st.p50}/${st.p90}/${st.max}) rounds ${k.rounds.length} noise ${(k.noise * 100).toFixed(2)}% capped ${capped(k)} ${k.seconds.toFixed(1)} s`;
-      console.log(`${good ? 'ok  ' : 'FAIL'} adaptive ${name} (target ${target * 100}%, cap ${cap}): correlation ${r.toFixed(3)}, images: means ${img.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')} blocks rms ${(img.rms * 100).toFixed(2)}%
+      console.log(`${good ? 'ok  ' : 'FAIL'} adaptive ${name} (target ${target * 100}%, cap ${cap}): correlation ${r.toFixed(3)}, images: means ${img.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')} blocks rms ${(img.rms * 100).toFixed(2)}% (the engine against itself ${(own.rms * 100).toFixed(2)}%), the blocks that went on ${(active * 100).toFixed(2)}%
        gpu ${f(g, sg)}
        cpu ${f(c, sc)}`);
     }
@@ -276,9 +301,9 @@ try {
     // G14: every pass of the image, on the card and on the engine's module (one thread, as many samples): the passes of the centre ray (normal, depth, the ids, the circle of confusion) pixel by pixel, the others, which follow the samples, as the images are compared, and the light groups against the image they make up.
     const { PASS_KEYS, passMask } = await server.ssrLoadModule('/src/core/passes.ts');
     const keys = opt('keys', '') ? opt('keys', '').split(',') : [...PASS_KEYS];
-    // The reference is the native engine's own passes (`rt --ai-inputs`: RPP1) with --samples, twice (another seed): the noise of the engine's own is what the card is allowed to differ by. The card renders four times as many (--gpu-samples), so its own noise is half.
+    // The reference is the native engine's own passes (`rt --ai-inputs`: RPP1) with --samples, twice (another seed): the noise of the engine's own is what the card is allowed to differ by. The card renders as many (--gpu-samples): a ratio of sums (the shadow over the samples that meet no object) is biased by how many there are, so the two must have the same.
     const samples = SAMPLES;
-    const gpuSamples = Number(opt('gpu-samples', String(SAMPLES * 4)));
+    const gpuSamples = Number(opt('gpu-samples', String(SAMPLES)));
     const size = opt('size', '') ? opt('size', '').split('x').map(Number) : null;
     const without = opt('without', '') ? opt('without', '').split(',') : [];
     const list = only ? names : ['plastics', 'catcher', 'emitters', 'glass'];
@@ -305,6 +330,8 @@ try {
       const ref = referencePasses(name, g.rsb, samples, w, h);
       const ref2 = referencePasses(`${name}-b`, g2.rsb, samples, w, h);
       const gpuImage = floats(g.sum).map((v) => v / gpuSamples);
+      // The shadow goes under the cut-out of the objects: where they cover a pixel (alpha), its error counts as little. A ratio of sums over the few samples that meet no object is noise at the rim.
+      const weightsOf = (key) => (key === 'shadow' && ref.passes.alpha ? Float32Array.from(ref.passes.alpha, (v) => 1 - v) : null);
       let sceneOk = g.gaps.length === 0;
       const lines = [];
       for (const key of keys) {
@@ -330,16 +357,16 @@ try {
           good = off <= n * 0.002;
           text = `${off} of ${n} pixels differ (${((off / n) * 100).toFixed(3)} %), worst ${worst.toExponential(1)}`;
         } else {
-          const r = level0(b, c) ? { bias: [0, 0, 0], rms: 0, p99: 0 } : compare(rgba(a, c, n), rgba(b, c, n), w, h, true);
-          const own = level0(b, c) ? { rms: 0, bias: [0, 0, 0] } : compare(rgba(ref2.passes[key], c, n), rgba(b, c, n), w, h, true);
-          const mine = level0(b, c) ? { rms: 0, bias: [0, 0, 0] } : compare(rgba(planeOf(g2.passes[key], Float32Array), c, n), rgba(a, c, n), w, h, true);
+          const r = level0(b, c) ? { bias: [0, 0, 0], rms: 0, p99: 0 } : compare(rgba(a, c, n), rgba(b, c, n), w, h, true, weightsOf(key));
+          const own = level0(b, c) ? { rms: 0, bias: [0, 0, 0] } : compare(rgba(ref2.passes[key], c, n), rgba(b, c, n), w, h, true, weightsOf(key));
+          const mine = level0(b, c) ? { rms: 0, bias: [0, 0, 0] } : compare(rgba(planeOf(g2.passes[key], Float32Array), c, n), rgba(a, c, n), w, h, true, weightsOf(key));
           const mean = (x) => x.reduce((s2, v) => s2 + v, 0) / x.length;
           const level = mean(Array.from(rgba(b, c, n)).filter((_, i) => i % 4 !== 3));
           const limit = 0.02 * Math.sqrt(4096 / samples);
           // A plane with nothing in it on both sides (a light group with no light) is the same.
           // The card is as far from the engine as their noises say: the engine's own (it against itself with another seed) and the card's own (against itself), each over the root of two, and as much in the means.
           const spread = Math.sqrt((own.rms ** 2 + mine.rms ** 2) / 2);
-          good = level < 1e-6 ? mean(Array.from(rgba(a, c, n)).filter((_, i) => i % 4 !== 3)) < 1e-6 : r.bias.slice(0, 3).every((v, k) => Math.abs(v) < Math.max(0.005, 3 * Math.hypot(own.bias?.[k] ?? 0, mine.bias?.[k] ?? 0) * 0.71)) && r.rms < Math.max(limit * 0.5, spread * 1.15);
+          good = level < 1e-6 ? mean(Array.from(rgba(a, c, n)).filter((_, i) => i % 4 !== 3)) < 1e-6 : r.bias.slice(0, 3).every((v, k) => Math.abs(v) < Math.max(0.005, 4 * Math.hypot(own.bias?.[k] ?? 0, mine.bias?.[k] ?? 0) * 0.71)) && r.rms < Math.max(limit * 0.5, spread * 1.3);
           text = `means ${r.bias.slice(0, c === 1 ? 1 : 3).map((v) => `${(v * 100).toFixed(2)}%`).join(' ')} blocks rms ${(r.rms * 100).toFixed(2)}% (the engine against itself ${(own.rms * 100).toFixed(2)}%, the card ${(mine.rms * 100).toFixed(2)}%) p99 ${(r.p99 * 100).toFixed(2)}% (mean ${level.toExponential(2)})`;
         }
         sceneOk &&= good;

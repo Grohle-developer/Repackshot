@@ -847,6 +847,11 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = GPU_CASES.lensFree();
     return { ...s, lights: [s.lights[1]] };
   },
+  /** G14: a light panel the camera sees, between it and the parts: for the passes it is background (the camera sees it, the passes do not). */
+  panel: () => {
+    const s = base(MIXED);
+    return { ...s, lights: [{ ...KEY }, light({ kind: 0, position: [60, -250, 110], direction: [0.47, -0.88, 0.41], up: [0, 0, 1], sizeX: 90, sizeY: 60, power: 2, flags: GLOSSY | CAMERA })] };
+  },
   filterPin: () => {
     const s = GPU_CASES.lens();
     return { ...s, camera: { ...s.camera, fstop: 0, focusDist: 0 } };

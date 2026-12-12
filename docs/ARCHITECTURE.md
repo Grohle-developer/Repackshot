@@ -1180,7 +1180,7 @@ adaptive round cuts and pastes the sums (`PassFilm::cut_paths`), as it does the 
 plane, the shadow with its weight and the reflection (`rt_wasm::path_floats`);
 `PassAccumulator.addPaths` sums them. `rt_features` and `/api/info` raise bit 17 (131072,
 `FEATURE_PATH_PASSES`); without it the page does not ask (`readsPathPasses`,
-`EngineInfo.pathPasses`). The GPU tracer sends them to the CPU like every pass. Pinned hashes:
+`EngineInfo.pathPasses`). The GPU tracer renders them too (G14, §5.3 bis), whichever engine hands out the rest. Pinned hashes:
 `PINNED_PASS_SHADOW` and `PINNED_PASS_REFLECTION` (`render/paths_tests.rs`).
 
 **The light groups** (K8, `PASS_LIGHTS`, bits 9 to 16, `light1` … `light8`): the image's light by
@@ -3744,8 +3744,9 @@ adjustments and files.
   and wear), wood and fabric (G8), scattering media and nested solids (G9).
   The lights left (IES, hundreds of lights, parts the camera does not see: G10)
   and the camera (G11: panoramas, the thin and the traced lens, the effect
-  filters, the front glass). It does not (ROADMAP G12 to G14): particles,
-  section, weather, caustics.
+  filters, the front glass), the section view, the weather and the particles
+  (G12), the caustics (G13), and what an image asks for: Finish by Noise and
+  every pass (G14). What is left to the CPU is the scenes of `gpuGaps`.
 - **Features** (G4): the parts of the shader only some scenes need are
   behind `override` constants (`GpuFeatures`); `packScene` says which a
   scene needs and the tracer keeps a pipeline for each set asked for. One that
@@ -3879,6 +3880,33 @@ seen; `--controls` runs the shader without `MEDIA` and without `NESTED`). G8:
   Not on the card: the filters' connections to the lights (`Lens::connection`,
   O3a's reduction of the noise around small bright lights): the mean is the
   engine's, the noise around such lights is higher.
+- **What an image asks for** (G14): Finish by Noise and the passes of `RNDR.passes`.
+  *Finish by Noise by blocks*: the decision is the page's own port of the
+  engine's (`render/adaptive.ts` `AdaptiveState`, bit for bit), the card is
+  the renderer behind it, with two calls: `GpuSession.pass` (the first round,
+  the whole image) and `GpuSession.blocks(work, iteration)` (a round: a list of
+  3 numbers a block, its place, the sample its pixels start at and how many,
+  written to the tail of the tables; a workgroup is a block, `GROUP` = 8 =
+  `BLOCK`; the photon map of sample *j* of a pass is the one of
+  `iteration + j`, `job.iteration`). The sums are cumulative on the card; each pass
+  reads them back and `Accumulator.takeBlocks` replaces the page's, with the
+  blocks' counts (`AdaptiveState.blockSamplesAfter`). A round is one pass on
+  the card (`runAdaptive`'s `maxPass`); a stop is polled between its dispatches.
+  *The passes*: planes of vec4 per pixel after the sums and the photons in the
+  same buffer (`render/gpu/passes.ts` `planPasses`: only what is asked for),
+  two shader features, `PASSES` (a second look at the camera ray, `firstOnly` in
+  `radiance`: the albedo and the coverage of each sample, and the normal, the depth,
+  the part and its triangle of the ray through the centre of the pixel, with the
+  lens's own centre ray, the traced one's chief) and `SPLIT` (the light of
+  the paths shared by `Split`'s rules: `giveParts`, `giveOne`, `giveBehind`:
+  reflection, shadow (`floorShadow`) and the eight light groups, whose groups the
+  scene carries: slot 8 of each light's record, slot 25 of each surface record,
+  `sc.fx2.w` the environment's, `sc.caus.w` the background's, and the photon's own
+  in its record). The ids, the circle of confusion and `Scene::pass_instance`
+  (a drop's cap is its part) are made by the page when it reads the planes
+  (`resolvePasses`), with the owners the engine's effects block adds (`gpu_effects`
+  `push_owners`, header word 5). With Finish by Noise the albedo and the
+  coverage are the first round's and the paths' every block's own, as the pool's.
 
 ### 5.4 · Natively
 

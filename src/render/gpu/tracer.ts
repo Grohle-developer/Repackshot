@@ -478,6 +478,8 @@ export class GpuTracer {
     };
     // The work of a dispatch, in pixel samples: grows or shrinks towards the target.
     let work = 1 << 18;
+    // G14: what a sample of a block of a round takes, ms (a block is 64 threads on a card of thousands).
+    let blockMs = 0.05;
     let done = 0;
     const pass = async (total: number, stopped?: () => boolean): Promise<GpuSums | null> => {
       const last = done + total;
@@ -620,16 +622,22 @@ export class GpuTracer {
         }
         return read();
       }
-      for (let start = 0; start < items.length; ) {
+      // Every block at once, and as many samples of each as a dispatch takes about TARGET_MS for: the card's threads are the pixels, so a dispatch of a few blocks leaves most of it idle for as long as one of every block would take. A round that no dispatch of one sample of every block finishes in time is cut by blocks.
+      for (let j = 0; j < most; ) {
         if (stopped?.()) return null;
         if (this.lost) throw new Error('the graphics card was lost');
-        const n = Math.min(slice(most), items.length - start);
-        const t = performance.now();
-        await run(start, n, 0, most);
-        await d.queue.onSubmittedWorkDone();
-        const ms = Math.max(0.5, performance.now() - t);
-        work = Math.min(2 ** 30, Math.max(GROUP * GROUP, n * GROUP * GROUP * most * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
-        start += n;
+        const units = Math.max(1, Math.floor(TARGET_MS / blockMs));
+        const n = units < items.length ? units : items.length;
+        const samples = Math.min(Math.max(1, Math.floor(units / n)), most - j);
+        for (let start = 0; start < items.length; start += n) {
+          if (stopped?.()) return null;
+          const k = Math.min(n, items.length - start);
+          const t = performance.now();
+          await run(start, k, j, samples);
+          await d.queue.onSubmittedWorkDone();
+          blockMs = Math.max(0.0005, 0.5 * blockMs + (0.5 * Math.max(0.2, performance.now() - t)) / (k * samples));
+        }
+        j += samples;
       }
       return read();
     };

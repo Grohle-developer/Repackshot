@@ -8,6 +8,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 ### Rendering
 
 - **Caustics on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the scenes with caustics on: the focus behind a glass ball or a cylinder, the light thrown by polished metal, coloured and dispersive glass, a liquid in its glass, a medium lit through a wall of glass and the caustics on the shadow catcher. The card traces a pass of photons for each sample, as the engine does, and its pictures match the CPU's. A scene that also has ambient particles, the weather's drops or a section view stays on the CPU, and the meter says why (G13).
+- **Finish by Noise and the passes on the graphics card.** With *Render with ▸ GPU* (or *Automatic*), a render that finishes by noise, or that asks for passes or light groups, no longer goes to the CPU. *Finish by Noise* samples by blocks of 8 × 8 pixels as the engine does: the first round of 16 samples is for everyone, then the card gives each round to the noisiest blocks, and stops when every block is under the target or at the sample cap. The passes beside the image (alpha, albedo, normals, depth, part and material ids, circle of confusion, shadow, reflection) and the eight light groups of the mixer come from the card too, with the engine's rules: the exact ones from the ray through the centre of each pixel, the others summed over the image's own samples, the drops of the weather and the particles of the effects named as the engine names them. The card's pictures and passes match the CPU's (G14).
 
 ## v0.2.6 — 2026-12-12
 
