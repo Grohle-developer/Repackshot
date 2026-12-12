@@ -8812,6 +8812,34 @@ gap of `gpuGaps` gone at the end. (G8, wood and fabric, is done: above.)
 is not a file, a background image over 8192 pixels) and `EMPTY` is nothing
 to render: they stay.
 
+## Y1 to Y13 · Deliverables and daily work — **Fable** decides, **Opus** builds — planned
+
+The owner's request (2026-12-12): what a product renderer is expected to do
+around the picture, from public observation of comparable tools, kept to
+what fits ours. One phase per pull request. **Y1 to Y9 come after G9 to
+G14**, in this order. **Y10 to Y13 have lower priority**: after Y9, and only
+when nothing above them is waiting.
+
+Not taken: reading other programs' scene and material files (`.ksp`,
+`.bip`, `.kmp`). The *Native formats* decision of *Pending Fable decisions*
+stands.
+
+| Phase | What | Builds on | Executor |
+| --- | --- | --- | --- |
+| **Y1** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
+| **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
+| **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
+| **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
+| **Y5** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
+| **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
+| **Y7** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
+| **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
+| **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
+| **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
+| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
+| **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
+
 ## O5 · Focus stacking — **Opus** — done
 
 **What.** What a product photographer does with a macro lens: several shots at
@@ -18692,3 +18720,68 @@ captures; `npm run qa` and the engine's gates green.
    v0.3.
 8. **K4** → **K5**, **K6**, **K7**, **K8**: interiors and furniture, v0.4.
 9. **H1** at the close of each version.
+10. From v0.2.5 to the end of the roadmap, as the owner reviewed it
+    (2026-12-12), one phase per pull request. Every phase still open was
+    checked against its own section and the code, including those only named
+    in the overview tables of *After testing v0.1.0*, *Studio tools* and
+    *Physics*.
+    1. **G9** → **G14**: everything on the GPU (the owner's first priority).
+    2. **M4**: metals with their edge tint, and the realism layer of the
+       catalogue. It is brought forward because it improves every metal for
+       little cost.
+    3. **L1** and **L2** are closed:
+       - **L1.** The reflection placement and the editable lights came with
+         L4 (*Place by reflection*). What is left is the clear field: a light
+         the camera sees reads as a soft disc, never as a panel with edges.
+       - **L2.** The setups' thumbnails are the engine's, with their hashes
+         checked by the suite (L6). The materials' thumbnails are rendered
+         by the app as they are shown, so the 77 spheres are not made: that
+         part is superseded.
+    4. **Y1** → **Y9**: deliverables and daily work.
+    5. **Studio and camera tools**, the rows of the *Studio tools* table that
+       no phase delivered:
+       - **W1**: pins on the environment, with their editor.
+       - **W2**: the library of environments, and HDR and EXR out.
+       - **L8**: diffuse and specular per light, light and shadow linking,
+         solo.
+       - **L9**: false colour by zones, the light meter, and baking the
+         lights to an environment.
+       - The table's light-shaping rows, which the L6 and L7 of their own
+         sections did not cover, now numbered **L10** (*Direct* and *Orbit*
+         placement, obstacles, automatic power) and **L11** (emitters with a
+         profile, gobos, flags and reflectors).
+       - **O3**: the veiling glare.
+       - **O6**: ghosts, the diffraction star, bloom and halation, dust and
+         scratches.
+       - **N3**: the camera walk.
+       - **N4**: what is left of it, the panel that applies the moves, the
+         handheld camera and the ramps.
+       - **N5**: walk-throughs, target lock and motion blur. It includes the
+         motion blur S4 deferred to it.
+    6. **The leftovers of the interface:**
+       - **U8**: backup and recovery, access letters, changing shortcuts.
+       - **E5b-2**: the floor reflection in Fast, and the render region.
+       - **H1**: the contrast pairs.
+    7. **M5a** (the woven material), then **S8** (strands) and **M5b**
+       (real fuzz, which needs them).
+    8. **Physics:**
+       - **S1**: scattering and instances.
+       - **S5**: volumes (haze, light shafts, ground fog).
+       - **S6**: smoke and steam.
+       - **S10**: the liquid's options.
+    9. **E8**: `rt` renders whole projects (`.repack.json`). It is the base
+       of Y13.
+    10. **Interiors:** **K2**, what is left of **K4** (portals, clamping),
+        **K5**, **K6** and **K7**.
+    11. **Y10** → **Y13**, with lower priority, and **P3d** (the own Linux
+        window). **E7c** (the brush on the UVs) is done together with
+        **Y10** (the UV editor), since they share the unwrap and the canvas.
+    12. **Waiting**, not built until what they need is there:
+        - **X1b** and **X3d** wait for the external models.
+        - **L3** waits for the owner's eye on the contact sheet.
+        - **E10**'s finish-by-noise criterion waits for its **Fable**
+          decision.
+    13. **H1** at the close of each version.
+
+    **E13** (MNEE) is not in the list: it was built and not merged (see
+    *Judgement calls*).
