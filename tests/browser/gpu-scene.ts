@@ -674,7 +674,7 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     }),
   /** G10: more than 63 lights and emitting parts: 120 lights of every kind but the sun on a grid over the scene, and 100 small parts that emit, in a ring, with the environment. */
   many: () => {
-    const s = base([RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE, { kind: 2, flags: 1, emission: [1, 0.75, 0.5], emissionPower: 14 }, { kind: 2, flags: 1, emission: [0.5, 0.7, 1], emissionPower: 9 }]);
+    const s = base([RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE, { kind: 2, flags: 1, emission: [1, 0.75, 0.5], emissionPower: 4 }, { kind: 2, flags: 1, emission: [0.5, 0.7, 1], emissionPower: 3 }]);
     const r = scatter(11);
     const lights: RsbLight[] = [];
     for (let k = 0; k < 120; k++) {
@@ -684,10 +684,10 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       const kind = k % 4;
       const target = [(r() - 0.5) * 80, (r() - 0.5) * 80, 20];
       const direction = target.map((v, i) => v - position[i]) as [number, number, number];
-      if (kind === 0) lights.push(light({ kind: 0, position, direction, up: [0, 0, 1], sizeX: 18 + 10 * r(), sizeY: 12 + 10 * r(), power: 0.12 * (0.5 + r()), color }));
-      else if (kind === 1) lights.push(light({ kind: 1, position, direction, up: [0, 1, 0], sizeX: 20, power: 0.1 * (0.5 + r()), color, spreadDeg: 100 }));
-      else if (kind === 2) lights.push(light({ kind: 3, position, sizeX: 8 * r(), power: 0.25 * (0.5 + r()), color }));
-      else lights.push(light({ kind: 4, position, direction, sizeX: 4, spreadDeg: 45 + 30 * r(), angleDeg: 10, power: 0.3 * (0.5 + r()), color }));
+      if (kind === 0) lights.push(light({ kind: 0, position, direction, up: [0, 0, 1], sizeX: 18 + 10 * r(), sizeY: 12 + 10 * r(), power: 0.03 * (0.5 + r()), color }));
+      else if (kind === 1) lights.push(light({ kind: 1, position, direction, up: [0, 1, 0], sizeX: 20, power: 0.025 * (0.5 + r()), color, spreadDeg: 100 }));
+      else if (kind === 2) lights.push(light({ kind: 3, position, sizeX: 8 * r(), power: 0.06 * (0.5 + r()), color }));
+      else lights.push(light({ kind: 4, position, direction, sizeX: 4, spreadDeg: 45 + 30 * r(), angleDeg: 10, power: 0.08 * (0.5 + r()), color }));
     }
     s.lights = lights;
     const cube = moved(box([-4, -4, -4], [4, 4, 4]));
