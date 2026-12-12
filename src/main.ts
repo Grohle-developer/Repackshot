@@ -70,7 +70,8 @@ import { readProjectFile, serializeProject } from './io/project';
 import { AndroidInstaller, androidUpdater } from './io/android-update';
 import { NativeInstaller } from './io/update-install';
 import { fetchLatestRelease } from './io/updates';
-import { focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
+import { cameraGpuRsb, focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
+import { cameraBlockCache, wantsCameraBlock } from './render/gpu/camera';
 import { decodeTexturePixels } from './io/texture-pixels';
 import { encodePassFiles } from './io/passes';
 import { buildViewer } from './io/viewer360';
@@ -272,10 +273,26 @@ const sceneSource: SceneSource = {
       ...(view.time !== undefined ? { pose: evaluate(state, view.time) } : {}),
       ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed } : {}),
     });
-    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }), scene };
+    // G11: a lens or a front glass goes to the card with the camera as the engine prepares it (once for each camera).
+    const gpuScene = wantsCameraBlock(scene.camera)
+      ? (() => {
+          const gpu = cameraBlockOf(pageExports, scene);
+          return gpu ? { ...scene, camera: { ...scene.camera, gpu } } : scene;
+        })()
+      : scene;
+    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }), scene: gpuScene };
   },
   // K3: the exposure pass of the image state: by hand, or (auto) the compensation over what the engine's image meters.
   tone: (state) => ({ exposureEv: state.image.exposureEv, tonemap: tonemapFor(state.image.viewTransform), ...(autoExposure(state.image) ? { auto: true } : {}) }),
+};
+
+/** G11: the camera's optics prepared for the card by the page's rt.wasm, the last answer kept. */
+const cameraBlock = cameraBlockCache();
+const cameraBlockOf = (rt: WebAssembly.Exports | null, scene: Parameters<typeof cameraGpuRsb>[0]): Float32Array | undefined => {
+  const rsb = cameraGpuRsb(scene);
+  let h = 2166136261;
+  for (const b of rsb) h = Math.imul(h ^ b, 16777619);
+  return cameraBlock(rt, `${rsb.length}:${h >>> 0}`, () => rsb);
 };
 
 let tracer: PathTracerEngine | NativeEngine | DualEngine | null = null;

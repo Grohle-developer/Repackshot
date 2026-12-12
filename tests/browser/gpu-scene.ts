@@ -74,7 +74,7 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -714,6 +714,26 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     parts.forEach((p, k) => s.instances!.push({ mesh: 4 + k, transform: at(0, 0, 0), materialId: p.material, flags: 4 }));
     s.lights = [{ ...KEY, power: 7 }];
     return s;
+  },
+  /** G11: an equirectangular panorama of the whole sphere from inside the scene: the floor, the four parts, the studio's ramp overhead. */
+  equirect: () => {
+    const s = base(MIXED, {}, { width: 320, height: 160 });
+    return { ...s, camera: { ...s.camera, position: [30, -150, 60], target: [30, 0, 60], up: [0, 0, 1], projection: 1, fovXDeg: 360, fovYDeg: 180 } as never, environment: { ...defaultEnvironment(), strength: 1 } };
+  },
+  /** G11: part of the sphere (220° by 100°) from a camera that looks down and to the side, its image taller than a frame of the full one: the axes of the longitude and the latitude. */
+  panoramaPart: () => {
+    const s = base(MIXED, {}, { width: 264, height: 120 });
+    return { ...s, camera: { ...s.camera, position: [-60, -200, 150], target: [10, 0, 20], up: [0, 0, 1], projection: 1, fovXDeg: 220, fovYDeg: 100, exterior: 1 } as never };
+  },
+  /** G11: a fisheye of 150° across a 4:3 frame, from a low camera. */
+  fisheye: () => {
+    const s = base(MIXED, {}, { width: 240, height: 180 });
+    return { ...s, camera: { ...s.camera, position: [40, -230, 40], target: [0, 0, 30], up: [0, 0, 1], projection: 2, fovXDeg: 150 } as never };
+  },
+  /** G11: a fisheye of 330°: its corners see nothing (past 180° from its axis), black over a transparent background's alpha. */
+  fisheyeFull: () => {
+    const s = base(MIXED, {}, { width: 240, height: 180 });
+    return { ...s, camera: { ...s.camera, position: [0, -120, 50], target: [0, 0, 50], up: [0, 0, 1], projection: 2, fovXDeg: 330 } as never };
   },
   /** The app's example as it opens. */
   example: () => {

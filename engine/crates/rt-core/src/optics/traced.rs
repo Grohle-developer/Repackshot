@@ -2005,6 +2005,70 @@ impl TracedLens {
     }
 }
 
+impl TracedLens {
+    /// G11: the prepared lens as the GPU's shader reads it (`render/gpu/wgsl.ts`, the traced lens's `tracedSample`), in
+    /// `f32` numbers: a header of 24 (the surfaces' count, the stop, its radius, the squared radius inside which every
+    /// point passes the iris, the obstruction, the sensor's `z`, the camera position's `z`, the rear plane's radius and `z`,
+    /// the bins' height, the on-axis normaliser, the lens's colour, the plate's slope change, the overrides' distortion,
+    /// vignetting, breathing and field, the squeeze (0: none), 1 with a tilt, 3 spare), the iris (39), each surface (12: its
+    /// kind, curvature, `z`, semi-aperture, conic, A4 to A10, the index ratios of the three bands), the bins' rectangles
+    /// ([`PUPIL_BINS`] of 4), their chief points ([`PUPIL_BINS`]), and with a tilt its block ([`tilt::Tilt::gpu_block`]).
+    pub(crate) fn gpu_block(&self, out: &mut Vec<f32>) {
+        let n = self.surfaces.len();
+        out.extend_from_slice(&[
+            n as f32,
+            self.stop as f32,
+            self.stop_radius,
+            self.iris_inner2,
+            self.obstruction,
+            self.sensor_z,
+            self.pupil_z,
+            self.rear_radius,
+            self.z[n - 1],
+            self.bin,
+            self.normaliser,
+            self.tint[0],
+            self.tint[1],
+            self.tint[2],
+            self.plate,
+            self.distortion,
+            self.vignetting,
+            self.breathing,
+            self.field,
+            self.squeeze,
+            f32::from(self.tilt.is_some()),
+            0.0,
+            0.0,
+            0.0,
+        ]);
+        self.iris.gpu_block(out);
+        for i in 0..n {
+            let s = &self.surfaces[i];
+            out.extend_from_slice(&[
+                s.kind as f32,
+                s.curvature,
+                self.z[i],
+                s.semi_aperture,
+                s.conic,
+                s.aspheric[0],
+                s.aspheric[1],
+                s.aspheric[2],
+                s.aspheric[3],
+                self.eta[i][0],
+                self.eta[i][1],
+                self.eta[i][2],
+            ]);
+        }
+        for b in &self.bounds {
+            out.extend_from_slice(b);
+        }
+        out.extend_from_slice(&self.chief_x);
+        if let Some(t) = &self.tilt {
+            t.gpu_block(out);
+        }
+    }
+}
+
 /// A number for JSON: finite values with up to six significant digits, `null` otherwise.
 fn json_number(v: f32) -> String {
     if v.is_finite() {
