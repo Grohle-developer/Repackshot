@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 226 files: 224 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 227 files: 225 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,12 +26,17 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4).
+Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6).
 
 #### G13 · The caustics on the GPU
 
 <a id="c-gpu-caustics"></a><img src="ui/gpu-caustics.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A glass ball on a floor with its bright focus and its shadow; a glass cylinder and a small ball with a line of light behind them; a chrome ball and a gold cylinder throwing light on the floor; a crystal ball with coloured fringes and a green tinted ball under a sun; milk in a glass box and an orange juice flask, lit through the glass; and a glass ball over a shadow catcher on a flat background. The first two columns look the same; the third is noise."><br>
 `gpu-caustics.png` · `19daa72d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
+
+#### Y6 · Line drawing
+
+<a id="c-line-drawing"></a><img src="ui/line-drawing.png" width="480" alt="The render window in its Line drawing mode. At the top the preview, a thin black line drawing of the example bottle on white: its outline, the rims of the collar and the cap, the label's edges, faint lines for what is behind. Below, the controls: Hidden lines (Faint, Dashed, Removed), Dark on paper or Light on dark, a transparent background switch, the visible and hidden line widths, heavier silhouette, and the edges drawn: CAD face borders, creases over 30 degrees. At the bottom Make line drawing."><br>
+`line-drawing.png` · `cb77cad5` · The render window's Line drawing mode with the example bottle: its live preview (the visible edges and silhouette in black, the hidden ones faint), hidden lines, theme, line widths and which edges are drawn. It writes a PNG and an SVG.
 
 #### Y3 · Presentation mode
 
@@ -1266,6 +1271,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
 - [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
