@@ -59,6 +59,8 @@ export function paletteItems(ctx: Ctx): Item[] {
   for (const x of lib.lightSetups) out.push(mine(`setup:${x.id}`, x.name, () => cmd.requestSetup(ctx, libraryKey(x.id))));
   for (const x of lib.productTypes) out.push(mine(`product:${x.id}`, x.name, () => cmd.setProductType(ctx, libraryKey(x.id))));
   for (const x of lib.studios) out.push(mine(`studio:${x.id}`, x.name, () => cmd.restoreStudio(ctx, x.id)));
+  out.push({ id: 'action:exportUsdz', category: 'palette.cat.action', label: L('menu.exportUsdz'), run: () => cmd.openExportAr(ctx, 'USDZ') });
+  out.push({ id: 'action:exportGlb', category: 'palette.cat.action', label: L('menu.exportGlb'), run: () => cmd.openExportAr(ctx, 'GLB') });
   out.push({ id: 'action:exportLibrary', category: 'palette.cat.action', label: L('menu.exportLibrary'), run: () => cmd.exportLibraryFile(ctx) });
   out.push({ id: 'action:importLibrary', category: 'palette.cat.action', label: L('menu.importLibrary'), run: () => cmd.importLibraryDialog(ctx) });
   for (const q of SEQUENCE_PRESETS)

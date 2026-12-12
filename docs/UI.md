@@ -3314,6 +3314,27 @@ progress, is kept). The automatic recovery copy does not run inside it. Colours
 are the interface's greys in both themes; the first time it is entered a
 first-use guide of three steps explains it (§4.8).
 
+### 2.14 · Export sheet for AR (phase Y4)
+
+*Application menu ▸ Export ▸ USDZ (AR)…* and *glTF binary (.glb)…* (and the same two
+in the palette) open a small window over the application, dimmed behind it, like the
+360° viewer's after its export. It has one title naming the format, one line about
+where the file opens, and four rows:
+
+- **Parts**: *All visible parts* or *The selection* (disabled when nothing is selected).
+- **Look**: *As it is now* or one of the project's variants, by name.
+- **Texture size**: 512 × 512, 1024 × 1024 or 2048 × 2048 (the side of the baked maps).
+- **Include the floor**: a switch, off.
+
+Under them, how many parts and triangles go out, and **What the file leaves out**: a
+list that follows the choices (glass, scattering, dispersion, anisotropy, masks that read the
+shape, rounded edges, height maps, weaves too fine for the size, images that could not
+be read) and always ends with the lights, environment, camera, lens and shadows, each
+with how many materials it is about. *Export…* bakes (a line counts the meshes baked) and
+saves through the system's save dialog on the desktop or downloads in the browser; *Cancel*
+and `Esc` close it, and neither works while it bakes. A project with nothing visible (or
+nothing selected) says so in a toast instead of opening it. Achromatic, both themes.
+
 ---
 
 ## 3 · Command palette and keyboard

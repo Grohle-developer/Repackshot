@@ -1380,6 +1380,10 @@ const services: AppServices = {
     const { importFile } = await import('./io/import');
     return importFile(file, options);
   },
+  async exportAr(state, opts, hooks) {
+    const { exportAr } = await import('./io/ar-export');
+    return exportAr(state, opts, hooks);
+  },
   project: { serialize: serializeProject, open: readProjectFile },
   // U8: the automatic recovery's copies, behind the interface's port (the platform's key-value store).
   backup: backupStore(platform.memory),

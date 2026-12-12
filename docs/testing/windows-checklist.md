@@ -1,12 +1,14 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 280) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 281) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 281.
+281. [ ] **USDZ for AR, and the GLB.** Open the example (or any project with a wood, a label and a glass part). *Menu ▸ Export ▸ USDZ (AR)…*, leave the choices as they are and *Export…*: the save dialog offers `.usdz`. Send the file to an iPhone or an iPad (AirDrop, Files) and open it: it opens in AR (Quick Look) at the product's real size on a table, with its colours, its wood and its label where they are in Repackshot, and the clear glass see-through. If you have a Vision Pro, the same. Then *Export ▸ glTF binary (.glb)…* with *Include the floor* on and the 512 size, and open it in a glTF viewer (Blender, a browser's glTF viewer, Windows' 3D Viewer): same size, same parts by name, same maps. Record: the device and system, anything that looks different from Repackshot's Fast view, the size on the device against the real product, and the time of the 2048 size.
+
+The next points start at 282.
 
 ## v0.2.6
 

@@ -9501,7 +9501,7 @@ stands.
 | **Y1** — **done** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
 | **Y2** — **done** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
 | **Y3** — **done** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
-| **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
+| **Y4** — **done** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
 | **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
 | **Y6** — **done** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
@@ -9767,6 +9767,110 @@ and `F11` its own full screen, so the shortcut is `Shift P`.
   product full screen*.
 - There is no pinch or two-finger pan test: they are the engine's orbit controls'
   and were not exercised on a touch device.
+
+### Y4 · USDZ out, for AR — done
+
+**Done.** *Menu ▸ Export ▸ USDZ (AR)…* and *glTF binary (.glb)…*, and the same
+two in the command palette, open a small sheet (`src/ui/panels/export-ar.ts`,
+`UI.md` §2.14): the parts (all the visible ones, or the selection), the look (as
+the scene is now, or one of the variants), the texture size (512, 1024 or 2048)
+and the floor (off); under them the list of what the file leaves out, which
+follows the choices. *Export…* bakes and saves through the launcher's save dialog
+on the desktop and downloads in the browser (`saveExport`, as the library's
+export). No dependency: the writers are ours.
+
+- **The scene** (`core/ar-export.ts`). Each visible part in world space, in
+  **metres at the product's real size** (the project is mm) and **Y up** ((x, y, z)
+  mm to (x, z, −y) / 1000, a turn, so winding and handedness stay; a mirrored part
+  has its triangles turned), with normals (the inverse transpose, so uneven scales
+  keep them true), UVs where a map reads them, and its name. A part whose faces
+  carry several materials goes out as one mesh per material (`Name`, `Name 2`…);
+  names are made unique (`Part`, `Part 2`) and the USD writer turns them into
+  identifiers (`usdIdentifier`: `Tapa 2 (roja)` is `Tapa_2_roja`). The floor is a
+  matte sheet 2.5 times the footprint at the lowest point.
+- **Baking** (`core/ar-bake.ts`). A material with nothing to bake stays factors
+  (colour, metal, roughness, IOR, clear coat and its roughness, transmission,
+  opacity, emission) and makes no image. Anything else is evaluated at the
+  surface point of every texel of the part's UV square: the material's program
+  (`drawnGraph` — its graph or its wear's — else the family's pattern graph, else
+  the minimal one) in the reference interpreter `ProgramRunner` of M3a/G7, the
+  patterns placed in the part's box as the Fast preview places them
+  (`patternPlacements`), then the image slots read through their own projection
+  (`projectPoint`, colour × base colour, roughness × roughness, metal × metal,
+  alpha × opacity, emission added, the normal slot bent in a frame taken from its
+  projected corners) and the labels laid over in order (`labelFrame`,
+  `labelCoords`). Out: a **colour** map (sRGB, the opacity in its alpha when it
+  varies), a packed **roughness (G) and metal (B)** map as glTF packs it, a
+  tangent-space **normal** map (OpenGL green, in the exported UVs) and an
+  **emission** map with its scale. A map that does not vary is dropped to its
+  factor. The texels get a 3-texel border so a filtered read does not meet the
+  background. A part with no UVs, with UVs that leave the unit square or overlap
+  (`uvsUsable`: no texel claimed twice at 128², one in a hundred of tolerance), is
+  unwrapped by `autoUnwrap` (six planar charts by the dominant axis of the face,
+  one texel density, rows, a 4-texel gutter; the vertices split along the charts).
+  The wear that reads the shape (edges, crevices, curvature) bakes flat.
+- **USDZ** (`io/ar-usd.ts`). A USDA layer (`metersPerUnit = 1`, `upAxis = "Y"`,
+  an `Xform` of kind `component`, a `Mesh` per part with points, vertex normals,
+  `primvars:st` and a `material:binding`, a `Materials` scope of
+  `UsdPreviewSurface` with `UsdUVTexture` and `UsdPrimvarReader_float2`: colour with
+  its alpha as the opacity, G and B of the packed map as roughness and metal, the
+  normal with scale 2 and bias −1, the emission with its scale) and a ZIP of it
+  first and the PNG maps after, every entry **stored** and its data on a
+  **64-byte boundary** (the local header's extra field is the padding, id `0x1986`).
+- **GLB** (`io/ar-gltf.ts`). glTF 2.0 with POSITION (min and max), NORMAL,
+  TEXCOORD_0 (v turned over), uint32 indices, one node and one mesh per part,
+  `pbrMetallicRoughness` and `normalTexture`/`emissiveTexture`, and
+  `KHR_materials_clearcoat`, `_ior`, `_transmission` and `_emissive_strength`;
+  the PNGs inside the binary chunk; both chunks padded to 4.
+- **What the sheet says is left out** (`arNotes`, from the materials of the chosen
+  parts): glass (shown see-through with its IOR; absorption, thin walls and nesting
+  dropped), scattering and subsurface, dispersion, the anisotropy of grain and
+  thread, the masks that read the shape, the rounded edges (bevel), height maps in a
+  slot, weaves too fine for the texture size (their mean colour), images that could
+  not be read, and always the lights, the environment, the camera, the lens and the
+  shadows.
+- Tests: `tests/y4-export-ar.test.ts` (35: a 100 mm cube is 0.1 m, Y up, on the
+  floor; moves along X, Y and Z; mirrored winding; metres and Y up in the layer;
+  the parts, the selection, a variant, the names and the floor; USD identifiers;
+  the ZIP read back by a reader of the test's own — stored, aligned to 64 bytes,
+  CRC, directory; the USDA and the USDZ through `io/usd.ts`, the GLB's header,
+  chunks and JSON fields and through the glTF importer, sizes back to 100 mm; a
+  wood's colour map at ten texels against `core/patterns.ts` (12 levels), and in an
+  unwrap at the middle of every triangle's texel (3 levels); a label's red where
+  it is on the part and not beside it; an image in a PLANAR slot; the unwrap; the
+  notes; the strings; a baked GLB read back with its colour, normal and roughness
+  slots). No `rt.wasm`.
+
+**What did not fit the plan.**
+
+- **No device test.** Nothing was opened on an iPhone, an iPad or a Vision Pro
+  (nor in Quick Look on a Mac): the layer follows Apple's and Pixar's published
+  `UsdPreviewSurface` and USDZ rules and reads back through three's reader, which
+  is not Apple's. A real device test is **still pending** (checklist point 281),
+  and so is a glTF viewer's (Blender, a browser's `<model-viewer>`).
+- **The look of the bake is Fable's to judge** (the Y4 row). What is decided here
+  is mechanical: the maps are the material's own program and slots at the surface
+  point, so they match the Fast preview's by construction, but a UV bake of a
+  wood on a part with a hard unwrap can show seams at the charts' borders, which
+  the 3-texel gutter hides only at close range.
+- **The tangent space of the normal map** is the triangle's own frame from its UVs,
+  orthogonalised about the smooth normal; a viewer that builds its own (MikkTSpace)
+  differs a little on curved parts.
+- **Glass in USD** has no transmission input in `UsdPreviewSurface`: it goes out
+  with opacity `1 − 0.9 × transmission` (a floor so that a clear sheet is still
+  there), my choice. Anisotropy, subsurface and dispersion are dropped.
+- **Height (bump) maps** of an image slot are not baked (the normal slots are);
+  the graph's own bump is, as it reaches the normal.
+- **The texture size is a side**, never adaptive: a 2048 bake of a part is 4 M
+  texels run through the interpreter and takes seconds to a minute; a progress
+  line counts the meshes baked, and the browser stays responsive through
+  `tick`, but it is not run in a worker.
+- **The wood's knots** are placed in the part's box (as the Fast preview
+  does) and not on its mesh as the engine does.
+- **Parts sharing a pattern material are baked separately**, one set of maps each,
+  as a pattern is placed per part; a plain material is shared.
+- **The floor** is always matte and grey; the studio's own floor (glossy, a sweep)
+  is not exported.
 
 ### Y5 · Composition guides — done
 
