@@ -48,6 +48,10 @@ USD/USDA/USDC/USDZ; out: PNG/JPEG/EXR/TIFF/DNG and the project file.
   data folder, through `native-store.ts`), with a one-time migration, once per data folder, of what an earlier version
   left in the browser's storage. `prefs.ts`: the settings document over any `KeyValue` (it migrates the loose keys of
   before, `repackshot.lang`, `.theme`, `.ui.*`; a damaged one is set aside as `.corrupt`).
+- `backup.ts` (U8): the automatic recovery's copies over the platform's `KeyValue` — `repackshot.autosave.<n>`
+  (three slots, the oldest overwritten), the same store on the web (localStorage) and the desktop
+  (`state/autosave.<n>.json` through the launcher); `backupStore` is the port the interface's clock uses
+  (`ui/backup.ts`, through `ui/ports.ts`).
 - `native.ts`: the desktop launcher seen from the page (`engine/crates/rt-app`): the token taken from the window
   URL's fragment into `sessionStorage`, `connectNative()` (null in the web version), and `NativeClient` for its API
   (info, hardware and recommendation, the model store by blob, the installer's pending choice, open folder, the

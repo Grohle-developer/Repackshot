@@ -1404,6 +1404,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
 | v0.2.4 | P12 | **Windows on ARM**: the ARM64 package on a Snapdragon laptop, its meter reading *Native · NEON* (there is no ARM computer here). |
 | v0.1.29 | P7 | The **Linux package** (`.deb`): it has no window of its own; the application, the menu entry and the icon are those of the portable. |

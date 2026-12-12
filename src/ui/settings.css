@@ -587,8 +587,35 @@ summary.sw-block-title {
 .sw-sc-list dd {
   display: flex;
   gap: 4px;
+  align-items: center;
   justify-content: flex-end;
   margin: 0;
+}
+/* U8: the shortcut an action runs, as the button that changes it (the kbd inside keeps its own look). */
+.sc-key {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.sc-key:hover kbd {
+  border-color: var(--line-strong);
+  color: var(--ink-0);
+}
+.sc-key:focus-visible {
+  outline: var(--focus-ring) solid var(--line-strong);
+  outline-offset: 1px;
+}
+.sc-key.is-listening kbd {
+  color: var(--ink-0);
+  background: var(--hover);
+}
+.sc-reset {
+  padding: 0 2px;
+}
+.sw-sc-list dt.is-changed,
+.sw-sc-list dd.is-changed {
+  color: var(--ink-0);
 }
 
 /* AI models ------------------------------------------------------------------------- */

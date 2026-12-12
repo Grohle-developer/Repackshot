@@ -3,6 +3,7 @@
 // largest control of the bar. The theme is in the app menu and in Settings.
 
 import * as cmd from '../commands';
+import { accessKeysOn, assignAccessKeys, setMenuBarTarget, underlinedLabel } from '../access-keys';
 import { segmented } from '../components/controls';
 import { confirmBox, openFloating, openMenu, type ConfirmSpec, type MenuEntry } from '../components/widgets';
 import { h, icon } from '../dom';
@@ -50,10 +51,38 @@ function logoMark(size: number): SVGSVGElement {
   return svg;
 }
 
+/**
+ * The entries of the application menu's top level, as the strings that name them (U8: the access letters are
+ * assigned over these, in both languages, in tests/u8-access-keys.test.ts). The order is `openAppMenu`'s.
+ */
+export const APP_MENU_LABEL_KEYS = [
+  'menu.new',
+  'menu.openProject',
+  'menu.save',
+  'menu.saveAs',
+  'menu.import',
+  'menu.add',
+  'menu.exportImage',
+  'menu.exportLibrary',
+  'menu.importLibrary',
+  'lang.en',
+  'lang.es',
+  'theme.dark',
+  'theme.light',
+  'theme.system',
+  'menu.settings',
+  'menu.help',
+] as const;
+
+/** The entries of the Help submenu, in order (the Add submenu's come from the catalogue's data). */
+export const HELP_MENU_LABEL_KEYS = ['menu.tour', 'menu.guide', 'menu.shortcuts', 'menu.about'] as const;
+
 export function header(ctx: Ctx, scope: Scope): HTMLElement {
   const { store, ui } = ctx;
   // The application menu behind the app's mark, with a caret (the desktop window's title bar names the app).
-  const menuBtn = h('button', { type: 'button', class: 'brand-btn', 'aria-label': t('menu.main'), 'data-tip': t('menu.main'), 'aria-haspopup': 'menu', 'data-guide': 'app-menu' }, logoMark(22), icon('chevronDown', 12));
+  // U8: with access letters on it says its word too, with its letter underlined (Alt + M opens it).
+  const menuWord = h('span', { class: 'brand-word' });
+  const menuBtn = h('button', { type: 'button', class: 'brand-btn', 'aria-label': t('menu.main'), 'data-tip': t('menu.main'), 'aria-haspopup': 'menu', 'data-guide': 'app-menu' }, logoMark(22), menuWord, icon('chevronDown', 12));
 
   const openAppMenu = () => {
     const s = store.get();
@@ -93,6 +122,22 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
     openMenu(menuBtn, entries);
   };
   menuBtn.addEventListener('click', openAppMenu);
+
+  // U8: the menu bar's word, its underlined letter and what Alt + letter opens. "Menu" and "Menú" share M.
+  // A language switch rebuilds the interface (app.ts), so the word follows it here.
+  const paintMenuWord = () => {
+    const on = accessKeysOn();
+    const word = t('menu.open');
+    const key = assignAccessKeys([word])[0];
+    menuBtn.classList.toggle('with-keys', on);
+    menuWord.replaceChildren(h('span', null, ...(on ? underlinedLabel(word, key.at) : [word])));
+    if (on && key.letter) menuBtn.setAttribute('aria-keyshortcuts', `Alt+${key.letter.toUpperCase()}`);
+    else menuBtn.removeAttribute('aria-keyshortcuts');
+    setMenuBarTarget(on && key.letter ? { letter: key.letter, open: openAppMenu } : null);
+  };
+  paintMenuWord();
+  scope.watch((_s, u) => u.settings['a11y.accessKeys'], () => paintMenuWord());
+  scope.onDispose(() => setMenuBarTarget(null));
 
   // Project name, editable in place.
   const dirtyDot = h('span', { class: 'dirty', 'aria-label': t('app.unsaved'), 'data-tip': t('app.unsaved') });

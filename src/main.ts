@@ -66,6 +66,7 @@ import { withApiConsent, withApiWords } from './ui/ai-api';
 import type { PendingModels } from './io/native';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
+import { backupStore } from './io/backup';
 import { readProjectFile, serializeProject } from './io/project';
 import { AndroidInstaller, androidUpdater } from './io/android-update';
 import { NativeInstaller } from './io/update-install';
@@ -109,6 +110,7 @@ import { mountApp } from './ui/app';
 import { watchReset as watchPhysicsReset } from './ui/physics';
 import { cameraLabel, lightName } from './ui/names';
 import { applyInstallerChoice, detectHardware, exampleNames, loadExample, loadResults, maybeShowModelChooser, offerLastProject, openStartupProject, requestCloseWindow } from './ui/commands';
+import { installBackup, offerBackupRecovery } from './ui/backup';
 import { startupRuntimeCheck } from './ui/ai-runtime-state';
 import { installGuards } from './ui/guards';
 import { downloadBlob, openInNewTab } from './ui/dom';
@@ -1356,6 +1358,8 @@ const services: AppServices = {
     return importFile(file, options);
   },
   project: { serialize: serializeProject, open: readProjectFile },
+  // U8: the automatic recovery's copies, behind the interface's port (the platform's key-value store).
+  backup: backupStore(platform.memory),
   // Projects: the launcher's dialogs and the file it remembers on the desktop (P3b); the browser's file system access,
   // or downloads, on the web.
   projectFiles: platform.projectFiles({
@@ -1532,6 +1536,10 @@ const app = mountApp(appEl, store, ui, services);
 if (androidUpdates) void syncInstall(app.ctx);
 watchPhysicsReset(app.ctx);
 void loadResults(app.ctx);
+// U8: the automatic backup's clock (General ▸ Automatic recovery). It only looks every few seconds; a copy of
+// the project is kept when the setting says one is due, through the platform's store (the browser's storage on
+// the web, the data folder through the launcher on the desktop).
+installBackup(app.ctx);
 
 // The desktop launcher's window (P2): its folders, its model store and, in a portable folder's first start, the
 // model chooser. In the browser this resolves at once to null: OPFS models, no Desktop section. `desktopStart` is
@@ -1733,7 +1741,12 @@ applyUrlParams(app.ctx, params);
 // A project file passed on the command line (a double-click in the file manager) opens at startup, before
 // the startup preference: an explicit file wins over the example and the last project. On the web there is no
 // launcher, so nothing is fetched.
+// U8: before all of that, the newest automatic recovery copy newer than any save of its project means the
+// application closed with unsaved changes: the person is asked about it in the header, and the example and
+// the last project stand down for the question (the file on the command line opens anyway; answering
+// Recover replaces it, as any open does).
 void (async () => {
+  const recovered = await offerBackupRecovery(app.ctx);
   const opened =
     platform.native &&
     (await openStartupProject(app.ctx, async () => {
@@ -1753,8 +1766,8 @@ void (async () => {
     }));
   // General ▸ On start: the example in Standard mode, an empty project, or the last project file offered in the
   // header (an empty project until it is opened, and where the browser keeps no file handles).
-  if (!opened && !params.example && startSettings['general.onStart'] === 'EXAMPLE') loadExample(app.ctx);
-  if (!opened && !params.example && startSettings['general.onStart'] === 'LAST') void offerLastProject(app.ctx);
+  if (!recovered && !opened && !params.example && startSettings['general.onStart'] === 'EXAMPLE') loadExample(app.ctx);
+  if (!recovered && !opened && !params.example && startSettings['general.onStart'] === 'LAST') void offerLastProject(app.ctx);
 })();
 
 // Ready for screenshots: the interface painted, the viewport drew a frame and
