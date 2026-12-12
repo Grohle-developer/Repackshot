@@ -10,7 +10,6 @@ import { existsSync, readdirSync } from 'node:fs';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-// @ts-expect-error: a plain .mjs fixture builder without types
 import { colourImage } from '../tools/texture-fixtures.mjs';
 
 function findChromium(): string | null {
@@ -74,7 +73,7 @@ describe.skipIf(!executablePath)('placing a texture by dragging, in a browser', 
     await settle(page, 200);
     const chooser = page.waitForEvent('filechooser');
     await page.click('[data-texture-load="color"]');
-    await (await chooser).setFiles({ name: 'chart.png', mimeType: 'image/png', buffer: Buffer.from(colourImage(64)) });
+    await (await chooser).setFiles({ name: 'chart.png', mimeType: 'image/png', buffer: (globalThis as unknown as { Buffer: { from(b: Uint8Array): never } }).Buffer.from(colourImage(64)) });
     await page.waitForSelector('[data-texture-mapping]', { timeout: 10000 });
     await settle(page, 200);
     expect(await offset(page)).toEqual([0, 0]);
