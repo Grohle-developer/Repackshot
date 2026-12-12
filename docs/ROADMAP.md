@@ -9830,7 +9830,19 @@ camera without ray tracing:
   Both go through the platform's save (folder or downloads) and the PNG goes into
   the results box (`ui/line-drawing-run.ts`). The window shows the same drawing
   live at reduced size.
-- `tests/y6-line-drawing.test.ts` (29): a cube gives 12 edges whatever its split
+- Silhouettes and creases lie at grazing angles to their own triangles, where
+  the depth under them changes fastest and a plain depth test flips between in
+  front and behind. The depth buffer therefore also keeps the nearest triangle of
+  each pixel: an edge is in view when one of its own two triangles is beside it,
+  an edge at a grazing angle looks two pixels around and allows for the depth that
+  changes across them, and a hidden stretch of under four pixels between visible
+  ones is taken as visible.
+- `tools/line-drawing-check.mjs` is the browser check, end to end: it opens the
+  example in Line drawing, clicks *Make line drawing* and checks the PNG (render
+  size) and the SVG (parsed, with its three groups) that come down through the
+  download path and the PNG in the results box. Breaking the SVG writer on purpose
+  makes it fail.
+- `tests/y6-line-drawing.test.ts` (30): a cube gives 12 edges whatever its split
   vertices, a cylinder its two rims and no facet creases, CAD face borders from
   `box.step` and `cylinder.step`, a box behind a box, the classifier on a software
   z-buffer, merging, dashing and the faint style, the SVG's validity and groups,
