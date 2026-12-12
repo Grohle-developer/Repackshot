@@ -85,10 +85,11 @@ import { FrameCadence, liveBox } from '../core/live-frame';
 import { outputFileName, zipFileName, type NameValues } from '../core/name-template';
 import { fillOf, isCropped, projectForOutput, type OutputFraming } from '../core/output-frame';
 import { checkOutput, type OutputIssue } from '../core/outputs';
-import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
+import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, viewerPageVariants, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
 import { autoExposure } from '../core/image-passes';
 import { SINGLE_HTML_MAX } from '../core/viewer-output';
-import { viewerStates, viewerViews, type ViewerView } from '../core/viewer-views';
+import { variantSwatch, viewerPlan } from '../core/viewer-page';
+import { viewerStates, type ViewerView } from '../core/viewer-views';
 import { controlsFor, frameControls, seedProvenance, type PluginLabel, type PluginManifest, type PluginRenderSettings } from '../core/plugins';
 import type { AiResultInfo, ResultMeta } from '../core/results';
 import type { ProjectState } from '../core/store';
@@ -145,7 +146,7 @@ export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'se
     camera: cameraName(state, cam, lang),
     studio: jobStudio(job)?.name ?? studioLabel(state.studio.preset, state.studio.customPreset)[lang],
     // V1: the job's variant; for the scene as it is, the variant it shows, if it shows one.
-    variant: jobVariant(job)?.name ?? state.variants.list.find((v) => v.id === activeVariant(state))?.name ?? tIn(lang, 'variants.currentLook'),
+    variant: jobVariant(job)?.name ?? (job.settings.variant?.kind === 'ALL' ? tIn(lang, 'variants.allLooks') : null) ?? state.variants.list.find((v) => v.id === activeVariant(state))?.name ?? tIn(lang, 'variants.currentLook'),
     // R1: the output template of the job; without one, its size.
     output: job.output?.label[lang] ?? `${job.settings.width}x${job.settings.height}`,
     date,
@@ -154,11 +155,12 @@ export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'se
 }
 
 /** The frames a job writes: one image, every frame of its range (1-based) with its instant, or (R2) every view of a viewer. */
-export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined; view?: ViewerView }[] {
+export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined; view?: ViewerView; variant?: number; still?: boolean }[] {
   if (settings.mode === 'VIEWER') {
     const c = settings.camera;
     const cam = (c.kind === 'ONE' && state.camera.cameras[c.id]) || state.camera.cameras[state.camera.active];
-    return viewerViews(cam, settings.viewer).map((view, k) => ({ n: k + 1, time: undefined, view }));
+    // Y1: a product page has the views of each variant and then its still.
+    return viewerPlan(cam, settings.viewer, viewerPageVariants(state, settings)?.length ?? 0).map((it, k) => ({ n: k + 1, time: undefined, view: it.view, variant: it.variant, still: it.still }));
   }
   if (settings.mode !== 'ANIMATION') return [{ n: null, time: undefined }];
   const a = settings.animation;
@@ -677,9 +679,20 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   // WS2: a video's first frame as the result recorded it, to keep the finished video in its place.
   let videoFirst: { meta: ResultMeta; picture: Blob } | null = null;
   // R2: the views as they are rendered, all from the project as it was when the job began.
-  const turning = viewer && cam ? viewerStates(project, cam, s.viewer) : null;
-  const pictures: Blob[] = [];
-  let metered: number | null = null;
+  // Y1: a product page: every variant in this one job, each turned on its own copy of the project.
+  const page = viewerPageVariants(state, s);
+  if (viewer && s.viewer.page && s.variant.kind === 'ALL' && !page) throw new Error(t('render.pageNeedsVariants'));
+  const pageProducts = page?.map((ref) => {
+    const v = variantById(project, ref.id);
+    // A variant deleted since the job was made: the job says so, it does not leave it out of the page.
+    if (!v) throw new Error(t('render.variantMissing', { name: ref.name }));
+    return { ref, variant: v, project: applyVariant(project, v) };
+  });
+  const turning = viewer && cam ? (pageProducts ? pageProducts.map((x) => viewerStates(x.project, cam, s.viewer)) : [viewerStates(project, cam, s.viewer)]) : null;
+  // The pictures of each variant (a plain viewer has the one) and its still; the exposure each was metered at.
+  const pictures: Blob[][] = [];
+  const stills: Blob[] = [];
+  const metered: (number | null)[] = [];
   if (viewer && !ctx.services.viewer360) throw new Error(t('render.viewerCannot'));
   let writer: VideoWriterPort | null = null;
   if (video) {
@@ -695,9 +708,10 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
   }
 
   /** R2: the project of a view; with the automatic exposure, at the one the first view was metered at. */
-  function viewState(view: ViewerView): ProjectState {
-    const st = turning!.at(view);
-    return metered === null ? st : { ...st, image: { ...st.image, exposureMode: 'MANUAL', exposureEv: metered } };
+  function viewState(view: ViewerView, variant: number): ProjectState {
+    const st = turning![variant].at(view);
+    const ev = metered[variant] ?? null;
+    return ev === null ? st : { ...st, image: { ...st.image, exposureMode: 'MANUAL', exposureEv: ev } };
   }
 
   async function renderFrames(): Promise<{ resultIds: string[]; names: string[]; extras: number; shots: number; viewer?: ViewerDone }> {
@@ -772,7 +786,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
         // N1: the camera track's fade to a colour at this frame (a change of shot with a fade).
         ...(anim && f.time !== undefined ? { fade: shotFadeAt(state, f.time) } : {}),
         // N2: a saved studio on a copy of the project, and the passes beside the image.
-        ...(turning && f.view ? { state: viewState(f.view) } : look || own || framing ? { state: project } : {}),
+        ...(turning && f.view ? { state: viewState(f.view, f.variant ?? 0) } : look || own || framing ? { state: project } : {}),
         ...(passes ? { passes, imageName: names[k] } : {}),
         signal,
         // Stopped (Pause, Stop this job): the engine hands back the accumulation so far, saved below as `-partial` (half a
@@ -849,8 +863,11 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
       let where: 'DOWNLOAD' | 'FOLDER' = s.destination.kind === 'FOLDER' ? 'FOLDER' : 'DOWNLOAD';
       if (writer) await writer.add(out.file, k);
       else if (viewer) {
-        pictures.push(out.file);
-        if (k === 0 && autoExposure(project.image) && out.tone) metered = out.tone.exposureEv;
+        const at = f.variant ?? 0;
+        if (f.still) stills[at] = out.file;
+        else (pictures[at] ??= []).push(out.file);
+        // The first view of each variant meters the exposure the rest of its views and its still have.
+        if (!f.still && f.view?.ring === 0 && f.view.step === 0 && autoExposure(project.image) && out.tone) metered[at] = out.tone.exposureEv;
       } else {
         where = await save(names[k], out.file);
         saved.push(names[k]);
@@ -972,12 +989,13 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     const variant = jobVariant(job)?.name;
     const title = `${state.meta.name || tIn(state.meta.lang, 'app.untitled')}${variant ? ` · ${variant}` : ''}`;
     const base = names[0].replace(/\.zip$/, '');
-    const p = await ctx.services.viewer360!.build({ title, lang: s.viewer.lang, pictures, views: s.viewer.views, width: s.width, height: s.height, autoRotate: s.viewer.autoRotate, folder: base, single: s.viewer.single });
+    const variants = pageProducts?.map((x, k) => ({ name: x.variant.name, swatch: variantSwatch(project, x.variant), thumb: x.variant.thumb ?? null, pictures: pictures[k] ?? [], still: stills[k] }));
+    const p = await ctx.services.viewer360!.build({ title, lang: s.viewer.lang, pictures: variants ? [] : (pictures[0] ?? []), ...(variants ? { variants } : {}), views: s.viewer.views, width: s.width, height: s.height, autoRotate: s.viewer.autoRotate, folder: base, single: s.viewer.single });
     if (signal.aborted) throw abortError();
     const where = await save(names[0], p.zip);
     if (p.html) await save(`${base}.html`, p.html);
     else if (s.viewer.single) ctx.ui.toast(t('render.viewerTooBig', { mb: formatNumber(p.singleBytes / (1024 * 1024), getLang(), 0), max: formatNumber(SINGLE_HTML_MAX / (1024 * 1024), getLang(), 0) }));
-    return { zip: names[0], html: p.html ? `${base}.html` : null, saved: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination.name : null, folder: p.folder, embed: p.embed, views: pictures.length };
+    return { zip: names[0], html: p.html ? `${base}.html` : null, saved: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination.name : null, folder: p.folder, embed: p.embed, views: pictures.reduce((n, list) => n + list.length, 0) };
   }
 }
 

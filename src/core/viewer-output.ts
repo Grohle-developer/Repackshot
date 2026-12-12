@@ -29,6 +29,11 @@ export interface ViewerOutput {
   lang: ViewerLang;
   /** Also one HTML file with everything inside, when it is not too big (`SINGLE_HTML_MAX`). */
   single: boolean;
+  /**
+   * Y1: with every variant chosen, one product page with all of them (a picker of the variants, and a Photo of each) in
+   * place of one viewer for each. A project of before has none: a viewer for each variant.
+   */
+  page: boolean;
 }
 
 /** The numbers of views the window offers. */
@@ -53,6 +58,7 @@ export const DEFAULT_VIEWER: Readonly<ViewerOutput> = Object.freeze({
   autoRotate: false,
   lang: 'en',
   single: true,
+  page: false,
 });
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -78,6 +84,7 @@ export function normaliseViewer(raw: unknown, base: ViewerOutput = DEFAULT_VIEWE
     autoRotate: flag(raw.autoRotate, base.autoRotate),
     lang: one(raw.lang, VIEWER_LANGS, base.lang),
     single: flag(raw.single, base.single),
+    page: flag(raw.page, base.page),
   };
   return (Object.keys(next) as (keyof ViewerOutput)[]).every((k) => next[k] === base[k]) ? base : next;
 }
