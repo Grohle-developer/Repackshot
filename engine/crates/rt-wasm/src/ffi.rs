@@ -643,6 +643,33 @@ pub unsafe extern "C" fn rt_scene_glass_copy(handle: u32, ptr: *mut u8) -> u32 {
     crate::STATUS_OK
 }
 
+/// G11: length in bytes of the camera of scene `handle` prepared for the GPU ([`crate::scene_camera_gpu`]; 0 without a lens
+/// or a front glass), `u32::MAX` for a bad handle.
+#[no_mangle]
+pub extern "C" fn rt_scene_camera_gpu_len(handle: u32) -> u32 {
+    crate::scene_camera_gpu(handle).map_or(u32::MAX, |b| b.len() as u32)
+}
+
+/// G11: copies the camera of scene `handle` prepared for the GPU ([`crate::scene_camera_gpu`]) to `ptr`. Returns 0, 1 for a
+/// bad handle, 3 for a null `ptr`.
+///
+/// # Safety
+///
+/// `ptr` must be null or point to at least [`rt_scene_camera_gpu_len`] writable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn rt_scene_camera_gpu_copy(handle: u32, ptr: *mut u8) -> u32 {
+    if ptr.is_null() {
+        return crate::STATUS_NULL_POINTER;
+    }
+    let Some(bytes) = crate::scene_camera_gpu(handle) else {
+        return crate::STATUS_BAD_HANDLE;
+    };
+    // SAFETY: the caller promises room for `rt_scene_camera_gpu_len(handle)` bytes, which is `bytes.len()`; `bytes` is a
+    // fresh allocation, so the regions cannot overlap.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
+    crate::STATUS_OK
+}
+
 /// F1, focus with a click: writes the [`rt_core::focus::PICK_FLOATS`] little-endian floats of the
 /// chief ray of image point `(u, v)` of scene `handle` and of the part it meets
 /// ([`crate::scene_pick`]: origin, direction, hit, `t`, point, instance, depth, focus distance) to

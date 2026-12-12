@@ -852,6 +852,73 @@ impl Lens {
     }
 }
 
+/// G11: the camera's prepared optics for the GPU's shader (`render/gpu/wgsl.ts`, the lens and the front glass), in `f32`
+/// numbers: what [`Camera::generate_ray`] and [`Camera::sample_ray`] read, worked out once by the engine (the traced
+/// lens's focusing, stop and pupil bounds; the thin lens's pupil; the filters' tables; the pane's drops), so that the card
+/// only traces. Empty for a camera with none of it: an orthographic or panoramic one has no lens and no pane.
+///
+/// A header of 8: the version (1), the parts (1 a lens, 2 a traced one, 4 filters, 8 a pane), the position of each part
+/// (the thin lens's numbers and pupil, the traced lens, the filters, the pane; 0 when absent) and, last, 1 when the lens's
+/// samples go in bands. Then the parts, each as its `gpu_block` writes it.
+pub fn gpu_camera_block(camera: &Camera, glass: Option<&glass::FrontGlass>) -> Vec<f32> {
+    let lens = camera.lens.as_ref().filter(|_| camera.through_lens());
+    let pane = glass.filter(|g| !g.is_clear() && !camera.panoramic());
+    if lens.is_none() && pane.is_none() {
+        return Vec::new();
+    }
+    let mut out = vec![0.0f32; 8];
+    out[0] = 1.0;
+    let mut bits = 0u32;
+    if let Some(l) = lens {
+        bits |= 1;
+        out[2] = out.len() as f32;
+        let p = &l.params;
+        out.extend_from_slice(&[
+            p.shift_x_mm,
+            p.shift_y_mm,
+            l.tilt.0,
+            l.tilt.1,
+            l.tilt_axis.0,
+            l.tilt_axis.1,
+            p.ca_amount,
+            p.swirl,
+            p.cats_eye,
+            p.squeeze,
+            p.field_mm,
+            0.0,
+        ]);
+        match &l.traced {
+            Some(t) => {
+                bits |= 2;
+                out[3] = out.len() as f32;
+                t.gpu_block(&mut out);
+            }
+            None => l.pupil.gpu_block(&mut out),
+        }
+        if !l.filters.is_empty() {
+            bits |= 4;
+            out[4] = out.len() as f32;
+            let at = out.len();
+            out.push(l.filters.len() as f32);
+            out.resize(out.len() + l.filters.len(), 0.0);
+            for (i, f) in l.filters.iter().enumerate() {
+                out[at + 1 + i] = out.len() as f32;
+                f.gpu_block(&mut out);
+            }
+        }
+        if l.traced.is_some() || (p.ca_amount > 0.0 && camera.lens_radius() > 0.0) {
+            out[7] = 1.0;
+        }
+    }
+    if let Some(g) = pane {
+        bits |= 8;
+        out[5] = out.len() as f32;
+        g.gpu_block(&mut out);
+    }
+    out[1] = bits as f32;
+    out
+}
+
 /// The colour weight of a band: its own channel, three times.
 pub fn band_weight(band: usize) -> Rgb {
     match band {
