@@ -11,7 +11,9 @@
 // failed) and the tessellation quality is live: changing it reads the file
 // again, and the sheet is rebuilt with the new counts when it arrives.
 
-import { ANGLE_DEG_RANGE, CHORD_PERCENT_RANGE, describePayload, IMPORT_UNITS, textureSummary, type ImportMessage, type ImportOptions } from '../../core/import-options';
+import { ANGLE_DEG_RANGE, CHORD_PERCENT_RANGE, describePayload, IMPORT_UNITS, tessellationOf, textureSummary, type ImportMessage, type ImportOptions } from '../../core/import-options';
+import { getMesh } from '../../core/meshes';
+import { costText, estimateCost, tessellationBasis, type TessellationBasis } from '../../core/tessellation-estimate';
 import * as cmd from '../commands';
 import { field, numberField, segmented, toggle } from '../components/controls';
 import { section } from '../components/section';
@@ -145,6 +147,12 @@ function missingBlock(ctx: Ctx, scope: Scope): HTMLElement {
     (a, b) => a[0] === b[0] && a[1] === b[1],
   );
   return el;
+}
+
+/** The line under the CAD quality: what the options would cost, from the model as read ("about", never a promise). */
+export function costLine(basis: TessellationBasis | null, o: Pick<ImportOptions, 'chordPercent' | 'angleDeg'>): string {
+  if (!basis) return t('import.cost.soon');
+  return t('import.cost', { ...costText(estimateCost(basis, tessellationOf(o))) });
 }
 
 export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
@@ -293,6 +301,9 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
     ariaLabel: t('import.tessellation.angle'),
     onChange: (v) => set({ angleDeg: v }),
   });
+  // The cost of the quality, estimated from the faces as read (phase Y7); live with the preset and the fields.
+  const basis = cad && read ? tessellationBasis(sheet.payload, sheet.readAt ?? tessellationOf(o), getMesh) : null;
+  const cost = h('div', { class: 'note import-aux import-cost', 'data-import-cost': '', title: t('import.cost.title') }, costLine(basis, o));
   const hidden = toggle(o.importHidden, (v) => set({ importHidden: v }), t('import.hidden'), detected.hiddenParts === 0);
   const flip = toggle(o.flipNormals, (v) => set({ flipNormals: v }), t('import.flip'));
   const mesh = h(
@@ -300,7 +311,7 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
     { class: 'stack' },
     field(t('import.tessellation'), tessellation.el),
     ...(cad
-      ? [field(t('import.tessellation.chord'), chord.el), field(t('import.tessellation.angle'), angle.el), aux(t('import.aux.tessellation'))]
+      ? [field(t('import.tessellation.chord'), chord.el), field(t('import.tessellation.angle'), angle.el), cost, aux(t('import.aux.tessellation'))]
       : [aux(t('import.aux.cadOnly'))]),
     field(t('import.hidden'), hidden.el),
     aux(detected.hiddenParts > 0 ? t('import.aux.hidden', { n: num(detected.hiddenParts) }) : t('import.aux.noHidden')),
@@ -332,6 +343,7 @@ export function importSheet(ctx: Ctx, scope: Scope): HTMLElement {
       tessellation.set(opts.tessellation === 'CUSTOM' ? null : opts.tessellation);
       chord.set(opts.chordPercent);
       angle.set(opts.angleDeg);
+      cost.textContent = costLine(basis, opts);
       hidden.set(opts.importHidden);
       flip.set(opts.flipNormals);
     },
