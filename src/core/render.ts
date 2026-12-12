@@ -719,10 +719,10 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
  * The settings a job keeps: the camera resolved (an animation follows the camera track) and, N2, the studio resolved
  * (null: the scene as it is). An animation renders the scene as it is and writes no pass files, whatever the window says.
  */
-function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioRef | null = null, variant: VariantRef | null = null): RenderSettings {
+function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioRef | null = null, variant: VariantRef | null = null, page = false): RenderSettings {
   const base = { ...s, camera: camera ? { kind: 'ONE' as const, id: camera } : { kind: 'ACTIVE' as const } };
-  // V1b: an animation has a variant as an image has; a studio it has not.
-  const dressed: VariantChoice = variant ? { kind: 'ONE', id: variant.id, name: variant.name } : DEFAULT_VARIANT;
+  // V1b: an animation has a variant as an image has; a studio it has not. Y1: the job of a product page keeps them all.
+  const dressed: VariantChoice = variant ? { kind: 'ONE', id: variant.id, name: variant.name } : page && s.mode === 'VIEWER' ? s.variant : DEFAULT_VARIANT;
   if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES, outputs: NO_OUTPUTS };
   const image: RenderSettings = { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: dressed };
   if (s.mode !== 'VIEWER') return image;
@@ -763,6 +763,16 @@ export function variantsOf(state: Pick<ProjectState, 'variants'>, choice: Varian
   const all = state.variants?.list ?? [];
   if (choice.kind === 'ONE') return [{ id: choice.id, name: all.find((v) => v.id === choice.id)?.name ?? choice.name }];
   return all.length > 0 ? all.map((v) => ({ id: v.id, name: v.name })) : [null];
+}
+
+/**
+ * Y1: the variants of a product page, in the project's order: a 360° viewer set to one page, with every variant chosen
+ * and the project holding two or more. Null: not a page, a viewer for each variant (or for the scene as it is).
+ */
+export function viewerPageVariants(state: Pick<ProjectState, 'variants'>, s: Pick<RenderSettings, 'mode' | 'viewer' | 'variant'>): VariantRef[] | null {
+  if (s.mode !== 'VIEWER' || !s.viewer.page || s.variant?.kind !== 'ALL') return null;
+  const list = variantsOf(state, s.variant).filter((v): v is VariantRef => v !== null);
+  return list.length >= 2 ? list : null;
 }
 
 /**
@@ -857,7 +867,9 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
   const zip = s.zip && s.mode !== 'VIEWER' ? `z${r.seq + 1}` : null;
   const jobs: RenderJob[] = [];
   // V1, × variants: every camera in each studio shows each variant.
-  const variants = variantsOf(state, s.variant);
+  // Y1: one product page has them all in one job.
+  const page = viewerPageVariants(state, s) !== null;
+  const variants = page ? [null] : variantsOf(state, s.variant);
   // R1, × outputs: each of them for each output template (the last, so the files of one picture go together).
   const outputs = outputsOf(r.templates, s.outputs, s.mode !== 'IMAGE');
   const each = variants.flatMap((variant) => outputs.map((output) => ({ variant, output })));
@@ -868,7 +880,7 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
         taken.push(id);
         // N2b: the job names the project's copy of its studio when the studio itself came with the ref.
         const copy = look?.hash ?? (look?.snapshot ? studioHash(look.snapshot) : undefined);
-        jobs.push({ id, seq: r.seq + jobs.length + 1, settings: jobSettings(withTemplate(sizedFor(state, s, cam), output), cam, look, variant), createdAt: at, ...freshRuntime(), zip, ...(look && copy && look.snapshot ? { studioCopy: copy } : {}), ...(output ? { output } : {}) });
+        jobs.push({ id, seq: r.seq + jobs.length + 1, settings: jobSettings(withTemplate(sizedFor(state, s, cam), output), cam, look, variant, page), createdAt: at, ...freshRuntime(), zip, ...(look && copy && look.snapshot ? { studioCopy: copy } : {}), ...(output ? { output } : {}) });
       }
     }
   }
@@ -878,7 +890,7 @@ export function expandJobs(state: ProjectState, settings: RenderSettings, at: nu
 /** N2: how many jobs a Render of these settings makes: cameras × studios × variants (V1) × outputs (R1) (an animation is one per variant). */
 export function batchSize(state: ProjectState, settings: RenderSettings, studios: readonly StudioRef[] = []): number {
   const animation = settings.mode === 'ANIMATION';
-  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * variantsOf(state, settings.variant).length * outputsOf(state.render.templates, settings.outputs, settings.mode !== 'IMAGE').length;
+  return (animation ? 1 : camerasOf(state, settings.camera).length) * studiosOf(settings.studio, studios, animation).length * (viewerPageVariants(state, settings) ? 1 : variantsOf(state, settings.variant).length) * outputsOf(state.render.templates, settings.outputs, settings.mode !== 'IMAGE').length;
 }
 
 export type RenderAction =
@@ -994,12 +1006,14 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const looks = hashed(action.studios ?? []);
       const look = s.studio.kind === 'ALL' ? own : studiosOf(s.studio, looks, s.mode === 'ANIMATION')[0];
       // V1: one job is one variant: "All variants" in an edit keeps the job's own.
-      const variant = s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant)[0];
+      // Y1: a product page is one job for all of them.
+      const page = viewerPageVariants(state, s) !== null;
+      const variant = page ? null : s.variant.kind === 'ALL' ? jobVariant(job) : variantsOf(state, s.variant)[0];
       // R1: one job is one output: the same template keeps the job's copy of it, another one is copied now, none is the
       // draft's own size and file.
       const key = s.mode !== 'IMAGE' ? undefined : s.outputs.keys[0];
       const output = key === undefined ? null : job.output?.key === key ? job.output : resolveTemplate(r.templates, key);
-      const settings = jobSettings(withTemplate(s, output), cam, look, variant);
+      const settings = jobSettings(withTemplate(s, output), cam, look, variant, page);
       // N2b: the same studio keeps the job's copy (the copy wins: an edit does not swap it for the library's); another
       // one, or a job of before N2b without a copy, takes a copy of the studio the window brings, if it brings it.
       const keeps = !!look && !!own && look.id === own.id && !!findEmbedded(r.studios, own.id, job.studioCopy);
@@ -1280,7 +1294,7 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
   return {
     id: raw.id,
     seq: Math.max(1, Math.round(num(raw.seq) ?? index + 1)),
-    settings: jobSettings(output ? settings : withTemplate(settings, null), settings.mode === 'ANIMATION' ? null : settings.camera.kind === 'ONE' ? settings.camera.id : null, settings.studio.kind === 'ONE' ? { id: settings.studio.id, name: settings.studio.name } : null, settings.variant?.kind === 'ONE' ? { id: settings.variant.id, name: settings.variant.name } : null),
+    settings: jobSettings(output ? settings : withTemplate(settings, null), settings.mode === 'ANIMATION' ? null : settings.camera.kind === 'ONE' ? settings.camera.id : null, settings.studio.kind === 'ONE' ? { id: settings.studio.id, name: settings.studio.name } : null, settings.variant?.kind === 'ONE' ? { id: settings.variant.id, name: settings.variant.name } : null, settings.mode === 'VIEWER' && settings.viewer.page && settings.variant?.kind === 'ALL'),
     zip: settings.zip ? (str(raw.zip) ?? `z${Math.max(1, Math.round(num(raw.seq) ?? index + 1))}`) : null,
     // N2b: the hash of its studio's copy (a job of before N2b, or of the scene as it is, has none).
     ...(settings.mode !== 'ANIMATION' && settings.studio.kind === 'ONE' && typeof raw.studioCopy === 'string' && HASH_RE.test(raw.studioCopy) ? { studioCopy: raw.studioCopy } : {}),

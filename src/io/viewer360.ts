@@ -5,6 +5,10 @@
 //   <folder>/frames/000.jpg…  the pictures, ring by ring from the camera's own height, each in the order of the turn
 //   <folder>/embed.txt        the iframe to paste in the shop's page, and how
 //
+// A product page (Y1) is the same package with every variant of the product in it: the pictures go in
+// `frames/<variant>/000.jpg…`, each variant has its full-size still in `stills/<variant>.jpg`, and the page has a picker
+// of the variants (swatches) and a Photo button that opens the variant's still.
+//
 // The page asks nothing of any other address and keeps nothing: a Content-Security-Policy allows its own pictures and
 // the one script and the one style it was written with (by their hashes) and refuses everything else, so even a text
 // that got through as markup could not run. No text does: every text from the project is escaped (`escapeHtml`, and
@@ -20,12 +24,28 @@ import playerJs from './viewer360/player.js?raw';
 import { zipStore, type ZipEntry } from './zip';
 
 /** What a package is made of. */
+/** Y1: one variant of a product page. */
+export interface ViewerVariant {
+  /** The variant's name: any text. */
+  name: string;
+  /** The colour of its main material, `#rrggbb`; null when it has none (the thumbnail stands in). */
+  swatch: string | null;
+  /** A small picture of the variant (a `data:image/…` address), for the swatch when it has no colour. */
+  thumb?: string | null;
+  /** Its pictures, ring by ring, `views` each. */
+  pictures: readonly Blob[];
+  /** Its full-size still, the Photo. */
+  still: Blob;
+}
+
 export interface ViewerPackage {
   /** The product's name as the project has it: any text. */
   title: string;
   lang: ViewerLang;
-  /** The pictures, ring by ring, `views` each: JPEG or PNG. */
+  /** The pictures, ring by ring, `views` each: JPEG or PNG. With `variants` they are the variants' own (this is empty). */
   pictures: readonly Blob[];
+  /** Y1: the variants of a product page, in order; absent: a viewer of one look. */
+  variants?: readonly ViewerVariant[];
   views: number;
   width: number;
   height: number;
@@ -67,6 +87,10 @@ interface PlayerText {
   exit: string;
   noScript: string;
   embed: string;
+  variants: string;
+  photo: string;
+  photoOf: string;
+  closePhoto: string;
 }
 
 /** The viewer's labels: they are the page's, not the interface's, so they live with it (both languages, like the interface's). */
@@ -91,6 +115,10 @@ export const PLAYER_TEXT: Readonly<Record<ViewerLang, PlayerText>> = {
     exit: 'Leave full screen',
     noScript: 'Turn on JavaScript to turn the product.',
     embed: 'Upload the folder {folder} to your web space and paste this where the viewer goes (change the address to where the folder is):',
+    variants: 'Variants',
+    photo: 'Photo',
+    photoOf: 'Photo of {name}',
+    closePhoto: 'Close the photo',
   },
   es: {
     view: 'Vista {i} de {n}',
@@ -112,6 +140,10 @@ export const PLAYER_TEXT: Readonly<Record<ViewerLang, PlayerText>> = {
     exit: 'Salir de pantalla completa',
     noScript: 'Activa JavaScript para girar el producto.',
     embed: 'Sube la carpeta {folder} a tu espacio web y pega esto donde va el visor (cambia la dirección por la de la carpeta):',
+    variants: 'Variantes',
+    photo: 'Foto',
+    photoOf: 'Foto de {name}',
+    closePhoto: 'Cerrar la foto',
   },
 };
 
@@ -171,22 +203,42 @@ const ICONS = {
   out: '<path d="M6 12h12"/>',
   in: '<path d="M6 12h12M12 6v12"/>',
   full: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  photo: '<path d="M4 6h16v12H4zM4 16l5-5 4 4 3-3 4 4"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
 } as const;
 
-/** The viewer's page. `files`: the address of each picture (beside the page, or `data:`); `poster`: a small picture of the first. */
-export function viewerHtml(p: Pick<ViewerPackage, 'title' | 'lang' | 'views' | 'width' | 'height' | 'autoRotate'>, files: readonly string[], poster: string | null): string {
+/** Y1: a variant as the page has it: its swatch, and the address of each of its pictures and of its still. */
+export interface PageVariant {
+  name: string;
+  swatch: string | null;
+  thumb: string | null;
+  files: readonly string[];
+  still: string;
+}
+
+/** A swatch colour as the page may take it: `#rrggbb`, nothing else. */
+const colourOf = (v: string | null | undefined): string | null => (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? v.toLowerCase() : null);
+/** A thumbnail as the page may take it: an image as a `data:` address. */
+const thumbOf = (v: string | null | undefined): string | null => (typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) ? v : null);
+
+/**
+ * The viewer's page. `files`: the address of each picture (beside the page, or `data:`); `poster`: a small picture of
+ * the first. `variants` (Y1): a product page, with the pictures of each variant (`files` are the first one's).
+ */
+export function viewerHtml(p: Pick<ViewerPackage, 'title' | 'lang' | 'views' | 'width' | 'height' | 'autoRotate'>, files: readonly string[], poster: string | null, variants?: readonly PageVariant[]): string {
   const text = PLAYER_TEXT[p.lang];
   const css = lf(playerCss);
   const js = lf(playerJs);
   const rings = Math.max(1, Math.round(files.length / p.views));
   const label = escapeHtml(fill(text.stage, { title: p.title }));
-  const button = (id: keyof typeof ICONS, name: string) => `<button type="button" id="v360-${id}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg></button>`;
+  const button = (icon: keyof typeof ICONS, name: string, id: string = icon) => `<button type="button" id="v360-${id}" aria-label="${name}" title="${name}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg></button>`;
   const data = {
     views: p.views,
     rings,
     auto: p.autoRotate,
-    text: { view: text.view, height: text.height, loading: text.loading, failed: text.failed, play: text.play, pause: text.pause, full: text.full, exit: text.exit },
+    text: { view: text.view, height: text.height, loading: text.loading, failed: text.failed, play: text.play, pause: text.pause, full: text.full, exit: text.exit, photoOf: text.photoOf },
     files,
+    ...(variants ? { variants: variants.map((v) => ({ name: v.name, swatch: colourOf(v.swatch), thumb: thumbOf(v.thumb), files: v.files, still: v.still })) } : {}),
   };
   const csp = `default-src 'none'; img-src 'self' data:; style-src ${cspHash(css)}; script-src ${cspHash(js)}; base-uri 'none'; form-action 'none'`;
   return `<!doctype html>
@@ -205,6 +257,7 @@ export function viewerHtml(p: Pick<ViewerPackage, 'title' | 'lang' | 'views' | '
 <div class="v360-stage" id="v360-stage" role="slider" tabindex="0" aria-label="${label}" aria-describedby="v360-hint" aria-valuemin="1" aria-valuemax="${p.views}" aria-valuenow="1">
 ${poster ? `<img id="v360-poster" src="${escapeHtml(poster)}" alt="">\n` : ''}<canvas id="v360-view" width="${Math.round(p.width)}" height="${Math.round(p.height)}" aria-hidden="true"></canvas>
 </div>
+${variants ? `<div class="v360-variants" id="v360-variants" role="radiogroup" aria-label="${text.variants}" hidden></div>\n` : ''}
 <p class="v360-sr" id="v360-hint">${text.hint}</p>
 <p class="v360-sr" id="v360-status" role="status"></p>
 <progress class="v360-bar" id="v360-bar" value="0" max="${files.length}" aria-label="${text.loading}"></progress>
@@ -214,12 +267,13 @@ ${[
   button('play', text.play),
   button('right', text.right),
   ...(rings > 1 ? [button('up', text.up), button('down', text.down)] : []),
+  ...(variants ? [button('photo', text.photo, 'photo-open')] : []),
   button('out', text.zoomOut),
   button('in', text.zoomIn),
   button('full', text.full),
 ].join('\n')}
 </div>
-<noscript>${text.noScript}</noscript>
+${variants ? `<div class="v360-photo" id="v360-photo" role="dialog" aria-modal="true" aria-label="${text.photo}" hidden>\n<img id="v360-photo-img" alt="">\n${button('close', text.closePhoto, 'photo-close')}\n</div>\n` : ''}<noscript>${text.noScript}</noscript>
 </main>
 <script type="application/json" id="v360-data">${jsonBlock(data)}</script>
 <script>${js}</script>
@@ -245,29 +299,58 @@ async function posterOf(picture: Blob): Promise<string | null> {
   }
 }
 
-/** The files of a package. The pictures go as they are, JPEG or PNG by their type. */
+/** Y1: a name for each variant that is plain in any web space and is not another's (`blue`, `blue-2`), in the order given. */
+export function variantSlugs(names: readonly string[]): string[] {
+  const taken = new Set<string>();
+  return names.map((name) => {
+    const named = viewerFolder(name);
+    const plain = named === 'viewer-360' && !/viewer.?360/i.test(name) ? 'variant' : named;
+    let slug = plain;
+    for (let n = 2; taken.has(slug); n++) slug = `${plain}-${n}`;
+    taken.add(slug);
+    return slug;
+  });
+}
+
+const extension = (b: Blob | undefined): 'png' | 'jpg' => (b?.type === 'image/png' ? 'png' : 'jpg');
+const digitsFor = (n: number): number => Math.max(3, String(n - 1).length);
+
+/**
+ * The files of a package. The pictures go as they are, JPEG or PNG by their type. A product page (`variants`) has each
+ * variant's pictures under `frames/<variant>/` and its still as `stills/<variant>.jpg|png`.
+ */
 export async function buildViewer(p: ViewerPackage): Promise<ViewerFiles> {
   const folder = viewerFolder(p.folder);
-  const png = p.pictures[0]?.type === 'image/png';
-  const digits = Math.max(3, String(p.pictures.length - 1).length);
-  const names = p.pictures.map((_, i) => `frames/${String(i).padStart(digits, '0')}.${png ? 'png' : 'jpg'}`);
-  const poster = p.pictures[0] ? await posterOf(p.pictures[0]) : null;
-  const embed = embedSnippet(`${folder}/index.html`, p.title, p.lang, p.width, p.height);
   const bytes = (s: string) => new TextEncoder().encode(s);
+  const embed = embedSnippet(`${folder}/index.html`, p.title, p.lang, p.width, p.height);
+  const slugs = p.variants ? variantSlugs(p.variants.map((v) => v.name)) : [];
+  // The name of every picture and still inside the folder, and the blob it holds, in the order of the ZIP.
+  const named = (list: readonly Blob[], dir: string) => list.map((blob, i) => ({ name: `frames/${dir}${String(i).padStart(digitsFor(list.length), '0')}.${extension(list[0])}`, blob }));
+  const frames = p.variants ? p.variants.map((v, k) => named(v.pictures, `${slugs[k]}/`)) : [named(p.pictures, '')];
+  const stills = p.variants ? p.variants.map((v, k) => ({ name: `stills/${slugs[k]}.${extension(v.still)}`, blob: v.still })) : [];
+  const all = [...frames.flat(), ...stills];
+  const first = frames[0]?.[0]?.blob;
+  const poster = first ? await posterOf(first) : null;
+  const page = (address: (blob: Blob, name: string) => string): string =>
+    viewerHtml(
+      p,
+      (frames[0] ?? []).map((f) => address(f.blob, f.name)),
+      poster,
+      p.variants?.map((v, k) => ({ name: v.name, swatch: v.swatch, thumb: v.thumb ?? null, files: frames[k].map((f) => address(f.blob, f.name)), still: address(stills[k].blob, stills[k].name) })),
+    );
   const entries: ZipEntry[] = [
-    { name: `${folder}/index.html`, data: bytes(viewerHtml(p, names, poster)) },
+    { name: `${folder}/index.html`, data: bytes(page((_, name) => name)) },
     { name: `${folder}/embed.txt`, data: bytes(`${fill(PLAYER_TEXT[p.lang].embed, { folder })}\n\n${embed}\n`) },
-    ...p.pictures.map((data, i) => ({ name: `${folder}/${names[i]}`, data })),
+    ...all.map((f) => ({ name: `${folder}/${f.name}`, data: f.blob })),
   ];
   const zip = await zipStore(entries, p.date ? { date: p.date } : {});
   // Base64 is four bytes for every three; the page round the pictures is a few thousand.
-  const singleBytes = p.pictures.reduce((n, b) => n + 4 * Math.ceil(b.size / 3), 0);
+  const singleBytes = all.reduce((n, f) => n + 4 * Math.ceil(f.blob.size / 3), 0);
   let html: Blob | null = null;
   if (p.single && singleBytes <= SINGLE_HTML_MAX) {
-    const type = png ? 'image/png' : 'image/jpeg';
-    const files: string[] = [];
-    for (const b of p.pictures) files.push(`data:${type};base64,${bytesToBase64(new Uint8Array(await b.arrayBuffer()))}`);
-    html = new Blob([viewerHtml(p, files, poster)], { type: 'text/html' });
+    const uri = new Map<Blob, string>();
+    for (const f of all) uri.set(f.blob, `data:${f.blob.type === 'image/png' ? 'image/png' : 'image/jpeg'};base64,${bytesToBase64(new Uint8Array(await f.blob.arrayBuffer()))}`);
+    html = new Blob([page((blob) => uri.get(blob)!)], { type: 'text/html' });
   }
   return { zip, html, singleBytes, embed, folder };
 }

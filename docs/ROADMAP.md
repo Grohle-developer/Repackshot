@@ -9498,11 +9498,11 @@ stands.
 
 | Phase | What | Builds on | Executor |
 | --- | --- | --- | --- |
-| **Y1** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
+| **Y1** — **done** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
 | **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
 | **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
 | **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
-| **Y5** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
+| **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
 | **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
@@ -9511,6 +9511,107 @@ stands.
 | **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
+
+### Y1 · The product page with its variants — done
+
+**What.** One exported page in place of one 360° viewer for each variant of
+the product: a picker of the variants (swatches with their names) that swaps
+the turning views, and a **Photo** button that opens the variant's still,
+rendered full size. Still one folder or one HTML file, no library.
+
+**Done.**
+
+- **Setting.** `ViewerOutput.page` (`core/viewer-output.ts`), saved with the
+  project, default *off*: a project of before R2 or Y1 reads *a viewer for each
+  variant*, as it did. In the render window's *360° viewer* mode, a row *One
+  page for all the variants* shows when the project has two variants or more;
+  it takes effect with *Variant ▸ All variants* (a note says so otherwise).
+  With one variant, none, or one chosen, the page is not made.
+- **Jobs and plan.** A page is *one* job (`viewerPageVariants` in
+  `core/render.ts`; `expandJobs`, `batchSize`, an edit and the project file
+  keep it with `variant: ALL`). Its plan (`viewerPlan`,
+  `core/viewer-page.ts`) is the views of each variant in order: views ×
+  variants. A variant's still is its first view's own picture (same size, seed
+  and exposure), so the queue writes those pixels as `stills/<variant>.*` and
+  does not render it twice; the views are one format, so no re-encoding. The queue
+  (`ui/render-queue.ts`) turns each variant on its own copy of the project,
+  meters the automatic exposure on each variant's first view (the rest of its
+  views keep it, as R2 does). The window's count and estimate are
+  views × variants. The history keeps the first picture once; stopping writes nothing; a variant
+  deleted since stops the job with a message.
+- **Package.** The same layout and the same single-HTML rule
+  (`io/viewer360.ts`): `index.html`, `frames/<variant>/000.jpg…`,
+  `stills/<variant>.jpg|png`, `embed.txt`; the size that decides the single
+  file counts the stills. Variant folders are plain names (`variantSlugs`,
+  `blue`, `blue-2`). A plain viewer's package is what R2 wrote.
+- **Player.** `player.js` keeps one set of views for each variant, loaded when
+  the variant is first chosen (the first one's, first view first, as before);
+  the swap keeps the turn and the height and the picture on show until the new
+  variant's nearest view is there. The picker is a radio group (the swatch of
+  the variant's main material, the biggest part it shows, from `variantSwatch`;
+  its thumbnail when it has none): one Tab stop, Left and Right move and choose,
+  Space and Enter choose, the names are the labels. **Photo** (a button beside
+  the controls) opens the still in a modal dialog: the page behind it is
+  inert, the focus goes to *Close* and comes back, and Escape, a click or the
+  back gesture (a history entry the player pushes and pops) close it. Opening
+  it stops the turn by itself; changing the variant does not.
+  `prefers-reduced-motion` is respected as in R2 (no turn by itself). Swatch
+  colours go through CSSOM, so the page's policy (one style, by its hash) is
+  unchanged; a swatch is taken only as `#rrggbb` and a thumbnail only as a
+  `data:image` address. English or Spanish, chosen at export.
+- **Size.** `player.js` 13.6 KB to 17.8 KB (441 to 575 lines: +169 and -35 in
+  the diff), `player.css` 2.2 KB to 3.3 KB (127 to 188 lines), no library.
+- **Verified** in Chrome with `tools/viewer360-page-check.mjs` (the packages
+  come from `REPACKSHOT_Y1_PACKAGE=out/y1 npx vitest run
+  tests/y1-product-page.test.ts`, so it needs no engine), on the unpacked
+  `index.html` and on the single file: the swatches (names, colours, radio
+  roles, one Tab stop), the swap at the same angle with a different picture,
+  the arrows and Tab, the Photo at 960 px with the focus in and out, Escape,
+  a click and the back gesture, the same in Spanish, the turn by itself and
+  reduced motion, and no request but the package's own files. Tests:
+  `tests/y1-product-page.test.ts` (21 and one that writes the browser fixture).
+
+**What did not fit the plan.**
+
+- The still is the first view's file, so it is not larger than a view: a
+  separate, bigger still (a higher size than the views) is not offered.
+- The screenshots of the page use pictures drawn by the test (a bottle in each
+  variant's colour), not the engine's: the page is what is shown, not a render.
+  The R2 check (`tools/viewer360-check.mjs`) has not been run with *One page*
+  set: it needs the engine and the built app.
+- Only the first variant's views load at the start; another variant's load
+  when it is chosen, so its first swap shows the previous picture for a moment
+  on a slow connection.
+- The Photo is the still as the picture it is: no zoom inside the dialog.
+
+### Y5 · Composition guides — done
+
+**Done.** The view bar's *Composition guides* button and the palette turn
+on any mix of these guides, drawn over the active camera's frame, the region
+the render covers:
+- thirds;
+- the golden ratio;
+- the golden spiral: four quarter-turn arcs in a centred φ:1 rectangle,
+  mirrored horizontally or vertically;
+- the diagonals;
+- the triangles: each diagonal with the perpendiculars from the other two
+  corners;
+- the centre;
+- the action-safe and title-safe areas (90 % and 80 %).
+
+They are thin grey SVG lines in the interface, never pixels of the canvas, so
+no render, capture, thumbnail or export contains them. The choice lives in
+the layout (`Layout.guides`), not in the project, so it is not undoable. The
+geometry is pure functions in `core/composition.ts`. The capture parameter
+`guides=` sets the choice for screenshots. Tests:
+`tests/y5-guides.test.ts` (25). They caught a wrong arc sweep when the spiral
+is mirrored both ways.
+
+**What did not fit the plan.** "Four turns" was read as four quarter-turn
+arcs, one full sweep. Four full revolutions would leave the inner arcs at
+0.05 % of the frame. Built by GLM 5.3 (opencode) and reviewed by the lead.
+The lead also merged `main` into the branch, combining the menu's access
+letters (U8) with the checkable entries that stay open.
 
 ### Y7 · The CAD detail says what it costs — done
 

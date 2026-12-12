@@ -43,6 +43,7 @@ import {
   supportsAlpha,
   videoExtension,
   videoLabel,
+  viewerPageVariants,
   type AdvancedSettings,
   type BitDepth,
   type CameraChoice,
@@ -598,6 +599,10 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     { ariaLabel: t('rw.viewerLang') },
   );
   const single = toggle(s0.viewer.single, (v) => setViewer({ single: v }), t('rw.viewerSingle'));
+  // Y1: one page with every variant, in place of one viewer for each.
+  const pageToggle = toggle(s0.viewer.page, (v) => setViewer({ page: v }), t('rw.viewerPage'));
+  const pageNote = h('span', { class: 'note', 'data-page-note': '' });
+  const pageRow = row(t('rw.viewerPage'), h('div', { class: 'rw-inline' }, pageToggle.el, pageNote));
   const packageNote = h('div', { class: 'note', 'data-package-note': '' });
   const viewerBody = h(
     'div',
@@ -609,6 +614,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.viewerAuto'), h('div', { class: 'rw-inline' }, autoTurn.el, h('span', { class: 'note' }, t('rw.viewerAutoNote')))),
     row(t('rw.viewerLang'), viewerLang.el),
     row(t('rw.viewerSingle'), h('div', { class: 'rw-inline' }, single.el, h('span', { class: 'note' }, t('rw.viewerSingleNote', { max: SINGLE_HTML_MAX / (1024 * 1024) })))),
+    pageRow,
     row(t('rw.viewerPackage'), packageNote),
   );
 
@@ -969,8 +975,12 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     autoTurn.set(vw.autoRotate);
     viewerLang.set(vw.lang);
     single.set(vw.single);
+    pageToggle.set(vw.page);
+    pageRow.style.display = st.variants.list.length >= 2 ? '' : 'none';
+    pageNote.textContent = t(s.variant.kind === 'ALL' ? 'rw.viewerPageNote' : 'rw.viewerPageChoose');
     if (viewer) packageNote.textContent = t('rw.viewerPackageNote', { name: outputFileName(`${s.name}_360`, nameValues(st, { seq: st.render.seq + 1, settings: s }, seenBy.id), 'zip') });
-    const count = viewer ? viewerPictures(seenBy.elevation, vw) : anim ? fr.count : 1;
+    // Y1: a page has the views of each variant (its still is its first view's picture, not another render).
+    const count = viewer ? viewerPictures(seenBy.elevation, vw) * (viewerPageVariants(st, s)?.length || 1) : anim ? fr.count : 1;
     // Quality.
     finishBy.set(s.finishBy === 'FIRST' ? null : s.finishBy);
     firstNote.style.display = s.finishBy === 'FIRST' ? '' : 'none';
