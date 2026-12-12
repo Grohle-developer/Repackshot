@@ -244,6 +244,12 @@ export interface MenuEntry {
   /** Quiet text at the right of the label (a camera's lens, a size). */
   aux?: string;
   run?(): void;
+  /**
+   * The menu stays open after a click and every entry's check is read again: for a list of toggles a person can
+   * set in one go (the composition guides). A `run` that changes what is ticked rewrites the entries' `checked`;
+   * entries without a check are left alone. Without it the menu closes, as every menu of the app does.
+   */
+  keepOpen?: boolean;
   /** Entries of a submenu, opened to the side (hover, click or the right arrow). */
   submenu?: MenuItems;
   /**
@@ -273,6 +279,15 @@ function placeSubmenu(sub: HTMLElement, item: HTMLElement): void {
 export function menuList(entries: MenuItems, close: () => void): HTMLElement {
   const el = h('div', { class: 'menu', role: 'menu' });
   let openSub: { item: HTMLElement; el: HTMLElement } | null = null;
+  // The entries with a check of this level, to re-read them after a `keepOpen` click.
+  const checked: { e: MenuEntry; item: HTMLElement; check: HTMLElement }[] = [];
+  const syncChecks = () => {
+    for (const b of checked) {
+      b.item.setAttribute('aria-checked', String(b.e.checked));
+      if (b.e.checked) b.check.replaceChildren(icon('check', 14));
+      else b.check.replaceChildren();
+    }
+  };
   const closeSub = () => {
     openSub?.el.remove();
     openSub?.item.setAttribute('aria-expanded', 'false');
@@ -309,6 +324,7 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
       continue;
     }
     const sub = e.submenu;
+    const checkSpan = e.checked !== undefined ? h('span', { class: 'check' }, e.checked ? icon('check', 14) : null) : null;
     const item = h(
       'button',
       {
@@ -321,7 +337,7 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
         disabled: e.disabled,
         'data-tip': e.note,
       },
-      e.checked !== undefined ? h('span', { class: 'check' }, e.checked ? icon('check', 14) : null) : e.icon ? icon(e.icon, 16) : null,
+      checkSpan ?? (e.icon ? icon(e.icon, 16) : null),
       h('span', null, e.label),
       sub
         ? h('span', { class: 'menu-right' }, e.aux ? h('span', { class: 'aux' }, e.aux) : null, icon('chevronRight', 14))
@@ -382,11 +398,18 @@ export function menuList(entries: MenuItems, close: () => void): HTMLElement {
         if (openSub && !openSub.el.contains(item)) closeSub();
       });
       item.addEventListener('click', () => {
+        if (e.keepOpen) {
+          // A list of toggles (the composition guides): stay open, re-read every check.
+          e.run?.();
+          syncChecks();
+          return;
+        }
         close();
         e.run?.();
       });
     }
     el.appendChild(actionBtn ? h('div', { class: 'menu-row' }, item, actionBtn) : item);
+    if (checkSpan) checked.push({ e, item, check: checkSpan });
   }
   // Up and down move between the items of this level.
   el.addEventListener('keydown', (ev) => {

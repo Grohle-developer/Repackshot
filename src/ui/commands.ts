@@ -11,6 +11,7 @@ import { sceneTypeEntry } from '../data/scene-types';
 import { aiFileName } from '../core/ai-post';
 import { aiImagesOf, aiVariantsOf } from '../core/results';
 import { activeCamera, type CameraId, type CameraState, type FocusMode } from '../core/camera';
+import { guidesOff, toggleGuide as toggleGuideChoice, toggleSpiralFlip as toggleSpiralFlipChoice, type GuideKey } from '../core/composition';
 import { playheadPose } from '../core/animation';
 import { opticsOf } from '../core/optics';
 import type { TracedLens } from '../core/traced-lens';
@@ -1488,6 +1489,27 @@ export function finishLightPick(ctx: Ctx, pm: { kind: 'aim' | 'surface'; light: 
 /** Lights and cameras (the view bar): every light's and saved camera's glyph, or only the selected one's. */
 export function toggleGlyphs(ctx: Ctx): void {
   ctx.ui.set({ showGlyphs: !ctx.ui.get().showGlyphs });
+}
+
+// --- Composition guides (Y5) ---------------------------------------------------------
+
+/**
+ * One composition guide on or off inside the camera frame (the view bar's Composition guides). Interface
+ * state, like Lights and cameras: remembered with the layout, never undone, and drawn over the viewport only,
+ * so no render, capture or export has it.
+ */
+export function toggleGuide(ctx: Ctx, key: GuideKey): void {
+  ctx.ui.set({ guides: toggleGuideChoice(ctx.ui.get().guides, key) });
+}
+
+/** The golden spiral mirrored horizontally or vertically: its eye moves to another corner of the frame. */
+export function toggleSpiralFlip(ctx: Ctx, axis: 'H' | 'V'): void {
+  ctx.ui.set({ guides: toggleSpiralFlipChoice(ctx.ui.get().guides, axis) });
+}
+
+/** Every guide off (the spiral's flips are kept for when it comes back). */
+export function clearGuides(ctx: Ctx): void {
+  ctx.ui.set({ guides: guidesOff(ctx.ui.get().guides) });
 }
 
 /** What Look through would look through now: the given object, or the one selected; null when there is none. */

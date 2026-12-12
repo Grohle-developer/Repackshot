@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Camera
+
+- **Composition guides in the viewport.** The view bar gains a *Composition guides* menu: thirds, the golden ratio, the golden spiral (four turns, mirrored horizontally and vertically so its eye lands where the subject goes), diagonals, triangles, a centre cross and the safe areas (90 % and 80 %), several at once, drawn as thin grey lines over the frame the camera renders. They belong to the interface alone: no render, capture, thumbnail or export contains them, and the choice is remembered between sessions (Y5).
+
 ## v0.2.5 — 2026-12-12
 
 ### Android

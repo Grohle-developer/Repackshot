@@ -51,6 +51,7 @@ result is a normal, undoable state.
 | `render=image\|animation` | Opens the render window (U5) on *Image* or on *Animation* |
 | `settings=general\|ai.models\|…` | Opens Settings at that section, or at that row or part (deep link: `openSettings`) |
 | `tour=0\|1\|auto` | The guided tour (U10): `0` never starts on its own (checks and captures with a fresh profile; automation, `navigator.webdriver`, does not launch it without a parameter either), `1` launches it now, `auto` does what the first launch does even under automation |
+| `guides=thirds,spiral,fliph` | Turns on those composition guides inside the camera frame (Y5): the seven by name (`thirds`, `golden`, `spiral`, `diagonals`, `triangles`, `centre`, `safe`) and `fliph` / `flipv` for the golden spiral's mirrors; for captures and demos |
 | `ai=synthetic` | AI post-processing runs with the **synthetic** service (X4: no model, deterministic) instead of saying *coming soon*; for captures, demos and browser checks (`tools/ai-post-check.mjs`). Without it, the switch is disabled until X3c connects the real pipeline |
 
 Examples used for the captures in `docs/ui/`:

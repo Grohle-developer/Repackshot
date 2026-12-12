@@ -4,6 +4,7 @@
 import { selectedNodes, type SelectionLevel } from '../core/scene';
 import { PRIMITIVE_KINDS } from '../data/primitives';
 import { NEW_LIGHT_KINDS } from '../core/lighting';
+import { GUIDE_KEYS } from '../core/composition';
 import * as cmd from './commands';
 import * as phys from './physics';
 import type { ConfirmSpec } from './components/widgets';
@@ -135,6 +136,10 @@ export const ACTIONS: readonly AppAction[] = [
   // L5: an IES profile asks for its file first.
   { id: 'addLight.IES', label: 'lights.addAction.IES', run: (ctx) => void cmd.addIesLight(ctx) },
   { id: 'glyphs', label: 'action.glyphs', run: (ctx) => cmd.toggleGlyphs(ctx) },
+  // Y5: the composition guides of the camera frame, one entry each, and the golden spiral's flips.
+  ...GUIDE_KEYS.map((k): AppAction => ({ id: `guides.${k}`, label: `action.guides.${k}` as StringKey, run: (ctx) => cmd.toggleGuide(ctx, k) })),
+  { id: 'guides.flipH', label: 'action.guides.flipH', run: (ctx) => cmd.toggleSpiralFlip(ctx, 'H') },
+  { id: 'guides.flipV', label: 'action.guides.flipV', run: (ctx) => cmd.toggleSpiralFlip(ctx, 'V') },
   // F1: the camera's focus by point, by object and by distance (the camera that is seen).
   { id: 'focusPoint', label: 'action.focusPoint', run: (ctx) => cmd.pickFocusPoint(ctx) },
   { id: 'focusObject', label: 'action.focusObject', run: (ctx) => cmd.pickFocusObject(ctx) },
@@ -158,7 +163,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['general', 'view', 'se
 export function shortcutGroup(id: string): ShortcutGroup {
   if (id.startsWith('level.') || ['hide', 'isolate', 'showAll', 'deselect', 'delete', 'selectAll'].includes(id)) return 'selection';
   if (id === 'tool.move' || id === 'tool.scale' || id.startsWith('space.') || ['duplicate', 'duplicateLinked', 'group', 'ungroup', 'copyMaterial', 'pasteMaterial'].includes(id)) return 'edit';
-  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'glyphs') return 'view';
+  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
   return 'general';
 }
 

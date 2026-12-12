@@ -8,6 +8,7 @@ import { sequencePreset } from '../data/animation';
 import { studioPreset } from '../data/studios';
 import type { Lang } from '../data/types';
 import type { ThemeSetting } from '../core/store';
+import { GUIDE_KEYS, defaultGuides, toggleGuide, toggleSpiralFlip, type CompositionGuides } from '../core/composition';
 import * as cmd from './commands';
 import type { Ctx } from './reactive';
 import { TOOLS, WORKSPACES, type Tool, type ViewportMode, type Workspace } from './ui-state';
@@ -42,6 +43,11 @@ export interface UrlParams {
    * when the page is driven by automation (which otherwise never gets the tour).
    */
   tour?: '0' | '1' | 'auto';
+  /**
+   * Y5: the composition guides to draw inside the camera frame (`guides=thirds,spiral,fliph`): the seven guides by
+   * name and `fliph` / `flipv` for the golden spiral, for captures and demos.
+   */
+  guides?: CompositionGuides;
 }
 
 export function readUrlParams(search: string): UrlParams {
@@ -78,9 +84,26 @@ export function readUrlParams(search: string): UrlParams {
   if (q.get('ai') === 'synthetic') out.ai = 'synthetic';
   const tour = q.get('tour');
   if (tour === '0' || tour === '1' || tour === 'auto') out.tour = tour;
+  const guidesParam = q.get('guides');
+  if (guidesParam !== null) out.guides = readGuidesParam(guidesParam);
   const settings = q.get('settings');
   if (settings !== null) out.settings = /^[A-Za-z0-9.]{0,64}$/.test(settings) ? settings : '';
   return out;
+}
+
+/**
+ * Y5: `guides=thirds,spiral,fliph` — the seven guides by name (lower case), `fliph` and `flipv` for the golden
+ * spiral's mirrors. Unknown names are ignored; a repeated one toggles again.
+ */
+function readGuidesParam(raw: string): CompositionGuides {
+  let g = defaultGuides();
+  for (const token of raw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean)) {
+    const key = GUIDE_KEYS.find((k) => k.toLowerCase() === token);
+    if (key) g = toggleGuide(g, key);
+    else if (token === 'fliph') g = toggleSpiralFlip(g, 'H');
+    else if (token === 'flipv') g = toggleSpiralFlip(g, 'V');
+  }
+  return g;
 }
 
 export function applyUrlParams(ctx: Ctx, p: UrlParams): void {
@@ -112,6 +135,8 @@ export function applyUrlParams(ctx: Ctx, p: UrlParams): void {
   if (p.panels === 'collapsed') ctx.ui.set({ leftCollapsed: true, rightCollapsed: true });
   if (p.guide !== undefined) ctx.ui.set({ guideStep: p.guide });
   if (p.tool) cmd.setTool(ctx, p.tool);
+  // Y5: the composition guides inside the camera frame (interface state: remembered, never in the render).
+  if (p.guides) ctx.ui.set({ guides: p.guides });
   // The chosen mode, applied as soon as the engine allows (Full waits for it to load).
   if (p.mode) ctx.ui.set({ viewportMode: p.mode });
   if (p.render) {
