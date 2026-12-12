@@ -349,6 +349,13 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] } }, { width: 160, height: 240, pixelFilter: 2 });
     return { ...s, camera: { ...s.camera, ortho: true, orthoWidth: 230 } };
   },
+  /** G11: a front glass under an orthographic camera (it has a pane, though no lens): the pane's drops cross the parallel rays. */
+  dropsOrtho: () => {
+    const s = base(MIXED, { floor: { mode: 0, z: 0, color: [0, 0, 0] } }, { width: 200, height: 200 });
+    return { ...s, camera: { ...s.camera, ortho: true, orthoWidth: 230, glass: glassToRsb({ on: true, drops: 0.3, dropSizeMm: 14, dust: 0.1, seed: 4, distanceMm: 40 }) } };
+  },
+  /** G11: a macro lens with a floating focus, close up: the gaps that move to focus, a magnification of the lens at its near state. */
+  tracedMacro: () => tracedScene('macro_floating', 4, 100, {}, [0, -330, 70], 0.03),
   /** G3: rounded edges, wide: a box's corners, a cylinder's rim on it, and a wall thinner than its own rounding. */
   bevel: () => {
     const s = base([{ ...RED, bevelMm: 6, roughness: 0.25 }, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3, bevelMm: 5 }, { ...WHITE, bevelMm: 6 }, WHITE]);
@@ -824,13 +831,13 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = bokeh({}, 12);
     return { ...s, camera: { ...s.camera, glass: g } };
   },
-  /** G11, a project as the app writes it: the example seen through a traced lens (a double Gauss at f/2.8) with a gold diffusion in front. */
+  /** G11, a project as the app writes it, in a viewport that is not the frame's shape: the example seen through a traced lens (a double Gauss at f/2.8) with a gold diffusion in front. */
   tracedExample: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
     s = reduce(s, { type: 'camera/frame' });
     const cam = s.camera.cameras[s.camera.active];
     s = { ...s, camera: { ...s.camera, cameras: { ...s.camera.cameras, [s.camera.active]: { ...cam, fstop: 2.8, optics: normalizeOptics({ traced: newTracedLens('double_gauss_normal'), filters: [{ type: 'DIFFUSION_GOLD', grade: 0.5, tint: null, angleDeg: 0, points: 6 }] }) } } } };
-    return projectScene(s, { width: 780, height: 635, maxSamples: 64, maxSeconds: 0, viewport: { viewW: 780, viewH: 635 } }).scene;
+    return projectScene(s, { width: 390, height: 318, maxSamples: 64, maxSeconds: 0, viewport: { viewW: 390, viewH: 318 } }).scene;
   },
   /** G11: the same pane over a background image (the picture a bent ray sees is the one in the direction it leaves the drop by). */
   dropsPlate: () => {
