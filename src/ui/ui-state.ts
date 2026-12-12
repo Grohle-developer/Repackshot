@@ -18,6 +18,7 @@ import type { Vec3 } from '../core/math';
 import type { ClipTarget } from '../core/animation';
 import type { ViewObject } from '../core/view-objects';
 import type { SectionAxis, SectionPick } from '../core/section';
+import { defaultGuides, type CompositionGuides } from '../core/composition';
 import type { ConfirmSpec } from './components/widgets';
 import type { MoveKind, EasingKind } from '../data/types';
 import type { HardwareInfo, ModelsSnapshot } from '../core/models';
@@ -498,6 +499,11 @@ export interface UiState {
   boxXray: boolean;
   /** L4: the viewport draws every light's and saved camera's glyph (Lights and cameras in the view bar; remembered). */
   showGlyphs: boolean;
+  /**
+   * Y5: the composition guides the viewport draws inside the camera frame (remembered; interface state, so never
+   * undone and never in the render).
+   */
+  guides: CompositionGuides;
   /** L4: the light or saved camera the viewport looks through (Look through), or null: the active camera. */
   lookThrough: ViewObject | null;
   /** Copy material / Paste material: a snapshot of the copied instance. */
@@ -643,6 +649,7 @@ const PERSISTED: readonly (keyof UiState & keyof Layout)[] = [
   'space',
   'scaleLock',
   'showGlyphs',
+  'guides',
   'viewportMode',
   'settingsSection',
   'chooserShown',
@@ -717,6 +724,7 @@ export function defaultUiState(): UiState {
     scaleLock: true,
     boxXray: false,
     showGlyphs: true,
+    guides: defaultGuides(),
     lookThrough: null,
     materialClipboard: null,
     library: emptyLibrary(),
