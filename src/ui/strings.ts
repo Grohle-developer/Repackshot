@@ -2161,7 +2161,7 @@ const TABLE = {
   'rw.viewerSingleNote': ['With the pictures inside, when it is {max} MB at most', 'Con las imágenes dentro, cuando ocupa como mucho {max} MB'],
   // Product page (Y1)
   'rw.viewerPage': ['One page for all the variants', 'Una página con todas las variantes'],
-  'rw.viewerPageNote': ['A picker of the variants and a Photo of each, in one package; its views and a full-size still of each variant are rendered', 'Un selector de variantes y una Foto de cada una, en un solo paquete; se renderizan sus vistas y una foto a tamaño completo de cada variante'],
+  'rw.viewerPageNote': ['A picker of the variants and a Photo of each, in one package; its views are rendered, and the first of each is its full-size Photo', 'Un selector de variantes y una Foto de cada una, en un solo paquete; se renderizan sus vistas, y la primera de cada una es su Foto a tamaño completo'],
   'rw.viewerPageChoose': ['Choose All variants in Variant to make a page; otherwise each variant has its own viewer', 'Elige Todas las variantes en Variante para hacer una página; si no, cada variante tiene su propio visor'],
   'variants.allLooks': ['All variants', 'Todas las variantes'],
   'render.pageNeedsVariants': ['A page with all the variants needs two variants at least', 'Una página con todas las variantes necesita al menos dos variantes'],

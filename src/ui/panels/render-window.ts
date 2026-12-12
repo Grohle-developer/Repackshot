@@ -979,9 +979,8 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     pageRow.style.display = st.variants.list.length >= 2 ? '' : 'none';
     pageNote.textContent = t(s.variant.kind === 'ALL' ? 'rw.viewerPageNote' : 'rw.viewerPageChoose');
     if (viewer) packageNote.textContent = t('rw.viewerPackageNote', { name: outputFileName(`${s.name}_360`, nameValues(st, { seq: st.render.seq + 1, settings: s }, seenBy.id), 'zip') });
-    // Y1: a page also renders each variant's still.
-    const pageVariants = viewerPageVariants(st, s)?.length ?? 0;
-    const count = viewer ? (pageVariants > 0 ? pageVariants * (viewerPictures(seenBy.elevation, vw) + 1) : viewerPictures(seenBy.elevation, vw)) : anim ? fr.count : 1;
+    // Y1: a page has the views of each variant (its still is its first view's picture, not another render).
+    const count = viewer ? viewerPictures(seenBy.elevation, vw) * (viewerPageVariants(st, s)?.length || 1) : anim ? fr.count : 1;
     // Quality.
     finishBy.set(s.finishBy === 'FIRST' ? null : s.finishBy);
     firstNote.style.display = s.finishBy === 'FIRST' ? '' : 'none';

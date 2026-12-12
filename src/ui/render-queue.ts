@@ -88,7 +88,7 @@ import { checkOutput, type OutputIssue } from '../core/outputs';
 import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, viewerPageVariants, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
 import { autoExposure } from '../core/image-passes';
 import { SINGLE_HTML_MAX } from '../core/viewer-output';
-import { variantSwatch, viewerPlan } from '../core/viewer-page';
+import { isStillView, variantSwatch, viewerPlan } from '../core/viewer-page';
 import { viewerStates, type ViewerView } from '../core/viewer-views';
 import { controlsFor, frameControls, seedProvenance, type PluginLabel, type PluginManifest, type PluginRenderSettings } from '../core/plugins';
 import type { AiResultInfo, ResultMeta } from '../core/results';
@@ -155,12 +155,12 @@ export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'se
 }
 
 /** The frames a job writes: one image, every frame of its range (1-based) with its instant, or (R2) every view of a viewer. */
-export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined; view?: ViewerView; variant?: number; still?: boolean }[] {
+export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined; view?: ViewerView; variant?: number }[] {
   if (settings.mode === 'VIEWER') {
     const c = settings.camera;
     const cam = (c.kind === 'ONE' && state.camera.cameras[c.id]) || state.camera.cameras[state.camera.active];
-    // Y1: a product page has the views of each variant and then its still.
-    return viewerPlan(cam, settings.viewer, viewerPageVariants(state, settings)?.length ?? 0).map((it, k) => ({ n: k + 1, time: undefined, view: it.view, variant: it.variant, still: it.still }));
+    // Y1: a product page has the views of each variant (its still is its first view's picture).
+    return viewerPlan(cam, settings.viewer, viewerPageVariants(state, settings)?.length ?? 0).map((it, k) => ({ n: k + 1, time: undefined, view: it.view, variant: it.variant }));
   }
   if (settings.mode !== 'ANIMATION') return [{ n: null, time: undefined }];
   const a = settings.animation;
@@ -864,10 +864,11 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
       if (writer) await writer.add(out.file, k);
       else if (viewer) {
         const at = f.variant ?? 0;
-        if (f.still) stills[at] = out.file;
-        else (pictures[at] ??= []).push(out.file);
-        // The first view of each variant meters the exposure the rest of its views and its still have.
-        if (!f.still && f.view?.ring === 0 && f.view.step === 0 && autoExposure(project.image) && out.tone) metered[at] = out.tone.exposureEv;
+        (pictures[at] ??= []).push(out.file);
+        // The first view of each variant is also its still (Y1): the same pixels, written once and not rendered twice. It
+        // meters the exposure the rest of its views have.
+        if (f.view && isStillView(f.view)) stills[at] = out.file;
+        if (f.view && isStillView(f.view) && autoExposure(project.image) && out.tone) metered[at] = out.tone.exposureEv;
       } else {
         where = await save(names[k], out.file);
         saved.push(names[k]);

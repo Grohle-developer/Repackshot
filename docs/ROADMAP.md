@@ -9373,13 +9373,14 @@ rendered full size. Still one folder or one HTML file, no library.
 - **Jobs and plan.** A page is *one* job (`viewerPageVariants` in
   `core/render.ts`; `expandJobs`, `batchSize`, an edit and the project file
   keep it with `variant: ALL`). Its plan (`viewerPlan`,
-  `core/viewer-page.ts`) is the views of each variant in order, then that
-  variant's still: views × variants + stills. The queue
+  `core/viewer-page.ts`) is the views of each variant in order: views ×
+  variants. A variant's still is its first view's own picture (same size, seed
+  and exposure), so the queue writes those pixels as `stills/<variant>.*` and
+  does not render it twice; the views are one format, so no re-encoding. The queue
   (`ui/render-queue.ts`) turns each variant on its own copy of the project,
   meters the automatic exposure on each variant's first view (the rest of its
-  views and its still keep it, as R2 does) and renders the still at the
-  render's size from the first view (the camera's own height, the front). The
-  history keeps the first picture once; stopping writes nothing; a variant
+  views keep it, as R2 does). The window's count and estimate are
+  views × variants. The history keeps the first picture once; stopping writes nothing; a variant
   deleted since stops the job with a message.
 - **Package.** The same layout and the same single-HTML rule
   (`io/viewer360.ts`): `index.html`, `frames/<variant>/000.jpg…`,
@@ -9411,15 +9412,12 @@ rendered full size. Still one folder or one HTML file, no library.
   the arrows and Tab, the Photo at 960 px with the focus in and out, Escape,
   a click and the back gesture, the same in Spanish, the turn by itself and
   reduced motion, and no request but the package's own files. Tests:
-  `tests/y1-product-page.test.ts` (22).
+  `tests/y1-product-page.test.ts` (21 and one that writes the browser fixture).
 
 **What did not fit the plan.**
 
-- The still is rendered apart from the first view although, at the render's
-  size and with the same seed, it is the same picture: the plan counts it, as
-  asked. It could reuse view 1's picture and save one render per variant;
-  that is a call for the session lead.
-- The window's counts (*N views*, the estimate) count the stills as views.
+- The still is the first view's file, so it is not larger than a view: a
+  separate, bigger still (a higher size than the views) is not offered.
 - The screenshots of the page use pictures drawn by the test (a bottle in each
   variant's colour), not the engine's: the page is what is shown, not a render.
   The R2 check (`tools/viewer360-check.mjs`) has not been run with *One page*

@@ -1,5 +1,5 @@
 // Phase Y1, the product page with its variants: one exported page in place of one 360° viewer for each variant. The
-// setting and its default for a project of before, the plan of a job (the views of each variant and its still), the
+// setting and its default for a project of before, the plan of a job (the views of each variant), the
 // jobs a Render makes, the queue that renders and packs it, the package's two layouts, and the strings in both
 // languages. The player itself is checked in a real browser by tools/viewer360-check.mjs. The engine and the files are
 // fakes; the rest is the real thing.
@@ -10,7 +10,7 @@ import { activeCamera } from '../src/core/camera';
 import { batchSize, expandJobs, jobVariant, migrateRender, settingsOf, viewerPageVariants, defaultRenderSettings, type RenderSettings } from '../src/core/render';
 import { createStore, type ProjectState } from '../src/core/store';
 import { DEFAULT_VIEWER, normaliseViewer, viewerPictures, type ViewerOutput } from '../src/core/viewer-output';
-import { variantSwatch, viewerPlan } from '../src/core/viewer-page';
+import { isStillView, variantSwatch, viewerPlan } from '../src/core/viewer-page';
 import { parseProject, serializeProject } from '../src/io/project';
 import { memoryResultsStore } from '../src/io/results';
 import { buildViewer, PLAYER_TEXT, variantSlugs, viewerHtml } from '../src/io/viewer360';
@@ -70,26 +70,25 @@ describe('the setting', () => {
 describe('the plan of a job', () => {
   const cam = { elevation: 20 };
 
-  it('is the views of each variant and then its still; a plain viewer has the views alone', () => {
+  it('is the views of each variant, in order; a plain viewer has the one set; the stills are not renders', () => {
     const v = viewer({ views: 4, rings: 2 });
     const plain = viewerPlan(cam, v, 0);
     expect(plain).toHaveLength(8);
-    expect(plain.every((p) => !p.still && p.variant === 0)).toBe(true);
+    expect(plain.every((p) => p.variant === 0)).toBe(true);
     const page = viewerPlan(cam, v, 3);
-    expect(page).toHaveLength(3 * (8 + 1));
-    expect(page.filter((p) => p.still).map((p) => p.variant)).toEqual([0, 1, 2]);
-    // The variant's views come first, in the order of a plain viewer, and the still closes them.
+    expect(page).toHaveLength(3 * 8);
     for (let k = 0; k < 3; k++) {
-      const mine = page.slice(k * 9, k * 9 + 9);
-      expect(mine.map((p) => p.variant)).toEqual(Array(9).fill(k));
-      expect(mine.slice(0, 8).map((p) => p.view)).toEqual(plain.map((p) => p.view));
-      expect(mine[8].still).toBe(true);
+      const mine = page.slice(k * 8, k * 8 + 8);
+      expect(mine.map((p) => p.variant)).toEqual(Array(8).fill(k));
+      expect(mine.map((p) => p.view)).toEqual(plain.map((p) => p.view));
     }
   });
 
-  it('has the still at the render size from the first view: the camera’s own height, the front', () => {
+  it('has one still a variant, its first view: the camera’s own height, the front', () => {
     const page = viewerPlan(cam, viewer({ views: 6, rings: 3 }), 2);
-    for (const p of page.filter((x) => x.still)) expect(p.view).toMatchObject({ ring: 0, step: 0, angleDeg: 0, elevationDeg: 20 });
+    const stills = page.filter((p) => isStillView(p.view));
+    expect(stills.map((p) => p.variant)).toEqual([0, 1]);
+    for (const p of stills) expect(p.view).toMatchObject({ ring: 0, step: 0, angleDeg: 0, elevationDeg: 20 });
   });
 
   it('is what the job writes: jobFrames counts it, and a project with fewer than two variants has no page', () => {
@@ -97,8 +96,8 @@ describe('the plan of a job', () => {
     const page: RenderSettings = { ...settingsOf(state.render), mode: 'VIEWER', variant: { kind: 'ALL' }, viewer: viewer({ views: 4, rings: 2, page: true }) };
     expect(viewerPageVariants(state, page)?.map((v) => v.name)).toEqual(['Blue', 'Copper']);
     const frames = jobFrames(state, page);
-    expect(frames).toHaveLength(2 * (viewerPictures(activeCamera(state).elevation, page.viewer) + 1));
-    expect(frames.filter((f) => f.still).map((f) => f.variant)).toEqual([0, 1]);
+    expect(frames).toHaveLength(2 * viewerPictures(activeCamera(state).elevation, page.viewer));
+    expect(frames.filter((f) => isStillView(f.view!)).map((f) => f.variant)).toEqual([0, 1]);
     expect(frames.map((f) => f.n)).toEqual(frames.map((_, i) => i + 1));
     // Not a page: one variant's views, as before; not all the variants, or a project with one: the same.
     expect(jobFrames(state, { ...page, viewer: viewer({ views: 4, rings: 2 }) })).toHaveLength(8);
@@ -196,7 +195,7 @@ function makeCtx(state: ProjectState): Fake {
 }
 
 describe('a page in the queue', () => {
-  it('renders every variant’s views and its still from the variant’s own look, and writes one package', async () => {
+  it('renders every variant’s views from the variant’s own look, and writes one package', async () => {
     const { state, ids } = twoVariants();
     const f = makeCtx(state);
     const { ctx } = f;
@@ -204,17 +203,14 @@ describe('a page in the queue', () => {
     const before = ctx.store.get();
     await cmd.renderNow(ctx);
     await queueSettled(ctx);
-    // One job, (8 views + 1 still) for each of the two variants.
-    expect(ctx.store.get().render.queue.map((j) => [j.status, j.frame, j.frames, j.error])).toEqual([['DONE', 18, 18, null]]);
-    expect(f.requests).toHaveLength(18);
+    // One job, 8 views for each of the two variants: the stills are not rendered again.
+    expect(ctx.store.get().render.queue.map((j) => [j.status, j.frame, j.frames, j.error])).toEqual([['DONE', 16, 16, null]]);
+    expect(f.requests).toHaveLength(16);
     // The look of each request is its variant's: the body's material is the variant's.
     const body = (r: FrameRequest) => r.state!.scene.nodes[ids.body].material;
     const [blue, copper] = state.variants.list.map((v) => v.nodes[ids.body].material);
     expect(blue).not.toBe(copper);
-    expect(f.requests.map(body)).toEqual([...Array(9).fill(blue), ...Array(9).fill(copper)]);
-    // The still is the first view's, at the render size.
-    expect(f.requests[8].width).toBe(f.requests[0].width);
-    expect(f.requests[8].state!.camera.cameras[f.requests[8].camera!]).toEqual(f.requests[0].state!.camera.cameras[f.requests[0].camera!]);
+    expect(f.requests.map(body)).toEqual([...Array(8).fill(blue), ...Array(8).fill(copper)]);
     // The open project is as it was.
     expect([ctx.store.get().scene, ctx.store.get().camera, ctx.store.get().animation]).toEqual([before.scene, before.camera, before.animation]);
     expect(f.saved.map((x) => x.name)).toEqual(['Bottle_Camera 1_0001_360.zip', 'Bottle_Camera 1_0001_360.html']);
@@ -227,27 +223,29 @@ describe('a page in the queue', () => {
       `${dir}/stills/blue.jpg`,
       `${dir}/stills/copper.jpg`,
     ]);
-    // Each file holds the picture the queue rendered for it.
+    // Each file holds the picture the queue rendered for it; a still is its variant's first view's pixels, byte for byte.
     expect(text(files[`${dir}/frames/blue/000.jpg`])).toBe('picture 1');
-    expect(text(files[`${dir}/stills/blue.jpg`])).toBe('picture 9');
-    expect(text(files[`${dir}/frames/copper/007.jpg`])).toBe('picture 17');
-    expect(text(files[`${dir}/stills/copper.jpg`])).toBe('picture 18');
+    expect(text(files[`${dir}/frames/copper/000.jpg`])).toBe('picture 9');
+    expect(text(files[`${dir}/frames/copper/007.jpg`])).toBe('picture 16');
+    expect(files[`${dir}/stills/blue.jpg`]).toEqual(files[`${dir}/frames/blue/000.jpg`]);
+    expect(files[`${dir}/stills/copper.jpg`]).toEqual(files[`${dir}/frames/copper/000.jpg`]);
+    expect(text(files[`${dir}/stills/copper.jpg`])).toBe('picture 9');
     const done = ctx.ui.get().viewerDone!;
     expect([done.zip, done.html, done.views]).toEqual([f.saved[0].name, f.saved[1].name, 16]);
     // The history keeps the first view, once.
     expect(ctx.ui.get().results.map((r) => r.name)).toEqual(['Bottle_Camera 1_0001.jpg']);
   });
 
-  it('meters the automatic exposure for each variant on its first view, and its still has the same', async () => {
+  it('meters the automatic exposure for each variant on its first view, which is its still', async () => {
     const { state } = twoVariants();
     const f = makeCtx({ ...state, image: { ...state.image, exposureMode: 'AUTO' } });
-    // 4 views and a still for each variant.
-    f.metered = [1.5, 0, 0, 0, 0, 2.5];
+    // 4 views for each variant.
+    f.metered = [1.5, 0, 0, 0, 2.5];
     f.ctx.store.dispatch({ type: 'render/set', patch: { mode: 'VIEWER', variant: { kind: 'ALL' }, viewer: viewer({ views: 4, rings: 1, page: true, single: false }) } });
     await cmd.renderNow(f.ctx);
     await queueSettled(f.ctx);
     const ev = f.requests.map((r) => (r.state!.image.exposureMode === 'AUTO' ? 'auto' : r.state!.image.exposureEv));
-    expect(ev).toEqual(['auto', 1.5, 1.5, 1.5, 1.5, 'auto', 2.5, 2.5, 2.5, 2.5]);
+    expect(ev).toEqual(['auto', 1.5, 1.5, 1.5, 'auto', 2.5, 2.5, 2.5]);
   });
 
   it('with the page off, each variant has its own viewer and no still, as before', async () => {
