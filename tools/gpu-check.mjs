@@ -23,6 +23,7 @@
 // Results: out/gpu-check.json; --sheet writes the two pictures of every scene and their difference × 10.
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -75,9 +76,22 @@ function reference(name, rsb, samples, width, height) {
   const file = join(OUT, `${name}.rsb`);
   const tif = join(OUT, `${name}.tif`);
   writeFileSync(file, Buffer.from(rsb, 'base64'));
-  const t0 = process.hrtime.bigint();
-  execFileSync(rt, [file, '-o', tif, '--samples', String(samples), '--bits', '32'], { stdio: 'pipe' });
-  const seconds = Number(process.hrtime.bigint() - t0) / 1e9;
+  // GPU_CHECK_REFCACHE: the reference of a scene that has not changed (the same file, samples and engine) is not rendered again (for breaking the shader on purpose, many times).
+  const key = createHash('sha1').update(rsb).update(String(samples)).update(readFileSync(rt)).digest('hex').slice(0, 16);
+  const cached = join(OUT, `cache-${name}-${key}`);
+  let seconds;
+  if (process.env.GPU_CHECK_REFCACHE && existsSync(`${cached}.tif`)) {
+    writeFileSync(tif, readFileSync(`${cached}.tif`));
+    seconds = Number(readFileSync(`${cached}.txt`, 'utf8'));
+  } else {
+    const t0 = process.hrtime.bigint();
+    execFileSync(rt, [file, '-o', tif, '--samples', String(samples), '--bits', '32'], { stdio: 'pipe' });
+    seconds = Number(process.hrtime.bigint() - t0) / 1e9;
+    if (process.env.GPU_CHECK_REFCACHE) {
+      writeFileSync(`${cached}.tif`, readFileSync(tif));
+      writeFileSync(`${cached}.txt`, String(seconds));
+    }
+  }
   const t = readTiff(tif);
   if (t.width !== width || t.height !== height) throw new Error(`${name}: the reference is ${t.width}×${t.height}`);
   const out = new Float32Array(width * height * 4);

@@ -9056,13 +9056,13 @@ What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
 the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
 gap of `gpuGaps` gone at the end. (G8, wood and fabric, G9, what is inside
-a solid, and G10, the lights left, are done: above.)
+a solid, G10, the lights left, and G11, the camera, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
 | **G9** — **done** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` (both gone) |
 | **G10** — **done** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES` (but a profile that does not read), `LIGHTS` (gone), `INSTANCE_FLAGS` (but the one-sided part) |
-| **G11** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA`, `LENS` |
+| **G11** — **done** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA` (gone), `LENS` (but a camera the engine has not prepared for the card) |
 | **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
 | **G13** | Caustics: the photon map on the card | `CAUSTICS` |
 | **G14** | What an image asks for: Finish by Noise by blocks, the passes (alpha, albedo, normal, depth, shadow, reflection, light groups) | `ADAPTIVE`, `PASSES` |
