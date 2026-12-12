@@ -24,6 +24,7 @@ export const ICONS = {
   part: ['M5 6h14v12H5z', 'M5 10h14'],
   faces: ['M12 4l8 15H4z'],
   camera: ['M3 8h4l2-3h6l2 3h4v11H3z', 'c:12,13,3.5'],
+  present: ['M3 4h18v12H3z', 'M8 20h8', 'M12 16v4'],
   light: ['M9 18h6', 'M10 21h4', 'M12 3a6 6 0 0 0-3.5 10.9V16h7v-2.1A6 6 0 0 0 12 3Z'],
   studio: ['M4 20V8l8-4 8 4v12', 'M8 20v-6h8v6'],
   /** V1: the variants of a product: two swatches, one over the other. */

@@ -20,6 +20,7 @@ import { workspaceDock } from './panels/workspaces';
 import { scenePanel } from './panels/scene';
 import { statusBar } from './panels/status';
 import { firstUseOverlay } from './panels/first-use';
+import { presentationLayer } from './panels/presentation';
 import { tourOverlay } from './panels/tour';
 import { updatePrompt } from './panels/update-prompt';
 import { viewportPanel } from './panels/viewport';
@@ -90,6 +91,9 @@ function onKey(ctx: Ctx, e: KeyboardEvent): boolean {
   const u = ctx.ui.get();
   // The guided tour is modal: its own listener (panels/tour.ts) took the keys it uses; the rest do nothing under it.
   if (u.tour || u.firstUse) return true;
+  // Y3: the presentation shows the product and edits nothing: its own listener (ui/presentation.ts) took the keys it
+  // uses; no shortcut of the editor runs under it.
+  if (u.presenting) return true;
   if (e.key === 'Escape' && !typing) {
     if (u.pickMode) {
       ctx.ui.set({ pickMode: null });
@@ -184,10 +188,13 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const updateHost = dynamic(sc, (_s, u) => u.updates.prompt?.version ?? null, (usc, key) => (key ? updatePrompt(ctx, usc) : null), undefined, 'div', 'up-mount');
     // R2: after a 360° viewer's export, its iframe to paste in a page.
     const viewerDoneHost = dynamic(sc, (_s, u) => u.viewerDone, (vsc, done) => (done ? viewerDone(ctx, vsc, done) : null), undefined, 'div', 'vd-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, tourHost, guideHost, updateHost);
+    // Y3: the presentation mode's layer (the strips and the way out) over the viewport, which fills the screen.
+    const presentHost = dynamic(sc, (_s, u) => (u.presenting ? 'on' : null), (psc, key) => (key ? presentationLayer(ctx, psc) : null), undefined, 'div', 'pres-mount');
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, presentHost, tourHost, guideHost, updateHost);
     sc.watch(
-      (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace] as const,
-      ([lc, rc, lw, rw, narrow, workspace]) => {
+      (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null] as const,
+      ([lc, rc, lw, rw, narrow, workspace, presenting]) => {
+        next.toggleAttribute('data-presenting', presenting);
         next.dataset.left = lc ? 'collapsed' : 'open';
         next.dataset.right = rc ? 'collapsed' : 'open';
         next.dataset.workspace = workspace;
@@ -254,7 +261,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
 
   // Palette.
   ui.subscribe((u, prev) => {
-    if (u.paletteOpen && !prev.paletteOpen) openPalette(ctx);
+    if (u.paletteOpen && !prev.paletteOpen && !u.presenting) openPalette(ctx);
+    if (u.paletteOpen && u.presenting) ui.set({ paletteOpen: false });
     if (!u.paletteOpen && prev.paletteOpen) closePalette();
   });
 

@@ -48,14 +48,14 @@ function make(opts: { ui?: Partial<UiState>; layout?: Layout } = {}): Made {
 }
 
 const USER = { automated: false, param: null } as const;
-const IDS: GuideId[] = ['physics', 'video', 'animation', 'queue', 'render-window', 'node-editor', 'lens-editor', 'variants', 'light-placement', 'ambient'];
+const IDS: GuideId[] = ['physics', 'video', 'animation', 'queue', 'render-window', 'node-editor', 'lens-editor', 'variants', 'light-placement', 'ambient', 'presentation'];
 
 afterEach(() => setLang('en'));
 
 // ------------------------------------------------------------------ the guides
 
 describe('the guides', () => {
-  it('are the ten features of the request, each with 3 to 6 steps', () => {
+  it('are the eleven features of the request, each with 3 to 6 steps', () => {
     expect(GUIDES.map((g) => g.id)).toEqual(IDS);
     for (const g of GUIDES) {
       expect(g.steps.length, g.id).toBeGreaterThanOrEqual(3);
@@ -71,7 +71,7 @@ describe('the guides', () => {
 
   it('a step that points at something that exists only in some states says it can be skipped', () => {
     const optional = GUIDES.flatMap((g) => g.steps.filter((s) => s.onMissing === 'skip').map((s) => `${g.id}/${s.id}`));
-    expect(optional).toEqual(['light-placement/place', 'light-placement/reset', 'ambient/knobs', 'ambient/advanced']);
+    expect(optional).toEqual(['light-placement/place', 'light-placement/reset', 'ambient/knobs', 'ambient/advanced', 'presentation/strips']);
   });
 });
 
@@ -273,7 +273,7 @@ describe('the trigger', () => {
     expect(ctx.ui.get().firstUse?.id).toBe('video');
   });
 
-  it('is per feature: each of the ten starts its own guide, from its own state', () => {
+  it('is per feature: each of the eleven starts its own guide, from its own state', () => {
     const entries: [GuideId, Partial<UiState>][] = [
       ['physics', { workspace: 'physics' }],
       ['video', { workspace: 'video' }],
@@ -285,6 +285,7 @@ describe('the trigger', () => {
       ['variants', { workspace: 'render', sceneTab: 'variants' }],
       ['light-placement', { workspace: 'render', tuneOpen: true }],
       ['ambient', { workspace: 'render', effectGallery: true }],
+      ['presentation', { presenting: { turntable: false, variant: null, studio: null, fullscreen: false } }],
     ];
     expect(entries.map((e) => e[0])).toEqual(IDS);
     for (const [id, patch] of entries) {

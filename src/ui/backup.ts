@@ -49,6 +49,8 @@ export function installBackup(ctx: Ctx, o: BackupOptions = {}): { check(): void;
   };
 
   const check = (): void => {
+    // Y3: while the presentation shows its copy of the project there is nothing of the person's to keep.
+    if (ctx.store.sandboxed()) return;
     const at = now();
     if (!shouldBackup(ctx.ui.get().settings, ctx.store.get().meta.dirty, lastAt, at)) return;
     lastAt = at;

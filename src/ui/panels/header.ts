@@ -13,6 +13,7 @@ import { kbdFor } from '../shortcuts';
 import { getLang, t } from '../strings';
 import { GUIDES, guideName, replayGuide, resetGuides } from '../first-use';
 import { startTour } from '../tour';
+import { togglePresentation } from '../presentation';
 import { effectiveMode, type ViewportMode } from '../ui-state';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
 import { baseName, workspaceTabs } from './workspaces';
@@ -63,6 +64,7 @@ export const APP_MENU_LABEL_KEYS = [
   'menu.saveAs',
   'menu.import',
   'menu.add',
+  'menu.present',
   'menu.exportImage',
   'menu.exportLibrary',
   'menu.importLibrary',
@@ -97,6 +99,7 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
       { label: t('menu.replaceModel'), icon: 'upload', run: () => void cmd.replaceModelDialog(ctx) },
       // Add ▸ Primitive (phase U9).
       { label: t('menu.add'), icon: 'plus', submenu: [...primitiveMenuItems(ctx), null, ...lightMenuItems(ctx)] },
+      { label: t('menu.present'), icon: 'present', kbd: kbdFor('present'), run: () => togglePresentation(ctx) },
       { label: t('menu.exportImage'), icon: 'download', run: () => void cmd.exportViewport(ctx) },
       { label: t('menu.exportLibrary'), icon: 'download', run: () => cmd.exportLibraryFile(ctx) },
       { label: t('menu.importLibrary'), icon: 'upload', run: () => void cmd.importLibraryDialog(ctx) },

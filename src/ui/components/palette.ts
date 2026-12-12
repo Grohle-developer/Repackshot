@@ -38,6 +38,11 @@ export function normalize(s: string): string {
 export function paletteItems(ctx: Ctx): Item[] {
   const s = ctx.store.get();
   const out: Item[] = [];
+  // Y3: nothing that edits or saves is offered while the presentation shows its temporary copy of the project: only the way out.
+  if (ctx.ui.get().presenting) {
+    const leave = ACTIONS.find((a) => a.id === 'present')!;
+    return [{ id: 'action:present', category: 'palette.cat.action', label: L(leave.label), kbd: kbdFor('present'), run: () => leave.run(ctx) }];
+  }
   for (const a of ACTIONS) {
     if (a.palette === false) continue;
     out.push({ id: `action:${a.id}`, category: 'palette.cat.action', label: L(a.label), kbd: kbdFor(a.id), run: () => a.run(ctx) });
