@@ -47,6 +47,7 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'undo', label: 'action.undo', keys: 'mod+z', run: (ctx) => ctx.store.undo() },
   { id: 'redo', label: 'action.redo', keys: 'mod+shift+z', altKeys: ['mod+y'], run: (ctx) => ctx.store.redo() },
   { id: 'import', label: 'action.import', keys: 'mod+i', global: true, run: (ctx) => cmd.importDialog(ctx) },
+  { id: 'replaceModel', label: 'action.replaceModel', run: (ctx) => cmd.replaceModelDialog(ctx) },
   { id: 'open', label: 'action.open', keys: 'mod+o', global: true, run: (ctx) => void cmd.openProject(ctx) },
   { id: 'save', label: 'action.save', keys: 'mod+s', global: true, run: (ctx) => void cmd.saveProject(ctx) },
   { id: 'saveAs', label: 'action.saveAs', keys: 'mod+shift+s', global: true, run: (ctx) => void cmd.saveProject(ctx, { saveAs: true }) },

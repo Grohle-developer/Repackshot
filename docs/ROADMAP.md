@@ -9499,7 +9499,7 @@ stands.
 | Phase | What | Builds on | Executor |
 | --- | --- | --- | --- |
 | **Y1** — **done** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
-| **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
+| **Y2** — **done** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
 | **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
 | **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
 | **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
@@ -9583,6 +9583,120 @@ rendered full size. Still one folder or one HTML file, no library.
   when it is chosen, so its first swap shows the previous picture for a moment
   on a slow connection.
 - The Photo is the still as the picture it is: no zoom inside the dialog.
+
+### Y2 · Re-import a changed model — done
+
+**Done.** *File ▸ Replace model…* (menu and palette, "Replace model") asks
+for the new version of a model's file and puts it where the old one was,
+keeping what was done to each part.
+
+- **Entry.** With one model in the project it goes straight to the file
+  dialog; with several, the inspector first lists the models and asks which
+  one. The file goes through the same import path (`importFiles`), so the
+  import sheet opens with the options the model was imported with. Those
+  are now recorded with the model (`ModelSource.importOptions`: units, up
+  axis, centre, rest on floor, grouping, material policy, separation,
+  tessellation, hidden layers, flip), in the project file too; a model
+  imported before this phase has none and the sheet starts from the
+  defaults. The "Only when unsure" shortcut does not skip the sheet for a
+  replacement. Enter on the import sheet opens the replace sheet instead
+  of adding the model.
+- **The matcher** (`src/core/reimport-match.ts`, pure). Each part has a
+  fingerprint taken in the model's own space, at the pose it had when it
+  was imported (`initial`), so a part the person moved still matches:
+  the names from the model's root, the centre and size of its box, its
+  triangles, its area and a shape signature (the area-weighted second
+  moments of its surface: trace, minors and determinant of the covariance,
+  each divided by the area, so they carry no scale and no rotation). Names
+  are the ones the **file** gave (`SceneNode.fileName`, new, set on import
+  and kept when the person renames); without it a renamed part could never
+  match by path. Four tiers, each over what the one before left:
+  1. **path**: the same names from the root. Duplicated paths pair by
+     similarity, not by order. Confidence `0.5 + 0.5 s`.
+  2. **name**: the same name, unique on both sides among what is left (the
+     path changed: a regrouping). Confidence `0.4 + 0.6 s`.
+  3. **shape**: the best mutual pair by geometry, with similarity at least
+     0.70 and ahead of every rival of either part by at least 0.04; two
+     equally good candidates match nothing. Confidence `0.9 s`.
+  4. **none**: old parts with no counterpart, new parts with no old one.
+
+  `s` is the similarity, 0..1: 0.25 size (per-axis ratio, full from 0.98,
+  none at 0.5), 0.25 centre (distance over the model's diagonal, full to
+  0.5 %, none from 15 %), 0.15 area ratio (full from 0.95, none at 0.5),
+  0.10 triangle ratio (full from 0.9, none at 0.3), 0.25 shape signature
+  (relative distance, full to 3 %, none from 40 %). A match under
+  confidence **0.80** is "low" and the sheet asks to confirm it. The
+  numbers are conservative on purpose: a slightly reshaped part (2 to 5 % in
+  size, a few triangles) scores over 0.95 and never asks; a part that
+  moved a tenth of the model's diagonal and was renamed asks; a part that
+  is another shape under the same name asks. They are pinned in
+  `tests/y2-reimport.test.ts` and are one table, `MATCH_LIMITS`. They were
+  set from the test models and the fixtures, not from a corpus of real
+  revisions: this is the first thing to retune with real files (**Fable**
+  decides the match rules; these are proposals).
+- **The sheet** (`src/ui/panels/replace-sheet.ts`, in the inspector).
+  Before anything changes: the summary, *To confirm* (a choice each: the
+  suggestion, another part of the file ranked by similarity, or drop),
+  *Parts without a match* (drop, or keep its material on a part of the
+  file), *Matched parts* (collapsed, with the tier) and *New parts*
+  (collapsed; they come with the file's own materials), and *What changes*,
+  worked out by the same function Apply calls: parts dropped, animation
+  clips and variant entries removed, labels off the surface, parts that
+  lose their material per face. Enter applies, Esc cancels. A part of the
+  file goes to one part of the project only.
+- **Apply** is one action, `scene/replaceModel`, so one history entry.
+  Per matched part it carries the material and its face materials (when
+  the triangle count is the same; otherwise the file's own, and the sheet
+  says so), the name, visibility, lock, "visible to camera", smoothing,
+  pivot, physics role and the moves the person made, as the difference
+  between its pose and the one the file gave it, laid over the new part's
+  pose (Reset transform returns to the new file's). Materials are kept as
+  the same instances, so wear and textures stay. **Labels** live in the
+  material, in the part's space: when the new part's origin moved, they are
+  shifted by the difference (a copy of the material when other parts share
+  it), and a label whose reach (`depthMm`, or half its width) no longer
+  touches the new surface is listed. **Groups** of the file are matched by
+  path and keep name, visibility and moves; groups the person made are made
+  again around the parts that carried over. Variants, animation clips (the
+  target, a pivot, an explode's pinned parts and centre), saved studios and
+  a camera's focus part follow their part; what pointed at a part that is
+  gone is removed and counted in a toast. The model keeps its own pose and,
+  unless renamed, takes the new file's name. Cameras, studio, lights and
+  environment are untouched.
+
+Tests: `tests/y2-reimport.test.ts` (42): every tier and the limits; moved,
+renamed, deleted, added and slightly reshaped parts; an OBJ read through
+the real importer; each kind of carry-over; labels; variants valid after the
+replace and after a save and load; clips and camera focus; unmatched
+choices; one undo step; the flow through the commands with the recorded
+options; strings in `en` and `es`.
+
+**What did not fit the plan.**
+
+- **IGES, glTF and the other formats have no test of their own.** The
+  matcher is format-blind and every format goes through the same sheet; the
+  tests read an OBJ through the real importer, a STEP through the real
+  occt-import-js (the CAD sheet keeps the recorded units for a replacement,
+  and the CAD faces come from the new read), and build the other cases from
+  payloads.
+- **A model replaced is not re-centred, rested or framed**: it takes the
+  old model's pose, so the part it stands on stays where it was. If the new
+  file's bounds are very different, the person moves it.
+- **Patterns, liquids and cloth.** The copies a pattern made, and the
+  liquid parts made by Convert to liquid, are not in the file: they are
+  unmatched and dropped (with their clips), as any part with no match.
+- **The wear of a material is not recomputed**: it is the same instance, so
+  its masks follow the new geometry as they do after any edit of the mesh.
+- **A new part has the file's own material**, not a catalogue guess: the
+  catalogue has no name-based guess yet.
+- **A part dropped keeps nothing**, even when only a variant names its
+  material: the material stays with the variant (`variantMaterials`).
+- **No screenshot of the sheet** (`docs/ui/replace-model.png`): it needs a
+  browser session that imports, edits and replaces a model, and no such
+  capture script exists yet; the sheet is covered by the tests of its state
+  and commands, not by a picture.
+- **`tests/project.test.ts` changed**: the model's `source` now carries
+  `importOptions`, so its STEP expectation matches a subset.
 
 ### Y5 · Composition guides — done
 

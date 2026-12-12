@@ -23,6 +23,7 @@ import { carryRuntime, defaultRenderState, reduceRender, syncOutputSize, type Re
 import { cleanSelection, reduceScene, type NodeId, type SceneAction, type SceneNode, type Selection } from './scene';
 import { reduceTransform, type TransformAction } from './transform';
 import { reducePrimitive, type PrimitiveAction } from './primitive-ops';
+import { reduceReimport, type ReimportAction } from './reimport';
 import { reducePhysics, type PhysicsAction } from './physics';
 import { reduceLiquid, type LiquidAction } from './liquid';
 import { reduceSceneType, type SceneTypeAction, type TypeMemory } from './scene-type';
@@ -177,6 +178,7 @@ export type Action =
   | SceneAction
   | TransformAction
   | PrimitiveAction
+  | ReimportAction
   | SceneTypeAction
   | PhysicsAction
   | LiquidAction
@@ -326,7 +328,10 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
       const moved = reduceTransform(state, action as TransformAction);
       if (moved !== state) return moved;
       const primitive = reducePrimitive(state, action as PrimitiveAction);
-      return primitive !== state ? primitive : reduceSceneType(state, action as SceneTypeAction);
+      if (primitive !== state) return primitive;
+      // Y2: a model replaced by a new version of its file.
+      const replaced = reduceReimport(state, action as ReimportAction);
+      return replaced !== state ? replaced : reduceSceneType(state, action as SceneTypeAction);
     }
     case 'material':
       return reduceMaterials(state, action as MaterialAction);

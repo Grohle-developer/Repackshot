@@ -93,6 +93,8 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
       { label: t('menu.save'), icon: 'save', kbd: kbdFor('save'), run: () => void cmd.saveProject(ctx) },
       { label: t('menu.saveAs'), icon: 'save', kbd: kbdFor('saveAs'), run: () => void cmd.saveProject(ctx, { saveAs: true }) },
       { label: t('menu.import'), icon: 'upload', kbd: kbdFor('import'), run: () => void cmd.importDialog(ctx) },
+      // Y2: a new version of a model's file, matched part by part. With several models: which one to replace.
+      { label: t('menu.replaceModel'), icon: 'upload', run: () => void cmd.replaceModelDialog(ctx) },
       // Add ▸ Primitive (phase U9).
       { label: t('menu.add'), icon: 'plus', submenu: [...primitiveMenuItems(ctx), null, ...lightMenuItems(ctx)] },
       { label: t('menu.exportImage'), icon: 'download', run: () => void cmd.exportViewport(ctx) },

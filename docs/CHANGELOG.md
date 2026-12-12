@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Import
+
+- **Replace model.** *File ▸ Replace model…* reads a new version of a model's file and keeps, part by part, the materials with their wear and labels, the names, visibility, locks, moves, physics roles, variants and animation clips. Parts are matched by path, then by name, then by shape and position; a sheet lists what was matched, what needs a second look and what has no counterpart, with a choice for each, before anything changes. It is one undo step, and what pointed at a part that is gone is removed and told (Y2).
+
 ### Rendering
 
 - **Caustics on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the scenes with caustics on: the focus behind a glass ball or a cylinder, the light thrown by polished metal, coloured and dispersive glass, a liquid in its glass, a medium lit through a wall of glass and the caustics on the shadow catcher. The card traces a pass of photons for each sample, as the engine does, and its pictures match the CPU's. A scene that also has ambient particles, the weather's drops or a section view stays on the CPU, and the meter says why (G13).

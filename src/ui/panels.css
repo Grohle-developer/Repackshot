@@ -2231,3 +2231,32 @@
   height: 26px;
   flex: none;
 }
+
+/* Y2: the replace sheet lists parts as name + choice. Achromatic, like the import sheet. */
+.replace-list {
+  gap: 4px;
+}
+.replace-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.replace-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.replace-row .select {
+  flex: 0 1 55%;
+  min-width: 0;
+}
+.replace-model {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}

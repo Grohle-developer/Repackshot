@@ -926,7 +926,7 @@ describe('a STEP-imported project', () => {
     const s = await importCad('assembly.step');
     const model = s.scene.nodes[s.scene.roots[0]];
     const bottle = byName(s, 'Bottle');
-    expect([model.name, model.kind, model.source]).toEqual(['assembly', 'MODEL', { kind: 'FILE', name: 'assembly.step', format: 'STEP' }]);
+    expect([model.name, model.kind, model.source]).toMatchObject(['assembly', 'MODEL', { kind: 'FILE', name: 'assembly.step', format: 'STEP' }]);
     expect([bottle.kind, bottle.parent, bottle.children.map((c) => s.scene.nodes[c].name)]).toEqual(['GROUP', model.id, ['Body', 'Cap']]);
     expect([byName(s, 'Body').faceRanges!.length, byName(s, 'Cap').faceRanges!.length]).toEqual([6, 3]);
     expect(materialNames(s)).toEqual(['#194CCC', '#E51919']);

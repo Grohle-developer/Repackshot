@@ -9,7 +9,8 @@ import type { MaterialId, MaterialInstance } from '../core/materials';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
-import type { NodeId } from '../core/scene';
+import type { ModelPayload, NodeId } from '../core/scene';
+import type { ReplaceChoices, ReplacePlan } from '../core/reimport';
 import type { CameraId } from '../core/camera';
 import type { StackEnd } from '../core/focus-stack';
 import type { ImageRef } from '../core/images';
@@ -183,7 +184,29 @@ export interface PendingImport {
   queued: number;
   /** The person chose to go on without the files the model names and were not found (Missing files ▸ Ignore). */
   missingIgnored?: boolean;
+  /** Y2: the sheet is for replacing this model (File ▸ Replace model…): Import opens the replace sheet instead of adding. */
+  replace?: NodeId;
 }
+
+/**
+ * Y2: the replace sheet (File ▸ Replace model…). `pick`: which model to replace, when the project has several. `plan`:
+ * what the new file's parts come to, before anything changes.
+ */
+export type ReplaceSheet =
+  | { id: number; stage: 'pick'; models: NodeId[] }
+  | {
+      id: number;
+      stage: 'plan';
+      /** The model of the project being replaced. */
+      model: NodeId;
+      /** The new file's name. */
+      file: string;
+      /** The new file's model, as Import would add it. */
+      payload: ModelPayload;
+      plan: ReplacePlan;
+      /** What the person decided for each part of the project (starts as the matcher's answer). */
+      choices: ReplaceChoices;
+    };
 
 /** The render window (UI.md §2.7): the project's settings, or a draft of one queued job's ("Edit"). */
 export type RenderWindowState = { kind: 'NEW' } | { kind: 'EDIT'; jobId: string; draft: RenderSettings };
@@ -499,6 +522,8 @@ export interface UiState {
   importMessage: string | null;
   /** The import sheet, in the inspector, while a file waits for its options. */
   importSheet: PendingImport | null;
+  /** Y2: the replace sheet, in the inspector, while a new version of a model waits for its matches to be confirmed. */
+  replaceSheet: ReplaceSheet | null;
   /** Axes of the move tool. */
   space: Space;
   /** Scale fields keep their proportions. */
@@ -736,6 +761,7 @@ export function defaultUiState(): UiState {
     shortcutsOpen: false,
     importMessage: null,
     importSheet: null,
+    replaceSheet: null,
     space: 'GLOBAL',
     scaleLock: true,
     boxXray: false,
