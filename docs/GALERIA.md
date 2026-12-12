@@ -31,7 +31,7 @@ Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF b
 #### N3 · Camera walk
 
 <a id="c-camera-walk"></a><img src="ui/camera-walk.png" width="480" alt="The Animation workspace over the example bottle. A thin black curve through four white handles runs along the floor in front of the bottle. On the right, the animator's camera moves with Trace walk and Walk around next to Orbit, Push in, Rise and Pan, and under them the properties of the walk: Camera, Walk, four points 0.2 m long, the eye height with its Standing and Seated buttons and its value in millimetres, and the speed, 1.2 m/s. Below, the timeline with a bar that reads walks 0.2 m at 1.2 m/s."><br>
-`camera-walk.png` · `0000000` · A walk traced with four clicks on the floor in front of the example bottle (`tools/camera-walk-check.mjs`): the curve and its points drawn in the viewport, the bar in the camera track and the walk's properties (eye height, speed; the gaze and the steps are under them).
+`camera-walk.png` · `41ec8108` · A walk traced with four clicks on the floor in front of the example bottle (`tools/camera-walk-check.mjs`): the curve and its points drawn in the viewport, the bar in the camera track and the walk's properties (eye height, speed; the gaze and the steps are under them).
 
 #### G13 · The caustics on the GPU
 
