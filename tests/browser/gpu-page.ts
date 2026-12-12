@@ -75,7 +75,7 @@ window.gpuAdaptive = async (name, size, target, cap, seed) => {
   const start = performance.now();
   const session = await tracer!.begin(scene);
   const t0 = performance.now();
-  const r = await adaptiveRun({ width: size[0], height: size[1], ev: 0, target, cap }, { pass: async (count) => (await session.pass(count))!, blocks: async (work, iteration) => (await session.blocks(work, iteration))! });
+  const r = await adaptiveRun({ width: size[0], height: size[1], ev: 0, target, cap, maxPass: Number.MAX_SAFE_INTEGER }, { pass: async (count) => (await session.pass(count))!, blocks: async (work, iteration) => (await session.blocks(work, iteration))! });
   session.end();
   const { image, ...rest } = r;
   return { ...rest, image: base64(new Uint8Array(image.buffer)), width: size[0], height: size[1], begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
@@ -91,7 +91,8 @@ window.gpuPasses = async (name, samples, keys, size, grouped, without = [], seed
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
   if (grouped) scene = withGroups(scene);
   // Another seed: the same estimator with other noise, the floor the engine's own is compared against.
-  const reference = seed === 0 ? scene : { ...scene, render: { ...scene.render, seed: scene.render.seed + seed } };
+  // The reference is the engine's own passes, which the file asks for.
+  const reference = { ...scene, render: { ...scene.render, passes: passMask(keys), seed: scene.render.seed + seed } };
   if (seed !== 0) scene = reference;
   scene = withEffectsBlock(withCamera(scene, await rtWasm()), await rtWasm(), writeRsb(reference));
   const session = await tracer!.begin(scene, '', { passes: passMask(keys) });

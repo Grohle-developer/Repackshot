@@ -277,8 +277,6 @@ const TABLE = {
 
   'viewport.gpuWhy.INSTANCE_FLAGS': ['one-sided parts', 'piezas de una sola cara'],
   'viewport.gpuWhy.EMPTY': ['an empty scene', 'una escena vacía'],
-  'viewport.gpuWhy.ADAPTIVE': ['finish by noise', 'acabar por ruido'],
-  'viewport.gpuWhy.PASSES': ['pass files', 'ficheros de pases'],
   'viewport.samples': ['{n} samples', '{n} muestras'],
   'viewport.sample': ['1 sample', '1 muestra'],
   'viewport.size': ['{x} × {y} × {z} mm', '{x} × {y} × {z} mm'],

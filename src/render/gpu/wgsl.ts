@@ -2119,6 +2119,18 @@ fn exactAt(at: vec2u, i: u32, size: vec2u) {
   var ok = true;
   if (PANORAMA && sc.view.x > 0.5) { let p = panorama(uv); d = p.xyz; ok = p.w > 0.5; }
   else if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
+  else if (LENS && sc.view.w > 0.5 && (blku(1u) & 1u) != 0u) {
+    // Lens::thin_ray through the centre of the pupil: the sensor's shift and the lens's tilt are in the exact passes, and a traced lens's chief ray (through the centre of its stop) where it has one.
+    let th = blku(2u);
+    let xy = vec2f(q.x + blk(th), q.y + blk(th + 1u));
+    var r = thinRay(th, xy.x, xy.y, vec2f(0.0));
+    if ((blku(1u) & 2u) != 0u) {
+      let tr = blku(3u); let sq = blk(tr + 19u);
+      let c = lensChief(tr, xy.x / select(1.0, sq, sq > 0.0), xy.y);
+      if (c.ok) { r = lensWorld(tr, c.p, c.d); }
+    }
+    o = r.o; d = r.d;
+  }
   else { d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y); }
   let saved = rng;
   firstOnly = true; fhKind = 0u;

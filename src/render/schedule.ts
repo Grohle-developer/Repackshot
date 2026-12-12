@@ -61,6 +61,8 @@ export function budgetOf(o: { finishBy?: FinishBy; maxSamples: number; maxSecond
 
 /** E10: what an adaptive render's passes need besides a plain one's: the decision at the end of every round. */
 export interface AdaptiveHooks extends Omit<PassHooks, 'progress'> {
+  /** G14: the most samples of a pass after the first round (absent: 16). The card's go in one: a pass reads its sums back. */
+  maxPass?: number;
   /** The round is over: the image decides the next one (AdaptiveState.decide with the accumulation). */
   decide(): Decision;
   /** After every pass: the most samples of a pixel, milliseconds so far, and the seconds to the noise target (-1: unknown). */
@@ -87,7 +89,7 @@ export async function runAdaptive(budget: PassBudget, state: AdaptiveState, hook
       if (state.converged) return { samples: samples(), elapsedMs: hooks.now() - t0, reason: 'SAMPLES' };
     }
     // The first round grows 1, 2, 4, 8 as a plain render does; the later ones go in passes as long as a round allows.
-    const size = previous <= 0 ? 1 : state.warmingUp ? Math.min(previous * 2, MAX_PASS_SAMPLES) : MAX_PASS_SAMPLES;
+    const size = previous <= 0 ? 1 : state.warmingUp ? Math.min(previous * 2, MAX_PASS_SAMPLES) : (hooks.maxPass ?? MAX_PASS_SAMPLES);
     const count = Math.min(size, state.left);
     const cost = state.passCost(count);
     if (samples() > 0 && Number.isFinite(limit.ms)) {

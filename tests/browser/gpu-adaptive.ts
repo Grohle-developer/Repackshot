@@ -29,6 +29,8 @@ export interface AdaptiveOptions {
   target: number;
   /** Samples of a pixel at the most. */
   cap: number;
+  /** The most samples of a pass after the first round (the card's go in one). */
+  maxPass?: number;
 }
 
 export interface AdaptiveResult {
@@ -59,6 +61,7 @@ export async function adaptiveRun(o: AdaptiveOptions, renderer: AdaptiveRenderer
     state,
     {
       now: () => performance.now(),
+      ...(o.maxPass ? { maxPass: o.maxPass } : {}),
       pass: async (first, count) => {
         // The way Pathtracer.renderNow does it: the first round whole, then the blocks of each round.
         if (state.warmingUp) {

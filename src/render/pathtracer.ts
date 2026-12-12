@@ -1067,7 +1067,7 @@ export class PathTracerEngine implements RenderEngine {
   renderReasons(opts: RenderOptions): GpuReason[] {
     const state = opts.state ?? this.state;
     if (!this.gpu || !state) return ['NO_GPU'];
-    return this.gpu.reasons(this.source.build(state, this.renderView(opts)).scene, { passes: opts.passes });
+    return this.gpu.reasons(this.source.build(state, this.renderView(opts)).scene);
   }
 
   /** G2: the scene on the card, or null when the card fails (it is said, and the CPU renders from then on). */
@@ -1193,7 +1193,7 @@ export class PathTracerEngine implements RenderEngine {
         }
       }
       let next: { first: number; count: number } | null;
-      if (adaptive) next = { first: adaptive.iteration, count: Math.min(pass <= 0 ? 1 : adaptive.warmingUp ? Math.min(pass * 2, MAX_PASS_SAMPLES) : MAX_PASS_SAMPLES, adaptive.left) };
+      if (adaptive) next = { first: adaptive.iteration, count: Math.min(pass <= 0 ? 1 : adaptive.warmingUp ? Math.min(pass * 2, MAX_PASS_SAMPLES) : session ? adaptive.left : MAX_PASS_SAMPLES, adaptive.left) };
       else next = nextPass(done, pass, max, session ? gpuPassCap(msPerSample, GPU_VIEW_MS) : undefined);
       if (!next) break;
       // U11: with the live denoise on, a pass about as long as a denoise, so the denoised image follows.
@@ -1619,7 +1619,7 @@ export class PathTracerEngine implements RenderEngine {
       // G2: the graphics card, when the scene and what is asked of the image are its own. If it fails, the CPU renders
       // (from the start when the card fails on the way: the samples of one and the other are not mixed).
       const lanePick = this.gpu;
-      if (lanePick && lanePick.reasons(built.scene, { passes: opts.passes }).length === 0) {
+      if (lanePick && lanePick.reasons(built.scene).length === 0) {
         // G14: the passes asked for are the card's too (render/gpu/passes.ts).
         session = await this.openGpu(lanePick, built, asked);
         if (!session && this.gpuOnly) throw new Error(lanePick.failed ?? 'the graphics card failed');
@@ -1732,6 +1732,8 @@ export class PathTracerEngine implements RenderEngine {
               now: () => performance.now(),
               pass,
               decide: () => adaptive.decide(acc.sum, 4, acc.lum2),
+              // G14: on the card a round is one pass (it reads its sums back each time); the dispatches in it are short, and a stop is polled between them.
+              ...(session ? { maxPass: Number.MAX_SAFE_INTEGER } : {}),
               aborted: () => signal?.aborted === true,
               progress: (samples, _ms, left) => {
                 done = samples;
