@@ -1,12 +1,26 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 273) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 280) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 274.
+Nothing yet: the next points start at 281.
+
+## v0.2.6
+
+For the GPU phases G9 to G12, recovery, access letters and shortcuts (U8), the product page (Y1), the composition guides (Y5), the CAD detail's cost (Y7) and the first-use guides.
+
+**The checklists of v0.1.2 to v0.2.5 still apply in full** (points 1 to 273). In addition:
+
+274. [ ] **The graphics card renders what went to the CPU before.** On a computer with a graphics card (NVIDIA, AMD or Intel), choose *Settings ▸ Render engine ▸ Render with ▸ GPU*. Open, one after another, a scene with a wax or milk material, a liquid in a glass, an IES light, a traced lens or a fisheye panorama, rain or dust in the air, and a section view. For each one, the meter names the card and gives no reason for the CPU. Render it at 640 × 360 for 30 seconds on the GPU and on the CPU: the two pictures look the same apart from noise. Record: the card's model, and any scene that stayed on the CPU, with the meter's reason.
+275. [ ] **Automatic recovery.** Turn on *Settings ▸ General ▸ Automatic recovery* with 1 minute. Change the example, wait two minutes, and close Repackshot without saving (end it from the Task Manager). Open it again: it offers to recover the project. *Recover* brings back the changes; on another try, *Discard* does not ask again.
+276. [ ] **Access letters and shortcuts.** Turn on *Settings ▸ Accessibility ▸ Underline access letters in menus*. Alt + M opens the application menu with one letter underlined per entry, and Alt + a letter picks it, in English and in Spanish. In *Settings ▸ Keyboard shortcuts*, give *Render* another key: the keyboard, the tooltip and the command palette follow it. Give it a key another action has: it offers to swap. *Reset all shortcuts* puts everything back after a restart.
+277. [ ] **The CAD detail's cost.** Import a STEP file. Under the quality in the import sheet, a line gives about how many triangles, how much memory and how much time. It changes as you change the preset or the chord and angle. Record the line, and the triangle count the status bar shows after importing.
+278. [ ] **Composition guides.** In the view bar, *Composition guides* turns on thirds, the golden spiral and the safe areas at once, drawn inside the camera's frame. Render: the picture has no lines. Restart: the choice is still there.
+279. [ ] **The product page.** Make two variants of the example and export the render window's *360° viewer* with *All variants* and *One page for all the variants*. Open its `index.html`: the swatches swap the bottle at the same angle, and *Photo* opens a still that closes with Esc. Record how long the export took.
+280. [ ] **First-use guides.** On a fresh installation (or after *Help ▸ Feature guides ▸ Show all again*), open the Physics workspace: a guide of six steps points at its controls. It does not come back after a restart. Open the Video workspace and the render window: each shows its own. *Don't show guides again* stops them, and *Help ▸ Feature guides* replays one.
 
 ## v0.2.5
 

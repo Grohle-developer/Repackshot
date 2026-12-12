@@ -307,6 +307,14 @@ after each *commit* (or the lead does).
    - The v0.2.4 APK's arm64 engine, run under qemu with the app's arguments, answers the preflight and `/api/info`. What fails on the owner's tablet is still to be read from the new reason.
    - Public notes in `docs/release-notes/v0.2.5.md`; the Windows checklist is point 273 (**the next one starts at 274**).
 
+4zi. **Release v0.2.6** (2026-12-12), on the owner's request ("when this batch is done, a new release in the third digit"):
+   - **GPU:** G9 (scattering media and nested solids), G10 (IES, more than 63 lights, parts the camera does not see), G11 (panoramas, thin and traced lenses, filters, front glass), G12 (ambient effects, weather, section view). Each was compared with `rt` scene by scene and broken on purpose. Caustics (G13) are not in: they still go to the CPU.
+   - **Interface:** U8 (automatic recovery, access letters, changing shortcuts), Y1 (one product page for all the variants), Y5 (composition guides), Y7 (the CAD detail's cost), the first-use guides (the owner's request).
+   - **Roadmap:** Y1 to Y13 added, and every open phase put in order (#142).
+   - **Who built it:** the phases were built by Sonnet agents (G9 to G13, Y1, Y7, the guides) and by GLM 5.3 (U8, Y5). The lead reviewed each one, and sent G9, G13 and Y1 back once.
+   - **Local CI:** green for every PR. Each one merged by the lead, on the owner's standing permission.
+   - Public notes in `docs/release-notes/v0.2.6.md`; the Windows checklist is points 274 to 280 (**the next one starts at 281**).
+
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload
