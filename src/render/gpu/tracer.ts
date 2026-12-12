@@ -85,7 +85,7 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
@@ -162,7 +162,7 @@ export class GpuTracer {
   }
 
   private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
-    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS')) && !this.without.includes(k));
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED')) && !this.without.includes(k));
   }
 
   /**

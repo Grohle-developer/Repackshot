@@ -37,7 +37,8 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
 
   // G7: the programs: the tyres (noises, a bump, the edges), a wear (the fillets, what is near), an opacity and a bevel that vary.
   // G8: wood from close (its knots), the cloths, and the patterns as nodes under a wear.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains'])('%s is the same picture', async (title) => {
+  // G9: what is inside a solid: wax and soap, milk behind glass walls, liquids nested in their glass, a medium seen through glass.
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'seen'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
@@ -48,6 +49,18 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     expect(gpu.length).toBe(cpu.length);
     const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
     for (let c = 0; c < 4; c++) expect(Math.abs(mean(gpu, c) / mean(cpu, c) - 1)).toBeLessThan(0.008);
+  }, 180000);
+
+  // G9: the control: the shader without the walk of a medium, or without the interior list of nested solids, does not draw the
+  // scene that is for it (a check that passes whatever it does would prove nothing).
+  it.each([['wax', 'MEDIA'], ['liquid', 'NESTED']] as const)('%s without %s is another picture', async (name, feature) => {
+    expect(adapter).not.toBeNull();
+    const r = await page.evaluate(([n, s, size, off]) => window.gpuRun!(n, s, size, [off]), [name, SAMPLES, SIZE, feature] as const);
+    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const gpu = new Float32Array(bytes(r.sum).buffer);
+    const cpu = renderWithPasses(await loadRt(), bytes(r.rsb), SIZE[0], SIZE[1], SAMPLES, 0).image.sum;
+    const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
+    expect(Math.max(...[0, 1, 2].map((c) => Math.abs(mean(gpu, c) / mean(cpu, c) - 1)))).toBeGreaterThan(0.03);
   }, 180000);
 
   // G7, G8: what a picture averages away (a thread, a pore, one instruction among a hundred): the shader's own numbers, at

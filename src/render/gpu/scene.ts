@@ -28,7 +28,7 @@ interface GpuLabel {
 
 export interface GpuScene {
   camera: { position: Vec; target: Vec; up: Vec; focalMm: number; sensorMm: number; fstop: number; focusDist: number; ortho: boolean; orthoWidth: number; lens?: unknown; projection?: number; exterior?: number; glass?: unknown };
-  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; abbe?: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
+  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
   lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number }[];
@@ -74,7 +74,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'MEDIA' | 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'NESTED' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
+export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'PANORAMA' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'LIGHTS' | 'EMPTY';
 
 /** The most lights a point chooses among by what each sends to it (light.rs `MAX_LOCAL_LIGHTS`, the environment counted). */
 const MAX_LIGHTS = 64;
@@ -110,6 +110,65 @@ export const hasGlass = (s: GpuScene): boolean => {
   const programs = programsFor(s);
   return instancesOf(s).some((i) => isClear(s.materials[i.materialId], imagesOf(s)) || !!programs[i.materialId]?.transmits);
 };
+
+/** G9, medium.rs `is_clear_solid`: a clear solid has an inside (not a thin wall, not a metal, not an emitter, not index-matched to the air). */
+export const isSolid = (m: GpuScene['materials'][number]): boolean =>
+  m.kind !== MATERIAL_EMISSIVE && m.transmission > 0 && !(m.kind !== MATERIAL_GLASS && m.metallic >= 1) && !isThin(m) && m.ior >= 1.0001;
+
+/** The most `|g|` of the phase function (medium.rs `MAX_G`). */
+const MAX_G = 0.9;
+
+/** G9: the medium inside a solid, per millimetre and per channel (medium.rs `ScatterMedium`; the index is the material's). */
+export interface GpuMedium {
+  sigmaS: V3;
+  sigmaA: V3;
+  sigmaT: V3;
+  g: number;
+}
+
+/** G9, medium.rs `of`: the scattering medium inside the solids of a material, if it has one. */
+export function mediumOf(m: GpuScene['materials'][number]): GpuMedium | null {
+  const mfp = m.scatterMm ?? 0;
+  if (!(mfp > 0 && Number.isFinite(mfp) && isSolid(m))) return null;
+  const sigma = 1 / mfp;
+  const albedo = v3(m.scatterColor ?? [1, 1, 1]).map((v) => clamp(v, 0, 1)) as V3;
+  const sigmaA = albedo.map((a) => (1 - a) * sigma) as V3;
+  const absorption = m.absorptionMm ?? 0;
+  if (absorption > 0) v3(m.baseColor).forEach((c, k) => (sigmaA[k] += -Math.log(clamp(c, 1e-4, 1)) / absorption));
+  const sigmaS = albedo.map((a) => a * sigma) as V3;
+  const g = m.scatterG ?? 0;
+  return { sigmaS, sigmaA, sigmaT: sigmaS.map((v, k) => v + sigmaA[k]) as V3, g: Number.isFinite(g) ? clamp(g, -MAX_G, MAX_G) : 0 };
+}
+
+/** integrator/mod.rs `is_wall`: a solid a shadow ray from a medium's exit vertex may cross (smooth, wholly clear glass with no medium, no coat, no cut-out). */
+const WALL_MAX_ROUGHNESS = 0.05;
+export const isWall = (m: GpuScene['materials'][number]): boolean =>
+  isSolid(m) && !mediumOf(m) && (m.kind === MATERIAL_GLASS || m.metallic <= 0) && m.transmission >= 1 && m.roughness <= WALL_MAX_ROUGHNESS && m.coat <= 0 && m.opacity >= 1;
+
+/** S7: whether some material has a priority above 0 (the scene nests its clear solids). */
+export const nests = (s: GpuScene): boolean => !!s.priorities?.some((p) => p > 0);
+
+/** vec4s of a solid's record (wgsl.ts `mediumT`, `mediumS`): its extinction and anisotropy, then its scattering and a code. */
+export const MEDIUM_VEC4 = 2;
+
+/** G9: the records of the solids some part is made of, when the scene has a medium or nests: where each material's is (0: none), and whether either is used. */
+function mediumRecords(s: GpuScene, used: ReadonlySet<number>): { records: number[]; of: number[]; media: boolean; nested: boolean } {
+  const records: number[] = [];
+  const of = s.materials.map(() => -1);
+  const solids = s.materials.map((m, i) => used.has(i) && isSolid(m));
+  const media = solids.some((x, i) => x && !!mediumOf(s.materials[i]));
+  const nested = nests(s) && solids.some(Boolean);
+  if (media || nested) {
+    s.materials.forEach((m, i) => {
+      if (!solids[i]) return;
+      const medium = mediumOf(m);
+      const priority = Math.max(0, Math.round(s.priorities?.[i] ?? 0));
+      of[i] = records.length / 4;
+      records.push(...(medium?.sigmaT ?? [0, 0, 0]), medium?.g ?? 0, ...(medium?.sigmaS ?? [0, 0, 0]), priority * 4 + (isWall(m) ? 2 : 0) + (medium ? 1 : 0));
+    });
+  }
+  return { records, of, media, nested };
+}
 const radianceOf = (m: GpuScene['materials'][number]): V3 => v3(m.emission).map((v) => Math.max(0, v * m.emissionPower)) as V3;
 
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
@@ -118,17 +177,14 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   const some = (v: unknown[] | undefined) => !!v && v.length > 0;
   const used = new Set((s.instances ?? s.meshes).map((i) => i.materialId));
   const programs = programsFor(s);
-  s.materials.forEach((m, i) => {
-    if (!used.has(i)) return;
-    if (isClear(m, imagesOf(s)) && !isThin(m) && (m.scatterMm ?? 0) > 0) out.add('MEDIA');
+  s.materials.forEach((_, i) => {
     // G7: the programs run on the card, but for one with more registers than the shader has.
-    if (programs[i]?.tooBig) out.add('PROGRAMS');
+    if (used.has(i) && programs[i]?.tooBig) out.add('PROGRAMS');
   });
   if (unreadablePrograms(s.programs, s.materials.length)) out.add('PROGRAMS');
   if (some(s.effects)) out.add('EFFECTS');
   if (s.section) out.add('SECTION');
   if (some(s.wetParts) || some(s.wetFalling) || s.wetFloor) out.add('WEATHER');
-  if (s.priorities?.some((p) => p > 0)) out.add('NESTED');
   if (s.render.causticPhotons > 0) out.add('CAUSTICS');
   if (s.camera.lens || s.camera.glass) out.add('LENS');
   if (s.camera.projection) out.add('PANORAMA');
@@ -559,6 +615,10 @@ export interface GpuFeatures {
   SEE_PROGRAMS: boolean;
   /** G8: some part has a wood or a cloth, its material's or its program's. */
   PATTERNS: boolean;
+  /** G9: some part is a solid with a scattering medium inside (wax, milk, soap). */
+  MEDIA: boolean;
+  /** G9: some part is a clear solid in a scene where materials have priorities (a liquid in its glass). */
+  NESTED: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -752,13 +812,19 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const programs = programsFor(s);
   const lightsAt = (FIRST_RECORD + instancesOf(s).length) * SURFACE_VEC4;
   const l = lightsOf(s, lo, hi, map, lightsAt, programs);
+  // G9: the records of the solids, when the scene has a medium or nests, after the lights.
+  const usedMaterials = new Set(instancesOf(s).map((i) => i.materialId));
+  const solids = mediumRecords(s, usedMaterials);
+  const solidsAt = lightsAt + l.records.length / 4;
   // G5: a block for each material whose numbers are needed at a point: one with images, an opacity or (G6) a clear part.
   const blocks: number[] = [];
+  const blocksAt = solidsAt + solids.records.length / 4;
   const blockOf = s.materials.map((m, i) => {
     if (!usesImages(m.textures, images) && !(m.kind !== MATERIAL_EMISSIVE && m.opacity < 1) && !isClear(m, images) && !programs[i] && !patternOf(s, i, programs)) return 0;
-    const own = lightsAt + l.records.length / 4 + blocks.length / 4;
+    const own = blocksAt + blocks.length / 4;
     const absorption = m.absorptionMm ?? 0;
-    const solid = isClear(m, images) && m.metallic < 1 && !isThin(m) && absorption > 0;
+    // A medium that scatters has the absorption in its own coefficients (integrator/mod.rs: `medium::of(m).map_or_else(|| medium_of(m), |_| None)`).
+    const solid = isClear(m, images) && m.metallic < 1 && !isThin(m) && absorption > 0 && !mediumOf(m);
     const abbe = m.abbe ?? 0;
     blocks.push(
       ...materialBlock(m, m.kind === MATERIAL_EMISSIVE, radianceOf(m), images, {
@@ -767,22 +833,22 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
         glass: m.kind === MATERIAL_GLASS,
         abbe: abbe > 0 && Number.isFinite(abbe) ? abbe : 0,
         absorbs: absorption > 0,
+        medium: solids.of[i] >= 0 ? solidsAt + solids.of[i] : 0,
       }),
     );
     return own;
   });
   // G7: the programs of the materials some part wears, after the blocks.
-  const usedMaterials = new Set(instancesOf(s).map((i) => i.materialId));
   const laidPrograms: number[] = [];
   const programAt = programs.map((p, i) => {
     if (!p || !usedMaterials.has(i)) return 0;
-    const own = lightsAt + l.records.length / 4 + blocks.length / 4 + laidPrograms.length / 4;
+    const own = blocksAt + blocks.length / 4 + laidPrograms.length / 4;
     laidPrograms.push(...programBlock(p, (k) => !!images[k]));
     return own;
   });
   // G8: the numbers of each material's own pattern, then each part's placements.
   const laidPatterns: number[] = [];
-  const patternsAt = () => lightsAt + l.records.length / 4 + blocks.length / 4 + laidPrograms.length / 4 + laidPatterns.length / 4;
+  const patternsAt = () => blocksAt + blocks.length / 4 + laidPrograms.length / 4 + laidPatterns.length / 4;
   const numbersAt = s.materials.map((_, i) => {
     const p = usedMaterials.has(i) ? patternOf(s, i, programs) : null;
     if (!p) return 0;
@@ -921,8 +987,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (map) tables.set(map.table, FIXED_TABLES.length);
   if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
   return {
-    width, height, surfaces: Float32Array.from([surfaces, l.records, blocks, laidPrograms, laidPatterns].flat()), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned },
+    width, height, surfaces: Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tables, uniforms, plate,
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested },
   };
 }
 

@@ -3741,8 +3741,8 @@ adjustments and files.
   orthographic cameras, the four pixel filters, the images, the labels and
   the opacity (G5), the clear materials (G6: smooth and rough, solid and
   thin, absorption, dispersion), the material programs (G7: node materials
-  and wear), wood and fabric (G8). It does not (ROADMAP G9 to G14):
-  scattering media, IES, particles, section, weather, nested dielectrics,
+  and wear), wood and fabric (G8), scattering media and nested solids (G9).
+  It does not (ROADMAP G10 to G14): IES, particles, section, weather,
   caustics, the lens's optics, panoramas.
 - **Features** (G4): the parts of the shader only some scenes need are
   behind `override` constants (`GpuFeatures`); `packScene` says which a
@@ -3786,6 +3786,22 @@ adjustments and files.
   programs; the noise's permutation is in the tables after the engine's.
   A material's own pattern tints the hit before its images; a program's is
   sampled once a run.
+- **What is inside a solid** (G9): `MEDIA` and `NESTED` are two more
+  features of the shader. A clear solid (`medium.rs` `is_clear_solid`) has a
+  record of two vec4 after the lights (`mediumRecords` in `scene.ts`: its
+  extinction and anisotropy, its scattering, and a code: its priority times
+  four, 2 for a wall, 1 for a medium), which its material's block points at
+  (`v6.w`); it exists when the scene has a medium or priorities. The walk
+  (`walkMedium`) is `medium.rs` `walk`: the hero channel, the free distance,
+  the spectral MIS kept as running ratios, Russian roulette after 32 events,
+  the cap of 1024 steps, the Fresnel of the boundary from inside; where it
+  leaves, the vertex is shaded by the exit lobe (a Lambertian transmission
+  of albedo `η²`) and its shadow rays (`exitArrives`, `shadow_from_exit`)
+  cross the thin smooth walls around it (`farFace`). The interior list of S7
+  (`crossing`, `listPass`, `topMedium`: `nested.rs`) is eight private
+  arrays; a false hit is crossed like a cut-out and a true one refracts at
+  the ratio of the two indices. A medium's absorption is in its own
+  coefficients, so its block's plain absorption is 0.
 - **The probe** (G8): a second entry point of the shader, `probe`, runs a
   program or a pattern at given points away from any picture, for the cross
   check against the page's reference interpreter
@@ -3827,7 +3843,10 @@ Chromium's software adapter), `tools/gpu-check.mjs` (ten scenes against
 feature switched off must fail its scene) and `tools/gpu-project-check.mjs`
 (real projects in the built app, GPU against CPU). G7:
 `tests/g7-gpu-programs.test.ts` (the programs' blocks, the bends, the shadow
-rays' programs, a case of the shader for every instruction). G8:
+rays' programs, a case of the shader for every instruction). G9:
+`tests/g9-gpu-media.test.ts` (the coefficients, the records, the engine's
+limits pinned to the shader's) and `tools/gpu-check.mjs` (wax, milk, liquid,
+seen; `--controls` runs the shader without `MEDIA` and without `NESTED`). G8:
 `tests/g8-gpu-patterns.test.ts` (the placements) and `tools/gpu-check.mjs
 --cross` (every program and pattern of the check scenes, number by number).
 

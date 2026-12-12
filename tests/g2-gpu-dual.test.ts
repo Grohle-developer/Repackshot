@@ -54,14 +54,14 @@ describe('the native engine and the GPU', () => {
     const { native, gpu, dual, state } = make();
     dual.setActive(true);
     expect([native.active, gpu.active]).toEqual([false, true]);
-    gpu.reasons = ['MEDIA'];
+    gpu.reasons = ['EFFECTS'];
     dual.frame();
     // Nothing changed: not asked again.
     expect([native.active, gpu.active]).toEqual([false, true]);
     dual.sync({ ...state }, state);
     dual.frame();
     expect([native.active, gpu.active]).toEqual([true, false]);
-    expect(dual.status()).toMatchObject({ device: 'native', gpuWhy: ['MEDIA'] });
+    expect(dual.status()).toMatchObject({ device: 'native', gpuWhy: ['EFFECTS'] });
     gpu.reasons = [];
     dual.sync(state, null);
     dual.frame();
@@ -110,13 +110,13 @@ describe('what the meter says of the GPU', () => {
     setLang('en');
     const card = 'Card';
     expect(gpuNote({ gpu: { name: card } }, 'GPU', card)).toBe('');
-    expect(gpuNote({ gpuWhy: ['MEDIA', 'SECTION'] }, 'GPU', card)).toMatch(/translucent solids.*, the section view/);
-    expect(gpuNote({ gpuWhy: ['MEDIA'] }, 'AUTO', card)).toBe('');
+    expect(gpuNote({ gpuWhy: ['EFFECTS', 'SECTION'] }, 'GPU', card)).toMatch(/ambient effects.*, the section view/);
+    expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'AUTO', card)).toBe('');
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'AUTO', card)).toMatch(/failed/);
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'CPU', card)).toBe('');
     expect(gpuNote({}, 'GPU', null)).toMatch(/No graphics card/);
     expect(gpuNote({}, 'AUTO', null)).toBe('');
     setLang('es');
-    expect(gpuNote({ gpuWhy: ['MEDIA'] }, 'GPU', card)).toMatch(/translúcidos/);
+    expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'GPU', card)).toMatch(/efectos de ambiente/);
   });
 });

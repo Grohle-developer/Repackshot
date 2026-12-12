@@ -108,19 +108,13 @@ describe('what is the GPU’s', () => {
     for (const [name, make] of Object.entries(GPU_CASES)) expect([name, gpuGaps(make())]).toEqual([name, []]);
   });
 
-  const material = (patch: Partial<RsbScene['materials'][number]>) => (s: RsbScene) => void Object.assign(s.materials[0], patch);
   const cases: [GpuGap, string, (s: RsbScene) => void][] = [
-    ['MEDIA', 'a wax', material({ kind: 1, transmission: 1, scatterMm: 2 })],
-
-
-
     ['PROGRAMS', 'what is not a material program', (s) => void (s.programs = [{ material: 0, bytes: new Uint8Array(4) }])],
     ['EFFECTS', 'a dust in the air', (s) => void (s.effects = [{} as never])],
     ['SECTION', 'a section', (s) => void (s.section = { normal: [0, 0, 1], distance: 0, cap: true })],
     ['WEATHER', 'a wet part', (s) => void (s.wetParts = [{} as never])],
     ['WEATHER', 'a wet floor', (s) => void (s.wetFloor = {} as never)],
     ['WEATHER', 'a drop falling', (s) => void (s.wetFalling = [{} as never])],
-    ['NESTED', 'priorities', (s) => void (s.priorities = [0, 1])],
     ['CAUSTICS', 'caustics', (s) => void (s.render.causticPhotons = 1000)],
     ['LENS', 'a lens', (s) => void (s.camera.lens = {} as never)],
     ['LENS', 'a front glass', (s) => void (s.camera.glass = {} as never)],
@@ -145,7 +139,7 @@ describe('what is the GPU’s', () => {
     expect(gpuGaps(s)).toEqual([]);
     Object.assign(s.materials[0], { metallic: 1, transmission: 1, scatterMm: 2 });
     expect(gpuGaps(s)).toEqual([]);
-    expect(packScene(s, false).features.GLASS).toBe(false);
+    expect(packScene(s, false).features).toMatchObject({ GLASS: false, MEDIA: false, NESTED: false });
     Object.assign(s.materials[1], { kind: 1, flags: 2, transmission: 1, scatterMm: 2 });
     expect(gpuGaps(s)).toEqual([]);
   });
@@ -164,7 +158,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
