@@ -9,6 +9,8 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Translucent solids and liquids in their glass on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders wax, soap, milk, juice and translucent plastics (the light that walks inside the solid), and a liquid in its glass, a vessel with its drink, with the priorities of the nested solids. They match the CPU's picture. Still rendered by the CPU with *GPU* chosen, and the meter says why: caustics, the lens's optics, panoramas, ambient effects, rain and snow, the section view and IES lights (G9).
 
+## v0.2.5 — 2026-12-12
+
 ### Android
 
 - **The native engine can be chosen in the Android app.** *Settings ▸ Render engine ▸ Engine ▸ Native* was greyed out outside the desktop application, even when the app's native engine was running. It is now available wherever a native engine answers. When the app's engine cannot be reached, the choice says why, and so does *Settings ▸ Render engine* under the engine's version (P11).

@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 40 versions, 32 of the versions with new screenshots; the screenshots are spread over 96 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 96 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -32,6 +32,12 @@ What is inside a solid on the graphics card (G9).
 
 <a id="c-gpu-media"></a><img src="ui/gpu-media.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. A wax block, a white soap cylinder, a red translucent plastic ball and a small green jade ball on a floor; milk in a glass jar and orange juice in a glass flask; water in a glass jar and milk in a glass flask, each liquid inside its glass; a glass block with a turned cavity of water over red and blue stripes, a glass block with a gel prism and a milk ball inside it; wax behind a clear and a frosted pane, soap in a glass ball and a milk slab. The first two columns look the same; the third is noise."><br>
 `gpu-media.png` · `854adaf` · The five scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,wedge,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
+
+### v0.2.5 · 2026-12-12
+
+The native engine can be chosen in the Android app (a P11 fix).
+
+No new screenshots in this version; what it brought and has no screenshot is in “No screenshot”.
 
 ### v0.2.4 · 2026-12-11
 
@@ -1411,6 +1417,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 | Version | Phase | What is missing |
 | --- | --- | --- |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
+| v0.2.5 | P11 | **The native engine chosen in the Android app**: *Settings ▸ Render engine ▸ Engine ▸ Native* on a tablet, and the reason when the app's engine does not answer (there is no tablet here). |
 | v0.2.4 | P12 | **Windows on ARM**: the ARM64 package on a Snapdragon laptop, its meter reading *Native · NEON* (there is no ARM computer here). |
 | v0.1.29 | P7 | The **Linux package** (`.deb`): it has no window of its own; the application, the menu entry and the icon are those of the portable. |
 | v0.1.29 | P9 | The **Android app on a device**: the system's file picker and the toast of a file saved to Downloads (the capture is the interface at a tablet's size in Chromium). |
