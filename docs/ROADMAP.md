@@ -9347,7 +9347,7 @@ stands.
 | **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
 | **Y5** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
 | **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
-| **Y7** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
+| **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
@@ -9426,6 +9426,51 @@ rendered full size. Still one folder or one HTML file, no library.
   when it is chosen, so its first swap shows the previous picture for a moment
   on a slow connection.
 - The Photo is the still as the picture it is: no zoom inside the dialog.
+
+### Y7 · The CAD detail says what it costs — done
+
+**Done.** `src/core/tessellation-estimate.ts` predicts the triangles of a
+chord and angle before the file is read again. occt-import-js says nothing
+about a face before it meshes it, so the estimate starts from the
+tessellation the model was read at: for each CAD face its triangles, the
+median side of its box and how far its triangle normals turn (and whether
+they leave a plane: spheres and tori go with the square of the steps, the
+rest with the steps). A step is the stricter of the angle and the chord
+limit (`2 acos(1 - chord / radius)`); the radius comes from the face's size
+and turning; flat faces with few triangles do not change, flat faces with
+many (the disc of a cylinder) go with their round edge. The chord is a
+fraction of the bounding box **diagonal**, which is what the library does
+(calibration with the mean of the three sides was 29 % off; with the
+diagonal, 9 %). Memory is the engine's geometry (`src/io/rsb.ts`: 24 bytes
+a vertex, 12 a triangle, vertices in the reference's proportion). Time is
+12 microseconds a triangle, measured reading and converting the fixtures in
+Node. The import sheet shows
+"≈ 1.2 M triangles · ≈ 41 MB · about 14 s" under the CAD quality, live with
+the preset and the two fields (it uses the quality the payload was read at,
+`importSheet.readAt`, so it stays right while a new read is on its way).
+`tests/y7-tessellation-estimate.test.ts` reads the STEP and IGES fixtures
+at Low, Medium and High, predicts nine qualities and compares with a real
+read: worst error 9 % in triangles (tolerance 12 %), mean about 3 %; memory
+within the same tolerance; monotonicity over both fields; formatting; both
+languages.
+
+**What did not fit the plan.**
+
+- **The part inspector has no tessellation quality** (a part is not
+  re-tessellated after the import), so there is nowhere to show the estimate
+  there. `estimateCost` and `tessellationBasis` take any payload and its
+  reference quality, so the control can show it when it exists.
+- **The time is a reading of the fixtures in Node on one computer**, small
+  files at that; real CAD files and slower computers will differ. It says
+  "about", and the tooltip says it is for a typical computer. The file's
+  own parsing time is not modelled.
+- **Doubly curved faces are told from singly curved ones by their normals**,
+  which no fixture has (no sphere or torus), so that part is checked only by
+  monotonicity, not by calibration.
+- **No screenshot** (a line of text); it is in GALERIA's "No screenshot".
+- The comment in `import-options.ts` said the chord was a percentage of the
+  mean of the sides of the box; the library uses the diagonal, and it is
+  corrected.
 
 ## O5 · Focus stacking — **Opus** — done
 

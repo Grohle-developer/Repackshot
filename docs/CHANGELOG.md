@@ -11,6 +11,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Access letters in menus.** *Settings ▸ Accessibility ▸ Underline access letters in menus* underlines one letter of each menu entry, unique per level, in English and in Spanish, and Alt + letter picks the entry; the application menu says its word and opens with Alt + M in both languages (U8).
 - **Changing shortcuts.** In *Settings ▸ Keyboard shortcuts*, click a shortcut and press the combination you want. One that another action already has is offered to swap; each changed shortcut has its *Reset*, and *Reset all shortcuts* puts everything back. The keyboard, the tooltips and the command palette follow the changes (U8).
 
+### Import
+
+- **The CAD detail says what it costs.** The import sheet shows, under the STEP and IGES quality, about how many triangles, how much memory and how much time the chord and angle you have chosen mean, before the file is read again. It updates as you change the preset or the fields (Y7).
+
 ### Rendering
 
 - **A product page with all the variants.** In the render window's *360° viewer* mode, with *Variant ▸ All variants* and two variants or more, *One page for all the variants* writes one package in place of one viewer for each: a picker of the variants (swatches with their names) that swaps the turning views at the same angle and height, and a **Photo** button that opens the variant's still, rendered full size, in a dialog that closes with Escape, a click or the back gesture. The package keeps its layout (`index.html`, `frames/<variant>/`, `stills/<variant>.jpg`, `embed.txt`) and its single HTML file, and the player is still our own, with no library (Y1).
