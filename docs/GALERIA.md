@@ -33,6 +33,8 @@ What is inside a solid, the lights left and the camera, on the graphics card (G9
 <a id="c-first-use-physics"></a><img src="ui/first-use-physics.png" width="480" alt="The Physics workspace with the example bottle, dimmed, and a card in the middle: step 1 of 6, Start the simulation, with Skip guide, Back, Next and Don't show guides again. The physics bar's transport buttons are ringed."><br>
 `first-use-physics.png` · `4d2c3874` · The first step of the Physics guide, which opens the first time the Physics workspace is entered: the transport bar is ringed and the card says what Start does, with *Next*, *Back*, *Skip guide* and *Don't show guides again*.
 
+What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11); composition guides in the viewport (Y5).
+
 #### G11 · The camera on the GPU
 
 <a id="c-gpu-camera"></a><img src="ui/gpu-camera.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. The inside of a studio as a whole-sphere panorama; a 330 degree fisheye whose corners see nothing; a red box, a gold cylinder and two balls through a thin lens wide open with a six-bladed iris and out-of-focus lights; the same through a wide traced lens with its falloff; the same with a gold diffusion and a six-pointed star around the lights; and through a pane with rain and dust on it. The first two columns look the same, but in the filters' row, where the GPU's picture is grainier around the lights; the third column is noise."><br>
@@ -47,6 +49,11 @@ What is inside a solid, the lights left and the camera, on the graphics card (G9
 
 <a id="c-gpu-media"></a><img src="ui/gpu-media.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. A wax block, a white soap cylinder, a red translucent plastic ball and a small green jade ball on a floor; milk in a glass jar and orange juice in a glass flask; water in a glass jar and milk in a glass flask, each liquid inside its glass; a glass block with a turned cavity of water over red and blue stripes, a glass block with a gel prism and a milk ball inside it; wax behind a clear and a frosted pane, soap in a glass ball and a milk slab. The first two columns look the same; the third is noise."><br>
 `gpu-media.png` · `854adaf` · The five scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,wedge,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
+
+#### Y5 · Composition guides
+
+<a id="c-composition-guides"></a><img src="ui/composition-guides.png" width="480" alt="The app in dark theme with the example bottle framed in Fast mode: over the camera frame, thin grey guides — the thirds grid, the golden spiral curling in from the top right toward the bottle, and the two safe-area rectangles — with the Composition guides button of the view bar pressed."><br>
+`composition-guides.png` · `7226d2eb` · Thirds, the golden spiral mirrored horizontally and the safe areas over the frame of the active camera, several guides at once (`tools/screenshot.mjs`, `?example=1&mode=fast&guides=thirds,spiral,fliph,safe`, dark).
 
 ### v0.2.5 · 2026-12-12
 
@@ -1199,6 +1206,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`composition-guides.png`](#c-composition-guides) · Unreleased · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
