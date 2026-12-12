@@ -2181,6 +2181,12 @@ const TABLE = {
   'rw.viewerLang': ['Language of the viewer', 'Idioma del visor'],
   'rw.viewerSingle': ['Also one HTML file', 'También un solo archivo HTML'],
   'rw.viewerSingleNote': ['With the pictures inside, when it is {max} MB at most', 'Con las imágenes dentro, cuando ocupa como mucho {max} MB'],
+  // Product page (Y1)
+  'rw.viewerPage': ['One page for all the variants', 'Una página con todas las variantes'],
+  'rw.viewerPageNote': ['A picker of the variants and a Photo of each, in one package; its views are rendered, and the first of each is its full-size Photo', 'Un selector de variantes y una Foto de cada una, en un solo paquete; se renderizan sus vistas, y la primera de cada una es su Foto a tamaño completo'],
+  'rw.viewerPageChoose': ['Choose All variants in Variant to make a page; otherwise each variant has its own viewer', 'Elige Todas las variantes en Variante para hacer una página; si no, cada variante tiene su propio visor'],
+  'variants.allLooks': ['All variants', 'Todas las variantes'],
+  'render.pageNeedsVariants': ['A page with all the variants needs two variants at least', 'Una página con todas las variantes necesita al menos dos variantes'],
   'rw.viewerPackage': ['Package', 'Paquete'],
   'rw.viewerPackageNote': ['{name}: a page that turns the product, to put on a web site; it asks nothing of any other address', '{name}: una página que gira el producto, para ponerla en un sitio web; no pide nada a ninguna otra dirección'],
   'rw.batchNoteViewers': ['Batch of {n} viewers: cameras {c} × studios {s} × variants {v}', 'Lote de {n} visores: cámaras {c} × estudios {s} × variantes {v}'],

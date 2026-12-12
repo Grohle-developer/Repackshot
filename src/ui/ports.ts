@@ -535,6 +535,8 @@ export interface Viewer360Port {
     lang: ViewerLang;
     /** The pictures, ring by ring, `views` each. */
     pictures: readonly Blob[];
+    /** Y1: a product page: the variants, each with its pictures and its full-size still; `pictures` is empty then. */
+    variants?: readonly { name: string; swatch: string | null; thumb?: string | null; pictures: readonly Blob[]; still: Blob }[];
     views: number;
     width: number;
     height: number;
