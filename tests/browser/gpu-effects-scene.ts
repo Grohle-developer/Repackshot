@@ -48,22 +48,30 @@ function weatherOf(scene: RsbScene, instance: number, mix: { wet: number; dust: 
       }
     }
     const up = [0, 1, 2].every((k) => m.positions[m.indices[t * 3 + k] * 3 + 2] === m.positions[m.indices[t * 3] * 3 + 2]) && m.positions[m.indices[t * 3] * 3 + 2] > 0;
-    if (up && dropList.length < drops) {
-      const g = [0, 1, 2].map((a) => (c[0][a] + c[1][a] + c[2][a]) / 3);
-      dropList.push({ triangle: t, position: [g[0], g[1], g[2]] as const, radius: 3 + (t % 3) });
+    if (up) {
+      for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.45, 0.45, 0.1]]) {
+        if (dropList.length >= drops) break;
+        const g = [0, 1, 2].map((a) => c[0][a] * w[0] + c[1][a] * w[1] + c[2][a] * w[2]);
+        dropList.push({ triangle: t, position: [g[0], g[1], g[2]] as const, radius: 3 + ((t + dropList.length) % 4) * 1.5 });
+      }
     }
   }
   return { instance, resolution, values: Uint8Array.from(values), capAngleDeg: 70, porosity: 0.8, drops: dropList, ...(motes ? { motes: { sizeMm: 1.2, sizeVar: 0.4, seed: 5 } } : {}) };
 }
 
 /** The studio floor under rain, dust and snow: a grid of cells with blobs of each. */
-function floorWeather(wet: number, dust: number, snow: number): RsbWetFloor {
+function floorWeather(wet: number, dust: number, snow: number, fine = false): RsbWetFloor {
   const n = 48;
   const values = new Uint8Array(n * n * 3);
   for (let j = 0; j < n; j++) {
     for (let i = 0; i < n; i++) {
       const x = i - n / 2; const y = j - n / 2;
       const k = (j * n + i) * 3;
+      if (fine) {
+        const on = (i + j) % 2 === 0 ? 1 : 0;
+        values[k] = Math.round(255 * wet * on); values[k + 1] = Math.round(255 * dust * (1 - on)); values[k + 2] = Math.round(120 * snow * (i % 3 === 0 ? 1 : 0));
+        continue;
+      }
       values[k] = Math.round(255 * wet * (x < 4 ? 1 : 0.2));
       values[k + 1] = Math.round(255 * dust * (y > 0 ? 0.8 : 0));
       values[k + 2] = Math.round(120 * snow * (x > 8 ? 1 : 0));
@@ -73,8 +81,8 @@ function floorWeather(wet: number, dust: number, snow: number): RsbWetFloor {
 }
 
 /** The scene with a floor that has weather on it: parts of one material, so that the picture is the floor's. */
-function wetFloorOn(floorMode: number, wet: number, dust: number, snow: number): RsbScene {
-  return { ...base([WHITE, RED], { floor: { mode: floorMode, z: 0, color: [0.5, 0.45, 0.4] }, ...(floorMode === 2 ? { environment: { ...base([WHITE]).environment, backgroundMode: 1 } } : {}) }), wetFloor: floorWeather(wet, dust, snow) };
+function wetFloorOn(floorMode: number, wet: number, dust: number, snow: number, fine = false): RsbScene {
+  return { ...base([WHITE, RED], { floor: { mode: floorMode, z: 0, color: [0.5, 0.45, 0.4] }, ...(floorMode === 2 ? { environment: { ...base([WHITE]).environment, backgroundMode: 1 } } : {}) }), wetFloor: floorWeather(wet, dust, snow, fine) };
 }
 
 /** The cut through the middle of the parts, the front half removed: `plane` goes through (0, 0). */
@@ -130,6 +138,17 @@ Object.assign(GPU_CASES, {
   /** The visible floor and the shadow catcher under rain, dust and snow. */
   wetFloor: () => wetFloorOn(1, 1, 0.6, 0.6),
   wetCatcher: () => wetFloorOn(2, 0.9, 0.5, 0.5),
+  /** The floor's cells one by one (a checker of wet and dust), whose blend is the picture. */
+  wetFloorFine: () => wetFloorOn(1, 1, 0.9, 0.8, true),
+  /** A few big capsules, whose ends and sides are in the picture. */
+  streaks: () => withEffects(base(MIXED), { baseColor: [0.9, 0.3, 0.2] as [number, number, number], roughness: 0.4 }, { count: 90, sizeMm: 9, shape: 2, streak: 0.09, fallSpeed: 6, regionHalf: [110, 80, 70] }),
+  /** Discs of a material that is clear in part: thin walls that let light straight through. */
+  flakesClear: () => withEffects(base(MIXED), { baseColor: [0.9, 0.95, 1] as [number, number, number], roughness: 0.2, transmission: 0.9 }, { count: 600, sizeMm: 7, shape: 1, regionHalf: [110, 80, 70] }),
+  /** Many drops on the parts, whose shadows fall on them (a drop's cap is a thin wall of water). */
+  drips: () => {
+    const s = base(MIXED);
+    return { ...s, wetParts: [weatherOf(s, 0, { wet: 0.4, dust: 0, snow: 0 }, 40, false), weatherOf(s, 1, { wet: 0.4, dust: 0, snow: 0 }, 40, false)] };
+  },
 });
 
 void defaultMaterial;
