@@ -51,6 +51,9 @@ export interface FeatureEdges {
   /** Unit normals of the two triangles on each side (zero for the missing second one of a border). */
   n0: Float32Array;
   n1: Float32Array;
+  /** The triangles on the two sides (indices into the mesh; -1 for the missing second of a border). */
+  tri0: Int32Array;
+  tri1: Int32Array;
 }
 
 const DEG = 180 / Math.PI;
@@ -165,9 +168,13 @@ export function extractEdges(mesh: LineMesh): FeatureEdges {
     angle: Float32Array.from(angle),
     n0: new Float32Array(3 * n),
     n1: new Float32Array(3 * n),
+    tri0: new Int32Array(n),
+    tri1: new Int32Array(n),
   };
   for (let j = 0; j < n; j++) {
     const e = keep[j];
+    out.tri0[j] = first[e];
+    out.tri1[j] = second[e];
     const pa = 3 * rep[ea[e]];
     const pb = 3 * rep[eb[e]];
     for (let c = 0; c < 3; c++) {

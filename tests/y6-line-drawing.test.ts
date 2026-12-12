@@ -79,6 +79,28 @@ function cylinder(radius: number, height: number, n: number): LineMesh {
   return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
 }
 
+/** A UV sphere (poles shared, rings of shared vertices): smooth, so its only drawn edges are silhouettes. */
+function sphere(radius: number, rings: number, sectors: number): LineMesh {
+  const positions: number[] = [0, 0, radius];
+  const indices: number[] = [];
+  for (let r = 1; r < rings; r++) {
+    const phi = (Math.PI * r) / rings;
+    for (let k = 0; k < sectors; k++) {
+      const a = (2 * Math.PI * k) / sectors;
+      positions.push(radius * Math.sin(phi) * Math.cos(a), radius * Math.sin(phi) * Math.sin(a), radius * Math.cos(phi));
+    }
+  }
+  const south = positions.length / 3;
+  positions.push(0, 0, -radius);
+  const at = (r: number, k: number) => 1 + (r - 1) * sectors + (k % sectors);
+  for (let k = 0; k < sectors; k++) indices.push(0, at(1, k), at(1, k + 1));
+  for (let r = 1; r < rings - 1; r++) {
+    for (let k = 0; k < sectors; k++) indices.push(at(r, k), at(r + 1, k), at(r + 1, k + 1), at(r, k), at(r + 1, k + 1), at(r, k + 1));
+  }
+  for (let k = 0; k < sectors; k++) indices.push(south, at(rings - 1, k + 1), at(rings - 1, k));
+  return { positions: Float32Array.from(positions), indices: Uint32Array.from(indices) };
+}
+
 /** A camera looking at `target` from the given azimuth and elevation. */
 function camera(over: Partial<CameraState> = {}): CameraState {
   return { ...makeCamera('c', 'c', 200), azimuth: 35, elevation: 30, distance: 900, focalMm: 85, target: [0, 0, 0], clipStart: 1, clipEnd: 100000, ...over };
@@ -227,6 +249,18 @@ describe('visible and hidden (Y6)', () => {
     const through = classifySegment(depth, { x0: 25, y0: 50, z0: 5, x1: 75, y1: 50, z1: 20 });
     expect(through[0].visible).toBe(true);
     expect(through[through.length - 1].visible).toBe(false);
+  });
+
+  it('a sphere and a cylinder seen from the side have solid silhouettes: nothing of them is hidden', () => {
+    for (const [name, mesh, view] of [
+      ['sphere', sphere(60, 48, 64), { elevation: 0 }],
+      ['sphere from above', sphere(60, 48, 64), { elevation: 35 }],
+      ['cylinder', cylinder(40, 120, 96), { elevation: 0 }],
+    ] as const) {
+      const d = buildLineDrawing([mesh], camera({ ...view, target: [0, 0, name === 'cylinder' ? 60 : 0], distance: 700 }), 900, 600, style({ creases: false, faceBorders: false, borders: false }));
+      expect(count(d, 'SILHOUETTE'), name).toBeGreaterThan(0);
+      expect(count(d, 'HIDDEN'), name).toBe(0);
+    }
   });
 
   it('keeps the edges of a cube that show and finds the ones behind it', () => {

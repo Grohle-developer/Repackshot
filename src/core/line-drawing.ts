@@ -195,18 +195,20 @@ export interface DepthBuffer {
   width: number;
   height: number;
   data: Float32Array;
+  /** The triangle that is nearest in each pixel (numbered across the meshes in order; -1: none). */
+  ids: Int32Array;
   ortho: boolean;
 }
 
 export function emptyDepth(width: number, height: number, ortho: boolean): DepthBuffer {
-  return { width, height, data: new Float32Array(width * height).fill(Infinity), ortho };
+  return { width, height, data: new Float32Array(width * height).fill(Infinity), ids: new Int32Array(width * height).fill(-1), ortho };
 }
 
 /**
  * Fills `depth` with one triangle already on the screen. `v0..v2` are what interpolates linearly on the screen: 1/z in
  * perspective, z in orthographic.
  */
-export function rasterTriangle(depth: DepthBuffer, x0: number, y0: number, v0: number, x1: number, y1: number, v1: number, x2: number, y2: number, v2: number): void {
+export function rasterTriangle(depth: DepthBuffer, x0: number, y0: number, v0: number, x1: number, y1: number, v1: number, x2: number, y2: number, v2: number, id = -1): void {
   const area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0);
   if (!(Math.abs(area) > 1e-12)) return;
   const W = depth.width;
@@ -230,7 +232,10 @@ export function rasterTriangle(depth: DepthBuffer, x0: number, y0: number, v0: n
       const val = l0 * v0 + l1 * v1 + l2 * v2;
       const z = ortho ? val : 1 / val;
       const at = py * W + px;
-      if (z < data[at]) data[at] = z;
+      if (z < data[at]) {
+        data[at] = z;
+        depth.ids[at] = id;
+      }
     }
   }
 }
@@ -242,10 +247,13 @@ export function rasterDepth(meshes: readonly LineMesh[], view: LineView): DepthB
   // A polygon (at most four corners after the near cut): camera x, y, z each.
   const poly: number[] = [];
   const cut: number[] = [];
+  let base = 0;
   for (const m of meshes) {
     const P = m.positions;
     const I = m.indices;
     const T = Math.floor(I.length / 3);
+    const first = base;
+    base += T;
     for (let t = 0; t < T; t++) {
       for (let k = 0; k < 3; k++) {
         const i = I[3 * t + k];
@@ -293,6 +301,7 @@ export function rasterDepth(meshes: readonly LineMesh[], view: LineView): DepthB
           screenX(view, corners[d], zd),
           screenY(view, corners[d + 1], zd),
           view.ortho ? zd : 1 / zd,
+          first + t,
         );
       }
     }
@@ -321,6 +330,10 @@ export interface Stretch {
 
 /** The depth, relative to the depth itself, an edge may lie behind the surface it is on and still be visible. */
 export const DEPTH_BIAS = 0.003;
+/** A hidden stretch shorter than this many pixels with visible ones on both sides is taken as visible. */
+export const MIN_HIDDEN_RUN = 4;
+/** An edge with a side whose normal is within this cosine of square to the view is at a grazing angle to it. */
+export const GRAZING = 0.35;
 
 /**
  * Splits a projected segment into the stretches that are in view and those that are behind something, by sampling the
@@ -329,7 +342,7 @@ export const DEPTH_BIAS = 0.003;
  * off by a pixel's worth of depth), and the edge is visible when it is not farther than that plus the bias. A lone
  * sample that disagrees with both neighbours is the other way round (a pixel's noise).
  */
-export function classifySegment(depth: DepthBuffer, s: ProjectedSegment, bias: number = DEPTH_BIAS): Stretch[] {
+export function classifySegment(depth: DepthBuffer, s: ProjectedSegment, bias: number = DEPTH_BIAS, own: readonly number[] = [], grazing = false): Stretch[] {
   const len = Math.hypot(s.x1 - s.x0, s.y1 - s.y0);
   const n = Math.max(1, Math.min(8192, Math.ceil(len)));
   const W = depth.width;
@@ -346,27 +359,49 @@ export function classifySegment(depth: DepthBuffer, s: ProjectedSegment, bias: n
       continue;
     }
     const z = depth.ortho ? s.z0 + t * (s.z1 - s.z0) : 1 / ((1 - t) / s.z0 + t / s.z1);
-    const own = depth.data[py * W + px];
+    const ownDepth = depth.data[py * W + px];
     // Nothing there: the edge is on the outline or off the model. Otherwise the farthest surface of the pixels around.
-    if (own === Infinity) {
+    if (ownDepth === Infinity) {
       seen[i] = true;
       continue;
     }
-    let surface = own;
-    for (let dy = -1; dy <= 1; dy++) {
+    let surface = ownDepth;
+    let nearest = ownDepth;
+    let onOwn = false;
+    // An edge that lies at a grazing angle to its own surface (a silhouette, a crease seen edge-on) sits where the
+    // depth changes fastest, so it looks two pixels around and allows for the depth that changes across them.
+    const r = grazing ? 2 : 1;
+    for (let dy = -r; dy <= r; dy++) {
       const yy = py + dy;
       if (yy < 0 || yy >= H) continue;
-      for (let dx = -1; dx <= 1; dx++) {
+      for (let dx = -r; dx <= r; dx++) {
         const xx = px + dx;
         if (xx < 0 || xx >= W) continue;
         const d = depth.data[yy * W + xx];
-        if (d > surface && d !== Infinity) surface = d;
+        if (d !== Infinity) {
+          if (d > surface) surface = d;
+          if (d < nearest) nearest = d;
+        }
+        // The edge's own triangles in front of it: it is on its own surface, whatever the slope there makes of the depth.
+        if (own.length > 0 && own.includes(depth.ids[yy * W + xx])) onOwn = true;
       }
     }
-    seen[i] = z <= surface + bias * Math.abs(z) + 1e-6;
+    const slack = grazing ? surface - nearest : 0;
+    seen[i] = onOwn || z <= surface + slack + bias * Math.abs(z) + 1e-6;
   }
   const smooth = seen.slice();
   for (let i = 1; i + 1 < n; i++) if (seen[i - 1] === seen[i + 1] && seen[i] !== seen[i - 1]) smooth[i] = seen[i - 1];
+  // A hidden stretch of a few pixels between two visible ones is a grazing surface's noise, not something in front.
+  for (let i = 1; i < n; ) {
+    if (smooth[i] || !smooth[i - 1]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < n && !smooth[j]) j++;
+    if (j < n && j - i < MIN_HIDDEN_RUN) for (let k = i; k < j; k++) smooth[k] = true;
+    i = j;
+  }
   // A stretch of a few pixels at either end of the segment that disagrees with what follows it is the corner where the
   // edge meets an outline, where the pixel under it is half one surface and half another: it takes the state of its neighbour.
   const tail = 5;
@@ -430,24 +465,30 @@ export function buildLineDrawing(meshes: readonly LineMesh[], cam: CameraState, 
   const ca = new Float64Array(3);
   const cb = new Float64Array(3);
   const toEye: Vec3 = [-view.forward[0], -view.forward[1], -view.forward[2]];
+  let base = 0;
   for (const mesh of meshes) {
     const edges = edgesOf(mesh);
+    const first = base;
+    base += Math.floor(mesh.indices.length / 3);
     for (let e = 0; e < edges.count; e++) {
       const kind = edges.kind[e];
       let feature: boolean;
       if (kind & EDGE_BORDER) feature = style.borders;
       else if (kind & EDGE_NONMANIFOLD) feature = style.creases;
       else feature = (!!(kind & EDGE_FACE) && style.faceBorders) || (style.creases && edges.angle[e] >= style.creaseDeg);
-      let silhouette = false;
-      if (style.silhouettes) {
-        if (!view.ortho) {
-          toEye[0] = view.eye[0] - edges.a[3 * e];
-          toEye[1] = view.eye[1] - edges.a[3 * e + 1];
-          toEye[2] = view.eye[2] - edges.a[3 * e + 2];
-        }
-        silhouette = silhouetteOf(edges, e, toEye);
+      if (!view.ortho) {
+        toEye[0] = view.eye[0] - edges.a[3 * e];
+        toEye[1] = view.eye[1] - edges.a[3 * e + 1];
+        toEye[2] = view.eye[2] - edges.a[3 * e + 2];
       }
+      const isSilhouette = silhouetteOf(edges, e, toEye);
+      const silhouette = style.silhouettes && isSilhouette;
       if (!feature && !silhouette) continue;
+      // Either side of the edge nearly edge-on to the eye: the edge is at a grazing angle to its own surface.
+      const vl = Math.hypot(toEye[0], toEye[1], toEye[2]) || 1;
+      const s0 = Math.abs(edges.n0[3 * e] * toEye[0] + edges.n0[3 * e + 1] * toEye[1] + edges.n0[3 * e + 2] * toEye[2]) / vl;
+      const s1 = Math.abs(edges.n1[3 * e] * toEye[0] + edges.n1[3 * e + 1] * toEye[1] + edges.n1[3 * e + 2] * toEye[2]) / vl;
+      const grazing = isSilhouette || Math.min(s0, s1) < GRAZING;
       toCamera(view, edges.a[3 * e], edges.a[3 * e + 1], edges.a[3 * e + 2], ca, 0);
       toCamera(view, edges.b[3 * e], edges.b[3 * e + 1], edges.b[3 * e + 2], cb, 0);
       let ax = ca[0];
@@ -474,7 +515,7 @@ export function buildLineDrawing(meshes: readonly LineMesh[], cam: CameraState, 
       const seg: ProjectedSegment = { x0: screenX(view, ax, az), y0: screenY(view, ay, az), z0: az, x1: screenX(view, bx, bz), y1: screenY(view, by, bz), z1: bz };
       // Entirely off the image: nothing to draw.
       if ((seg.x0 < 0 && seg.x1 < 0) || (seg.y0 < 0 && seg.y1 < 0) || (seg.x0 > W && seg.x1 > W) || (seg.y0 > H && seg.y1 > H)) continue;
-      for (const st of classifySegment(depth, seg, bias)) {
+      for (const st of classifySegment(depth, seg, bias, edges.tri1[e] >= 0 ? [first + edges.tri0[e], first + edges.tri1[e]] : [first + edges.tri0[e]], grazing)) {
         if (!st.visible && style.hidden === 'REMOVED') continue;
         const cls: LineClass = !st.visible ? 'HIDDEN' : silhouette ? 'SILHOUETTE' : 'VISIBLE';
         raw.push({
