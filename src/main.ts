@@ -188,6 +188,8 @@ const ui = createUiStore(
     library: loadedLibrary.lib,
     settings: startSettings,
     viewportMode: startViewportMode(),
+    nativeEngine: platform.engine !== null,
+    nativeProblem: platform.engineProblem,
     // The desktop launcher's window (P2): its folders and what draws the window, known before the first paint.
     desktop: nativeInfo
       ? {

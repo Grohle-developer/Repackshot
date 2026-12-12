@@ -24,7 +24,7 @@ import type { DesktopDialogs } from './desktop-files';
 import type { FilesService, HandleStore } from './files';
 import type { LoadResult, SaveStatus } from './library';
 import type { ModelStore } from './model-store';
-import { connectAndroidEngine, connectNative, type NativeClient, type PendingModels } from './native';
+import { connectNative, probeAndroidEngine, type NativeClient, type PendingModels } from './native';
 import type { StorageUsage } from './native-store';
 import type { KeyValue } from './prefs';
 import type { ProjectFilesService } from './project-file';
@@ -99,6 +99,8 @@ export interface Platform {
    * page, which is otherwise the web platform (the browser's storage, pickers and the app's own saver). Null on the web.
    */
   readonly engine: NativeClient | null;
+  /** Inside the Android app without its engine: why (io/native.ts `probeAndroidEngine`). Null anywhere else. */
+  readonly engineProblem: string | null;
   /** The settings document as it was at start, and where it goes. */
   readonly settings: {
     readonly initial: { doc: SettingsDoc; migrated: boolean };
@@ -140,7 +142,7 @@ export interface Platform {
 export interface PlatformDeps {
   /** The launcher's client (tests); by default `connectNative()` (io/native.ts). */
   native?: NativeClient | null | Promise<NativeClient | null>;
-  /** The Android app's engine (tests); by default `connectAndroidEngine()` (io/native.ts). */
+  /** The Android app's engine (tests); by default `probeAndroidEngine()` (io/native.ts). */
   androidEngine?: NativeClient | null | Promise<NativeClient | null>;
   /** The browser's storage the web platform and the one migration use (tests pass doubles). */
   browser?: BrowserApis;
@@ -154,7 +156,11 @@ export async function choosePlatform(deps: PlatformDeps = {}): Promise<Platform>
   const native = await (deps.native !== undefined ? deps.native : connectNative());
   if (native) return desktopPlatform(native, deps.browser);
   // Inside the Android app its launcher is only the engine: everything else stays the page's own.
-  const engine = await (deps.androidEngine !== undefined ? deps.androidEngine : connectAndroidEngine());
+  const probe =
+    deps.androidEngine !== undefined
+      ? await Promise.resolve(deps.androidEngine).then((client) => ({ client, problem: null }))
+      : await probeAndroidEngine();
   const web = webPlatform(deps.browser);
-  return engine ? { ...web, engine } : web;
+  if (probe.client) return { ...web, engine: probe.client };
+  return probe.problem ? { ...web, engineProblem: probe.problem } : web;
 }

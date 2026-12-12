@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Android
+
+- **The native engine can be chosen in the Android app.** *Settings ▸ Render engine ▸ Engine ▸ Native* was greyed out outside the desktop application, even when the app's native engine was running. It is now available wherever a native engine answers. When the app's engine cannot be reached, the choice says why, and so does *Settings ▸ Render engine* under the engine's version (P11).
+
 ## v0.2.4 — 2026-12-11
 
 ### Desktop
