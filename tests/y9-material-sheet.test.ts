@@ -149,6 +149,24 @@ describe('Y9 which materials', () => {
     expect(names).toEqual(['Steel']);
   });
 
+  it('leaves the studio\'s set pieces out: their backdrop is not the product\'s, unless a part shares its material', () => {
+    const s = project();
+    const [box, sphere] = allParts(s);
+    const backdrop = { ...instanceFromPreset('mBackdrop', 'ALU_ANOD', s.scene.partSizeMm)!, name: 'Backdrop' };
+    // The sphere becomes a set piece with its own material; the box stays the product's.
+    const withSet: ProjectState = {
+      ...s,
+      scene: { ...s.scene, nodes: { ...s.scene.nodes, [sphere]: { ...s.scene.nodes[sphere], material: 'mBackdrop', setPiece: { kind: 'BACKDROP', index: 0 } } } },
+      materials: { ...s.materials, mBackdrop: backdrop },
+    };
+    expect(sheetEntries(withSet, emptyLibrary(), 'PROJECT_VISIBLE', namer).map((e) => e.name)).toEqual(['Steel']);
+    expect(sheetEntries(withSet, emptyLibrary(), 'PROJECT_ALL', namer).map((e) => e.id)).not.toContain('mBackdrop');
+    // A set piece in the product's own material keeps it on the sheet.
+    const shared: ProjectState = { ...withSet, scene: { ...withSet.scene, nodes: { ...withSet.scene.nodes, [sphere]: { ...withSet.scene.nodes[sphere], material: 'mSteel' } } } };
+    expect(sheetEntries(shared, emptyLibrary(), 'PROJECT_ALL', namer).map((e) => e.id)).toContain('mSteel');
+    expect(box).toBeTruthy();
+  });
+
   it('takes every material of the project, the unused one too', () => {
     const e = sheetEntries(project(true), emptyLibrary(), 'PROJECT_ALL', namer);
     expect(e.map((x) => x.id).sort()).toEqual(['mSteel', 'mUnused', 'mWood']);

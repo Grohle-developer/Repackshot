@@ -9,7 +9,7 @@ import { activeCamera, frameBox } from './camera';
 import { boxCenter, isEmptyBox } from './math';
 import { instanceFromItem, type Library } from './library';
 import { partMaterials, pruneMaterials, type MaterialInstance } from './materials';
-import { allParts, effectiveVisible, productBounds } from './scene';
+import { allParts, effectiveVisible, isSetPiece, productBounds } from './scene';
 import { buildStudio } from './lighting';
 import { defaultParams, normalizeParams } from './primitives';
 import { reducePrimitive } from './primitive-ops';
@@ -128,13 +128,25 @@ export function sheetEntries(state: ProjectState, library: Library, source: Shee
     });
   }
   const ids: string[] = [];
+  // The studio's set pieces (backdrop, set floor…) are not the product: their materials stay off the sheet, unless a
+  // part of the product uses one too.
+  const ofProduct = new Set<string>();
+  for (const part of allParts(state)) {
+    if (isSetPiece(state.scene.nodes[part])) continue;
+    for (const m of partMaterials(state.scene.nodes[part])) ofProduct.add(m);
+  }
+  const ofSet = new Set<string>();
+  for (const part of allParts(state)) {
+    if (!isSetPiece(state.scene.nodes[part])) continue;
+    for (const m of partMaterials(state.scene.nodes[part])) if (!ofProduct.has(m)) ofSet.add(m);
+  }
   if (source === 'PROJECT_VISIBLE') {
     for (const part of allParts(state)) {
-      if (!effectiveVisible(state, part)) continue;
+      if (isSetPiece(state.scene.nodes[part]) || !effectiveVisible(state, part)) continue;
       for (const m of partMaterials(state.scene.nodes[part])) if (state.materials[m] && !ids.includes(m)) ids.push(m);
     }
   } else {
-    for (const m of Object.values(state.materials)) if (m.role !== 'DEFAULT') ids.push(m.id);
+    for (const m of Object.values(state.materials)) if (m.role !== 'DEFAULT' && !ofSet.has(m.id)) ids.push(m.id);
   }
   return ids.map((id) => {
     const mat = state.materials[id];
