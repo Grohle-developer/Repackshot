@@ -415,7 +415,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   // O4: the plane of sharp focus of the camera whose tilt is being set (while the pointer is on its controls, while
   // Show the plane is on, and while picking it through two points), drawn in the overlay's ink.
   scope.watch(
-    (s, u) => [u.focusPlanePinned || u.focusPlaneHover || u.pickMode?.kind === 'tiltPlane', u.focusPlaneCamera, u.pickMode, s.camera, s.scene] as const,
+    (s, u) => [!u.presenting && (u.focusPlanePinned || u.focusPlaneHover || u.pickMode?.kind === 'tiltPlane'), u.focusPlaneCamera, u.pickMode, s.camera, s.scene] as const,
     ([on, camera, pm]) => {
       const picking = pm?.kind === 'tiltPlane' ? pm : null;
       const hint = on ? focusPlaneHint(store.get(), picking?.camera ?? camera, picking?.first ? [picking.first] : []) : null;
@@ -496,6 +496,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   let lastMove: PointerEvent | null = null;
   canvas.addEventListener('pointermove', (e) => {
     lastMove = e;
+    // Y3: the presentation outlines nothing and names nothing.
+    if (ui.get().presenting) return;
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
@@ -557,7 +559,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   // The move tool (UI.md §2.3): the gizmo sits on the pivot of the selection, in the chosen axes. The scale tool
   // (phase U9) shows the same gizmo with only its scale handles.
   const gizmoIds = (s: ProjectState) => movableTargets(s, selectedNodes(s));
-  const gizmoOn = () => (ui.get().tool === 'move' || ui.get().tool === 'scale') && !ui.get().pickMode;
+  const gizmoOn = () => (ui.get().tool === 'move' || ui.get().tool === 'scale') && !ui.get().pickMode && !ui.get().presenting;
   // A light or a camera selected (L4): the move tool's gizmo without its scale handles, with the aim handle at what
   // it looks at. The scale tool leaves them alone (their size is the inspector's).
   scope.watch(
@@ -739,7 +741,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
     canvas.focus({ preventScroll: true });
   }, listen);
   canvas.addEventListener('pointerup', (e) => {
-    if (!down || e.button !== 0 || materialDragActive()) return;
+    if (!down || e.button !== 0 || materialDragActive() || ui.get().presenting) return;
     const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
     down = null;
     if (moved > CLICK_PIXELS) return;
@@ -755,6 +757,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   }, listen);
   canvas.addEventListener('contextmenu', (e) => {
     e.preventDefault();
+    if (ui.get().presenting) return;
     const moved = rightDown ? Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) : 0;
     rightDown = null;
     if (moved > 4 || ui.get().pickMode) return;
@@ -796,6 +799,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
     openMenuAt(at.x, at.y, partMenu(ctx, ids, { scale: () => openScalePanel(ctx, ids, at) }));
   }, listen);
   canvas.addEventListener('dblclick', (e) => {
+    if (ui.get().presenting) return;
     const p = local(e);
     // A double click on a light's or a camera's glyph looks through it (L4).
     const glyph = port.glyphAt(p.x, p.y);
@@ -877,6 +881,10 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   vp.addEventListener('drop', (e) => {
     vp.classList.remove('is-drop-target');
     if (!isFile(e)) return;
+    if (ui.get().presenting) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     // A project opens; models go to the import sheet.
     const { files, handles } = cmd.readDrop(e.dataTransfer);

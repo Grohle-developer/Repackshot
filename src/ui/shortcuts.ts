@@ -16,6 +16,7 @@ import { openMaterialEditor } from './graph-commands';
 import { flipSection, toggleSection } from './section-commands';
 import type { Tool } from './ui-state';
 import { toggleFocusStack } from './stack-commands';
+import { PRESENT_SHORTCUT, togglePresentation } from './presentation';
 
 export interface AppAction {
   id: string;
@@ -56,6 +57,8 @@ export const ACTIONS: readonly AppAction[] = [
   // U11: the live denoise of the Full viewport (the top bar's Denoise, the meter's, Advanced ▸ Denoise ▸ Viewport).
   { id: 'viewportDenoise', label: 'action.viewportDenoise', keys: 'd', run: (ctx) => cmd.toggleViewportDenoise(ctx) },
   { id: 'settings', label: 'action.settings', keys: 'mod+,', global: true, run: (ctx) => (ctx.ui.get().settingsWindow ? cmd.closeSettings(ctx) : cmd.openSettings(ctx)) },
+  // Y3: the product alone, full screen, for showing it to a client (F5 reloads the page; F11 is the browser's own).
+  { id: 'present', label: 'action.present', keys: PRESENT_SHORTCUT, run: (ctx) => togglePresentation(ctx) },
   { id: 'frame', label: 'action.frame', keys: 'f', run: (ctx) => cmd.frameSelection(ctx) },
   { id: 'tool.select', label: 'tool.select', keys: 'v', run: setTool('select') },
   { id: 'tool.orbit', label: 'tool.orbit', keys: 'o', run: setTool('orbit') },
@@ -164,7 +167,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['general', 'view', 'se
 export function shortcutGroup(id: string): ShortcutGroup {
   if (id.startsWith('level.') || ['hide', 'isolate', 'showAll', 'deselect', 'delete', 'selectAll'].includes(id)) return 'selection';
   if (id === 'tool.move' || id === 'tool.scale' || id.startsWith('space.') || ['duplicate', 'duplicateLinked', 'group', 'ungroup', 'copyMaterial', 'pasteMaterial'].includes(id)) return 'edit';
-  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
+  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'present' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
   return 'general';
 }
 

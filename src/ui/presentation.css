@@ -1,0 +1,180 @@
+/* Presentation mode (phase Y3, UI.md §2.13): the viewport fills the screen and the chrome steps aside. Achromatic like the
+   rest of the interface: only the tokens of theme.css. The layer is over the viewport (230) and under the guides and
+   the tour (260); where the browser refuses real full screen, this is what fills the page. */
+
+.app[data-presenting] > :not(.vp):not(.pres-mount):not(.toasts):not(.tour-mount) {
+  display: none;
+}
+.app[data-presenting] .vp {
+  position: fixed;
+  inset: 0;
+  z-index: 230;
+  width: auto;
+  height: auto;
+}
+/* Nothing of the editor over the product: the view bar, the meter, the axes, banners, labels, the guides, the frame's edge. */
+.app[data-presenting] .vp > :not(.vp-canvas-host):not(.vp-fade):not(.frame-mask) {
+  display: none !important;
+}
+.app[data-presenting] .vp .frame-edge {
+  display: none;
+}
+.app[data-presenting] .toasts {
+  z-index: 245;
+}
+
+.pres {
+  position: fixed;
+  inset: 0;
+  z-index: 240;
+  pointer-events: none;
+}
+.pres-bar {
+  position: absolute;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--overlay);
+  border: 1px solid var(--overlay-line);
+  color: var(--ink-1);
+  backdrop-filter: blur(6px);
+  pointer-events: auto;
+  transition: opacity 240ms ease;
+}
+.pres-top {
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  justify-content: space-between;
+  align-items: center;
+  /* Only the buttons are a bar: the space between them is the product's. */
+  background: transparent;
+  border-color: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+.pres-top > * {
+  pointer-events: auto;
+}
+.pres-group {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  border-radius: var(--radius);
+  background: var(--overlay);
+  border: 1px solid var(--overlay-line);
+  backdrop-filter: blur(6px);
+}
+.pres-exit {
+  height: 40px;
+  min-width: 40px;
+  background: var(--overlay);
+  border-color: var(--overlay-line);
+  backdrop-filter: blur(6px);
+}
+.pres-btn {
+  height: 36px;
+}
+.pres-btn[aria-pressed='true'] {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+}
+.pres-strips {
+  left: 12px;
+  right: 12px;
+  bottom: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-end;
+  gap: 8px 20px;
+  padding: 8px 12px;
+}
+.pres-strips[hidden] {
+  display: none;
+}
+.pres-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pres-strip-title {
+  font-size: var(--fs-aux);
+  color: var(--ink-2);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.pres-items {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 2px;
+}
+.pres-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  /* A finger's size. */
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-0);
+  color: var(--ink-0);
+  cursor: pointer;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.pres-chip:hover {
+  background: var(--hover);
+  border-color: var(--ink-3);
+}
+.pres-chip:focus-visible,
+.pres-btn:focus-visible,
+.pres-exit:focus-visible {
+  outline: 1.5px solid var(--line-strong);
+  outline-offset: 1px;
+}
+.pres-chip.is-on {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  border-color: var(--inv-bg);
+}
+.pres-swatch {
+  padding-left: 4px;
+}
+.pres-pic {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 3px;
+  background: var(--bg-2);
+}
+.pres-pic-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-1);
+}
+.pres-name {
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Nothing moves: the layer goes quiet (the pointer or a touch brings it back). */
+.pres.is-idle .pres-bar,
+.pres.is-idle .pres-top > * {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pres-bar {
+    transition: none;
+  }
+}

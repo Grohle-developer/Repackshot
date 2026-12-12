@@ -9500,7 +9500,7 @@ stands.
 | --- | --- | --- | --- |
 | **Y1** — **done** | **The product page with its variants.** One exported page in place of one 360° viewer per variant. It has a picker of the variants (swatches with their names) that swaps the turning views. A **Photo** button opens that variant's still, rendered full size. Still one folder or one HTML file, no library. | R2, V1 | Opus |
 | **Y2** | **Re-import a changed model.** *File ▸ Replace model…* reads a new version of the file and keeps, part by part, the materials, labels, names, visibility and variants. Parts are matched by name and path, then by shape and position. What could not be matched is listed in a sheet before anything changes, with a choice for each. Undoable in one step. | I3, I4, V1 | Opus, match rules **Fable** |
-| **Y3** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
+| **Y3** — **done** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
 | **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
 | **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
 | **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
@@ -9583,6 +9583,74 @@ rendered full size. Still one folder or one HTML file, no library.
   when it is chosen, so its first swap shows the previous picture for a moment
   on a slow connection.
 - The Photo is the still as the picture it is: no zoom inside the dialog.
+
+### Y3 · Presentation mode — done
+
+**Done.** *Menu ▸ Full screen presentation*, the command palette and `Shift P`
+show the product alone, full screen (`src/ui/presentation.ts`, the layer in
+`src/ui/panels/presentation.ts`, `UI.md` §2.13). `F5` is the browser's reload
+and `F11` its own full screen, so the shortcut is `Shift P`.
+- **Nothing is kept.** The store got a *sandbox* (`beginSandbox`, `endSandbox`,
+  `sandboxed`; `core/store.ts`): while it is open every action is reduced and
+  shown but not recorded, the revision and `meta.dirty` stay as they were, undo
+  and redo do nothing and `meta/saved` is ignored; ending it puts back the state
+  the project had (what the running application changed meanwhile — the
+  language, the playhead, a render job's progress — is carried over, as undo
+  already does). So the presentation reuses every existing action: `variant/apply`,
+  `camera/activate`, `studio/restore`, the orbit's `camera/set`. The automatic
+  recovery copy does not run inside it. A `store.reset` (another project) ends it.
+- **The view.** The viewport is the same viewport, made `position: fixed` over
+  the page: Fast or Full, whichever it was. The editor's overlays are hidden
+  by CSS and the handlers that select, hover, open menus or take dropped files
+  do nothing while `presenting`; glyphs, the gizmo and the focus plane are
+  switched off; the selection is cleared and the camera unlocked inside the
+  sandbox; the Orbit tool is put on so drag and one finger orbit whatever the
+  mouse scheme says (the engine's own controls do the pinch, the wheel and the
+  two-finger pan). Zoom is kept within ¼× to 4× of the distance the camera had.
+- **Navigation.** Arrow keys by 15°, `T` the turntable (12°/s; off at the start
+  with `prefers-reduced-motion`; it rests while a pointer is down), `R` or Reset
+  view, `Esc`. Reset view and the zoom limits read the cameras as the project
+  had them when the mode opened. The arithmetic is `core/presentation.ts`.
+- **Strips.** Variants (picture and name), saved cameras (two or more) and
+  `studio.saved`; each hides when empty; all auto-hide after 3 s and return
+  with the pointer or a touch; chips are 40 px high. Achromatic, both themes.
+- **Full screen and leaving.** `requestFullscreen` on the page when allowed,
+  else the fixed layer. Leaving: `Esc`, *Exit*, `fullscreenchange` to out, and
+  the back gesture (one history entry is pushed on entering and `popstate`
+  leaves). The Android tablet's back is taken as the web's `popstate`.
+- **First-use guide** `presentation` (3 steps, the strips one skipped when
+  there are none), registered in `first-use.ts`; Esc ends the guide before it
+  leaves the mode.
+- Tests: `tests/y3-presentation.test.ts` (23: entering and leaving restore
+  the same state, undo stacks, revision and dirty flag, clean and dirty; variants,
+  cameras, studios and even edits inside do not reach the project; keys, reset,
+  turntable, zoom limits; both languages; the shortcut collides with nothing)
+  and `tests/y3-presentation-browser.test.ts` (2, Chromium: no chrome, a
+  variant chosen from the strip, `Esc`, the header and the variant as before; the
+  menu, the guide and *Exit*). Both fail with the sandbox turned off. The first-use
+  and access-key tests were extended for the eleventh guide and the new menu entry.
+  Screenshot `docs/ui/presentation-mode.png`.
+
+**What did not fit the plan.**
+
+- The studios offered are the ones saved **inside the project**
+  (`studio.saved`), as the plan says. Studios are saved to the library now, and
+  the project's own list only holds those of older files, so on a new project the
+  Studios strip is usually absent. Offering the library's studios too is a
+  decision for the lead.
+- Real full screen was not tried on iOS, the desktop window (WebView2) nor the
+  Android tablet; the page-filling layer and the `popstate` back gesture are the
+  fallback and were only run in headless Chromium.
+- In Full the turntable moves the camera by a store action every frame, so the
+  path tracer restarts each time and the picture stays noisy while it turns
+  (the same as playing a camera animation); it converges when the turntable is
+  off or the pointer goes down.
+- The menu entry is worded *Full screen presentation* (*Vista a pantalla
+  completa*) so that the application menu's access letters stay unique in both
+  languages (`tests/u8-access-keys.test.ts`); the palette finds it as *Present the
+  product full screen*.
+- There is no pinch or two-finger pan test: they are the engine's orbit controls'
+  and were not exercised on a touch device.
 
 ### Y5 · Composition guides — done
 
