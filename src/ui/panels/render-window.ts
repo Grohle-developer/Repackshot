@@ -14,6 +14,9 @@
 
 import { totalDuration } from '../../core/animation';
 import { variantById } from '../../core/variants';
+import { HIDDEN_LINES, LINE_FILES, LINE_THEMES, MAX_CREASE_DEG, MAX_LINE_WIDTH, MIN_CREASE_DEG, MIN_LINE_WIDTH, scaleLineStyle, type LineStyle } from '../../core/line-drawing';
+import { drawLineDrawing } from '../../render/line-canvas';
+import { drawingOf, lineFileNames } from '../line-drawing-run';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';
 import { isStackPlan } from '../../core/focus-stack';
@@ -106,6 +109,8 @@ function finishText(s: RenderSettings): string {
 /** The footer's one line: "1920 × 1080 · 300 DPI · 256 samples · PNG 8-bit → Downloads · AI off" (N2: with "4 images · 2 passes · ZIP" before the AI; R1: "3 outputs" in place of the size and the format when there are several). */
 export function summaryLine(s: RenderSettings, frames: number, video: VideoSupportUi | null = null, images = 1, outputs = 1): string {
   const dest = s.destination.kind === 'FOLDER' ? s.destination.name : t('rw.downloads');
+  // Y6: a line drawing: its size, the files it writes and where.
+  if (s.mode === 'LINES') return t('rw.linesSummary', { w: s.width, h: s.height, files: t(dyn(`rw.linesFiles.${s.lines.files}`)), dest });
   // N1: a video is its container and codec, not the frames' format.
   const out = `${s.mode === 'ANIMATION' && s.animation.output === 'VIDEO' ? videoLabel(s.animation.video, video?.WEBM) : formatText(s)} → ${dest}`;
   // X4b: with several variants, how many AI images the one render becomes (images only).
@@ -194,6 +199,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
       { value: 'IMAGE' as const, label: t('rw.image') },
       { value: 'ANIMATION' as const, label: t('rw.animation') },
       { value: 'VIEWER' as const, label: t('rw.viewer') },
+      { value: 'LINES' as const, label: t('rw.lines') },
     ],
     s0.mode,
     (m) => set({ mode: m }),
@@ -619,6 +625,80 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.viewerPackage'), packageNote),
   );
 
+  // ------------------------------------------------------------------ line drawing (Y6)
+  const setLines = (patch: Partial<LineStyle>, gesture?: string) => set({ lines: { ...get().lines, ...patch } }, gesture);
+  const linesHidden = segmented(
+    HIDDEN_LINES.map((k) => ({ value: k, label: t(dyn(`rw.linesHidden.${k}`)) })),
+    s0.lines.hidden,
+    (v) => setLines({ hidden: v }),
+    { ariaLabel: t('rw.linesHidden') },
+  );
+  const linesTheme = segmented(
+    LINE_THEMES.map((k) => ({ value: k, label: t(dyn(`rw.linesTheme.${k}`)) })),
+    s0.lines.theme,
+    (v) => setLines({ theme: v }),
+    { ariaLabel: t('rw.linesTheme') },
+  );
+  const linesClear = toggle(s0.lines.transparent, (v) => setLines({ transparent: v }), t('rw.linesTransparent'));
+  const linesWidthVisible = numberField({ value: s0.lines.widthVisible, min: MIN_LINE_WIDTH, max: MAX_LINE_WIDTH, step: 0.25, unit: 'px', ariaLabel: t('rw.linesWidthVisible'), onChange: (v, g) => setLines({ widthVisible: v }, g) });
+  const linesWidthHidden = numberField({ value: s0.lines.widthHidden, min: MIN_LINE_WIDTH, max: MAX_LINE_WIDTH, step: 0.25, unit: 'px', ariaLabel: t('rw.linesWidthHidden'), onChange: (v, g) => setLines({ widthHidden: v }, g) });
+  const linesHeavy = toggle(s0.lines.heavySilhouette, (v) => setLines({ heavySilhouette: v }), t('rw.linesHeavy'));
+  const linesFaces = toggle(s0.lines.faceBorders, (v) => setLines({ faceBorders: v }), t('rw.linesFaces'));
+  const linesCreases = toggle(s0.lines.creases, (v) => setLines({ creases: v }), t('rw.linesCreases'));
+  const linesCreaseDeg = numberField({ value: s0.lines.creaseDeg, min: MIN_CREASE_DEG, max: MAX_CREASE_DEG, step: 1, unit: '°', ariaLabel: t('rw.linesCreases'), onChange: (v, g) => setLines({ creaseDeg: v }, g) });
+  const linesSilhouettes = toggle(s0.lines.silhouettes, (v) => setLines({ silhouettes: v }), t('rw.linesSilhouettes'));
+  const linesBorders = toggle(s0.lines.borders, (v) => setLines({ borders: v }), t('rw.linesBorders'));
+  const linesFiles = segmented(
+    LINE_FILES.map((k) => ({ value: k, label: t(dyn(`rw.linesFiles.${k}`)) })),
+    s0.lines.files,
+    (v) => setLines({ files: v }),
+    { ariaLabel: t('rw.linesFiles') },
+  );
+  const linesCanvas = h('canvas', { class: 'rw-lines-canvas', 'aria-label': t('rw.linesPreview'), 'data-lines-preview': '' }) as HTMLCanvasElement;
+  const linesNote = h('div', { class: 'note', 'data-lines-note': '' });
+  const linesNoModel = h('div', { class: 'note', 'data-lines-empty': '' }, t('rw.linesNoModel'));
+  const linesBody = h(
+    'div',
+    { class: 'rw-section', 'data-lines-section': '' },
+    h('div', { class: 'rw-lines-preview' }, linesCanvas, linesNoModel),
+    row(t('rw.linesHidden'), linesHidden.el),
+    row(t('rw.linesTheme'), h('div', { class: 'rw-inline' }, linesTheme.el, linesClear.el, h('span', { class: 'aux' }, t('rw.linesTransparent')))),
+    row(t('rw.linesWidth'), h('div', { class: 'rw-inline' }, h('span', { class: 'aux' }, t('rw.linesWidthVisible')), linesWidthVisible.el, h('span', { class: 'aux' }, t('rw.linesWidthHidden')), linesWidthHidden.el)),
+    row(t('rw.linesHeavy'), linesHeavy.el),
+    row(t('rw.linesEdges'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, linesFaces.el, h('span', { class: 'aux' }, t('rw.linesFaces'))), h('div', { class: 'rw-inline' }, linesCreases.el, h('span', { class: 'aux' }, t('rw.linesCreases')), linesCreaseDeg.el), h('div', { class: 'rw-inline' }, linesSilhouettes.el, h('span', { class: 'aux' }, t('rw.linesSilhouettes'))), h('div', { class: 'rw-inline' }, linesBorders.el, h('span', { class: 'aux' }, t('rw.linesBorders'))))),
+    row(t('rw.linesFiles'), h('div', { class: 'rw-stack' }, linesFiles.el, linesNote)),
+  );
+  // The live preview: the same drawing at a reduced size, after the controls have been quiet for a moment.
+  let linesTimer: ReturnType<typeof setTimeout> | null = null;
+  const LINES_PREVIEW_WIDTH = 480;
+  const paintLines = () => {
+    linesTimer = null;
+    const s = get();
+    if (s.mode !== 'LINES') return;
+    const w = Math.min(LINES_PREVIEW_WIDTH, s.width);
+    const k = w / s.width;
+    const hgt = Math.max(1, Math.round(s.height * k));
+    const d = drawingOf(store.get(), s, w, hgt);
+    linesNoModel.style.display = d ? 'none' : '';
+    linesCanvas.style.display = d ? '' : 'none';
+    if (!d) return;
+    linesCanvas.width = d.width;
+    linesCanvas.height = d.height;
+    const g = linesCanvas.getContext('2d');
+    if (g) {
+      // At a quarter of the size a 2 px line would be half a pixel: the preview keeps its lines readable.
+      const small = scaleLineStyle(s.lines, k);
+      drawLineDrawing(g, d, { ...small, widthVisible: Math.max(small.widthVisible, 1), widthHidden: Math.max(small.widthHidden, 0.75) }, 1);
+    }
+  };
+  const schedulePaintLines = () => {
+    if (linesTimer !== null) clearTimeout(linesTimer);
+    linesTimer = setTimeout(paintLines, 120);
+  };
+  scope.onDispose(() => {
+    if (linesTimer !== null) clearTimeout(linesTimer);
+  });
+
   // ------------------------------------------------------------------ quality
   const finishBy = segmented(
     [
@@ -734,6 +814,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const sizeSec = section(ctx, 'rw.size', t('rw.size'), sizeBody);
   const animSec = section(ctx, 'rw.anim', t('rw.animSection'), animBody);
   const viewerSec = section(ctx, 'rw.viewer', t('rw.viewer'), viewerBody);
+  const linesSec = section(ctx, 'rw.lines', t('rw.lines'), linesBody);
   const qualitySec = section(ctx, 'rw.quality', t('rw.quality'), qualityBody);
   const aiSec = section(ctx, 'rw.ai', t('rw.ai'), aiBody, runtimeBadge(ctx, scope), true);
   // P6: the installed plugins after the AI (ui/panels/plugins.ts); folded at first while none is installed.
@@ -741,12 +822,13 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const pluginsSec = section(ctx, 'rw.plugins', t('rw.plugins'), pluginsBodyEl, null, renderPlugins(ui.get().plugins?.installed).length === 0);
   // A queued job being edited has no result to work on: the section is the project's.
   if (editing) pluginsSec.style.display = 'none';
-  const body = h('div', { class: 'rw-body' }, outputSec, viewerSec, sizeSec, animSec, qualitySec, aiSec, pluginsSec);
+  const body = h('div', { class: 'rw-body' }, linesSec, outputSec, viewerSec, sizeSec, animSec, qualitySec, aiSec, pluginsSec);
 
   // ------------------------------------------------------------------ footer
   const summary = h('div', { class: 'rw-summary aux tabular' });
   const addBtn = h('button', { type: 'button', class: 'btn', 'data-kbd': kbdText('shift+enter'), 'data-tip': t('rw.addTip'), onclick: () => void cmd.addToQueueFromWindow(ctx) }, icon('plus', 14), t('render.addQueue'));
   const renderBtn = h('button', { type: 'button', class: 'btn btn-primary btn-big', 'data-kbd': kbdText('enter'), 'data-tip': t('rw.renderTip'), onclick: () => void cmd.renderFromWindow(ctx) }, t('rw.render'));
+  renderBtn.setAttribute('data-render-label', '');
   const cancelBtn = h('button', { type: 'button', class: 'btn', onclick: () => cmd.closeRenderWindow(ctx) }, t('common.cancel'));
   const saveBtn = h('button', { type: 'button', class: 'btn btn-primary btn-big', 'data-kbd': kbdText('enter'), onclick: () => cmd.saveJobEdit(ctx) }, t('rw.save'));
   const foot = h('div', { class: 'rw-foot' }, summary, h('div', { class: 'rw-foot-actions', 'data-guide': 'rw-actions' }, ...(editing ? [cancelBtn, saveBtn] : [addBtn, renderBtn])));
@@ -761,6 +843,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const st = store.get();
     const anim = s.mode === 'ANIMATION';
     const viewer = s.mode === 'VIEWER';
+    const lines = s.mode === 'LINES';
     mode.set(s.mode);
     win.dataset.mode = s.mode;
     if (document.activeElement !== nameInput) nameInput.value = s.name;
@@ -922,11 +1005,36 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     unitSel.set(s.printUnit);
     dpi.set(s.dpi);
     // Sections by mode: Size for an image, Animation for an animation, the viewer's own and Size for a 360° viewer (R2).
-    sizeSec.style.display = anim || withOutputs ? 'none' : '';
+    sizeSec.style.display = anim || (withOutputs && !lines) ? 'none' : '';
     viewerSec.style.display = viewer ? '' : 'none';
-    for (const el of [templatesRow, passesRow, zipRow, aiSec]) el.style.display = viewer ? 'none' : '';
-    for (const el of [formatRow, spaceRow, transparentRow]) el.style.display = viewer || withOutputs ? 'none' : '';
-    if (!editing) pluginsSec.style.display = viewer ? 'none' : '';
+    linesSec.style.display = lines ? '' : 'none';
+    for (const el of [templatesRow, passesRow, zipRow, aiSec]) el.style.display = viewer || lines ? 'none' : '';
+    for (const el of [formatRow, spaceRow, transparentRow]) el.style.display = viewer || lines || withOutputs ? 'none' : '';
+    if (!editing) pluginsSec.style.display = viewer || lines ? 'none' : '';
+    qualitySec.style.display = lines ? 'none' : '';
+    addBtn.style.display = lines ? 'none' : '';
+    renderBtn.textContent = lines ? t('rw.linesRender') : t('rw.render');
+    renderBtn.setAttribute('data-tip', lines ? t('rw.linesTip') : t('rw.renderTip'));
+    if (lines) {
+      const lt = s.lines;
+      linesHidden.set(lt.hidden);
+      linesTheme.set(lt.theme);
+      linesClear.set(lt.transparent);
+      linesWidthVisible.set(lt.widthVisible);
+      linesWidthHidden.set(lt.widthHidden);
+      linesWidthHidden.el.style.display = lt.hidden === 'REMOVED' ? 'none' : '';
+      linesHeavy.set(lt.heavySilhouette);
+      linesFaces.set(lt.faceBorders);
+      linesCreases.set(lt.creases);
+      linesCreaseDeg.set(lt.creaseDeg);
+      linesCreaseDeg.el.style.display = lt.creases ? '' : 'none';
+      linesSilhouettes.set(lt.silhouettes);
+      linesBorders.set(lt.borders);
+      linesFiles.set(lt.files);
+      const names = lineFileNames(st, s, st.render.seq + 1);
+      linesNote.textContent = t('rw.linesNote', { names: lt.files === 'PNG' ? names.png : lt.files === 'SVG' ? names.svg : `${names.png} + ${names.svg}` });
+      schedulePaintLines();
+    }
     animSec.style.display = anim ? '' : 'none';
     // Animation.
     const a = s.animation;

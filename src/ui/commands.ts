@@ -3,6 +3,7 @@
 // need an inline confirmation return a ConfirmSpec for the caller to show
 // where the user acted (UI.md §4.3).
 
+import { makeLineDrawing } from './line-drawing-run';
 import { materialPreset } from '../data/materials';
 import { hdriLibrary } from '../data/hdris';
 import { STUDIO_PRESETS, studioPreset } from '../data/studios';
@@ -2761,6 +2762,12 @@ export async function renderNow(ctx: Ctx): Promise<void> {
 }
 
 async function renderWith(ctx: Ctx, settings: RenderSettings): Promise<void> {
+  // Y6: a line drawing is not a render job: it is made at once, without the engine or the queue.
+  if (settings.mode === 'LINES') {
+    await folderAccess(ctx, settings);
+    await makeLineDrawing(ctx, settings);
+    return;
+  }
   const access = folderAccess(ctx, settings);
   const ids = enqueueSettings(ctx, settings, 'FIRST');
   await access;
@@ -2773,6 +2780,7 @@ export async function addToQueueFromWindow(ctx: Ctx): Promise<void> {
   const w = ctx.ui.get().renderWindow;
   if (w?.kind === 'EDIT') return;
   const settings = settingsOf(ctx.store.get().render);
+  if (settings.mode === 'LINES') return;
   const access = folderAccess(ctx, settings);
   enqueueSettings(ctx, settings, 'LAST');
   await access;
@@ -2782,6 +2790,10 @@ export async function addToQueueFromWindow(ctx: Ctx): Promise<void> {
 
 /** The palette's "Add to queue": the window's settings, last in the queue. */
 export function enqueue(ctx: Ctx): void {
+  if (ctx.store.get().render.mode === 'LINES') {
+    void makeLineDrawing(ctx, settingsOf(ctx.store.get().render));
+    return;
+  }
   const ids = enqueueSettings(ctx, settingsOf(ctx.store.get().render), 'LAST');
   if (ids.length === 0) return;
   const n = ctx.store.get().render.queue.filter((j) => j.status === 'QUEUED' || j.status === 'RUNNING').length;

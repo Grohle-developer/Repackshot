@@ -32,7 +32,7 @@ export interface UrlParams {
   /** The viewport mode (Fast or Full), for screenshots. */
   mode?: ViewportMode;
   /** Opens the render window in Image, Animation or (R2) 360 viewer mode. */
-  render?: 'IMAGE' | 'ANIMATION' | 'VIEWER';
+  render?: 'IMAGE' | 'ANIMATION' | 'VIEWER' | 'LINES';
   /** Opens the Settings window at a section, a part of one or a row (`ai.models`, `engine.threads`). */
   settings?: string;
   /** `?ai=synthetic`: the AI post-processing runs on the synthetic service (phase X4), for screenshots and demos; main.ts reads it. */
@@ -80,7 +80,7 @@ export function readUrlParams(search: string): UrlParams {
   const mode = q.get('mode')?.toLowerCase();
   if (mode === 'fast' || mode === 'full') out.mode = mode === 'fast' ? 'FAST' : 'FULL';
   const render = q.get('render')?.toLowerCase();
-  if (render === 'image' || render === 'animation' || render === 'viewer') out.render = render === 'image' ? 'IMAGE' : render === 'viewer' ? 'VIEWER' : 'ANIMATION';
+  if (render === 'image' || render === 'animation' || render === 'viewer' || render === 'lines') out.render = render === 'image' ? 'IMAGE' : render === 'viewer' ? 'VIEWER' : render === 'lines' ? 'LINES' : 'ANIMATION';
   if (q.get('ai') === 'synthetic') out.ai = 'synthetic';
   const tour = q.get('tour');
   if (tour === '0' || tour === '1' || tour === 'auto') out.tour = tour;
