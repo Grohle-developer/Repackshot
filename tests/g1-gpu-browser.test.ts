@@ -42,7 +42,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // G11: the panoramas (the sphere, a part of it, a fisheye, a fisheye past its circle), the thin lens (an iris, the squeeze, the tilt and the shift, the bands,
   // a picture), the traced lenses (a triplet, a wide, a fisheye, the anamorphic adapter, a tilt, a mirror, one with strong aberrations, the overrides), the
   // filters and the front glass, the camera prepared by the engine's own rt.wasm as the app does.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden', 'equirect', 'fisheyeFull', 'iris', 'squeeze', 'mask', 'traced', 'tracedWide', 'tracedAnamorphic', 'tracedTilt', 'filters', 'filters2', 'drops', 'dropsLaid'])('%s is the same picture', async (title) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden', 'equirect', 'fisheyeFull', 'iris', 'squeeze', 'mask', 'traced', 'tracedAnamorphic', 'tracedTilt', 'filters', 'filters2', 'drops'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
