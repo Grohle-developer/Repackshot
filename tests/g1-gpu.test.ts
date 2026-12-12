@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { RsbScene } from '../src/io/rsb';
 import { buildBvh, inOrder, MAX_DEPTH } from '../src/render/gpu/bvh';
+import { RADII, SOURCES_AT } from '../src/render/gpu/caustics';
 import { envMap } from '../src/render/gpu/environment';
 import { geometryJob, gpuGaps, hasEnvMap, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
 import * as tables from '../src/render/gpu/tables';
@@ -131,7 +132,6 @@ describe('what is the GPU’s', () => {
     ['SECTION', 'a section', (s) => void (s.section = { normal: [0, 0, 1], distance: 0, cap: true })],
     ['WEATHER', 'a part with drops', (s) => void (s.wetParts = [{ drops: [{}] } as never])],
     ['WEATHER', 'a drop falling', (s) => void (s.wetFalling = [{} as never])],
-    ['CAUSTICS', 'caustics', (s) => void (s.render.causticPhotons = 1000)],
     ['LENS', 'a lens the engine has not prepared', (s) => void (s.camera.lens = {} as never)],
     ['LENS', 'a front glass the engine has not prepared', (s) => void (s.camera.glass = {} as never)],
     ['ENVIRONMENT', 'an HDRI that is not a file', (s) => void ((s.bitmaps = [{ format: 2, width: 1, height: 1, data: new Uint8Array(12) }]), Object.assign(s.environment, { kind: 3, hdriMap: 0 }))],
@@ -144,6 +144,28 @@ describe('what is the GPU’s', () => {
     const s = GPU_CASES.plastics();
     change(s);
     expect(gpuGaps(s)).toEqual([gap]);
+  });
+
+  // G13: the card traces the photons itself; what it does not is the photons of a scene whose effects the engine prepares (they would have to cross the particles, the weather's drops and the cut).
+  it('CAUSTICS: only where the photons would cross the particles, the weather’s drops or the section', () => {
+    const s = GPU_CASES.causticBall();
+    expect(gpuGaps(s)).toEqual([]);
+    expect(packScene(s).features.CAUSTICS).toBe(true);
+    const gaps = (change: (x: RsbScene) => void): GpuGap[] => {
+      const x = GPU_CASES.causticBall();
+      change(x);
+      return gpuGaps(x).filter((g) => g === 'CAUSTICS');
+    };
+    expect(gaps((x) => void (x.effects = [{} as never]))).toEqual(['CAUSTICS']);
+    expect(gaps((x) => void (x.section = { normal: [0, 0, 1], distance: 0, cap: false }))).toEqual(['CAUSTICS']);
+    expect(gaps((x) => void (x.wetFalling = [{} as never]))).toEqual(['CAUSTICS']);
+    expect(gaps((x) => void (x.wetParts = [{ drops: [{}] } as never]))).toEqual(['CAUSTICS']);
+    // The weather's layers have no mesh: the photons meet nothing new.
+    expect(gaps((x) => void (x.wetParts = [{ drops: [] } as never]))).toEqual([]);
+    // Without photons, or without a part that focuses light, or without a light that sends them, there are none to trace.
+    expect(gaps((x) => void ((x.render.causticPhotons = 0), (x.effects = [{} as never])))).toEqual([]);
+    expect(gaps((x) => void ((x.materials[0].kind = 0), (x.materials[0].transmission = 0), (x.effects = [{} as never])))).toEqual([]);
+    expect(gaps((x) => void ((x.lights[0].flags = 0), (x.effects = [{} as never])))).toEqual([]);
   });
 
   it('does not mind a material no part has, a metal’s transmission nor a medium where there is no inside', () => {
@@ -171,7 +193,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -240,8 +262,10 @@ describe('the buffers', () => {
       // The floor's and the catcher's records go first; the lights after the instances'.
       if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4]);
       // G8: the noise's permutation, twice, after the engine's tables.
-      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
-      expect(p.uniforms.length).toBe(17 * 4);
+      // G13: and, after them, the photon pass's numbers: the header, the spheres, the sources and the radii of every pass.
+      const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
+      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics);
+      expect(p.uniforms.length).toBe(18 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }

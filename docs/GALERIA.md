@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 97 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12).
+What is inside a solid, the lights left, the camera, the effects and the caustics, on the graphics card (G9, G10, G11, G12, G13).
+
+#### G13 · The caustics on the GPU
+
+<a id="c-gpu-caustics"></a><img src="ui/gpu-caustics.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. A glass ball on a floor with its bright focus and its shadow; a glass cylinder and a small ball with a line of light behind them; a chrome ball and a gold cylinder throwing light on the floor; a crystal ball with coloured fringes and a green tinted ball under a sun; milk in a glass box and an orange juice flask, lit through the glass; and a glass ball over a shadow catcher on a flat background. The first two columns look the same; the third is noise."><br>
+`gpu-caustics.png` · `e28fca8d` · Six of the scenes of G13, the GPU against the engine (`tools/gpu-check.mjs --only causticBall,causticCylinder,causticMetal,causticDispersive,causticMilk,causticCatcher --sheet`): the focus of a glass ball, a cylinder's line of light, light thrown by polished metal, dispersive and tinted glass, a medium lit through its glass wall and the caustics on a shadow catcher.
 
 #### G12 · The effects on the GPU
 
@@ -1270,6 +1275,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
+- [`gpu-caustics.png`](#c-gpu-caustics) · Unreleased · G13
 - [`gpu-effects.png`](#c-gpu-effects) · Unreleased · G12
 - [`gpu-camera.png`](#c-gpu-camera) · Unreleased · G11
 - [`gpu-lights.png`](#c-gpu-lights) · Unreleased · G10

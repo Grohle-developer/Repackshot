@@ -113,7 +113,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -315,6 +315,22 @@ function scatter(seed: number): () => number {
   return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
 
+
+// ---------------------------------------------------------------- G13: caustics
+/** The app's Medium caustic quality: photons for each sample and the first radius in pixels (src/core/caustics.ts). */
+const PHOTONS = { causticPhotons: 16384, causticRadius: 3 };
+/** A small light above and in front of the parts, looking at them: the caustics are as sharp as it is small. */
+const SMALL = (size = 36, power = 2.5, from: [number, number, number] = [-140, -110, 250]): RsbLight => {
+  const to: [number, number, number] = [0, 0, 25];
+  return light({ kind: 0, position: from, direction: [to[0] - from[0], to[1] - from[1], to[2] - from[2]], up: [0, 0, 1], sizeX: size, sizeY: size, power });
+};
+/** Parts on the floor under a small light, with photons. */
+const caustic = (materials: Partial<RsbMaterial>[], parts: Parameters<typeof vessels>[1], patch: Partial<RsbScene> = {}, render: Partial<RsbScene['render']> = PHOTONS): RsbScene => {
+  const s = vessels(materials, parts, { lights: [SMALL()], ...patch });
+  return { ...s, render: { ...s.render, ...render } };
+};
+const CLEAR = { ...GLASS_WALL, ior: 1.5 } as Partial<RsbMaterial>;
+const CHROME = { baseColor: [0.95, 0.93, 0.88], metallic: 1, roughness: 0.04 } as Partial<RsbMaterial>;
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
@@ -851,5 +867,74 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const { scene } = projectScene(s, { width: 320, height: 180, maxSamples: 64, maxSeconds: 0 });
     return scene;
   },
+  /** G13: a glass ball on the floor under a small light: the focus behind it, and its shadow. */
+  causticBall: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }]),
+  /** G13: a light of 8 mm: the path tracer alone almost never finds it through the glass (its caustic is a handful of sparkles), the photons give it whole: the control of the feature. */
+  causticTiny: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [SMALL(8, 2.5)] }),
+  /** G13: the same with the photons off: what the path tracer alone gives (the picture of a scene without caustics). */
+  causticOff: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], {}, { causticPhotons: 0, causticRadius: 3 }),
+  /** G13: a glass cylinder (a line of light behind it), and a clear ball beside it that the cylinder's light crosses. */
+  causticCylinder: () => caustic([CLEAR], [{ mesh: cylinder(), material: 0, at: [-30, 0] }, { mesh: sphere(18), material: 0, at: [60, -30] }]),
+  /** G13: polished metal: a chrome ball and a golden cylinder throw light on the floor by reflection (the metal's lobe, a sharp one). */
+  causticMetal: () => caustic([CHROME, { baseColor: [0.95, 0.7, 0.3], metallic: 1, roughness: 0.08 }], [{ mesh: sphere(30), material: 0, at: [-20, 10] }, { mesh: cylinder(), material: 1, at: [55, -30] }]),
+  /** G13: coloured, dispersive glass: a ball of crystal (fringes) and a tinted one that absorbs, under a sun with a size. */
+  causticDispersive: () =>
+    caustic(
+      [{ ...CLEAR, ior: 1.6, abbe: 35 }, { ...CLEAR, baseColor: [0.35, 0.8, 0.55], absorptionMm: 30 }],
+      [{ mesh: sphere(30), material: 0, at: [-30, 5] }, { mesh: sphere(24), material: 1, at: [50, -35] }],
+      { lights: [light({ kind: 2, direction: [0.5, 0.45, -0.75], angleDeg: 1.2, power: 3 })] },
+      // A path carries one wavelength: through the crystal it is noisy in both engines (7 % in blocks without photons at 4096 samples); the clamp, the same on both, keeps its sparkles out of the blocks.
+      { ...PHOTONS, clampIndirect: 5 },
+    ),
+  /** G13: a liquid in a glass, nested (priorities): water in a box of glass, milk in a flask, a clear ball: the focus under each, the milk lit through the glass wall (the photon light's rule through a wall). */
+  causticLiquid: () => {
+    const [jarGlass, jarWater] = jar([-45, -30, 0], [45, 30, 70], 0.7, -1.5);
+    const [flaskGlass, flaskMilk] = flask(32, -1.6);
+    const s = caustic(
+      [CLEAR, WATER, MILK],
+      [
+        { mesh: jarGlass, material: 0, at: [-45, 15] },
+        { mesh: jarWater, material: 1, at: [-45, 15], on: jarGlass },
+        { mesh: flaskGlass, material: 0, at: [75, -45] },
+        { mesh: flaskMilk, material: 2, at: [75, -45], on: flaskGlass },
+      ],
+      { lights: [SMALL(50, 4, [-200, -140, 300])] },
+    );
+    // The milk lit by photons through its wall has rare bright samples in both engines (the sparkles the engine's own notes speak of): the indirect clamp, the same on both, keeps the blocks comparable.
+    return { ...s, render: { ...s.render, clampIndirect: 4 }, priorities: [2, 1, 1] };
+  },
+  /** G13: a medium behind a wall (no priorities): milk in a glass jar, juice in a flask, lit through the glass by a small light. With caustics the exit vertices' shadow rays through a wall leave the light of the photon lights to the map. */
+  causticMilk: () => {
+    const [jarGlass, jarMilk] = jar([-45, -30, 0], [45, 30, 70], 0.8, 0.6);
+    const [flaskGlass, flaskJuice] = flask(32, 0.5);
+    const s = caustic(
+      [CLEAR, MILK, JUICE],
+      [
+        { mesh: jarGlass, material: 0, at: [-45, 15] },
+        { mesh: jarMilk, material: 1, at: [-45, 15], on: jarGlass },
+        { mesh: flaskGlass, material: 0, at: [75, -45] },
+        { mesh: flaskJuice, material: 2, at: [75, -45], on: flaskGlass },
+      ],
+      { lights: [SMALL(50, 4, [-200, -140, 300])] },
+    );
+    return { ...s, render: { ...s.render, clampIndirect: 4 } };
+  },
+  /** G13: the focus of a ball falls on a white wall standing at the foot of which the floor is lit too, with a wide gather: the photons of the floor must not light the wall (the surface filter: normals within 60 degrees). */
+  causticWall: () => caustic([CLEAR, WHITE], [{ mesh: sphere(30), material: 0, at: [0, 0] }, { mesh: moved(box([38, -70, 0], [44, 70, 90])), material: 1, at: [0, 0] }], {}, { causticPhotons: 16384, causticRadius: 10 }),
+  /** G13: a thin wall between the light and a ball (the photons go straight through it: no event for the split), an emitting part that lights it as well, and a thin tinted pane. */
+  causticPane: () =>
+    caustic(
+      [CLEAR, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, flags: 2, baseColor: [0.95, 0.7, 0.4] }, { kind: 2, flags: 1, emission: [1, 0.85, 0.7], emissionPower: 4 }],
+      [
+        { mesh: sphere(30), material: 0, at: [20, 0] },
+        { mesh: moved(box([-110, -70, 0], [-102, 40, 90])), material: 1, at: [0, 0] },
+        { mesh: moved(box([-20, -20, 0], [20, 20, 10])), material: 2, at: [-40, 70] },
+      ],
+      { lights: [SMALL(36, 1.2)] },
+    ),
+  /** G13: a ball on a shadow catcher: its caustic and its shadow over the background. */
+  causticCatcher: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.4, 0.45, 0.5] } }),
+  /** G13: a larger light (the size of its emission), and two bounces only: a photon that crosses more than the depth allows counts nowhere. */
+  causticSoft: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [SMALL(110, 4)] }, { ...PHOTONS, maxDepth: 3 }),
 };
 

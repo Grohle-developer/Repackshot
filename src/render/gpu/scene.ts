@@ -10,6 +10,7 @@ import { Words, instanceBox, packFloor, packPart, packSection, sectionPlane, typ
 import { iesEfficiency, iesIntensityDir, iesProfileOf, type IesProfile } from '../../core/ies';
 import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
+import { MM2_TO_M2, causticBlock, causticSpheres, firstRadius, focusesLight, pixelFootprint, radiusTable, towards, type PhotonSource, type Sphere } from './caustics';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
 import { NOISE_PERMUTATION } from '../../core/patterns';
@@ -47,7 +48,9 @@ export interface GpuScene {
   /** G4: the HDRI and the background image, as the scene file carries them. */
   bitmaps?: { format: number; width: number; height: number; data: Uint8Array }[];
   floor: { mode: number; z: number; color: Vec };
-  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number };
+  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number;
+    /** G13: the first radius the photons are gathered within, in pixels (0: the engine's 3). */
+    causticRadius?: number };
   /** G5: the texture images. */
   images?: GpuImage[];
   /** G8: the materials' wood and cloth (src/io/rsb.ts `RsbPattern`). */
@@ -203,6 +206,23 @@ const panoramic = (c: GpuScene['camera']): boolean => c.projection === 1 || c.pr
 /** True when the camera's rays go through its lens: not orthographic and not a panorama (`Camera::through_lens`). */
 const throughLens = (c: GpuScene['camera']): boolean => !c.ortho && !panoramic(c);
 
+/** G13: whether a part of material `material` focuses light (caustics.rs `is_caster`). */
+const casts = (s: GpuScene, material: number): boolean => focusesLight(s.materials[material], !!mediumOf(s.materials[material]));
+
+/**
+ * G13: whether the scene renders caustics (`CausticSetup::new` is not none): photons asked for, a part that focuses light, and a light that sends them (a
+ * glossy area light or sun, an emitting part). The exact sources are `packScene`'s; this is the question the gaps ask, which must not cost a scan of the vertices.
+ */
+export function hasCaustics(s: GpuScene): boolean {
+  if (!(s.render.causticPhotons > 0)) return false;
+  const instances = instancesOf(s);
+  if (!instances.some((i) => casts(s, i.materialId) && (s.meshes[i.mesh]?.positions.length ?? 0) >= 3)) return false;
+  const sends = s.lights.some((l) => (l.flags & FLAG_GLOSSY) !== 0 && l.power > 0 && (l.kind === LIGHT.SUN || ((l.kind === LIGHT.RECT || l.kind === LIGHT.DISK) && l.sizeX !== 0)));
+  if (sends) return true;
+  const programs = programsFor(s);
+  return instances.some((i) => isLight(s.materials[i.materialId], imagesOf(s), programs[i.materialId]));
+}
+
 /** What of a scene the GPU tracer does not do: empty, and the scene is the GPU's. */
 export function gpuGaps(s: GpuScene): GpuGap[] {
   const out = new Set<GpuGap>();
@@ -218,7 +238,8 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   if (some(s.effects) && !s.fx) out.add('EFFECTS');
   if ((s.section as { cap?: boolean } | undefined)?.cap && !s.fx) out.add('SECTION');
   if ((some(s.wetFalling) || (s.wetParts as { drops?: unknown[]; motes?: unknown }[] | undefined)?.some((p) => (p.drops?.length ?? 0) > 0 || !!p.motes)) && !s.fx) out.add('WEATHER');
-  if (s.render.causticPhotons > 0) out.add('CAUSTICS');
+  // G13: the card traces the caustics' photons itself, but for what it does not do with them: the photons do not go through the section view, nor meet the particles or the weather's drops (the engine leaves those to its own tracer).
+  if (hasCaustics(s) && (some(s.effects) || !!s.section || some(s.wetFalling) || (s.wetParts as { drops?: unknown[]; motes?: unknown }[] | undefined)?.some((p) => (p.drops?.length ?? 0) > 0 || !!p.motes))) out.add('CAUSTICS');
   // G11: a panorama is the card's; so is a lens or a front glass, with the camera as the engine prepared it (the traced lens's focusing is its own).
   if (((s.camera.lens && throughLens(s.camera)) || (s.camera.glass && !panoramic(s.camera))) && !s.camera.gpu) out.add('LENS');
   if (unreadHdri(s)) out.add('ENVIRONMENT');
@@ -473,7 +494,7 @@ function makeEmitter(positions: ArrayLike<number>, indices: ArrayLike<number>, t
 }
 
 /** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. `start`: where the records go, in vec4. */
-function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[]): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean } {
+function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[], spheres: readonly Sphere[] | null): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean; photons: PhotonSource[] } {
   const centre = add(lo, hi).map((v) => v / 2) as V3;
   const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
   const reach = (p: Vec, normal: Vec | null): number => {
@@ -482,6 +503,8 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     return (normal ? 0.05 + 0.95 * Math.max(0, dot(normal, unit(to))) : 1) / (d * d);
   };
   const list: { record: number[]; weight: number; ies?: string }[] = [];
+  // G13: the lights that send caustic photons, by the weight caustics.rs `CausticSetup::new` chooses them with (and where each is in the list).
+  const photons: PhotonSource[] = [];
   for (const l of s.lights) {
     const glossy = l.flags & FLAG_GLOSSY ? 1 : 0;
     const camera = l.flags & FLAG_CAMERA ? 1 : 0;
@@ -500,6 +523,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const exponent = l.spreadDeg >= 180 ? 0 : -1 / Math.log2(Math.cos((Math.max(1, l.spreadDeg) / 2) * DEG));
       const flux = (lum(color) * power * 2) / (exponent + 2);
       if (!(flux > 0)) continue;
+      if (spheres && glossy) photons.push({ kind: 0, light: list.length, weight: lum(radiance) * area * MM2_TO_M2 * towards(spheres, l.position, z) });
       list.push({ weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
     } else if (l.kind === LIGHT.SUN) {
       const to = unit(v3(l.direction).map((v) => -v) as V3);
@@ -510,6 +534,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const omc = 2 * Math.sin(half / 2) ** 2;
       const radiance = delta ? irradiance : times(power / (Math.PI * Math.sin(half) ** 2));
       const [x, y, z] = frameOf(to);
+      if (spheres && glossy) photons.push({ kind: 1, light: list.length, weight: lum(irradiance) * spheres.reduce((a, q) => a + Math.PI * q[3] * q[3] * MM2_TO_M2, 0) });
       list.push({ weight: Math.PI * lum(irradiance), record: [2, glossy, camera, shadow, 0, 0, 0, 0, ...x, 0, ...y, 0, ...z, 0, ...radiance, lum(irradiance), 0, 0, 0, 0, 1 - omc, omc, 2 * Math.PI * omc, delta ? 1 : 0] });
     } else {
       const spot = l.kind === LIGHT.SPOT;
@@ -553,6 +578,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     const radiance = radianceOf(m);
     const base = lum(radiance) * emitter.area * 1e-6;
     emitters.set(i, list.length);
+    if (spheres) photons.push({ kind: 2, light: list.length, weight: base * 0.5 * towards(spheres, emitter.centroid, null) });
     list.push({ weight: base * Math.PI * 2 * reach(emitter.centroid, null), record: [5, 1, 0, 1, ...emitter.centroid, 0, 0, 0, 0, 0, 0, 0, 0, emitter.area, 0, 0, 0, 0, ...radiance, base, 0, 0, 0, emitter.bound, triangles.length, emitter.triangles.length / 12, 0, 0] });
     triangles.push(emitter.triangles);
   });
@@ -600,6 +626,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     count: list.length,
     emitters,
     ies: profiles.size > 0,
+    photons,
     envWeight: envWeight > 0 ? share(list.length) : 0,
     env: [...ramp, mass],
   };
@@ -754,6 +781,8 @@ export interface PackedScene {
   plate: { width: number; height: number; data: Uint8Array } | null;
   /** G4: what of the shader the scene needs (its `override` constants). */
   features: GpuFeatures;
+  /** G13: the photons of a pass and the buckets of the grid they are put in (null: no caustics). */
+  caustics: { photons: number; buckets: number } | null;
 }
 
 /** The shader's `override` constants. */
@@ -791,6 +820,8 @@ export interface GpuFeatures {
   FLOORWET: boolean;
   /** G12: the scene has ambient effects: particles of analytic shapes. */
   EFFECTS: boolean;
+  /** G13: the scene renders caustics: a pass of photons for each sample, and a map of them to gather. */
+  CAUSTICS: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -986,7 +1017,9 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const images = imagesOf(s);
   const programs = programsFor(s);
   const lightsAt = (FIRST_RECORD + instancesOf(s).length) * SURFACE_VEC4;
-  const l = lightsOf(s, lo, hi, map, lightsAt, programs);
+  // G13: the spheres the photons are aimed at (the parts that focus light), if the scene renders caustics.
+  const spheres = hasCaustics(s) ? causticSpheres(instancesOf(s).filter((i) => casts(s, i.materialId)).map((i) => ({ positions: s.meshes[i.mesh].positions, transform: i.transform }))) : null;
+  const l = lightsOf(s, lo, hi, map, lightsAt, programs, spheres);
   // G9: the records of the solids, when the scene has a medium or nests, after the lights.
   const usedMaterials = new Set(instancesOf(s).map((i) => i.materialId));
   const solids = mediumRecords(s, usedMaterials);
@@ -1171,6 +1204,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
       }
       if ((inst.flags & INSTANCE_CAPS) !== 0 || fxPlan?.motes === k) weather = true;
     }
+    // G13: a part that focuses light (the photons cross it; any other surface stores them).
+    if (spheres && casts(s, inst.materialId)) record[99] = 1;
     surfaces.push(...record);
   });
   // G12: the section's numbers and the floor's weather, after the parts'.
@@ -1210,6 +1245,21 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const footprint = fxPlan?.sets[0]?.set;
   const blockAt = FIXED_TABLES.length + (map?.table.length ?? 0);
   const parts = block.length > 0 ? block[1] : 0;
+  // G13: the numbers of the photon pass, after everything else in the tables, and the size of the pass.
+  let caustics: PackedScene['caustics'] = null;
+  let causBlock: number[] | null = null;
+  if (spheres && l.photons.length > 0) {
+    const radii = radiusTable(firstRadius(s.render.causticRadius ?? 0, pixelFootprint(c, width, height)));
+    const centre = [0, 1, 2].map((i) => (lo[i] + hi[i]) / 2);
+    const extent = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    const bounded = lo.every(Number.isFinite) && hi.every(Number.isFinite);
+    causBlock = causticBlock(spheres, l.photons, bounded ? { centre, radius: Math.max(0.5 * extent, 1e-3) } : { centre: [0, 0, 0], radius: 1 }, Math.max(0, depth - 1), radii);
+    if (causBlock) {
+      const photons = Math.floor(s.render.causticPhotons);
+      caustics = { photons, buckets: Math.min(1 << 24, 2 ** Math.ceil(Math.log2(Math.max(2, photons * 2)))) };
+    }
+  }
+  const causAt = FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? (clearTables?.length ?? 0) : 0);
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
     ...forward, ortho ? 1 : 0,
@@ -1231,16 +1281,20 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     // G12: the camera's footprint for the particles (where its rays start, the width of a pixel per unit of distance, and at any distance), then where the section's numbers and the floor's weather start in the surfaces (0: none).
     ...(footprint ? [...footprint.origin, footprint.perDistance, footprint.constant] : [0, 0, 0, 0, 0]),
     sectionAt >= 0 ? tailStart + sectionAt : 0, floorRel >= 0 ? tailStart + floorRel : 0, 0,
+    // G13: where the photon pass's numbers start in the tables (0: no caustics), its photons, the buckets of the grid.
+    caustics && causBlock ? causAt : 0, caustics?.photons ?? 0, caustics?.buckets ?? 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? clearTables!.length : 0));
+  const tables = new Float32Array(causAt + (causBlock?.length ?? 0));
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
   tables.set(block, blockAt);
-  if (glass) tables.set(clearTables!, tables.length - clearTables!.length);
+  if (glass) tables.set(clearTables!, causAt - clearTables!.length);
+  if (causBlock) tables.set(causBlock, causAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0 },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics },
+    caustics,
   };
 }
 
