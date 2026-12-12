@@ -22,9 +22,13 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 41 versions, 32 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 98 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.6).
+
+### v0.2.6 · 2026-12-12
 
 What is inside a solid, the lights left, the camera and the effects, on the graphics card (G9, G10, G11, G12); composition guides in the viewport (Y5); the product page with its variants (Y1); the first-use guides.
 
@@ -1141,7 +1145,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
-- [`first-use-physics.png`](#c-first-use-physics) · Unreleased · First-use guides
+- [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
 - [`u15-part-triplets.png`](#c-u15-part-triplets) · v0.1.17 · U15
 - [`primitives-add-menu.png`](#c-primitives-add-menu) · v0.1.4 · U9
@@ -1217,7 +1221,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
-- [`composition-guides.png`](#c-composition-guides) · Unreleased · Y5
+- [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
@@ -1256,8 +1260,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
 - [`output-results.png`](#c-output-results) · v0.2.0 · R1
 - [`render-colour-space.png`](#c-render-colour-space) · v0.2.0 · C3
-- [`viewer360-product-page.png`](#c-viewer360-product-page) · Unreleased · Y1
-- [`viewer360-product-photo.png`](#c-viewer360-product-photo) · Unreleased · Y1
+- [`viewer360-product-page.png`](#c-viewer360-product-page) · v0.2.6 · Y1
+- [`viewer360-product-photo.png`](#c-viewer360-product-photo) · v0.2.6 · Y1
 - [`viewer360-window.png`](#c-viewer360-window) · v0.2.0 · R2
 - [`viewer360-done.png`](#c-viewer360-done) · v0.2.0 · R2
 - [`viewer360-page.png`](#c-viewer360-page) · v0.2.0 · R2
@@ -1292,10 +1296,10 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
-- [`gpu-effects.png`](#c-gpu-effects) · Unreleased · G12
-- [`gpu-camera.png`](#c-gpu-camera) · Unreleased · G11
-- [`gpu-lights.png`](#c-gpu-lights) · Unreleased · G10
-- [`gpu-media.png`](#c-gpu-media) · Unreleased · G9
+- [`gpu-effects.png`](#c-gpu-effects) · v0.2.6 · G12
+- [`gpu-camera.png`](#c-gpu-camera) · v0.2.6 · G11
+- [`gpu-lights.png`](#c-gpu-lights) · v0.2.6 · G10
+- [`gpu-media.png`](#c-gpu-media) · v0.2.6 · G9
 - [`section-fast.png`](#c-section-fast) · v0.1.14 · Q1
 - [`section-full.png`](#c-section-full) · v0.1.14 · Q1
 - [`render-window-noise.png`](#c-render-window-noise) · v0.1.13 · E10
@@ -1456,8 +1460,8 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
-| Unreleased | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
-| Unreleased | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
+| v0.2.6 | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
+| v0.2.6 | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |
 | v0.2.5 | P11 | **The native engine chosen in the Android app**: *Settings ▸ Render engine ▸ Engine ▸ Native* on a tablet, and the reason when the app's engine does not answer (there is no tablet here). |
 | v0.2.4 | P12 | **Windows on ARM**: the ARM64 package on a Snapdragon laptop, its meter reading *Native · NEON* (there is no ARM computer here). |
