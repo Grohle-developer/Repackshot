@@ -18721,26 +18721,67 @@ captures; `npm run qa` and the engine's gates green.
 8. **K4** → **K5**, **K6**, **K7**, **K8**: interiors and furniture, v0.4.
 9. **H1** at the close of each version.
 10. From v0.2.5 to the end of the roadmap, as the owner reviewed it
-    (2026-12-12), one phase per pull request:
+    (2026-12-12), one phase per pull request. Every phase still open was
+    checked against its own section and the code, including those only named
+    in the overview tables of *After testing v0.1.0*, *Studio tools* and
+    *Physics*.
     1. **G9** → **G14**: everything on the GPU (the owner's first priority).
-       **E13** (MNEE) follows **G13**, since both are about light through
-       glass.
     2. **M4**: metals with their edge tint, and the realism layer of the
        catalogue. It is brought forward because it improves every metal for
        little cost.
-    3. **L1** and **L2** are closed. For L1, *Place highlight* (W1) already
-       does the reflection placement; what is left (the clear field, the
-       editable lights) is listed and done, or marked as superseded. For L2,
-       `tools/setup-thumbs.mjs` exists; what is left are the material
-       spheres and the `--check`. **L3** waits for the owner's eye on the
-       contact sheet.
+    3. **L1** and **L2** are closed:
+       - **L1.** The reflection placement and the editable lights came with
+         L4 (*Place by reflection*). What is left is the clear field: a light
+         the camera sees reads as a soft disc, never as a panel with edges.
+       - **L2.** The setups' thumbnails are the engine's, with their hashes
+         checked by the suite (L6). The materials' thumbnails are rendered
+         by the app as they are shown, so the 77 spheres are not made: that
+         part is superseded.
     4. **Y1** → **Y9**: deliverables and daily work.
-    5. **N3** (camera walk), with medium priority.
-    6. **M5** (thread-by-thread weave and real fuzz).
-    7. **E8** (`rt` renders whole projects; `--bench`): the base of Y13.
-    8. **K2**, **K4** → **K7**: interiors and furniture.
-    9. **Y10** → **Y13**, with lower priority. **E7c** (the brush on the UVs)
-       is done together with **Y10** (the UV editor), since they share the
-       unwrap and the canvas.
-    10. **X1** and **X3d** wait for the external models they depend on.
-    11. **H1** at the close of each version.
+    5. **Studio and camera tools**, the rows of the *Studio tools* table that
+       no phase delivered:
+       - **W1**: pins on the environment, with their editor.
+       - **W2**: the library of environments, and HDR and EXR out.
+       - **L8**: diffuse and specular per light, light and shadow linking,
+         solo.
+       - **L9**: false colour by zones, the light meter, and baking the
+         lights to an environment.
+       - The table's light-shaping rows, which the L6 and L7 of their own
+         sections did not cover, now numbered **L10** (*Direct* and *Orbit*
+         placement, obstacles, automatic power) and **L11** (emitters with a
+         profile, gobos, flags and reflectors).
+       - **O3**: the veiling glare.
+       - **O6**: ghosts, the diffraction star, bloom and halation, dust and
+         scratches.
+       - **N3**: the camera walk.
+       - **N4**: what is left of it, the panel that applies the moves, the
+         handheld camera and the ramps.
+       - **N5**: walk-throughs, target lock and motion blur. It includes the
+         motion blur S4 deferred to it.
+    6. **The leftovers of the interface:**
+       - **U8**: backup and recovery, access letters, changing shortcuts.
+       - **E5b-2**: the floor reflection in Fast, and the render region.
+       - **H1**: the contrast pairs.
+    7. **M5a** (the woven material), then **S8** (strands) and **M5b**
+       (real fuzz, which needs them).
+    8. **Physics:**
+       - **S1**: scattering and instances.
+       - **S5**: volumes (haze, light shafts, ground fog).
+       - **S6**: smoke and steam.
+       - **S10**: the liquid's options.
+    9. **E8**: `rt` renders whole projects (`.repack.json`). It is the base
+       of Y13.
+    10. **Interiors:** **K2**, what is left of **K4** (portals, clamping),
+        **K5**, **K6** and **K7**.
+    11. **Y10** → **Y13**, with lower priority, and **P3d** (the own Linux
+        window). **E7c** (the brush on the UVs) is done together with
+        **Y10** (the UV editor), since they share the unwrap and the canvas.
+    12. **Waiting**, not built until what they need is there:
+        - **X1b** and **X3d** wait for the external models.
+        - **L3** waits for the owner's eye on the contact sheet.
+        - **E10**'s finish-by-noise criterion waits for its **Fable**
+          decision.
+    13. **H1** at the close of each version.
+
+    **E13** (MNEE) is not in the list: it was built and not merged (see
+    *Judgement calls*).
