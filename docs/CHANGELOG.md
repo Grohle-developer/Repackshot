@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Interface
+
+- **A menu keeps the keyboard inside from the moment it opens.** A Tab pressed right after a menu opened could leave it and move the focus behind it; the menu now takes Tab and Escape at once.
+
 ### Import
 
 - **Replace model.** *File ▸ Replace model…* reads a new version of a model's file and keeps, part by part, the materials with their wear and labels, the names, visibility, locks, moves, physics roles, variants and animation clips. Parts are matched by path, then by name, then by shape and position; a sheet lists what was matched, what needs a second look and what has no counterpart, with a choice for each, before anything changes. It is one undo step, and what pointed at a part that is gone is removed and told (Y2).
