@@ -9505,7 +9505,7 @@ stands.
 | **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
 | **Y6** — **done** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
-| **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
+| **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
 | **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
@@ -10012,6 +10012,67 @@ languages.
 - The comment in `import-options.ts` said the chord was a percentage of the
   mean of the sides of the box; the library uses the diagonal, and it is
   corrected.
+
+### Y8 · Placing a material's texture by dragging — done
+
+**Done.** **T** (or *Place texture* in the inspector's texture section) puts
+the viewport in a mode for the selected part's material: a drag on the part
+moves the texture, Shift+drag or the wheel scales it about the point under
+the pointer, Ctrl or Alt+drag turns it about that point; on touch one finger
+moves and two pinch and twist. Esc or T leave. `src/core/texture-drag.ts`
+is the maths, pure: `baseCoords` gives a point's own coordinates in the
+mapping (planar: position over size; BOX: the planar ones of the face axis
+under the pointer when the drag began; cylindrical and spherical: turns and
+height or latitude; UV: the mesh's, found by `uvAtPoint` from the pick's
+triangle) and `retarget` solves `uv = R(rotation)(c * repeat) + offset` for
+the offset (and the repeat and rotation, for a scale or a turn) that keeps
+the grabbed texel under the pointer. One formula covers a move, a scale
+about the pointer, a turn about it and a pinch (all at once). On a cylinder
+or a sphere the angle goes to u the short way round, so the seam is not a
+jump. The pointer handling is `ui/panels/viewport-texture.ts`, built like
+the label tool (capture before the camera, the gizmo and the selection);
+it writes `texture/setMapping` with one gesture per drag (or per burst of
+wheel notches), so a drag is one undo step, the Fast preview follows and the
+inspector's offset, repeat and rotation fields follow because they read the
+same mapping. The mode acts on one slot: its own mapping if it has one, the
+material's shared one otherwise; a chip over the viewport names it, cycles
+the material's mapped slots (*Next map*) and says "Shared by N parts: they
+all change" when the material is on several parts. The mode ends if the
+selection leaves every part that shows the material, and it does not run
+together with the label tool. First-use guide `texture-drag` (3 steps, on the
+chip). `tests/y8-texture-drag.test.ts` covers, for every projection (and
+for several axes and faces), that the texel under the pointer stays under it
+after a move, a scale and a turn, the seam of a cylinder, the range of the
+repeat, UV interpolation, one undo entry per drag, a shared material, the
+mode, the single use of T and the strings in both languages.
+
+**The key.** **T**: free in the application's key map (the presentation
+mode reads its own T, `presentationKey`, only while presenting and before
+the map). It is listed in Settings ▸ Keyboard shortcuts under *Edit* and
+can be remapped like the others.
+
+**What did not fit the plan.**
+
+- **There are no procedural pattern slots yet**, so "image or pattern" is
+  the image slots.
+- **Scaling about the point scales a slot's repeat, not `sizeMm`**, so in
+  the inspector it appears in *Repeat*; on a cylinder or a sphere it scales
+  across the turns, so a non-integer repeat moves the seam, as editing it
+  by hand does.
+- **Gestures are read from the pointer's screen position about the grabbed
+  point** (not its path over the surface): Ctrl/Alt+drag turns by the change
+  of the pointer's angle about it and Shift+drag scales by the change of its
+  distance from it, both ignored within 12 px of it. A pinch uses the two
+  fingers' angle and distance.
+- **Review changes.** The inspector's mapping fields follow the chosen slot
+  (the one the mode places; *Next map* changes it): they show and edit its
+  own mapping when it has one, the shared one otherwise
+  (`chosenSlot`). The seam test was checked to fail without the
+  short-way-round fix. `tests/y8-texture-drag-browser.test.ts` drags on the
+  example's Label part in Chromium and checks the inspector's offset and one
+  Ctrl+Z (checked to fail with the pointer handler's write taken out).
+- **No screenshot** (the capture tools do not drive a drag); it is in
+  GALERIA's "No screenshot".
 
 ### First-use guides (owner's request, 2026-12-12) — done
 

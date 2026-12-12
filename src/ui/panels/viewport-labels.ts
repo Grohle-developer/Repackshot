@@ -30,7 +30,7 @@ interface Drag {
 }
 
 /** Whether the triangle `face` of a part shows `material`. */
-function carries(ctx: Ctx, part: NodeId, face: number, material: MaterialId): boolean {
+export function carries(ctx: Ctx, part: NodeId, face: number, material: MaterialId): boolean {
   const node = ctx.store.get().scene.nodes[part];
   if (!node || node.kind !== 'PART') return false;
   if (!node.faceMaterials?.length) return partMaterials(node).includes(material);

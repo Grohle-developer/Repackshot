@@ -4792,6 +4792,33 @@ const TABLE = {
   'fug.name.light-placement': ['Light placement', 'Colocación de luces'],
   'fug.name.ambient': ['Ambient effects', 'Efectos de ambiente'],
   'fug.name.presentation': ['Presentation mode', 'Modo presentación'],
+  // Placing a texture by dragging (Y8, UI.md §2.3)
+  'action.placeTexture': ['Place texture (drag to move, scale or turn it)', 'Colocar textura (arrastra para moverla, escalarla o girarla)'],
+  'texture.place': ['Place texture', 'Colocar textura'],
+  'texture.placeAux': ['Drag on the part to move the texture; Shift scales, Ctrl turns. Key: T.', 'Arrastra sobre la pieza para mover la textura; Mayús la escala, Ctrl la gira. Tecla: T.'],
+  'texture.chosenOwn': ['Showing the own mapping of {slot}, the map being placed.', 'Mostrando el mapeado propio de {slot}, el mapa que se coloca.'],
+  'texture.place.none': ['Select a part whose material has an image map to place its texture.', 'Selecciona una pieza cuyo material tenga un mapa de imagen para colocar su textura.'],
+  'texture.place.noUv': ['This part has no UVs for the map: use Box, Planar or another projection to place it.', 'Esta pieza no tiene UV para el mapa: usa Caja, Plano u otra proyección para colocarlo.'],
+  'viewport.placeTexture': ['Placing {slot} of {material} · drag moves, Shift+drag or wheel scales, Ctrl+drag turns · Esc ends', 'Colocando {slot} de {material} · arrastrar mueve, Mayús+arrastrar o la rueda escala, Ctrl+arrastrar gira · Esc termina'],
+  'viewport.textureNext': ['Next map', 'Siguiente mapa'],
+  'viewport.textureShared': ['Shared by {n} parts: they all change', 'Compartido por {n} piezas: cambian todas'],
+  'undo.texturePlace': ['Place {slot} of {material}', 'Colocar {slot} de {material}'],
+  'fug.name.texture-drag': ['Placing a texture', 'Colocar una textura'],
+  'fug.texture-drag.drag.title': ['Drag the texture', 'Arrastra la textura'],
+  'fug.texture-drag.drag.text': [
+    'Press on the part and drag: the texture follows the pointer over the surface. On a touch screen, one finger moves it. The offset in the inspector follows.',
+    'Pulsa sobre la pieza y arrastra: la textura sigue al puntero sobre la superficie. En una pantalla táctil, un dedo la mueve. El desplazamiento del inspector la sigue.',
+  ],
+  'fug.texture-drag.scale.title': ['Scale and turn', 'Escala y gira'],
+  'fug.texture-drag.scale.text': [
+    'Shift+drag (away from or towards the point) or the wheel scales it about the point under the pointer; Ctrl+drag (or Alt) turns it about that point, the way your hand goes round it. With two fingers, pinch to scale and twist to turn.',
+    'Mayús+arrastrar o la rueda la escala alrededor del punto bajo el puntero; Ctrl+arrastrar (o Alt) la gira alrededor de ese punto. Con dos dedos, pellizca para escalar y gira para rotar.',
+  ],
+  'fug.texture-drag.leave.title': ['Which map, and leaving', 'Qué mapa, y salir'],
+  'fug.texture-drag.leave.text': [
+    'This chip names the map being placed; Next map switches to another one of the material. Every part with this material changes with it. Each drag is one undo step. Esc or T leaves.',
+    'Este rótulo nombra el mapa que se coloca; Siguiente mapa pasa a otro del material. Todas las piezas con este material cambian con él. Cada arrastre es un paso de deshacer. Esc o T salen.',
+  ],
   // Presentation mode (Y3, UI.md §2.12)
   'action.present': ['Present the product full screen', 'Presentar el producto a pantalla completa'],
   'present.label': ['Presentation', 'Presentación'],

@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6).
+Caustics on the graphics card (G13); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet).
 
 #### G13 · The caustics on the GPU
 
@@ -1478,6 +1478,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
 | Unreleased | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |
 | v0.2.6 | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
 | v0.2.6 | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |

@@ -15,6 +15,7 @@ import type { ReplaceChoices, ReplacePlan } from '../core/reimport';
 import type { CameraId } from '../core/camera';
 import type { StackEnd } from '../core/focus-stack';
 import type { ImageRef } from '../core/images';
+import type { TextureSlotKey } from '../core/textures';
 import type { Space } from '../core/transform';
 import type { Vec3 } from '../core/math';
 import type { ClipTarget } from '../core/animation';
@@ -124,6 +125,12 @@ export type LabelTool =
   | { kind: 'place'; material: string; image: ImageRef }
   | { kind: 'move'; material: string; label: string }
   | null;
+
+/**
+ * Placing a texture by dragging (Y8): while set, a drag on a part that carries `material` moves, scales or turns the
+ * mapping of its `slot` (the slot's own mapping, or the material's shared one). Esc or the same key leaves it.
+ */
+export type TextureTool = { material: string; slot: TextureSlotKey } | null;
 
 export interface Toast {
   id: number;
@@ -491,6 +498,8 @@ export interface UiState {
   pickMode: PickMode;
   /** M2a: placing or moving a label in the viewport. */
   labelTool: LabelTool;
+  /** Y8: dragging a material's texture over the part. */
+  textureTool: TextureTool;
   doctorOpen: boolean;
   menuOpen: boolean;
   /** Collapsed inspector sections, by id. */
@@ -757,6 +766,7 @@ export function defaultUiState(): UiState {
     hover: null,
     pickMode: null,
     labelTool: null,
+    textureTool: null,
     doctorOpen: false,
     menuOpen: false,
     sections: {},

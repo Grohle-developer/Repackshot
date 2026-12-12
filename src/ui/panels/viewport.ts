@@ -13,6 +13,7 @@ import { liveViewer } from './live-viewer';
 import { resultsViewer } from './results-viewer';
 import { renderGuides } from './viewport-guides';
 import { viewportLabels } from './viewport-labels';
+import { viewportTexture } from './viewport-texture';
 import { viewportOverlays } from './viewport-overlays';
 
 function emptyState(ctx: Ctx, scope: Scope): HTMLElement {
@@ -123,6 +124,8 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
 
   // The label tool (M2a) listens first: while it is on, a press on a part is its own, not the camera's or the gizmo's.
   if (port) el.append(viewportLabels(ctx, scope, el));
+  // Y8: placing a texture by dragging takes the pointer in the same way.
+  if (port) el.append(viewportTexture(ctx, scope, el));
   if (port) el.append(...viewportOverlays(ctx, scope, el));
   // The results viewer: a layer over the viewport (UI.md §2.8), rebuilt when the result or the comparison changes; in
   // the same layer, its "in progress" mode (U14): the live view of a queue job while that job is in the queue.

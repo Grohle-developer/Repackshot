@@ -1508,8 +1508,25 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
 }
-.vp[data-label-tool] canvas {
+.vp[data-label-tool] canvas,
+.vp[data-texture-tool] canvas {
   cursor: crosshair;
+  touch-action: none;
+}
+/* Y8: the chip of the texture-placing mode: which map it moves, a button for the next one, a note when shared. */
+.ov-texture-tool {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.ov-texture-tool[hidden] {
+  display: none;
+}
+.ov-texture-tool .note {
+  font-weight: 400;
 }
 
 /* The Ambient section (S4a): the gallery of effect cards. Achromatic like the rest of the chrome. */
