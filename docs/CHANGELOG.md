@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Import
+
+- **Replace model.** *File ▸ Replace model…* reads a new version of a model's file and keeps, part by part, the materials with their wear and labels, the names, visibility, locks, moves, physics roles, variants and animation clips. Parts are matched by path, then by name, then by shape and position; a sheet lists what was matched, what needs a second look and what has no counterpart, with a choice for each, before anything changes. It is one undo step, and what pointed at a part that is gone is removed and told (Y2).
+
 ### General
 
 - **USDZ and glTF out, for AR.** *Menu ▸ Export ▸ USDZ (AR)…* and *glTF binary (.glb)…* (and the command palette) save the product's parts in metres at its real size, Y up, with their names, for iPhone, iPad and Vision Pro (USDZ) or any glTF viewer. A small sheet chooses the parts (all visible or the selection), the look (as it is or a variant), the texture size (512, 1024 or 2048) and the floor, and lists what the file leaves out. Plain materials go as colour, metal, roughness, glass, clear coat and emission; woods, fabrics, node materials, wear, images and labels are baked to maps (colour, roughness and metal, normal, emission) in the part's UVs, or in an automatic unwrap when it has none (Y4).

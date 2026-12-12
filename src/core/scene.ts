@@ -2,6 +2,7 @@
 // floor and centring (SPEC §3.1, §3.2). Pure functions over ProjectState.
 
 import type { LiquidProps } from './liquid';
+import type { ImportOptions } from './import-options';
 import type { ActionBase, ProjectState } from './store';
 import type { MaterialId, MaterialInstance } from './materials';
 import { getMesh, transformedMeshBounds, type MeshId, type MeshRef, type TriangleRange } from './meshes';
@@ -96,12 +97,23 @@ export interface ModelSource {
    * micrometres (0.001): the factor that would bring it to millimetres. The Doctor's scale check uses it.
    */
   unitHint?: 1000 | 0.001;
+  /**
+   * Y2: the options the file was imported with (units, up axis, grouping, material policy, tessellation...), kept so that
+   * File ▸ Replace model… reads the new version of the file the same way. Absent: the defaults.
+   */
+  importOptions?: Partial<ImportOptions>;
 }
 
 /** One node of the scene tree: model, group or part (SPEC §3.1). */
 export interface SceneNode {
   id: NodeId;
   name: string;
+  /**
+   * Y2: the name the file gave the node, kept when the person renames it: what File ▸ Replace model… compares to find
+   * the node in a new version of the file. Set by Import and by Replace model; absent on every node of before (its
+   * `name` stands), on the example and on nodes the person made.
+   */
+  fileName?: string;
   kind: NodeKind;
   parent: NodeId | null;
   children: NodeId[];
@@ -517,6 +529,11 @@ export function centerXY(state: ProjectState, ids: readonly NodeId[]): ProjectSt
 
 /** Adds a model, remapping its node and material ids to fresh ones. */
 export function addModel(state: ProjectState, payload: ModelPayload, replace: boolean): ProjectState {
+  return addModelMapped(state, payload, replace).state;
+}
+
+/** `addModel`, and where each id of the payload went (Y2 follows the parts of a model that is replaced). */
+export function addModelMapped(state: ProjectState, payload: ModelPayload, replace: boolean): { state: ProjectState; nodeMap: Map<NodeId, NodeId>; matMap: Map<MaterialId, MaterialId> } {
   let nodes: Record<NodeId, SceneNode> = replace ? {} : { ...state.scene.nodes };
   let roots: NodeId[] = replace ? [] : [...state.scene.roots];
   const materials: Record<MaterialId, MaterialInstance> = replace ? {} : { ...state.materials };
@@ -568,10 +585,10 @@ export function addModel(state: ProjectState, payload: ModelPayload, replace: bo
     const size = measuredSizeMm(next);
     if (size > 0) next = { ...next, scene: { ...next.scene, partSizeMm: Math.round(size * 100) / 100 } };
   }
-  return cleanSelection(next);
+  return { state: cleanSelection(next), nodeMap, matMap };
 }
 
-function deleteNodes(state: ProjectState, ids: readonly NodeId[]): ProjectState {
+export function deleteNodes(state: ProjectState, ids: readonly NodeId[]): ProjectState {
   const doomed = new Set<NodeId>();
   for (const id of ids) for (const n of subtree(state, id)) doomed.add(n);
   if (doomed.size === 0) return state;
