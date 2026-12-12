@@ -12,7 +12,8 @@
 //!
 //! ```text
 //! header (8 words)   version, instances (of the file), weather meshes, particle sets,
-//!                    section plane 0/1 (its cap flag in bit 1), 3 spare
+//!                    section plane 0/1 (its cap flag in bit 1), where the owners of the weather's
+//!                    meshes start (0: none; G14), 2 spare
 //! caps               one word per file instance: 0 open, 1 outward solid, 2 inward solid (empty without a section)
 //! per weather mesh   kind (0 the caps of water and the drops in the air, 1 the dust's grains),
 //!                    the material (12 words: kind, base colour 3, metallic, roughness, ior,
@@ -20,6 +21,7 @@
 //!                    indices, then the positions (3 per vertex), the normals (3 per vertex, when
 //!                    present) and the indices
 //! per particle set   20 words of header (see [`SET_HEADER`]), then [`PARTICLE_WORDS`] per particle
+//! owners             G14, with weather: see [`push_owners`]
 //! ```
 
 use crate::geometry::Mesh;
@@ -184,7 +186,49 @@ pub fn gpu_effects_block(scene: &Scene) -> Vec<u32> {
             out.push(p.id);
         }
     }
+    push_owners(&mut out, scene);
     out
+}
+
+/// The owners of the weather's meshes, for the part and material passes (phase G14): after the
+/// sets, when the scene has weather, with its offset in word 5 of the header (0: none).
+///
+/// ```text
+/// caps     present 0/1, caps, triangles of each cap, triangles of a drop in the air, owners (count, then
+///          the instance each cap lies on, then each drop in the air left: `NO_INSTANCE` for none)
+/// motes    present 0/1, triangles of a mote, owners (count, then the instance each lies on)
+/// ```
+///
+/// The card maps a hit on those meshes to the instance the engine's [`Scene::pass_instance`] says.
+fn push_owners(out: &mut Vec<u32>, scene: &Scene) {
+    if scene.caps().is_none() && scene.motes().is_none() {
+        return;
+    }
+    out[5] = out.len() as u32;
+    match scene.caps() {
+        Some(c) => {
+            out.extend([
+                1,
+                c.caps,
+                c.cap_triangles,
+                crate::weather::SPHERE_TRIANGLES,
+                scene.cap_owners.len() as u32,
+            ]);
+            out.extend(scene.cap_owners.iter().copied());
+        }
+        None => out.extend([0, 0, 0, 0, 0]),
+    }
+    match scene.motes() {
+        Some(_) => {
+            out.extend([
+                1,
+                crate::weather::MOTE_TRIANGLES,
+                scene.mote_owners.len() as u32,
+            ]);
+            out.extend(scene.mote_owners.iter().copied());
+        }
+        None => out.extend([0, 0, 0]),
+    }
 }
 
 #[cfg(test)]

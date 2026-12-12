@@ -2305,6 +2305,14 @@ mod tests {
             scene.pass_instance(caps.instance, 2 * SHAPED_CAP_TRIANGLES - 1),
             1
         );
+        // G14: the card is told who owns each cap, to name the instance a hit on them stands for.
+        let block = crate::gpu_effects::gpu_effects_block(&scene);
+        let at = block[5] as usize;
+        assert_eq!(
+            block[at..at + 5],
+            [1, 2, SHAPED_CAP_TRIANGLES, SPHERE_TRIANGLES, 2]
+        );
+        assert_eq!(block[at + 5..], [0, 1, 0, 0, 0]);
     }
 }
 

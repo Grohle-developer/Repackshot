@@ -10,22 +10,18 @@ import { gpuGaps, type GpuGap, type GpuScene } from './scene';
 export type DeviceChoice = 'AUTO' | 'CPU' | 'GPU';
 
 /** Why a scene went to the CPU with the GPU asked for: what the scene has, what was asked of the image, or no card. */
-export type GpuReason = GpuGap | 'ADAPTIVE' | 'PASSES' | 'FAILED' | 'NO_GPU';
+export type GpuReason = GpuGap | 'PASSES' | 'FAILED' | 'NO_GPU';
 
 /** What an image asks for beside the scene. */
 export interface GpuAsk {
-  /** Sampling by blocks (Finish by Noise). */
-  adaptive?: boolean;
-  /** Pass files or the AI's passes: the engine's, with the image's own samples. */
-  passes?: boolean;
+  /** The passes asked for beside the image (render/gpu/passes.ts says which the card cannot give). */
+  passes?: readonly string[];
 }
 
 /** The reasons the CPU renders `scene` (empty: the GPU does). */
-export function gpuReasons(choice: DeviceChoice, scene: GpuScene | undefined, ask: GpuAsk): GpuReason[] {
+export function gpuReasons(choice: DeviceChoice, scene: GpuScene | undefined, _ask: GpuAsk = {}): GpuReason[] {
   if (choice === 'CPU' || !scene) return ['NO_GPU'];
   const out: GpuReason[] = gpuGaps(scene);
-  if (ask.adaptive) out.push('ADAPTIVE');
-  if (ask.passes) out.push('PASSES');
   return out;
 }
 
@@ -40,7 +36,7 @@ export class GpuLane {
   ) {}
 
   /** The reasons the CPU renders this image (empty: the GPU does). */
-  reasons(scene: GpuScene | undefined, ask: GpuAsk): GpuReason[] {
+  reasons(scene: GpuScene | undefined, ask: GpuAsk = {}): GpuReason[] {
     if (this.choice !== 'CPU' && (this.failed !== null || this.tracer.lost)) return ['FAILED'];
     return gpuReasons(this.choice, scene, ask);
   }

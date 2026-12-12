@@ -23,7 +23,8 @@ import { GpuLane, type DeviceChoice } from '../src/render/gpu/choice';
 import type { GpuScene } from '../src/render/gpu/scene';
 import type { GpuTracer } from '../src/render/gpu/tracer';
 import { GPU_CASES } from './browser/gpu-scene';
-import { AdaptiveState, rescaledSums, rescaledSumsTiles } from '../src/render/adaptive';
+import { AdaptiveState, rescaledSums, rescaledSumsTiles, type BlockWork } from '../src/render/adaptive';
+import { planPasses } from '../src/render/gpu/passes';
 import type { RenderProgress } from '../src/core/render';
 import type { LiveFrame } from '../src/core/live-frame';
 
@@ -1287,16 +1288,31 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     tone: () => ({ exposureEv: 0.5, tonemap: 2 }),
   });
   /** A card whose every sample is `value`, that may fail as it begins or at its nth pass. */
-  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number }) {
-    const log = { begun: 0, ended: 0, counts: [] as number[] };
+  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number; noisy?: boolean }) {
+    const log = { begun: 0, ended: 0, counts: [] as number[], blocks: [] as { work: BlockWork[]; iteration: number }[], asked: [] as number[] };
     const tracer = {
       name: 'Card',
       lost: false,
-      begin: async () => {
+      begin: async (_scene: unknown, _key: string, o: { passes?: number } = {}) => {
         log.begun++;
+        log.asked.push(o.passes ?? 0);
         if (opts.begin === false) throw new Error('no memory');
         let done = 0;
         let passes = 0;
+        // G14: the samples of each block of 8 x 8 pixels of the 64 x 32 image (a noisy card: the left quarter is noisy, the rest is clean).
+        const counts = new Int32Array(8 * 4);
+        const sums = () => {
+          const sum = new Float32Array(opts.pixels * 4);
+          const lum2 = new Float32Array(opts.pixels);
+          for (let p = 0; p < opts.pixels; p++) {
+            const x = p % 64;
+            const n = counts[Math.floor(p / 64 / 8) * 8 + Math.floor(x / 8)];
+            const v = opts.value ?? 0.25;
+            sum.fill(v * n, p * 4, p * 4 + 4);
+            lum2[p] = n * (v * v + (opts.noisy && x < 16 ? 0.05 : 0));
+          }
+          return { sum, lum2 };
+        };
         return {
           pass: async (count: number, stopped?: () => boolean) => {
             await new Promise((r) => setTimeout(r, 1));
@@ -1304,8 +1320,25 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
             if (++passes === opts.failAt) throw new Error('card lost');
             log.counts.push(count);
             done += count;
-            return { sum: new Float32Array(opts.pixels * 4).fill((opts.value ?? 0.25) * done), lum2: new Float32Array(opts.pixels) };
+            counts.fill(done);
+            return opts.noisy ? sums() : { sum: new Float32Array(opts.pixels * 4).fill((opts.value ?? 0.25) * done), lum2: new Float32Array(opts.pixels) };
           },
+          blocks: async (work: BlockWork[], iteration: number, stopped?: () => boolean) => {
+            await new Promise((r) => setTimeout(r, 1));
+            if (stopped?.()) return null;
+            log.blocks.push({ work, iteration });
+            for (const w of work) counts[w.block] = w.first + w.count;
+            return sums();
+          },
+          // G14: the planes of what was asked for, each of every pixel's slots filled with its own number.
+          passes: async () => {
+            const plan = planPasses(o.passes ?? 0);
+            if (plan.slots === 0) return null;
+            const raw = new Float32Array(plan.slots * opts.pixels * 4);
+            for (let s = 0; s < plan.slots; s++) raw.fill(s + 1, s * opts.pixels * 4, (s + 1) * opts.pixels * 4);
+            return raw;
+          },
+          plan: planPasses(o.passes ?? 0),
           end: () => void log.ended++,
         };
       },
@@ -1333,6 +1366,61 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     expect(px.samples).toBe(7);
     expect(px.sum![0]).toBeCloseTo(0.25 * 7, 6);
     expect([...px.data]).toEqual([...exactBytes(new Float32Array(64 * 32 * 4).fill(0.25 * 7), 7, 0.5, 2)]);
+  });
+
+  // G14: Finish by Noise is the card's: the first round whole, then the blocks of each round, decided by the page's own port of the engine's decision.
+  it('finishes by noise on the card, by blocks, as the workers would decide them', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32, noisy: true });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const progress: RenderProgress[] = [];
+    const px = await engine.renderPixels({ ...size, maxSamples: 96, finishBy: 'NOISE', adaptive: { noiseThreshold: 0.02 }, keepLinear: true, onProgress: (p) => progress.push(p) });
+    expect(jobs(workers)).toEqual([]);
+    expect(px.gpu).toEqual({ name: 'Card' });
+    // The first round: 16 samples of everyone, whole; then only the noisy blocks (the left quarter, 2 columns of the 8 x 4, and the column the 3 x 3 smoothing of the error reaches) get rounds, the cap is 96.
+    expect(c.log.counts.reduce((a, b) => a + b, 0)).toBe(16);
+    expect(c.log.blocks.length).toBeGreaterThan(0);
+    for (const { work } of c.log.blocks) for (const w of work) expect([w.x < 24, w.first >= 16]).toEqual([true, true]);
+    expect(c.log.blocks[0].iteration).toBe(16);
+    expect(px.samples).toBe(96);
+    const last = progress.filter((p) => p.adaptive).pop()!.adaptive!;
+    expect([last.min, last.max]).toEqual([16, 96]);
+    // The sums go on as the most samples' (every pixel rescaled), as the engine's frames do.
+    expect(px.sum![0]).toBeCloseTo(0.25 * 96, 3);
+    expect(px.sum![(40 + 8 * 64) * 4]).toBeCloseTo(0.25 * 96, 3);
+  });
+
+  // G14: the passes asked for are the card's: it is begun with them, the workers make only the denoiser's guides, and what it keeps is what the engine resolves.
+  it('keeps the passes on the card', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const keys = ['albedo', 'alpha', 'normal', 'depth', 'partId', 'materialId', 'coc', 'shadow', 'reflection', 'light1', 'light4'] as const;
+    const px = await engine.renderPixels({ ...size, maxSamples: 4, passes: [...keys] });
+    expect(jobs(workers)).toEqual([]);
+    expect(c.log.asked).toEqual([passMask([...keys])]);
+    expect(px.gpu).toEqual({ name: 'Card' });
+    const got = px.passes!;
+    // The planes are those of the plan (render/gpu/passes.ts): the albedo's slot 1 over its 4 samples, the coverage in its w; the shadow's slot is 4 (its sum), the samples off the objects 5.
+    expect([got.albedo![0], got.alpha![0]]).toEqual([1 / 4, 1 / 4]);
+    expect(got.normal![0]).toBe(2);
+    expect(got.depth![0]).toBe(2);
+    expect(got.reflection![0]).toBeCloseTo(4 / 4, 6);
+    expect(got.light1![0]).toBeCloseTo(6 / 4, 6);
+    expect(got.light4![0]).toBeCloseTo(7 / 4, 6);
+    expect(got.light2).toBeUndefined();
+    // With Finish by Noise, the albedo and the coverage are those of the first round, the paths' those of every block's own samples.
+    const noisy = card({ pixels: 64 * 32, noisy: true });
+    engine.setGpu(noisy.lane('GPU'));
+    const again = await engine.renderPixels({ ...size, maxSamples: 64, finishBy: 'NOISE', adaptive: { noiseThreshold: 0.02 }, passes: ['albedo', 'light1'] });
+    expect(again.passes!.albedo![0]).toBeCloseTo(1 / 16, 6);
+    // Its plan: the albedo's slot 1, the paths' slot 2 and the first light group's slot 3.
+    expect(again.passes!.light1![0]).toBeCloseTo(3 / 64, 6);
+    expect(again.passes!.light1![40 * 3 + 8 * 64 * 3]).toBeCloseTo(3 / 16, 6);
   });
 
   it.each([
@@ -1401,7 +1489,7 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     expect(jobs(workers)).toEqual([]);
   });
 
-  it('leaves to the workers what is not the card’s: the scene, the passes, Finish by Noise, the CPU chosen', async () => {
+  it('leaves to the workers what is not the card’s: the scene, the CPU chosen (not the passes nor Finish by Noise: G14)', async () => {
     const glass = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, transmission: 1 })) });
     const wax = () => scene({ materials: GPU_CASES.plastics().materials.map((m) => ({ ...m, transmission: 1, scatterMm: 2 })) });
     const dust = () => scene({ effects: [{}] });
@@ -1415,8 +1503,9 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
       ['AUTO', glass, {}, []],
       // G3: a rounded edge is the card's too.
       ['AUTO', round, {}, []],
-      ['GPU', () => scene(), { passes: ['albedo'] }, ['PASSES']],
-      ['GPU', () => scene(), { adaptive: { noiseThreshold: 0.05 } }, ['ADAPTIVE']],
+      // G14: the passes and Finish by Noise are the card's too.
+      ['GPU', () => scene(), { passes: ['albedo', 'normal', 'shadow', 'light1'] }, []],
+      ['GPU', () => scene(), { adaptive: { noiseThreshold: 0.05 } }, []],
       ['AUTO', () => scene(), {}, []],
       ['GPU', round, {}, []],
     ];

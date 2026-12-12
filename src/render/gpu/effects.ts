@@ -76,6 +76,46 @@ export interface GpuEffects {
   section: boolean;
   meshes: FxMesh[];
   sets: FxSet[];
+  /** G14: who owns the weather's meshes' triangles, for the part and material passes (null: the block has none). */
+  owners: FxOwners | null;
+}
+
+/** G14: `Scene::pass_instance` as the engine's block gives it (rt-core `gpu_effects::push_owners`). */
+export interface FxOwners {
+  /** The drops' meshes: how many caps, the triangles of each, the triangles of a drop in the air, and the instance each lies on or left (`NO_INSTANCE`: none). */
+  caps: { caps: number; capTriangles: number; sphereTriangles: number; owners: Uint32Array } | null;
+  /** The dust's grains: the triangles of each, and the instance each lies on. */
+  motes: { triangles: number; owners: Uint32Array } | null;
+}
+
+/** `weather::NO_INSTANCE`. */
+export const NO_INSTANCE = 0xffffffff;
+
+/** G14 (`Scene::pass_instance`): the instance the part and material passes name for a hit on triangle `triangle` of instance `instance`, given where the weather's meshes are among the instances (`plan`). */
+export function passInstance(owners: FxOwners | null, plan: { caps: number; motes: number } | undefined, instance: number, triangle: number): number {
+  if (!owners || !plan) return instance;
+  if (instance === plan.motes && owners.motes) {
+    const owner = owners.motes.owners[Math.floor(triangle / owners.motes.triangles)];
+    return owner === undefined ? instance : owner;
+  }
+  const c = owners.caps;
+  if (instance !== plan.caps || !c) return instance;
+  const per = Math.max(1, c.capTriangles);
+  const inCaps = c.caps * per;
+  const k = triangle < inCaps ? Math.floor(triangle / per) : c.caps + Math.floor((triangle - inCaps) / c.sphereTriangles);
+  const owner = c.owners[k];
+  return owner !== undefined && owner !== NO_INSTANCE ? owner : instance;
+}
+
+/** G14: the owners at the end of the block, when its header says where they start. */
+function parseOwners(block: Uint32Array): FxOwners | null {
+  const at = block[5];
+  if (at === 0 || at + 8 > block.length) return null;
+  let o = at;
+  const caps = block[o] === 1 ? { caps: block[o + 1], capTriangles: block[o + 2], sphereTriangles: block[o + 3], owners: block.slice(o + 5, o + 5 + block[o + 4]) } : null;
+  o += 5 + block[o + 4];
+  const motes = block[o] === 1 ? { triangles: block[o + 1], owners: block.slice(o + 3, o + 3 + block[o + 2]) } : null;
+  return { caps, motes };
 }
 
 /** The parts of the engine's block (`rt_scene_effects_gpu`); null when it is not one this reader knows. */
@@ -131,7 +171,7 @@ export function parseEffects(block: Uint32Array, key: string): GpuEffects | null
     at += count * FX_PARTICLE_WORDS;
   }
   if (at > block.length) return null;
-  return { key, caps, section: (block[4] & 1) !== 0, meshes, sets };
+  return { key, caps, section: (block[4] & 1) !== 0, meshes, sets, owners: parseOwners(block) };
 }
 
 /**
