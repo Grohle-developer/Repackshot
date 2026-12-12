@@ -9,7 +9,7 @@
 //      not behind anything, hidden where it is, split at the transitions. A small relative depth bias and the
 //      nearest-neighbour tolerance of one pixel keep an edge that lies on its own surface visible.
 //   5. Colinear runs of the same class are merged (`mergeSegments`), and the result is a `LineDrawing`: segments in
-//      the pixel frame of the image, which `lineDrawingSvg` writes as paths and `render/line-canvas.ts` draws.
+//      the pixel frame of the image, which `lineDrawingSvg` writes as paths and `ui/line-canvas.ts` draws.
 //
 // Everything here is pure. Lines have no colour: ink on paper, or light on dark.
 

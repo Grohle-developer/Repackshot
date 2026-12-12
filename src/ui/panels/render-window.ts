@@ -15,7 +15,7 @@
 import { totalDuration } from '../../core/animation';
 import { variantById } from '../../core/variants';
 import { HIDDEN_LINES, LINE_FILES, LINE_THEMES, MAX_CREASE_DEG, MAX_LINE_WIDTH, MIN_CREASE_DEG, MIN_LINE_WIDTH, scaleLineStyle, type LineStyle } from '../../core/line-drawing';
-import { drawLineDrawing } from '../../render/line-canvas';
+import { drawLineDrawing } from '../line-canvas';
 import { drawingOf, lineFileNames } from '../line-drawing-run';
 import { aspectText, type CameraAspect } from '../../core/aspect';
 import { activeCamera } from '../../core/camera';

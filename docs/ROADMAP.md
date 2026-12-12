@@ -9503,7 +9503,7 @@ stands.
 | **Y3** — **done** | **Presentation mode.** Full screen with only the product, no chrome. A strip of the variants, the cameras, and the studios saved with the project. Touch and keys turn the product in Fast or Full. It shows nothing that edits. Esc leaves. Made for showing to a client on a tablet or a laptop. | V1, U1 | Opus |
 | **Y4** | **USDZ out, for AR.** Export of the scene's parts with their materials baked to the textures USD Preview Surface reads, at real size. On iPhone, iPad and Vision Pro it opens in AR. glTF/GLB out with the same baking. | X2, M2a | Opus, baking **Fable** |
 | **Y5** — **done** | **Composition guides** in the viewport and the camera view: thirds, golden ratio, golden spiral (four turns), diagonals and triangles, centre, safe areas. One or more at once; drawn in grey, never in the render. | U1 | Sonnet |
-| **Y6** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
+| **Y6** — **done** | **Line drawing.** A render of the model's edges without ray tracing: the CAD faces' borders and the creases over an angle. Hidden lines faint, dashed or removed; line width; dark on paper or light on dark. Out as PNG and SVG, for technical sheets and manuals. | M1, I2 | Opus, look **Fable** |
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
@@ -9796,6 +9796,61 @@ arcs, one full sweep. Four full revolutions would leave the inner arcs at
 0.05 % of the frame. Built by GLM 5.3 (opencode) and reviewed by the lead.
 The lead also merged `main` into the branch, combining the menu's access
 letters (U8) with the checkable entries that stay open.
+
+### Y6 · Line drawing — done
+
+**Done.** The render window has a fourth mode, *Line drawing* (*Image ·
+Animation · 360° viewer · Line drawing*), that draws the model's edges from the
+camera without ray tracing:
+- `core/line-edges.ts` extracts, per part and on the welded topology (`weldIds`
+  at M1's tolerance, so the seams of split vertices are never creases), the CAD
+  face borders (the runs of `faceRanges` that M1 selects by, I2's CAD faces),
+  the dihedral angle of every other edge (kept as a number, so the crease
+  threshold is a style and not a new extraction), the open borders and the
+  non-manifold edges. The silhouettes depend on the view: `silhouetteOf` tells
+  whether the two triangles of an edge face opposite ways.
+- `core/line-drawing.ts` projects them with the active camera (perspective or
+  orthographic) and decides what is hidden with a software z-buffer
+  (`rasterDepth`: the view depth of every pixel, perspective-correct,
+  near-clipped), the same arithmetic on every machine and testable in Node
+  without WebGL. `classifySegment` samples a projected edge against the buffer
+  about once a pixel and splits it at the transitions, with a relative depth bias
+  and the farthest surface of the 3x3 pixels around, so an edge on its own
+  surface or on an outline stays visible and one that ends behind an outline does
+  not grow a visible tail. Colinear runs are merged against their joined chord
+  (`mergeSegments`), so a curve of many facets does not drift into a line.
+- Styles: hidden lines faint, dashed or removed; visible and hidden width in
+  pixels; heavier silhouette (optional); which edges (face borders, creases and
+  their angle, silhouettes, open borders); dark on paper or light on dark, in greys
+  only; transparent background; PNG, SVG or both. The style lives in the render
+  settings (`RenderSettings.lines`, saved with the project, undoable).
+- Out: the SVG (`lineDrawingSvg`) is in the camera's frame (`viewBox` in pixels)
+  with `<path>`s in the groups `hidden`, `visible` and `silhouette`; the PNG
+  (`ui/line-canvas.ts`) is drawn antialiased on a canvas at the render size.
+  Both go through the platform's save (folder or downloads) and the PNG goes into
+  the results box (`ui/line-drawing-run.ts`). The window shows the same drawing
+  live at reduced size.
+- `tests/y6-line-drawing.test.ts` (29): a cube gives 12 edges whatever its split
+  vertices, a cylinder its two rims and no facet creases, CAD face borders from
+  `box.step` and `cylinder.step`, a box behind a box, the classifier on a software
+  z-buffer, merging, dashing and the faint style, the SVG's validity and groups,
+  the PNG's size and the strings. The cube's three-quarter view caught the tails
+  of hidden edges where they meet an outline.
+
+**What did not fit the plan.**
+- The drawing is not a queue job: it is made at once, without the engine, so it
+  has no progress, pause or stop, and "Add to queue" is hidden in this mode. A
+  very large model on a slow machine blocks the window for the moment it takes.
+- *All cameras* draws the active camera; the output templates, passes, ZIP, AI
+  and plugins do not apply and are hidden.
+- The camera's lens shift (O1 optics, straight verticals) and the panoramic
+  projections (equirectangular, fisheye) are not honoured: those cameras are drawn
+  as a plain perspective.
+- A silhouette is where the triangles face opposite ways, so a mesh with
+  inconsistent winding shows spurious ones; non-manifold edges count as creases.
+- The look (line weights, the faint opacity of 30 % and the dash) is a first
+  judgement for **Fable** to confirm; the screenshot is of the live preview, not
+  of a 1920 px sheet.
 
 ### Y7 · The CAD detail says what it costs — done
 

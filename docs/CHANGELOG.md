@@ -15,6 +15,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Rendering
 
+- **Line drawing.** The render window gains a fourth mode, *Line drawing*, for technical sheets and manuals: the edges of the model as seen by the camera, without ray tracing. It draws the borders of the CAD faces of a STEP or IGES part, the creases over an angle you set (30° at first), the open borders and the silhouettes. Lines behind something are found with a depth buffer and drawn faint, dashed or left out; visible and hidden lines have their own width, the silhouette can be a little heavier, and it is dark on paper or light on dark, with a transparent background if you want. It writes a PNG at the render size and an SVG with the lines grouped as visible, hidden and silhouette in the camera's frame, and the PNG goes into the results box like an image. The window shows a live preview at reduced size (Y6).
 - **Caustics on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the scenes with caustics on: the focus behind a glass ball or a cylinder, the light thrown by polished metal, coloured and dispersive glass, a liquid in its glass, a medium lit through a wall of glass and the caustics on the shadow catcher. The card traces a pass of photons for each sample, as the engine does, and its pictures match the CPU's. A scene that also has ambient particles, the weather's drops or a section view stays on the CPU, and the meter says why (G13).
 
 ## v0.2.6 — 2026-12-12

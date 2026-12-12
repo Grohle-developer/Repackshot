@@ -8,7 +8,7 @@ import { outputFileName } from '../core/name-template';
 import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { ProjectState } from '../core/store';
-import { lineDrawingPng } from '../render/line-canvas';
+import { lineDrawingPng } from './line-canvas';
 import { cameraName } from './names';
 import type { Ctx } from './reactive';
 import { ensureProjectId, nameValues, recordResult, resultId, thumbnailOf } from './render-queue';

@@ -25,7 +25,7 @@ import {
 import { EDGE_FACE, extractEdges, silhouetteOf, type LineMesh } from '../src/core/line-edges';
 import { getMesh } from '../src/core/meshes';
 import { defaultRenderSettings, patchSettings } from '../src/core/render';
-import { drawLineDrawing, lineDrawingPng, type LineCanvas, type Stroker } from '../src/render/line-canvas';
+import { drawLineDrawing, lineDrawingPng, type LineCanvas, type Stroker } from '../src/ui/line-canvas';
 import { STRINGS, type StringKey } from '../src/ui/strings';
 import { encodePng } from '../src/io/image';
 import { loadOcct, readCad } from './occt-node';
