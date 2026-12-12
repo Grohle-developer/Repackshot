@@ -4,9 +4,9 @@
 
 import { getImage, type ImageRef } from '../core/images';
 import { partMaterials, type MaterialId } from '../core/materials';
-import type { NodeId } from '../core/scene';
+import { selectedNodes, type NodeId } from '../core/scene';
 import { registerTextureImage, imageByteSize, TextureImageError } from '../core/texture-images';
-import { newSlot, PROJECT_TEXTURE_MAX_BYTES, textureImages, type TextureMapping, type TextureSlot, type TextureSlotKey } from '../core/textures';
+import { newSlot, PROJECT_TEXTURE_MAX_BYTES, TEXTURE_SLOTS, textureImages, type MaterialTextures, type TextureMapping, type TextureSlot, type TextureSlotKey } from '../core/textures';
 import { pickImage } from './commands';
 import { dyn, materialLabel } from './names';
 import type { Ctx } from './reactive';
@@ -106,14 +106,72 @@ export function materialPartSize(ctx: Ctx, material: MaterialId): number {
 export async function addLabel(ctx: Ctx, material: MaterialId, file?: File): Promise<boolean> {
   const ref = await readTextureFile(ctx, file);
   if (!ref) return false;
-  ctx.ui.set({ labelTool: { kind: 'place', material, image: ref }, pickMode: null });
+  ctx.ui.set({ labelTool: { kind: 'place', material, image: ref }, textureTool: null, pickMode: null });
   return true;
 }
 
 /** Labels ▸ Move label: the tool slides that label over the part, or stops doing so. */
 export function toggleMoveLabel(ctx: Ctx, material: MaterialId, label: string): void {
   const cur = ctx.ui.get().labelTool;
-  ctx.ui.set({ labelTool: cur?.kind === 'move' && cur.label === label ? null : { kind: 'move', material, label }, pickMode: null });
+  ctx.ui.set({ labelTool: cur?.kind === 'move' && cur.label === label ? null : { kind: 'move', material, label }, textureTool: null, pickMode: null });
+}
+
+// --- Placing a texture by dragging (phase Y8) ----------------------------------------------------
+
+/** The slots of a material that hold an image, in the inspector's order: the ones a drag can place. */
+export const mappedSlots = (t: MaterialTextures): TextureSlotKey[] => TEXTURE_SLOTS.filter((k) => t[k] !== null);
+
+/** The material the selection's parts show that has a mapped slot (the first, in order), or null. */
+export function texturedMaterial(ctx: Ctx): MaterialId | null {
+  const s = ctx.store.get();
+  for (const id of selectedNodes(s)) {
+    const n = s.scene.nodes[id];
+    if (n?.kind !== 'PART') continue;
+    for (const m of partMaterials(n)) if (s.materials[m] && mappedSlots(s.materials[m].textures).length > 0) return m;
+  }
+  return null;
+}
+
+/** Whether the mode is on. */
+export const placingTexture = (ctx: Ctx): boolean => ctx.ui.get().textureTool !== null;
+
+/** Leaves the mode. */
+export function stopPlacingTexture(ctx: Ctx): void {
+  if (ctx.ui.get().textureTool) ctx.ui.set({ textureTool: null });
+}
+
+/**
+ * Enters the mode on the selected part's material (its first mapped slot, or `slot`); false, with a toast, where
+ * there is nothing to place. The mode and the label tool do not run together.
+ */
+export function startPlacingTexture(ctx: Ctx, slot?: TextureSlotKey): boolean {
+  const material = texturedMaterial(ctx);
+  if (!material) {
+    ctx.ui.toast(t('texture.place.none'));
+    return false;
+  }
+  const slots = mappedSlots(ctx.store.get().materials[material].textures);
+  ctx.ui.set({ textureTool: { material, slot: slot && slots.includes(slot) ? slot : slots[0] }, labelTool: null, pickMode: null });
+  return true;
+}
+
+/** T and the inspector's Place texture: in, or out when it is on. */
+export function togglePlacingTexture(ctx: Ctx): boolean {
+  if (placingTexture(ctx)) {
+    stopPlacingTexture(ctx);
+    return true;
+  }
+  return startPlacingTexture(ctx);
+}
+
+/** The chip's slot button: the mode moves on to the next mapped slot of the material. */
+export function cycleTextureSlot(ctx: Ctx): void {
+  const tool = ctx.ui.get().textureTool;
+  const m = tool && ctx.store.get().materials[tool.material];
+  if (!tool || !m) return;
+  const slots = mappedSlots(m.textures);
+  if (slots.length < 2) return;
+  ctx.ui.set({ textureTool: { material: tool.material, slot: slots[(slots.indexOf(tool.slot) + 1) % slots.length] } });
 }
 
 /** The name a label shows: its image's. */

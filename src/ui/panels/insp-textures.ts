@@ -322,6 +322,13 @@ function labelsBlock(ctx: Ctx, sc: Scope, matId: MaterialId): HTMLElement {
 }
 
 /** The Textures section of a selection of parts or faces. */
+/** Y8: the button of the mode that places the texture by dragging on the part (the same as the T key). */
+function placeButton(ctx: Ctx, sc: Scope): HTMLElement {
+  const btn = h('button', { type: 'button', class: 'btn sm', 'data-texture-place': '', 'data-guide': 'texture-place', 'aria-pressed': 'false', 'data-tip': t('texture.placeAux'), onclick: () => void tx.togglePlacingTexture(ctx) }, t('texture.place'));
+  sc.watch((_s, u) => u.textureTool !== null, (on) => btn.setAttribute('aria-pressed', String(on)));
+  return btn;
+}
+
 export function texturesSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean): HTMLElement {
   const { store } = ctx;
   const body = dynamic(
@@ -341,6 +348,7 @@ export function texturesSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: bo
         { class: 'stack', 'data-textures': matId },
         h('div', { class: 'note' }, t('texture.engineNote')),
         ...TEXTURE_SLOTS.map((k) => slotRow(ctx, sc, matId, k)),
+        any ? placeButton(ctx, sc) : null,
         any ? mappingBlock(ctx, sc, matId) : null,
         labelsBlock(ctx, sc, matId),
       );

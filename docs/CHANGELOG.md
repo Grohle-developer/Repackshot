@@ -9,6 +9,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Replace model.** *File ▸ Replace model…* reads a new version of a model's file and keeps, part by part, the materials with their wear and labels, the names, visibility, locks, moves, physics roles, variants and animation clips. Parts are matched by path, then by name, then by shape and position; a sheet lists what was matched, what needs a second look and what has no counterpart, with a choice for each, before anything changes. It is one undo step, and what pointed at a part that is gone is removed and told (Y2).
 
+### Materials
+
+- **Placing a texture by dragging.** Select a part whose material has an image map and press `T` (or *Place texture* in the texture section): drag on the part and the texture follows the pointer over the surface, `Shift` + drag or the wheel scales it about the point under the pointer, `Ctrl` or `Alt` + drag turns it about that point; on a touch screen one finger moves it and two pinch and twist. It works on any map and any projection (UV, planar, box, cylindrical, spherical); a chip names the map being placed and switches to the material's next one, and says when the material is shared by several parts, which all change. The offset, repeat and rotation in the inspector follow, a drag is one undo step, and `Esc` or `T` leave (Y8).
+
 ### General
 
 - **Presentation mode.** *Menu ▸ Full screen presentation*, the command palette or `Shift P` shows the product alone, full screen, to show a client on a tablet or a laptop: drag, pinch or the wheel and the arrow keys turn and zoom it, a turntable spins it slowly, and small strips offer the project's variants, saved cameras and the studios saved with it. Nothing that edits is on screen, and what you choose there is only for the presentation: `Esc`, *Exit* or the back gesture leave it and the project is exactly as it was, nothing to undo, nothing unsaved (Y3).
