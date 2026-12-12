@@ -513,22 +513,49 @@ export function connectNative(
  * not start or does not answer: the page renders with its own engine then.
  */
 export async function connectAndroidEngine(win: unknown = globalThis, fetchImpl?: FetchFn): Promise<NativeClient | null> {
+  return (await probeAndroidEngine(win, fetchImpl)).client;
+}
+
+/**
+ * The Android app's engine and, when the page is inside the app but cannot reach it, why (`problem`, a technical line
+ * Settings ▸ Render engine shows as it is): what the app says of its launcher (`{"error": ...}`: not in the package,
+ * would not start, ended, did not answer in time), or what the page met calling it. `problem` is null outside the app.
+ */
+export async function probeAndroidEngine(win: unknown = globalThis, fetchImpl?: FetchFn): Promise<{ client: NativeClient | null; problem: string | null }> {
   const bridge = (win as { RepackshotAndroid?: { engine?: unknown } } | null)?.RepackshotAndroid;
-  if (!bridge || typeof bridge.engine !== 'function') return null;
+  if (!bridge || typeof bridge.engine !== 'function') return { client: null, problem: null };
+  const fail = (problem: string) => ({ client: null, problem });
+  let text: string;
   try {
-    const text = String((bridge.engine as () => unknown).call(bridge) ?? '');
-    if (!text) return null;
-    const { url, token } = JSON.parse(text) as { url?: unknown; token?: unknown };
-    // Only the app's own launcher on this device: loopback, a port, nothing else.
-    if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(url)) return null;
-    if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) return null;
-    const base = fetchImpl ?? ((input: string, init?: RequestInit) => fetch(input, init));
-    const fetchFn: FetchFn = (path, init) => base(url + path, init);
-    const res = await fetchFn('/api/info', { headers: { 'X-Repackshot-Token': token }, cache: 'no-store' });
-    if (!res.ok) return null;
-    const info = (await res.json()) as NativeInfo;
-    return info && info.app === 'repackshot' && info.host === 'android' ? new NativeClient(token, info, fetchFn) : null;
-  } catch {
-    return null;
+    text = String((bridge.engine as () => unknown).call(bridge) ?? '');
+  } catch (err) {
+    return fail(`bridge: ${errText(err)}`);
   }
+  if (!text) return fail('the app did not start its engine');
+  let answer: { url?: unknown; token?: unknown; error?: unknown };
+  try {
+    answer = JSON.parse(text) as typeof answer;
+  } catch {
+    return fail('the app answered something unreadable');
+  }
+  if (typeof answer.error === 'string') return fail(answer.error);
+  const { url, token } = answer;
+  // Only the app's own launcher on this device: loopback, a port, nothing else.
+  if (typeof url !== 'string' || !/^http:\/\/127\.0\.0\.1:\d{1,5}$/.test(url)) return fail('the app gave an address that is not this device’s');
+  if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) return fail('the app gave a malformed token');
+  const base = fetchImpl ?? ((input: string, init?: RequestInit) => fetch(input, init));
+  const fetchFn: FetchFn = (path, init) => base(url + path, init);
+  try {
+    const res = await fetchFn('/api/info', { headers: { 'X-Repackshot-Token': token }, cache: 'no-store' });
+    if (!res.ok) return fail(`${url}/api/info answered ${res.status}`);
+    const info = (await res.json()) as NativeInfo;
+    if (!info || info.app !== 'repackshot' || info.host !== 'android') return fail(`${url} is not this app’s engine`);
+    return { client: new NativeClient(token, info, fetchFn), problem: null };
+  } catch (err) {
+    return fail(`${url}/api/info: ${errText(err)}`);
+  }
+}
+
+function errText(err: unknown): string {
+  return err instanceof Error ? `${err.name}: ${err.message}` : String(err);
 }

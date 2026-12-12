@@ -224,6 +224,9 @@ function engineInfoRow(ctx: Ctx, scope: Scope): HTMLElement {
       rows.push([t('set.info.simd'), info.native ? [info.native.isa, ...info.native.simd.filter((x) => x !== info.native!.isa)].join(', ') : info.simd ? 'simd128' : info.simdSupported ? `${t('set.info.no')} (simd128: ${t('set.info.yes')})` : t('set.info.no')]);
       if (info.cores !== null) rows.push([t('set.info.cores'), String(info.cores)]);
       if (info.native) rows.push([t('set.info.system'), `${info.native.os} · ${info.native.arch}`]);
+      // P11: the Android app's engine that did not answer, and why: what the person can pass on.
+      const problem = ctx.ui.get().nativeProblem;
+      if (!info.native && problem) rows.push([t('set.info.nativeMissing'), problem]);
       dl.replaceChildren(...rows.flatMap(([k, v]) => [h('dt', null, k), h('dd', { class: 'tabular' }, v)]));
     },
     (a, b) => a[0] === b[0] && a[1] === b[1],
@@ -645,8 +648,13 @@ export const SECTION_HOOKS: SettingsHooks = {
   blocks: { list: shortcutsBlock },
   rowOptions: {
     'engine.backend': (ctx) => ({
-      disabledOptions: ctx.ui.get().desktop ? [] : ['NATIVE'],
-      optionTip: (o) => (o === 'NATIVE' && !ctx.ui.get().desktop ? t('set.eng.nativeOnly') : undefined),
+      // The desktop's launcher or the Android app's (P11): wherever a native engine answered.
+      disabledOptions: ctx.ui.get().nativeEngine ? [] : ['NATIVE'],
+      optionTip: (o) => {
+        if (o !== 'NATIVE' || ctx.ui.get().nativeEngine) return undefined;
+        const problem = ctx.ui.get().nativeProblem;
+        return problem ? t('set.eng.nativeFailed', { reason: problem }) : t('set.eng.nativeOnly');
+      },
     }),
     'engine.device': (ctx) => ({
       aux: () => {

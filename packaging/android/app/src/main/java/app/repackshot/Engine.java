@@ -29,6 +29,9 @@ final class Engine {
     private Process process;
     /** `{"url","token"}` once the launcher answered; empty when it did not start or is gone. */
     private String answer = "";
+    /** Why there is no engine, for the page to say (Settings > Render engine); empty while there is one. */
+    private String problem = "";
+    private File errFile;
     private boolean settled;
 
     Engine(Context context) {
@@ -41,22 +44,25 @@ final class Engine {
             if (process != null) return;
             settled = false;
             answer = "";
+            problem = "";
         }
         File exe = new File(context.getApplicationInfo().nativeLibraryDir, "librepackshot.so");
         if (!exe.isFile()) {
-            settle("", null);
+            fail("no engine in this package (" + exe + ")", null);
             return;
         }
+        if (!exe.canExecute()) Log.w(TAG, "engine: " + exe + " is not executable");
         File data = new File(context.getFilesDir(), "engine");
         if (!data.isDirectory() && !data.mkdirs()) Log.w(TAG, "engine: cannot make " + data);
         ProcessBuilder b = new ProcessBuilder(exe.getPath(), "--serve-only", "--host", "android", "--data-dir", data.getPath(), "--app-dir", new File(data, "app").getPath());
-        b.redirectError(ProcessBuilder.Redirect.appendTo(new File(data, "launcher.err")));
+        errFile = new File(data, "launcher.err");
+        b.redirectError(ProcessBuilder.Redirect.appendTo(errFile));
         final Process p;
         try {
             p = b.start();
         } catch (IOException e) {
             Log.w(TAG, "engine: cannot start " + exe + ": " + e);
-            settle("", null);
+            fail("cannot start " + exe + ": " + e.getMessage(), null);
             return;
         }
         synchronized (lock) {
@@ -77,7 +83,7 @@ final class Engine {
                 Log.i(TAG, "engine: listening at " + m.group(1));
             } else {
                 Log.w(TAG, "engine: unexpected first line " + first);
-                settle("", p);
+                if (first != null) fail("the engine said " + first, p);
             }
             while (in.readLine() != null) {
                 // The launcher prints nothing else; whatever it does is not left to fill the pipe.
@@ -92,12 +98,50 @@ final class Engine {
             Thread.currentThread().interrupt();
         }
         Log.w(TAG, "engine: the launcher ended (" + code + ")");
+        String why = "the engine ended (exit " + code + (code > 128 ? ", signal " + (code - 128) : "") + ")";
+        String last = lastLine(errFile);
+        if (!last.isEmpty()) why += ": " + last;
         synchronized (lock) {
             if (process == p) process = null;
+            if (problem.isEmpty()) problem = why;
             answer = "";
             settled = true;
             lock.notifyAll();
         }
+    }
+
+    private void fail(String why, Process p) {
+        synchronized (lock) {
+            if (p != null && process != p) return;
+            problem = why;
+        }
+        settle("", p);
+    }
+
+    /** The launcher's last line of its log (its standard error), as a hint of why it ended. */
+    private static String lastLine(File f) {
+        if (f == null || !f.isFile()) return "";
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) {
+            long len = r.length();
+            int n = (int) Math.min(len, 2048);
+            byte[] buf = new byte[n];
+            r.seek(len - n);
+            r.readFully(buf);
+            String[] lines = new String(buf, StandardCharsets.UTF_8).trim().split("\n");
+            return lines.length == 0 ? "" : lines[lines.length - 1].trim();
+        } catch (IOException e) {
+            return "";
+        }
+    }
+
+    private static String json(String s) {
+        StringBuilder b = new StringBuilder("\"");
+        for (char c : s.toCharArray()) {
+            if (c == '"' || c == '\\') b.append('\\').append(c);
+            else if (c < 0x20) b.append(String.format("\\u%04x", (int) c));
+            else b.append(c);
+        }
+        return b.append('"').toString();
     }
 
     private void settle(String value, Process p) {
@@ -109,13 +153,16 @@ final class Engine {
         }
     }
 
-    /** The launcher's address and token as JSON, waiting up to `waitMs` for it to start; empty without one. */
+    /**
+     * The launcher's address and token as JSON, waiting up to `waitMs` for it to start; without one, `{"error"}` with
+     * why (src/io/native.ts `probeAndroidEngine` shows it in Settings).
+     */
     String answer(long waitMs) {
         long until = System.currentTimeMillis() + waitMs;
         synchronized (lock) {
             while (!settled) {
                 long left = until - System.currentTimeMillis();
-                if (left <= 0) return "";
+                if (left <= 0) return "{\"error\":" + json("the engine did not answer within " + waitMs / 1000 + " s") + "}";
                 try {
                     lock.wait(left);
                 } catch (InterruptedException e) {
@@ -123,7 +170,8 @@ final class Engine {
                     return "";
                 }
             }
-            return answer;
+            if (!answer.isEmpty()) return answer;
+            return "{\"error\":" + json(problem.isEmpty() ? "the engine is not running" : problem) + "}";
         }
     }
 

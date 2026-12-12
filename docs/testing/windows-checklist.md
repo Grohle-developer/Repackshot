@@ -1,12 +1,14 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 272) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 273) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 273.
+For choosing the native engine in the Android app (a P11 fix).
+
+273. [ ] **The native engine, chosen in the Android app.** On an Android tablet, install the APK of this version and open *Settings ▸ Render engine*. *Engine ▸ Native* can be chosen; with it, the viewport meter reads *Native* with the number of threads and *NEON*, both with *Render with ▸ CPU* and with the graphics card. If *Native* is still greyed out, hover or press it, and record its message and the *Native engine* line under the engine's version: they say why the app's engine did not answer.
 
 ## v0.2.4
 

@@ -12,6 +12,7 @@ import { showFirstRunChooser } from '../src/core/models';
 import type { RenderJob } from '../src/core/render';
 import * as cmd from '../src/ui/commands';
 import { CUSTOM_BLOCK_IDS, CUSTOM_ROW_IDS } from '../src/ui/panels/settings-window';
+import { SECTION_HOOKS } from '../src/ui/panels/settings-sections';
 import { loadSettingsDoc, saveSettingsDoc, SETTINGS_STORAGE_KEY, type KeyValue } from '../src/io/prefs';
 import type { AppServices } from '../src/ui/ports';
 import type { Ctx } from '../src/ui/reactive';
@@ -197,5 +198,24 @@ describe('licences shown before a download', () => {
     expect(r).toContain('To provide medical advice and medical results interpretation');
     expect(r).toContain('In any way that violates any applicable national, federal, state, local or international law or regulation');
     expect(useRestrictionsOf('no attachment here')).toBe('no attachment here');
+  });
+});
+
+describe('Settings ▸ Render engine: the native choice', () => {
+  const backend = (ctx: Ctx) => SECTION_HOOKS.rowOptions!['engine.backend']!(ctx);
+  it('is open wherever a native engine answered, the Android app’s included, not only on the desktop', () => {
+    const ctx = makeCtx();
+    // A browser: no native engine.
+    expect(backend(ctx).disabledOptions).toEqual(['NATIVE']);
+    expect(backend(ctx).optionTip?.('NATIVE')).toBe('Only in the desktop and Android applications');
+    // The Android app with its engine (P11): no desktop, and the choice is open (it was closed before).
+    ctx.ui.set({ nativeEngine: true });
+    expect(ctx.ui.get().desktop).toBeNull();
+    expect(backend(ctx).disabledOptions).toEqual([]);
+    expect(backend(ctx).optionTip?.('NATIVE')).toBeUndefined();
+    // The Android app without it: closed, and the tip says why.
+    ctx.ui.set({ nativeEngine: false, nativeProblem: 'the engine ended (exit 159, signal 31)' });
+    expect(backend(ctx).disabledOptions).toEqual(['NATIVE']);
+    expect(backend(ctx).optionTip?.('NATIVE')).toBe('The app’s native engine did not answer: the engine ended (exit 159, signal 31)');
   });
 });

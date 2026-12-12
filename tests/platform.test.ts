@@ -8,7 +8,7 @@ import { defaultSettings, migrateDoc } from '../src/core/settings';
 import { emptyLibrary } from '../src/core/library';
 import type { ResultMeta } from '../src/core/results';
 import { choosePlatform } from '../src/io/platform';
-import { connectAndroidEngine } from '../src/io/native';
+import { connectAndroidEngine, probeAndroidEngine } from '../src/io/native';
 import { LauncherKeyValue, MIGRATION_DOC, thumbName } from '../src/io/platform-desktop';
 import type { BrowserStorage } from '../src/io/platform-web';
 import { exportLibrary } from '../src/io/library';
@@ -273,6 +273,30 @@ describe('the platform seam picks the launcher when it answers', () => {
     ]) {
       expect(await connectAndroidEngine(win, fetchFn)).toBeNull();
     }
+  });
+
+  it('inside the app without its engine, the page knows why; outside the app there is nothing to say', async () => {
+    const token = '0123456789abcdef0123456789abcdef';
+    const bridge = (answer: string | (() => string)) => ({ RepackshotAndroid: { engine: typeof answer === 'function' ? answer : () => answer } });
+    const ok = async () => new Response(JSON.stringify({ app: 'repackshot', host: 'android' }), { status: 200 });
+    const problem = async (win: unknown, fetchFn: Parameters<typeof probeAndroidEngine>[1] = ok) => (await probeAndroidEngine(win, fetchFn)).problem;
+    expect(await problem({})).toBeNull();
+    expect(await problem({ RepackshotAndroid: {} })).toBeNull();
+    // What the app says of its launcher (Engine.java).
+    expect(await problem(bridge('{"error":"the engine ended (exit 159, signal 31): bad system call"}'))).toBe('the engine ended (exit 159, signal 31): bad system call');
+    expect(await problem(bridge(''))).toBe('the app did not start its engine');
+    expect(await problem(bridge('{'))).toBe('the app answered something unreadable');
+    expect(await problem(bridge(() => { throw new Error('gone'); }))).toBe('bridge: Error: gone');
+    // What the page met calling it.
+    const answer = JSON.stringify({ url: 'http://127.0.0.1:5000', token });
+    expect(await problem(bridge(answer), async () => { throw new TypeError('Failed to fetch'); })).toBe('http://127.0.0.1:5000/api/info: TypeError: Failed to fetch');
+    expect(await problem(bridge(answer), async () => new Response('', { status: 401 }))).toBe('http://127.0.0.1:5000/api/info answered 401');
+    const found = await probeAndroidEngine(bridge(answer), ok);
+    expect(found.problem).toBeNull();
+    expect(found.client).not.toBeNull();
+    // The platform carries the reason to the interface.
+    const p = await choosePlatform({ native: null, androidEngine: null });
+    expect(p.engineProblem).toBeNull();
   });
 });
 

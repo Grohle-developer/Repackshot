@@ -587,6 +587,10 @@ export interface UiState {
   /** E11: the preview's multisampling now and the most the device can do (Settings ▸ Edge smoothing says it); null before it starts. */
   fastAa: { samples: number; max: number } | null;
   desktop: DesktopInfo | null;
+  /** A native engine the page can render with: the desktop launcher's or the Android app's (P11). */
+  nativeEngine: boolean;
+  /** Inside the Android app without its engine: why, as the app or the call said it (Settings ▸ Render engine). */
+  nativeProblem: string | null;
   /**
    * An inline confirmation the header shows under the project name (New and Open ask before they discard unsaved
    * changes, whichever way they were asked for: menu, shortcut or a dropped file). Esc cancels.
@@ -754,6 +758,8 @@ export function defaultUiState(): UiState {
     engineInfo: null,
     fastAa: null,
     desktop: null,
+    nativeEngine: false,
+    nativeProblem: null,
     prompt: null,
     physics: { state: 'STOPPED', time: 0, awake: 0, bodies: 0, ended: null, canReset: false },
   };
