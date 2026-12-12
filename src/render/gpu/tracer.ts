@@ -162,7 +162,7 @@ export class GpuTracer {
   }
 
   private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
-    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED')) && !this.without.includes(k));
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED' && k !== 'SECTION' && k !== 'WEATHER' && k !== 'FLOORWET' && k !== 'EFFECTS')) && !this.without.includes(k));
   }
 
   /**
