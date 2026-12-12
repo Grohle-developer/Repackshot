@@ -274,10 +274,9 @@ const TABLE = {
   'viewport.gpuWhy.PANORAMA': ['panoramas', 'panorámicas'],
   'viewport.gpuWhy.ENVIRONMENT': ['the HDRI’s format', 'el formato del HDRI'],
   'viewport.gpuWhy.BACKPLATE': ['a background image of more than 8192 pixels', 'una imagen de fondo de más de 8192 píxeles'],
-  'viewport.gpuWhy.IES': ['IES lights', 'luces IES'],
+  'viewport.gpuWhy.IES': ['an IES profile the card cannot read', 'un perfil IES que la tarjeta no puede leer'],
 
-  'viewport.gpuWhy.INSTANCE_FLAGS': ['parts hidden to the camera', 'piezas ocultas a la cámara'],
-  'viewport.gpuWhy.LIGHTS': ['more than 63 lights and parts that emit', 'más de 63 luces y piezas que emiten'],
+  'viewport.gpuWhy.INSTANCE_FLAGS': ['one-sided parts', 'piezas de una sola cara'],
   'viewport.gpuWhy.EMPTY': ['an empty scene', 'una escena vacía'],
   'viewport.gpuWhy.ADAPTIVE': ['finish by noise', 'acabar por ruido'],
   'viewport.gpuWhy.PASSES': ['pass files', 'ficheros de pases'],

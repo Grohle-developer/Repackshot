@@ -52,6 +52,9 @@ override PATTERNS: bool = false;
 // G9: some part is a solid with a scattering medium inside; some clear solid nests in another by priority.
 override MEDIA: bool = false;
 override NESTED: bool = false;
+// G10: some light follows an IES profile; some part is hidden to the camera.
+override IES: bool = false;
+override HIDDEN: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -120,7 +123,9 @@ fn slab(n: Node, o: vec3f, inv: vec3f, t: f32) -> f32 {
   let x = min(min(far.x, far.y), min(far.z, t)) * 1.0000004;
   return select(FAR, e, e <= x);
 }
-fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit {
+fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceFor(o, d, tmax, any, false); }
+/// G10, \`RayClass::Camera\`: a camera ray (the first one, and what continues it straight) steps over the parts hidden to the camera (\`INSTANCE_NO_CAMERA\`, the last number of a part's record); every other ray hits them.
+fn traceFor(o: vec3f, d: vec3f, tmax: f32, any: bool, camera: bool) -> Hit {
   var h = Hit(tmax, 0xffffffffu, vec2f(0.0));
   // A zero component would make a NaN of 0 × infinity on a box's plane.
   let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
@@ -137,6 +142,7 @@ fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit {
         if (det == 0.0) { continue; }
         let i = 1.0 / det; let s = o - a; let u = dot(s, p) * i; let q = cross(s, e1); let v = dot(d, q) * i; let t = dot(e2, q) * i;
         if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > EPS && t < h.t) {
+          if (HIDDEN && camera && surfaces[u32(tris[k].p0.w) * ${SURFACE_VEC4}u + 22u].w > 0.5) { continue; }
           h = Hit(t, k, vec2f(u, v));
           if (any) { return h; }
         }
@@ -883,7 +889,61 @@ fn skySample(u: vec2f) -> vec3f {
 var<private> lightsAt: u32;
 fn L(i: u32, k: u32) -> vec4f { return surfaces[lightsAt + i * ${LIGHT_VEC4}u + k]; }
 fn lightCount() -> u32 { return u32(sc.size.x); }
+/// G10: float k of the block that starts at vec4 \`at\`.
+fn blockF(at: u32, k: u32) -> f32 { return surfaces[at + (k >> 2u)][k & 3u]; }
+/// ies.rs \`cell\`: the cell of the increasing angles (n of them, from float \`from\` of the block) that holds x: the last angle not above it, in 0 to n - 2.
+fn iesCell(at: u32, start: u32, n: u32, x: f32) -> u32 {
+  var lo = 0u; var hi = n;
+  while (lo < hi) { let m = (lo + hi) / 2u; if (blockF(at, start + m) <= x) { lo = m + 1u; } else { hi = m; } }
+  return min(select(lo - 1u, 0u, lo == 0u), n - 2u);
+}
+/// ies.rs \`fold\`: a horizontal angle reduced into the table's range by its symmetry (0 rotational, 1 quadrant, 2 bilateral about 0, 3 bilateral about 90, 4 full).
+fn iesFold(sym: u32, phi: f32) -> f32 {
+  let p = phi - 360.0 * floor(phi / 360.0);
+  if (sym == 2u) { return select(p, 360.0 - p, p > 180.0); }
+  if (sym == 1u) { let q = select(p, 360.0 - p, p > 180.0); return select(q, 180.0 - q, q > 90.0); }
+  if (sym == 3u) {
+    if (p >= 90.0 && p <= 270.0) { return p; }
+    let q = 180.0 - p;
+    return select(q, q + 360.0, q < 0.0);
+  }
+  return p;
+}
+/// ies.rs \`shape\`: the candela of the profile at vec4 \`at\` towards the unit direction (in the light's frame: z its axis, y its horizontal angle 0, bilinear), over its peak.
+fn iesShape(at: u32, local: vec3f) -> f32 {
+  let nv = u32(blockF(at, 0u)); let nh = u32(blockF(at, 1u)); let peak = blockF(at, 3u);
+  if (nv < 2u) { return 0.0; }
+  let gamma = atan2(sqrt(local.x * local.x + local.y * local.y), local.z) * 57.29577951308232;
+  let last = blockF(at, 4u + nv - 1u);
+  if (!(gamma >= blockF(at, 4u) && gamma <= last)) { return 0.0; }
+  let i = iesCell(at, 4u, nv, gamma);
+  let v0 = blockF(at, 4u + i); let v1 = blockF(at, 5u + i);
+  let t = (gamma - v0) / (v1 - v0);
+  let candela = 4u + nv + nh;
+  let a0 = blockF(at, candela + i); let b0 = blockF(at, candela + i + 1u);
+  let first = a0 + (b0 - a0) * t;
+  if (nh == 1u) { return min(first / peak, 1.0); }
+  let phi = iesFold(u32(blockF(at, 2u)), atan2(local.x, local.y) * 57.29577951308232);
+  let j = iesCell(at, 4u + nv, nh, phi);
+  let h0 = blockF(at, 4u + nv + j); let h1 = blockF(at, 5u + nv + j);
+  let s = (phi - h0) / (h1 - h0);
+  let a1 = blockF(at, candela + (j + 1u) * nv + i); let b1 = blockF(at, candela + (j + 1u) * nv + i + 1u);
+  let second = a1 + (b1 - a1) * t;
+  let own = blockF(at, candela + j * nv + i); let next = blockF(at, candela + j * nv + i + 1u);
+  let row = own + (next - own) * t;
+  return min((row + (second - row) * s) / peak, 1.0);
+}
 fn spotMask(i: u32, x: vec3f) -> f32 {
+  if (IES) {
+    // G10 (SphereLight::mask): an IES light's share of its peak towards x, by the direction from its centre in its own frame.
+    let at = u32(L(i, 7u).z);
+    if (at > 0u) {
+      let d = x - L(i, 1u).xyz; let l2 = dot(d, d);
+      if (!(l2 > 0.0)) { return 0.0; }
+      let u = d / sqrt(l2);
+      return iesShape(at, vec3f(dot(u, L(i, 2u).xyz), dot(u, L(i, 3u).xyz), dot(u, L(i, 4u).xyz)));
+    }
+  }
   let edge = L(i, 7u).xy;
   if (edge.x < -1.0) { return 1.0; }
   let d = x - L(i, 1u).xyz; let l2 = dot(d, d);
@@ -913,9 +973,11 @@ fn reach(i: u32, x: vec3f) -> f32 {
 }
 /// Where a light was chosen from: the point and the sum of the weights there (below 0: by flux).
 struct Chosen { x: vec3f, total: f32 }
+/// light.rs \`MAX_LOCAL_LIGHTS\`: past it a scene chooses its lights by flux, the same at every point.
+const MAX_LOCAL_LIGHTS = 64u;
 fn choose(x: vec3f) -> Chosen {
   let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
-  if (n < 2u) { return Chosen(x, -1.0); }
+  if (n < 2u || n > MAX_LOCAL_LIGHTS) { return Chosen(x, -1.0); }
   var total = 0.0;
   for (var i = 0u; i < n; i++) { total += reach(i, x); }
   return Chosen(x, total);
@@ -924,20 +986,35 @@ fn chance(i: u32, c: Chosen) -> f32 {
   if (c.total < 0.0) { if (i == lightCount()) { return sc.size.y; } return L(i, 8u).x; }
   return select(0.0, reach(i, c.x) / c.total, c.total > 0.0);
 }
+/// The cumulative share of the flux up to and with light i (the environment's, the last, ends at 1): the engine's \`cdf\`, which the static selection picks by.
+fn fluxCdf(i: u32) -> f32 { if (i >= lightCount()) { return 1.0; } return L(i, 8u).y; }
 struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool }
 fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
   var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true);
   let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
   if (n == 0u || c.total == 0.0) { return r; }
-  var i = 0u; var acc = 0.0; var pmf = 0.0;
-  for (; i < n; i++) { pmf = chance(i, c); acc += pmf; if (acc > us || i == n - 1u) { break; } }
+  var i = 0u; var pmf = 0.0;
+  // The share of the choice that is left to pick the point on the light: u rescaled inside the bucket that holds it.
+  var pick = 0.0;
+  if (c.total < 0.0) {
+    // The static selection (\`pick\`): the first bucket of the cumulative shares whose end passes u, found by halving.
+    var lo = 0u; var hi = n;
+    while (lo < hi) { let m = (lo + hi) / 2u; if (fluxCdf(m) <= us) { lo = m + 1u; } else { hi = m; } }
+    i = min(lo, n - 1u);
+    let begin = select(fluxCdf(i - 1u), 0.0, i == 0u); let width = fluxCdf(i) - begin;
+    pmf = chance(i, c);
+    pick = select(0.0, clamp((us - begin) / width, 0.0, 0.99999994), width > 0.0);
+  } else {
+    var acc = 0.0;
+    for (; i < n; i++) { pmf = chance(i, c); acc += pmf; if (acc > us || i == n - 1u) { break; } }
+    pick = clamp((us - (acc - pmf)) / pmf, 0.0, 0.99999994);
+  }
   if (!(pmf > 0.0)) { return r; }
   if (i == lightCount()) { r.wi = skySample(u); r.radiance = sky(r.wi); r.pdf = pmf * skyPdf(r.wi); return r; }
   let flags = L(i, 0u);
   if (EMIT && flags.x == 5.0) {
     // G4: a triangle of the part by its area, and a point of it (warp.rs \`uniform_triangle\`).
     let range = L(i, 7u); let first = u32(range.x); let n = u32(range.y);
-    let pick = clamp((us - (acc - pmf)) / pmf, 0.0, 0.99999994);
     var lo = 0u; var hi = n;
     while (lo < hi) { let m = (lo + hi) / 2u; if (surfaces[first + 3u * m].w <= pick) { lo = m + 1u; } else { hi = m; } }
     let k = first + 3u * min(lo, n - 1u);
@@ -1378,7 +1455,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (wk.kind == 3u) { break; }
       h = wk.h;
       if (wk.kind == 1u) { exitEta2 = mIor * mIor; pdf = wk.pdf; offset = 0.0; scat = false; }
-    } else { h = trace(o, d, FAR, false); }
+    } else { h = traceFor(o, d, FAR, false, pdf < 0.0); }
     var tf = FAR;
     if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);

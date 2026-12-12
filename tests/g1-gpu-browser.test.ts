@@ -38,7 +38,8 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // G7: the programs: the tyres (noises, a bump, the edges), a wear (the fillets, what is near), an opacity and a bevel that vary.
   // G8: wood from close (its knots), the cloths, and the patterns as nodes under a wear.
   // G9: what is inside a solid: wax and soap, milk behind glass walls, liquids nested in their glass, a medium seen through glass.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen'])('%s is the same picture', async (title) => {
+  // G10: IES lights, 220 lights and emitting parts, parts hidden to the camera.
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
@@ -54,6 +55,20 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // G9: the control: the shader without the walk of a medium, or without the interior list of nested solids, does not draw the
   // scene that is for it (a check that passes whatever it does would prove nothing).
   it.each([['wax', 'MEDIA'], ['liquid', 'NESTED'], ['wedge', 'NESTED']] as const)('%s without %s is another picture', async (name, feature) => {
+    expect(adapter).not.toBeNull();
+    const r = await page.evaluate(([n, s, size, off]) => window.gpuRun!(n, s, size, [off]), [name, SAMPLES, SIZE, feature] as const);
+    const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const gpu = new Float32Array(bytes(r.sum).buffer);
+    const cpu = renderWithPasses(await loadRt(), bytes(r.rsb), SIZE[0], SIZE[1], SAMPLES, 0).image.sum;
+    const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
+    expect(Math.max(...[0, 1, 2].map((c) => Math.abs(mean(gpu, c) / mean(cpu, c) - 1)))).toBeGreaterThan(0.03);
+  }, 180000);
+
+  // G10: the lights left: IES profiles (a beam, an asymmetric lobe, a blade, a half to 180 and one from 90 to 270), 220 lights and parts that
+  // emit chosen by flux, and parts the camera does not see.
+
+  // G10: the control: the shader without the profiles draws the IES lights as points; without the camera's flag the hidden parts are seen.
+  it.each([['ies', 'IES'], ['ies2', 'IES'], ['hidden', 'HIDDEN']] as const)('%s without %s is another picture', async (name, feature) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size, off]) => window.gpuRun!(n, s, size, [off]), [name, SAMPLES, SIZE, feature] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
