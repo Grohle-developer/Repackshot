@@ -677,7 +677,7 @@ function replaceProject(ctx: Ctx, state: ProjectState): void {
   retainImages([...imageIdsInUse(state.environment), ...textureImages(state).keys(), ...embeddedImageIds(state.render.studios)]);
   // N7: and the media of the Video workspace.
   retainMedia(state.video.media.map((m) => m.id));
-  ctx.ui.set({ labelTool: null, textureTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
+  ctx.ui.set({ labelTool: null, textureTool: null, walkTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
 }
 
 export function newProject(ctx: Ctx): void {

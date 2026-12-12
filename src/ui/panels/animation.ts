@@ -178,7 +178,7 @@ export function animationDrawer(ctx: Ctx, scope: Scope): HTMLElement {
   // The viewport outlines the selected animations' targets and draws the track of the one the properties edit.
   const port = ctx.services.viewport;
   scope.watch(
-    (s, u) => [u.selectedClips, u.selectedClip, s.animation, s.scene.nodes, s.camera],
+    (s, u) => [u.selectedClips, u.selectedClip, s.animation, s.scene.nodes, s.camera, u.walkTool],
     () => {
       const hint = anim.hintFor(ctx);
       port?.setMotionHint?.(hint);

@@ -3,7 +3,7 @@
 // the exploded view, the transport and its keys. Every change of the project goes through the store and is undoable;
 // the clip selection is interface state, like the scene's.
 
-import { RESERVED_MOVES, sequencePreset } from '../data/animation';
+import { RESERVED_MOVES, TOOL_MOVES, sequencePreset } from '../data/animation';
 import type { EasingKind, MoveKind } from '../data/types';
 import {
   TARGET_MOVES,
@@ -19,6 +19,7 @@ import {
   type MotionClip,
 } from '../core/animation';
 import { activeCamera } from '../core/camera';
+import { walkHint } from '../core/camera-walk';
 import { DEFAULT_CURVE } from '../core/curve';
 import { explodeParts, newExplode } from '../core/explode';
 import { defaultJoint, isJointMove } from '../core/joints';
@@ -147,7 +148,7 @@ export function canExplode(state: ProjectState, target: ClipTarget): boolean {
 
 /** N1: the kinds the wizard offers a target: its own, without the reserved ones; an explode only for two parts or more. */
 export function wizardMoves(s: ProjectState, target: ClipTarget): MoveKind[] {
-  return TARGET_MOVES[target.kind].filter((m) => !RESERVED_MOVES.has(m) && (m !== 'EXPLODE' || canExplode(s, target)));
+  return TARGET_MOVES[target.kind].filter((m) => !RESERVED_MOVES.has(m) && !TOOL_MOVES.has(m) && (m !== 'EXPLODE' || canExplode(s, target)));
 }
 
 /** Opens the wizard in the properties with a target (the scene's selection by default), at its first step. */
@@ -353,5 +354,8 @@ export function animKey(ctx: Ctx, e: KeyboardEvent): boolean {
 /** What the viewport draws for the timeline's selection now (core/motion-hint.ts). */
 export function hintFor(ctx: Ctx): MotionHint | null {
   const s = ctx.store.get();
+  // N3: the walk being traced: its curve and points, before there is a clip.
+  const tracing = ctx.ui.get().walkTool;
+  if (tracing) return { highlight: [], ...walkHint(tracing.points, false) };
   return motionHint(s, selectedClipIds(ctx), ctx.ui.get().selectedClip, s.animation.playhead);
 }

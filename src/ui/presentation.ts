@@ -68,7 +68,7 @@ export function enterPresentation(ctx: Ctx): boolean {
   // The product alone: nothing selected, the camera free to move.
   store.dispatch({ type: 'scene/select', ids: [], mode: 'set' });
   unlockActive(ctx);
-  ui.set({ presenting: { turntable: turntableDefault(reducedMotion()), variant: null, studio: null, fullscreen: false }, lookThrough: null, hover: null, labelTool: null, textureTool: null, pickMode: null, paletteOpen: false, workspace: 'render' });
+  ui.set({ presenting: { turntable: turntableDefault(reducedMotion()), variant: null, studio: null, fullscreen: false }, lookThrough: null, hover: null, labelTool: null, textureTool: null, walkTool: null, pickMode: null, paletteOpen: false, workspace: 'render' });
   // Drag and the wheel move the camera whatever the person's mouse scheme says: the Orbit tool.
   cmd.setTool(ctx, 'orbit');
   void askFullscreen(ctx);

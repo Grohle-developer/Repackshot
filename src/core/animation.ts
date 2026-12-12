@@ -19,6 +19,7 @@ import { partsFrameIndex, type PartsTrack } from './wet-parts';
 import { clothFrameIndex, type ClothTrack } from './cloth';
 import { liquidFrameIndex, type LiquidTrack } from './liquid';
 import { isJointMove, jointLine, sanitizeJoint, type ClipJoint } from './joints';
+import { editWalk, orbitOf, resolveWalk, walkFrame, type WalkParams } from './camera-walk';
 
 /**
  * How the camera track changes into a shot (N1, SPEC §3.7 "Fades"): a cut, or a fade to a colour (black or white)
@@ -118,6 +119,8 @@ export interface MotionClip {
    * a part moved after a Drop takes its whole fall with it. Without it, the frames as they are.
    */
   anchor?: ClipAnchor;
+  /** N3, WALK: the path and how it is walked (core/camera-walk.ts). The clip's duration is the walk's: its speed follows. */
+  walk?: WalkParams;
   /**
    * PHYSICS of the camera (S3b): the recorded front glass of a run fed by the scene's rain and dust (core/wet.ts), its
    * drops and motes per frame. The clip moves nothing; it says which frame of the glass the camera shows.
@@ -148,7 +151,7 @@ export interface ClipAnchor {
 
 /** Moves offered for each kind of target, in wizard order (N1 appended PAN, FADE, SUN_ARC and the materials). */
 export const TARGET_MOVES: Readonly<Record<ClipTargetKind, readonly MoveKind[]>> = {
-  CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN'],
+  CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN', 'WALK'],
   SUBJECT: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE'],
   // EXPLODE on a node: a model or a group (the interface offers it only for those). WS2 appended the joints.
   NODE: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE', 'HINGE', 'SLIDE', 'SCREW'],
@@ -216,6 +219,7 @@ export function defaultAmount(move: MoveKind): number {
     PAN: 30,
     SUN_ARC: 90,
     PATH: 0,
+    WALK: 0,
     // WS2: a lid opens a right angle, a drawer leaves 100 mm, a cap turns twice (the animator sizes them to the part).
     HINGE: 90,
     SLIDE: 100,
@@ -512,6 +516,15 @@ export function sunArc(az: number, el: number, deg: number): { az: number; el: n
   return { az: (Math.atan2(d[0], -d[1]) * 180) / Math.PI, el: (Math.asin(z) * 180) / Math.PI };
 }
 
+/** N3: the point a walk with a target gaze looks at: a part's, a group's or the model's centre, or a point; null when the node is gone. */
+export function walkTargetCentre(state: ProjectState, target: { kind: 'NODE'; id: string } | { kind: 'POINT'; point: Vec3 } | null): Vec3 | null {
+  if (!target) return null;
+  if (target.kind === 'POINT') return [target.point[0], target.point[1], target.point[2]];
+  if (!state.scene.nodes[target.id]) return null;
+  const b = boundsOf(state, [target.id]);
+  return isEmptyBox(b) ? null : boxCenter(b);
+}
+
 /** N1: a material's own colour (the base colour of its Simple parameters), or null when it has none to change. */
 export function materialBaseColor(inst: Pick<MaterialInstance, 'params'> | undefined): RGB | null {
   const c = inst?.params.baseColor;
@@ -564,6 +577,7 @@ export function evaluate(state: ProjectState, t: number): Pose {
       focusDistance: base.focusDistance,
     };
     let dolly = 1;
+    let walked = false;
     for (const c of camClips) {
       const e = clipProgress(c, t);
       switch (c.move) {
@@ -596,11 +610,27 @@ export function evaluate(state: ProjectState, t: number): Pose {
           cp.target = sub(at, polar(cp.azimuth, cp.elevation, cp.distance));
           break;
         }
+        case 'WALK': {
+          // N3: the camera is where the walk puts it (eye and what it looks at); the orbit clips before it are overridden.
+          const w = resolveWalk(c.walk);
+          if (!w) break;
+          const centre = w.gaze === 'TARGET' ? walkTargetCentre(state, w.target) : null;
+          const f = walkFrame(w, c.duration, clipPhase(c, t), centre);
+          const o = orbitOf(f.eye, f.look);
+          cp.target = o.target;
+          cp.azimuth = o.azimuth;
+          cp.elevation = o.elevation;
+          cp.distance = o.distance;
+          // A target is kept in focus as the camera walks; a forward gaze keeps the camera's own focus.
+          if (centre) cp.focusDistance = o.distance;
+          walked = true;
+          break;
+        }
         default:
           break;
       }
     }
-    cp.distance = base.distance * Math.max(0.05, dolly);
+    if (!walked) cp.distance = base.distance * Math.max(0.05, dolly);
     pose.camera = cp;
   }
 
@@ -1058,6 +1088,8 @@ export type AnimationAction =
   | ({ type: 'anim/setExplode'; id: string; patch: Partial<ExplodeParams> } & ActionBase)
   /** N6: pin parts in (or free them from) the explodes that hold them, or only in `clips`. */
   | ({ type: 'anim/pinExplode'; parts: NodeId[]; pinned: boolean; clips?: string[] } & ActionBase)
+  /** N3: change the path or the way a WALK clip is walked; the clip's duration follows a change of the curve's length. */
+  | ({ type: 'anim/setWalk'; id: string; patch: Partial<WalkParams> } & ActionBase)
   | ({ type: 'anim/setFps'; fps: number } & ActionBase)
   | ({ type: 'anim/clear' } & ActionBase)
   | ({ type: 'anim/playhead'; t: number } & ActionBase)
@@ -1193,6 +1225,12 @@ export function reduceAnimation(state: ProjectState, action: AnimationAction): P
         return { ...c, explode: { ...(c.explode ?? { mode: 'RADIAL' }), pinned: next } };
       });
       return changed ? set({ clips }) : state;
+    }
+    case 'anim/setWalk': {
+      const c = anim.clips.find((x) => x.id === action.id);
+      if (!c || c.move !== 'WALK' || !c.walk) return state;
+      const r = editWalk(c.walk, c.duration, action.patch);
+      return set({ clips: anim.clips.map((x) => (x.id === action.id ? { ...x, walk: r.walk, duration: Math.max(0.05, r.duration) } : x)) });
     }
     case 'anim/setFps':
       return action.fps > 0 ? set({ fps: Math.round(action.fps) }) : state;

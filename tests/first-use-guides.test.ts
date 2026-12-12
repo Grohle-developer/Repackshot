@@ -48,14 +48,14 @@ function make(opts: { ui?: Partial<UiState>; layout?: Layout } = {}): Made {
 }
 
 const USER = { automated: false, param: null } as const;
-const IDS: GuideId[] = ['physics', 'video', 'animation', 'queue', 'render-window', 'node-editor', 'lens-editor', 'variants', 'light-placement', 'ambient', 'presentation', 'texture-drag'];
+const IDS: GuideId[] = ['physics', 'video', 'animation', 'queue', 'render-window', 'node-editor', 'lens-editor', 'variants', 'light-placement', 'ambient', 'presentation', 'texture-drag', 'camera-walk'];
 
 afterEach(() => setLang('en'));
 
 // ------------------------------------------------------------------ the guides
 
 describe('the guides', () => {
-  it('are the twelve features of the request, each with 3 to 6 steps', () => {
+  it('are the thirteen features of the request, each with 3 to 6 steps', () => {
     expect(GUIDES.map((g) => g.id)).toEqual(IDS);
     for (const g of GUIDES) {
       expect(g.steps.length, g.id).toBeGreaterThanOrEqual(3);
@@ -273,7 +273,7 @@ describe('the trigger', () => {
     expect(ctx.ui.get().firstUse?.id).toBe('video');
   });
 
-  it('is per feature: each of the twelve starts its own guide, from its own state', () => {
+  it('is per feature: each of the thirteen starts its own guide, from its own state', () => {
     const entries: [GuideId, Partial<UiState>][] = [
       ['physics', { workspace: 'physics' }],
       ['video', { workspace: 'video' }],
@@ -287,6 +287,7 @@ describe('the trigger', () => {
       ['ambient', { workspace: 'render', effectGallery: true }],
       ['presentation', { presenting: { turntable: false, variant: null, studio: null, fullscreen: false } }],
       ['texture-drag', { workspace: 'render', textureTool: { material: 'm1', slot: 'color' } }],
+      ['camera-walk', { workspace: 'render', walkTool: { points: [] } }],
     ];
     expect(entries.map((e) => e[0])).toEqual(IDS);
     for (const [id, patch] of entries) {
