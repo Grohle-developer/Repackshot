@@ -31,7 +31,7 @@ What is inside a solid, the lights left and the camera, on the graphics card (G9
 #### G11 · The camera on the GPU
 
 <a id="c-gpu-camera"></a><img src="ui/gpu-camera.png" width="480" alt="Six rows of three pictures: GPU, CPU (rt) and their difference times ten. The inside of a studio as a whole-sphere panorama; a 330 degree fisheye whose corners see nothing; a red box, a gold cylinder and two balls through a thin lens wide open with a six-bladed iris and out-of-focus lights; the same through a wide traced lens with its falloff; the same with a gold diffusion and a six-pointed star around the lights; and through a pane with rain and dust on it. The first two columns look the same, but in the filters' row, where the GPU's picture is grainier around the lights; the third column is noise."><br>
-`gpu-camera.png` · `SHA` · Six of the scenes of G11, the GPU against the engine (`tools/gpu-check.mjs --only equirect,fisheyeFull,iris,tracedWide,filters,drops --sheet`): a panorama, a fisheye, the thin lens, a traced lens, the effect filters and the front glass. The filters' row shows what is not on the card yet: the same halos and rays, grainier around the lights.
+`gpu-camera.png` · `7f537df` · Six of the scenes of G11, the GPU against the engine (`tools/gpu-check.mjs --only equirect,fisheyeFull,iris,tracedWide,filters,drops --sheet`): a panorama, a fisheye, the thin lens, a traced lens, the effect filters and the front glass. The filters' row shows what is not on the card yet: the same halos and rays, grainier around the lights.
 
 #### G10 · The lights left on the GPU
 
