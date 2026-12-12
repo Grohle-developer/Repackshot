@@ -3,6 +3,7 @@
 
 import { shotFadeAt } from '../../core/animation';
 import { cameraFrameRect } from '../../core/camera';
+import { guidesKey } from '../../core/composition';
 import { viewedCamera } from '../../core/view-objects';
 import * as cmd from '../commands';
 import { h, icon } from '../dom';
@@ -10,6 +11,7 @@ import { dynamic, type Ctx, type Scope } from '../reactive';
 import { t } from '../strings';
 import { liveViewer } from './live-viewer';
 import { resultsViewer } from './results-viewer';
+import { renderGuides } from './viewport-guides';
 import { viewportLabels } from './viewport-labels';
 import { viewportOverlays } from './viewport-overlays';
 
@@ -54,13 +56,19 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
   const mask = h('div', { class: 'frame-mask' }, h('div'), h('div'), h('div'), h('div'), h('div', { class: 'frame-edge' }));
   // N1: the camera track's fade to a colour at the playhead, over the frame (the render's content: black or white).
   const fade = h('div', { class: 'vp-fade', 'aria-hidden': 'true', style: 'display:none' });
-  const el = h('main', { class: 'vp', 'aria-label': t('app.name') }, host, fade, mask);
+  // Y5: the composition guides, drawn by viewport-guides.ts inside the camera frame. Interface DOM over the
+  // canvas: the engine's image (the render, a capture, a thumbnail, an export) never contains them.
+  const guidesSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const guides = h('div', { class: 'vp-guides', 'aria-hidden': 'true' }, guidesSvg);
+  const el = h('main', { class: 'vp', 'aria-label': t('app.name') }, host, fade, guides, mask);
+  let frame = { x: 0, y: 0, width: 0, height: 0 };
 
   const layoutMask = () => {
     const w = el.clientWidth;
     const hh = el.clientHeight;
     // The frame is the image of the camera on screen (the active one, or the one looked through): its own ratio (U13).
     const r = cameraFrameRect(viewedCamera(store.get(), ui.get().lookThrough), w, hh);
+    frame = r;
     const [top, bottom, left, right, edge] = mask.children as unknown as HTMLElement[];
     Object.assign(top.style, { left: '0', top: '0', width: `${w}px`, height: `${r.y}px` });
     Object.assign(bottom.style, { left: '0', top: `${r.y + r.height}px`, width: `${w}px`, height: `${hh - r.y - r.height}px` });
@@ -68,7 +76,11 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
     Object.assign(right.style, { left: `${r.x + r.width}px`, top: `${r.y}px`, width: `${w - r.x - r.width}px`, height: `${r.height}px` });
     Object.assign(edge.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
     Object.assign(fade.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+    Object.assign(guides.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
+    renderGuides(guidesSvg, ui.get().guides, r.width, r.height);
   };
+  // The guides redrawn when the choice changes (the frame itself triggers layoutMask: resize, camera, aspect).
+  scope.watch((_s, u) => guidesKey(u.guides), () => renderGuides(guidesSvg, ui.get().guides, frame.width, frame.height));
   // Only while the animation is shown (playing, or the playhead moved): at 0 the scene is shown as it is edited.
   scope.watch(
     (s) => {
@@ -102,6 +114,7 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
     (empty) => {
       el.querySelector('.empty')?.remove();
       mask.style.display = empty ? 'none' : '';
+      guides.style.display = empty ? 'none' : '';
       if (empty && port) el.appendChild(emptyState(ctx, scope));
     },
   );

@@ -4,6 +4,7 @@
 
 import { DEFAULT_PIXEL_FILTER, pixelFilterSetting } from '../../core/antialias';
 import { aspectText } from '../../core/aspect';
+import { anyGuideOn } from '../../core/composition';
 import { noiseFraction } from '../../core/render';
 import { activeCamera, cameraBasis, VIEW_KEYS, type ViewKey } from '../../core/camera';
 import { boxSize, isEmptyBox } from '../../core/math';
@@ -36,6 +37,7 @@ import { aimMenu } from './scene';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
 import { openScalePanel } from './scale-panel';
 import { cameraMenuEntries } from '../camera-menu';
+import { guidesMenuEntries } from './viewport-guides';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -118,6 +120,10 @@ function toolbar(ctx: Ctx, scope: Scope): HTMLElement {
       })),
     ),
   );
+  // Y5: the composition guides inside the camera frame, one checkable entry per guide; the choice is remembered
+  // with the layout and the guides are drawn over the viewport only, never in the render.
+  const guides = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('viewport.guides'), 'aria-haspopup': 'menu', 'data-tip': `${t('viewport.guides')} · ${t('viewport.guidesAux')}`, 'data-guides': '', onclick: () => openMenu(guides, guidesMenuEntries(ctx)) }, icon('guides', 20));
+  scope.watch((_s, u) => anyGuideOn(u.guides), (on) => guides.setAttribute('aria-pressed', String(on)));
   const proj = h('button', { type: 'button', class: 'icon-btn', onclick: () => cmd.toggleProjection(ctx) });
   const lock = h('button', { type: 'button', class: 'icon-btn', onclick: () => cmd.toggleCameraLock(ctx) });
   scope.watch(
@@ -136,7 +142,7 @@ function toolbar(ctx: Ctx, scope: Scope): HTMLElement {
     },
   );
   const frame = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('viewport.frameAll'), 'data-tip': t('viewport.frameAll'), 'data-kbd': kbdFor('frame'), 'data-guide': 'frame', onclick: () => cmd.frameSelection(ctx) }, icon('frame', 20));
-  return h('div', { class: 'ov ov-tl', role: 'toolbar', 'aria-label': t('viewport.views'), 'data-guide': 'tools' }, ...buttons, space, xray, look, h('span', { class: 'ov-sep' }), frame, views, proj, h('span', { class: 'ov-sep' }), lock);
+  return h('div', { class: 'ov ov-tl', role: 'toolbar', 'aria-label': t('viewport.views'), 'data-guide': 'tools' }, ...buttons, space, xray, look, h('span', { class: 'ov-sep' }), frame, views, guides, proj, h('span', { class: 'ov-sep' }), lock);
 }
 
 function topRight(ctx: Ctx, scope: Scope): HTMLElement {

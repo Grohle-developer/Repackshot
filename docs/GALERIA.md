@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 41 versions, 32 of the versions with new s
 
 ### Unreleased
 
-What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11).
+What is inside a solid, the lights left and the camera, on the graphics card (G9, G10, G11); composition guides in the viewport (Y5).
 
 #### Y1 · The product page with its variants
 
@@ -50,6 +50,11 @@ What is inside a solid, the lights left and the camera, on the graphics card (G9
 
 <a id="c-gpu-media"></a><img src="ui/gpu-media.png" width="480" alt="Five rows of three pictures: GPU, CPU (rt) and their difference times ten. A wax block, a white soap cylinder, a red translucent plastic ball and a small green jade ball on a floor; milk in a glass jar and orange juice in a glass flask; water in a glass jar and milk in a glass flask, each liquid inside its glass; a glass block with a turned cavity of water over red and blue stripes, a glass block with a gel prism and a milk ball inside it; wax behind a clear and a frosted pane, soap in a glass ball and a milk slab. The first two columns look the same; the third is noise."><br>
 `gpu-media.png` · `854adaf` · The five scenes of G9, the GPU against the engine (`tools/gpu-check.mjs --only wax,milk,liquid,wedge,seen --sheet`): scattering media of every kind, behind glass walls, nested in their glass by priority and seen through glass.
+
+#### Y5 · Composition guides
+
+<a id="c-composition-guides"></a><img src="ui/composition-guides.png" width="480" alt="The app in dark theme with the example bottle framed in Fast mode: over the camera frame, thin grey guides — the thirds grid, the golden spiral curling in from the top right toward the bottle, and the two safe-area rectangles — with the Composition guides button of the view bar pressed."><br>
+`composition-guides.png` · `7226d2eb` · Thirds, the golden spiral mirrored horizontally and the safe areas over the frame of the active camera, several guides at once (`tools/screenshot.mjs`, `?example=1&mode=fast&guides=thirds,spiral,fliph,safe`, dark).
 
 ### v0.2.5 · 2026-12-12
 
@@ -1201,6 +1206,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`composition-guides.png`](#c-composition-guides) · Unreleased · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
