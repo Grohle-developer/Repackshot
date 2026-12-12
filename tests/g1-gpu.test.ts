@@ -11,7 +11,8 @@ import * as tables from '../src/render/gpu/tables';
 import { glassTables } from '../src/render/gpu/glass-tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
 import { rustTable } from '../tools/gpu-tables.mjs';
-import { GPU_CASES } from './browser/gpu-scene';
+import { GPU_CASES, withCamera } from './browser/gpu-scene';
+import { loadRt, RT_WASM } from './wasm-engine';
 
 const packScene = (s: GpuScene, withGlass = true) => {
   const g = packGeometry(geometryJob(s));
@@ -104,8 +105,15 @@ describe('the BVH', () => {
 });
 
 describe('what is the GPU’s', () => {
-  it('has no gap in the scenes it is compared on', () => {
-    for (const [name, make] of Object.entries(GPU_CASES)) expect([name, gpuGaps(make())]).toEqual([name, []]);
+  // G11: a lens or a front glass is the card's with the camera as the engine prepared it; without the engine's module it is `LENS`, as a module
+  // without the export leaves it to the CPU (the checks below run only with rt.wasm, `npm run engine:build`).
+  it('has no gap in the scenes it is compared on', async () => {
+    const rt = RT_WASM ? await loadRt() : null;
+    for (const [name, make] of Object.entries(GPU_CASES)) {
+      const s = make();
+      const lensed = !!s.camera.lens || !!s.camera.glass;
+      expect([name, gpuGaps(rt ? withCamera(s, rt) : s)]).toEqual([name, !rt && lensed && !s.camera.ortho && !s.camera.projection ? ['LENS'] : []]);
+    }
   });
 
   const cases: [GpuGap, string, (s: RsbScene) => void][] = [
@@ -155,7 +163,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -225,7 +233,7 @@ describe('the buffers', () => {
       if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
       // G8: the noise's permutation, twice, after the engine's tables.
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
-      expect(p.uniforms.length).toBe(14 * 4);
+      expect(p.uniforms.length).toBe(15 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }

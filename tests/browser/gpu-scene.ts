@@ -9,7 +9,8 @@ import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-grap
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import { normalizeOptics, type CameraOptics } from '../../src/core/optics';
 import { newTracedLens } from '../../src/core/traced-lens';
-import { glassToRsb, lensToRsb } from '../../src/io/rsb';
+import { cameraGpuRsb, glassToRsb, lensToRsb } from '../../src/io/rsb';
+import { readCameraBlock, wantsCameraBlock } from '../../src/render/gpu/camera';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import type { MeshData } from '../../src/core/meshes';
 import { box, cylinder, moved, sphere } from './programs-scene';
@@ -98,6 +99,17 @@ function tracedScene(key: string, fstop: number, focalMm: number, optics: Partia
 function pane(glass: Parameters<typeof glassToRsb>[0], optics: Partial<CameraOptics>, fstop: number, focalMm = 50): RsbScene {
   const s = bokeh(optics, fstop, (l) => l, { camera: { focalMm } as never }, {}, MIXED, 0.08);
   return { ...s, camera: { ...s.camera, glass: glassToRsb(glass) } };
+}
+
+/**
+ * G11: the scene as the card gets it: with its camera as `rt` (an instance of the engine's module) prepares it, when it has a lens or a front
+ * glass (src/main.ts does the same with the page's own module). Throws when the engine refuses the camera.
+ */
+export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
+  if (!wantsCameraBlock(scene.camera)) return scene;
+  const gpu = readCameraBlock(rt as never, cameraGpuRsb(scene));
+  if (!gpu) throw new Error('the engine refuses this camera');
+  return { ...scene, camera: { ...scene.camera, gpu } };
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
@@ -768,12 +780,12 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   squeeze: () => bokeh({ blades: 0, squeeze: 1.6, profile: 'centreBright', profileParam: 0.7, shiftXMm: 3, shiftYMm: -2, tiltDeg: 12, tiltAxisDeg: 30 }, 1.8),
   /** G11: the chromatic aberration by bands (strong), with a swirl and a cat's eye wide open: coloured rims that grow towards the corner. */
   fringe: () => bokeh({ blades: 5, roundness: 0, caAmount: 1, swirl: 0.8, catsEye: 0.8, profile: 'apodized', profileParam: 0.4 }, 2.4, (l) => l, {}, {}, [RED, WHITE, { baseColor: [0.2, 0.35, 0.7], roughness: 0.8 }, WHITE], 0.15),
-  /** G11: a picture as the aperture (a cross), turned. */
+  /** G11: a picture as the aperture (a cross with a short arm to the left and one down, so that no flip of it is the same), turned. */
   mask: () => {
     const size = 64;
     const mask = new Uint8Array(size * size).map((_, i) => {
       const [x, y] = [(i % size) - 31.5, Math.floor(i / size) - 31.5];
-      return Math.abs(x) < 7 || Math.abs(y) < 7 ? 255 : 0;
+      return (Math.abs(x) < 7 && y > -16) || (Math.abs(y) < 7 && x > -26) ? 255 : 0;
     });
     return bokeh({ blades: 0, rotationDeg: 20 }, 1.6, (lens) => ({ ...lens, maskKind: 1, maskWidth: size, maskHeight: size, mask }));
   },
@@ -821,22 +833,3 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   },
 };
 
-// DEBUG (temporary): one feature of the thin lens at a time.
-const DBG: Record<string, Partial<CameraOptics>> = {
-  d0: {},
-  d1: { blades: 6 },
-  d2: { blades: 6, roundness: 0.35, rotationDeg: 15 },
-  d3: { profile: 'ringBright', profileParam: 0.6 },
-  d4: { obstruction: 0.3 },
-  d5: { catsEye: 0.6 },
-  d6: { swirl: 0.4 },
-  d7: { squeeze: 1.6 },
-  d8: { shiftXMm: 3, shiftYMm: -2 },
-  d9: { tiltDeg: 12, tiltAxisDeg: 30 },
-  d10: { caAmount: 1 },
-  d11: { caAmount: 1, swirl: 0.8 },
-  d12: { caAmount: 1, catsEye: 0.8 },
-  d13: { caAmount: 1, profile: 'apodized', profileParam: 0.4 },
-  d14: { caAmount: 1, blades: 5 },
-};
-for (const [k, o] of Object.entries(DBG)) GPU_CASES[k] = () => bokeh(o, 1.4, (l) => l, {}, {}, MIXED, 0.15);

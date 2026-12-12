@@ -2,13 +2,12 @@
 // hands out the sums, and each scene as the engine's file, for the reference.
 
 import { decodeEnvironment } from '../../src/io/hdri';
-import { cameraGpuRsb, writeRsb } from '../../src/io/rsb';
-import { readCameraBlock, wantsCameraBlock } from '../../src/render/gpu/camera';
+import { writeRsb } from '../../src/io/rsb';
 import { gpuGaps } from '../../src/render/gpu/scene';
 import { GpuTracer, type GpuSession } from '../../src/render/gpu/tracer';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { crossScene, type Crossed } from './gpu-cross';
-import { GPU_CASES, GPU_CONTROLS } from './gpu-scene';
+import { GPU_CASES, GPU_CONTROLS, withCamera } from './gpu-scene';
 
 const base64 = (b: Uint8Array): string => {
   let s = '';
@@ -34,13 +33,6 @@ let tracer: GpuTracer | null = null;
 /** G11: the page's own rt.wasm, which prepares a camera's lens and glass for the card as the app does (render/gpu/camera.ts). */
 let engine: Promise<WebAssembly.Exports> | null = null;
 const rtWasm = (): Promise<WebAssembly.Exports> => (engine ??= fetch('/engine/rt.wasm').then(async (r) => (await WebAssembly.instantiate(await r.arrayBuffer(), {})).instance.exports));
-/** The scene as the card gets it: with its camera's block when it has a lens or a glass. */
-export async function forCard(scene: ReturnType<(typeof GPU_CASES)[string]>): Promise<typeof scene> {
-  if (!wantsCameraBlock(scene.camera)) return scene;
-  const gpu = readCameraBlock((await rtWasm()) as never, cameraGpuRsb(scene));
-  if (!gpu) throw new Error('the engine refuses this camera');
-  return { ...scene, camera: { ...scene.camera, gpu } } as typeof scene;
-}
 window.gpuCases = Object.keys(GPU_CASES);
 window.gpuControls = GPU_CONTROLS;
 window.gpuOpen = async (software) => {
@@ -54,7 +46,7 @@ window.gpuRun = async (name, samples, size, without = [], everything = false) =>
   // The reference writes linear light with the exposure on: none.
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
   const reference = scene;
-  scene = await forCard(scene);
+  scene = withCamera(scene, await rtWasm());
   const start = performance.now();
   const session = await tracer!.begin(scene);
   const t0 = performance.now();
