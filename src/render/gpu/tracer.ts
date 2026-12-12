@@ -6,7 +6,7 @@
 import type { BvhReply, BvhRequest } from './bvh-worker';
 import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
 import { packImages, type GpuImage } from './textures';
-import { geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
+import { expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
 import { GROUP, WGSL } from './wgsl';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
@@ -85,7 +85,7 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
@@ -162,7 +162,7 @@ export class GpuTracer {
   }
 
   private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
-    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED')) && !this.without.includes(k));
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED' && k !== 'SECTION' && k !== 'WEATHER' && k !== 'FLOORWET' && k !== 'EFFECTS')) && !this.without.includes(k));
   }
 
   /**
@@ -302,8 +302,11 @@ export class GpuTracer {
   }
 
   /** Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit. */
-  async begin(scene: GpuScene, meshKey = ''): Promise<GpuSession> {
+  async begin(page: GpuScene, pageKey = ''): Promise<GpuSession> {
     const d = this.device;
+    // G12: what the engine prepared of the effects is among the parts (the weather's meshes, the particles), and in their key.
+    const scene = expandEffects(page);
+    const meshKey = scene.fx && pageKey !== '' ? `${pageKey}|fx:${scene.fx.key}` : pageKey;
     const pixels = scene.render.width * scene.render.height;
     this.fits(pixels * 16);
     const geometryOf = geometryJob(scene);
@@ -313,7 +316,7 @@ export class GpuTracer {
     let packed: PackedGeometry | null = null;
     let image: { map: EnvMap | null } | null = null;
     const pictures = scene.images ?? [];
-    const pictureKey = imagesKey(meshKey);
+    const pictureKey = imagesKey(pageKey);
     let texels: Uint32Array<ArrayBuffer> | null = null;
     // G6: a file of its own, for the scenes with glass only.
     const clear = hasGlass(scene) ? (await import('./glass-tables')).glassTables() : undefined;

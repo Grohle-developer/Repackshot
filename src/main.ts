@@ -71,6 +71,7 @@ import { readProjectFile, serializeProject } from './io/project';
 import { AndroidInstaller, androidUpdater } from './io/android-update';
 import { NativeInstaller } from './io/update-install';
 import { fetchLatestRelease } from './io/updates';
+import { effectsBlockCache, wantsEffectsBlock } from './render/gpu/effects';
 import { cameraGpuRsb, focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
 import { cameraBlockCache, wantsCameraBlock } from './render/gpu/camera';
 import { decodeTexturePixels } from './io/texture-pixels';
@@ -282,12 +283,15 @@ const sceneSource: SceneSource = {
           return gpu ? { ...scene, camera: { ...scene.camera, gpu } } : scene;
         })()
       : scene;
-    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }), scene: gpuScene };
+    // G12: the effects (the cut's caps, the weather's meshes, the particles) go to the card as the engine prepares them (once for each file).
+    const fx = wantsEffectsBlock(scene) ? effectsBlock(pageExports, () => writeRsb(scene)) : undefined;
+    return { meshKey, bytes: (meshes) => writeRsb(scene, { meshes }), scene: fx ? { ...gpuScene, fx } : gpuScene };
   },
   // K3: the exposure pass of the image state: by hand, or (auto) the compensation over what the engine's image meters.
   tone: (state) => ({ exposureEv: state.image.exposureEv, tonemap: tonemapFor(state.image.viewTransform), ...(autoExposure(state.image) ? { auto: true } : {}) }),
 };
 
+const effectsBlock = effectsBlockCache();
 /** G11: the camera's optics prepared for the card by the page's rt.wasm, the last answer kept. */
 const cameraBlock = cameraBlockCache();
 const cameraBlockOf = (rt: WebAssembly.Exports | null, scene: Parameters<typeof cameraGpuRsb>[0]): Float32Array | undefined => {

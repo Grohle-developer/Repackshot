@@ -249,7 +249,7 @@ describe('parts hidden to the camera', () => {
     s.instances!.forEach((inst, k) => expect([k, p.surfaces[(2 + k) * SURFACE_VEC4 * 4 + 91]]).toEqual([k, inst.flags === 4 ? 1 : 0]));
     expect(s.instances!.filter((i) => i.flags === 4)).toHaveLength(3);
     expect(pack(GPU_CASES.plastics()).features.HIDDEN).toBe(false);
-    // The section view's flag (bit 1) says nothing here: a scene with a section is the CPU's.
+    // The section view's flag (bit 1) says nothing to the hidden flag (G12: it is read by the section's own).
     const section = GPU_CASES.plastics();
     section.instances![0].flags = 2;
     const q = pack(section);
@@ -258,11 +258,12 @@ describe('parts hidden to the camera', () => {
 
   it('are stepped over by the camera’s ray alone: the first ray, and what goes on straight from it', () => {
     expect(WGSL).toContain('override HIDDEN: bool = false;');
-    expect(WGSL).toContain('if (HIDDEN && camera && surfaces[u32(tris[k].p0.w) * 23u + 22u].w > 0.5) { continue; }');
-    expect(SURFACE_VEC4).toBe(23);
+    // G12: the ray has a kind (the engine's RayClass); the camera's alone steps over the hidden parts.
+    expect(WGSL).toContain('if (HIDDEN && kind == KIND_CAMERA && surfaces[u32(tris[k].p0.w) * 25u + 22u].w > 0.5) { continue; }');
+    expect(SURFACE_VEC4).toBe(25);
     // The path's ray is a camera ray while it has not scattered (its density is below 0); every other trace is not.
-    expect(WGSL).toContain('traceFor(o, d, FAR, false, pdf < 0.0)');
-    expect(WGSL).toContain('fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceFor(o, d, tmax, any, false); }');
-    expect(WGSL.match(/traceFor\(/g)).toHaveLength(3);
+    expect(WGSL).toContain('traceKind(o, d, FAR, false, select(select(KIND_ROUGH, KIND_SECONDARY, sharp), KIND_CAMERA, pdf < 0.0))');
+    expect(WGSL).toContain('fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SECONDARY); }');
+    expect(WGSL.match(/KIND_CAMERA/g)!.length).toBeGreaterThan(2);
   });
 });

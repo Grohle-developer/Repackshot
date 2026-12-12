@@ -9306,20 +9306,102 @@ adapter, the camera prepared by the page's own rt.wasm), the cases of
 `tests/g1-gpu.test.ts` that took the old gaps as an example. Capture
 `docs/ui/gpu-camera.png`.
 
+## G12 · In the air and on the parts on the GPU — **Opus** — done
+
+**What.** The sixth part of *everything on the GPU* (G7): the ambient effects (the particles of dust, snow, rain and drops), the rain, dust and snow on the parts, in the air and on the studio floor, and the section view, so that `EFFECTS`, `WEATHER` and `SECTION` are gone from `GpuGap` for any scene whose effects the engine has prepared for the card.
+
+**Done.**
+
+- **The engine prepares, the shader traces** (G11's way). Evaluating the particles (`rt_sim`), meshing the drops' caps, the drops in the air and the dust's grains (`weather.rs`), and welding a mesh to say whether it is a closed solid and which way it is wound (`geometry/solid.rs`) are the engine's own code, the one the CPU's pictures are made of; they are not repeated in TypeScript. `rt-core` `gpu_effects::gpu_effects_block` (new, add-only; `Geometry::capped_solids` is the one accessor added) gives them as 32-bit words, `rt-wasm` exports them (`rt_scene_effects_gpu_len/copy`), and `render/gpu/effects.ts` reads them once for each file (the whole file the CPU would render, hashed): the caps of each file instance, the weather's meshes with their materials (water, dust), and each set of particles (centre, radius, axis, shape, the tint the engine works out, id, with the set's flags, tip, camera pad, forward lobe and the camera's footprint). `src/main.ts` asks for it when the scene has effects, drops, grains or a capping section. Without the module, or without the export, the gaps stay (the CPU's).
+- **The section view** (`wgsl-effects.ts`: `traceSection`, `capBeyond`, `exemptIn`, `firstExempt`, `metFromInside`). `trace_sectioned` function by function: the ray clipped to where it is on the kept side (removed, whole, enters, leaves), the cap where the next surface of the parts along it is met from inside a closed solid (the winding's sign through the transform's determinant, `Solid::inside_before`), the studio (`INSTANCE_NO_SECTION`) stepped to over the removed part, at most 48 surfaces, in the boxes of its instances, the cap's box, and the cap not seen by the camera when its part is hidden to it. A cap is a hit with no triangle: a stand-in triangle on the plane (`hitTri`) with the instance's material, no texture, pattern, program or bevel. The traversal takes a start (`traceRaw(lo, hi)`), and every ray has the kind of the engine's `RayClass` (camera, scattered, shadow, rough, parts only).
+- **The particles** (`particleHit`, `particleExit`, `particleNormal`, `particleCoverage`). Each particle is a record in the same BVH as the parts' triangles (a degenerate triangle whose corners are its box, grown by the engine's camera pad; the particle in the normals), so there is one traversal. The ray tests are the engine's, in `f32`: the sphere by the stable roots, the disc, the capsule (cylinder and end spheres, with the near-parallel guard) and the drop (body, tangent cone, tip), widened for camera rays to 0.35 pixel by the footprint. The path loop does what `integrator/mod.rs` does with them: the sets a ray sees by its flags (camera, reflections, shadows; a rough path sees a clear set only if it casts shadows), the widened particle shaded with probability `q` weighed by its coverage over `q`, or crossed with the rest over `1 - q` (and the alpha scaled by it), a small clear particle crossed straight by shadow rays and by rough paths (from beyond its far side, as a thin wall of its material), the tint of each particle and the disc as a thin wall, the mirror of a smooth clear particle (no next-event estimation to a light that is not a point, infinite density for the MIS), and the **forward lobe** of dust, pollen and clouds (Henyey-Greenstein, chosen by its share, sent on from beyond the particle).
+- **Rain, dust and snow on the parts.** The drops' caps, the drops in the air and the grains are meshes the engine made, among the parts as one more mesh each (`expandEffects`), the water crossed straight by shadow rays as a thin wall. The layers are the file's own numbers laid out in the tail of the surfaces' buffer (`effects-pack.ts`): the samples of each triangle's grid read linearly over the small triangle they fall in (`PartWeather::at`), and `weathered` over the material at the hit (dust, a film that darkens the porous and coats the rest, snow by depth), after the textures; shadow rays see it too.
+- **The studio floor.** `FloorWeather::at` on the visible floor (`floor_material`) and on the shadow catcher (`catcher_shares`: dust and snow cover it as a layer, its film reflects by Fresnel as a mirror, and darkens what is behind it by `catcher_wet`).
+- **Gaps.** `EFFECTS`, `SECTION` and `WEATHER` stay for exactly one case: the engine has not prepared the scene for the card (`scene.fx` absent). A section that does not cap, the layers of weather without drops or grains and the floor's weather are the shader's and need nothing. Five features of the shader behind `override` (`SECTION`, `WEATHER`, `FLOORWET`, `EFFECTS`): a scene without them is the same shader as before. The surface records have 25 vec4s now (the section's flags, the set's flags, the weather's place, the forward lobe), and the uniforms two more.
+
+**Measured** (the same card as G11, reported as NVIDIA Blackwell, against `rt` with all its threads, 4096 samples, scenes of 240 x 180, `tools/gpu-check.mjs`):
+
+| Scene | What it has | Means | 8 x 8 blocks RMS (p99) | GPU | `rt` |
+| --- | --- | --- | --- | --- | --- |
+| `sectionCut` | the box, the cylinder and a ball cut through, capped; the front ball gone | 0.12 % | 0.26 % (1.19 %) | 0.4 s | 6.1 s |
+| `sectionOpen` | the same, not capped: the inside of each part | 0.01 % | 0.26 % (0.88 %) | 0.8 s | 9.1 s |
+| `sectionStudio` | a slab under the parts that the cut leaves, a thin glass ball that is not capped | 0.16 % | 0.52 % (2.70 %) | 0.6 s | 7.7 s |
+| `motes` | 4000 specks of dust with the forward lobe | 0.00 % | 0.19 % (0.63 %) | 2.6 s | 15.1 s |
+| `snowflakes` | 1500 discs, tinted by a palette | 0.01 % | 0.22 % (0.73 %) | 2.3 s | 13.4 s |
+| `flakesClear` | 600 discs of a half clear material: thin walls | 0.01 % | 0.22 % (0.81 %) | 1.9 s | 11.7 s |
+| `rain` | 1200 streaks of clear water (flags: camera, reflections, shadows) | 0.01 % | 0.22 % (0.83 %) | 1.9 s | 10.9 s |
+| `rainCam`, `rainNoShadow`, `rainShadowOnly` | the same, seen by one kind of ray each | 0.00 % to 0.01 % | 0.20 % to 0.22 % (0.81 % to 0.84 %) | 1.8 s to 1.9 s | 10.1 s to 12.1 s |
+| `streaks` | 90 big capsules, their ends and sides | 0.01 % | 0.22 % (0.92 %) | 1.5 s | 10.8 s |
+| `dropShapes` | 900 drops with tails and their variation | 0.01 % | 0.38 % (1.34 %) | 2.3 s | 11.8 s |
+| `mixed` | 1500 particles of the four shapes, tinted | 0.00 % | 0.23 % (0.77 %) | 2.1 s | 14.9 s |
+| `unseen` | one set the camera does not see, one that only it sees | 0.00 % | 0.21 % (0.81 %) | 2.2 s | 14.8 s |
+| `specks` | 20000 specks thinner than a pixel, widened and weighed by their coverage | 0.01 % | 0.21 % (0.74 %) | 3.5 s | 13.3 s |
+| `wetParts` | a wet film, drops, dust and snow on two parts | 0.01 % | 0.25 % (0.91 %) | 1.4 s | 9.7 s |
+| `drips` | 80 drops on the parts, their shadows | 0.02 % | 0.41 % (1.65 %) | 6.0 s | 10.8 s |
+| `dustParts` | dust and its grains | 0.01 % | 0.19 % (0.72 %) | 1.1 s | 9.6 s |
+| `flight` | 24 drops in the air | 0.01 % | 0.26 % (0.97 %) | 1.3 s | 9.7 s |
+| `wetFloor` | the visible floor under rain, dust and snow | 0.00 % | 0.13 % (0.46 %) | 1.3 s | 11.8 s |
+| `wetFloorFine` | its cells one by one (a checker) | 0.00 % | 0.12 % (0.48 %) | 1.6 s | 10.7 s |
+| `wetCatcher` | the shadow catcher under the same | 0.01 % | 0.19 % (0.69 %) | 0.6 s | 9.2 s |
+
+The 100 scenes of before and their controls, as they were (means within 0.15 %, blocks within 1.7 %); the example at 1920 x 1080 at 1,060 million samples a second against 35.7 of `rt` (G11: 1,076 against 37.8). Controls: the shader without `SECTION` draws `sectionCut` 5.5 % to 10.8 % away (blocks 43 %), without `WEATHER` `wetParts` 3.7 % to 12.0 % (48 %), without `FLOORWET` `wetFloor` 8.2 % to 10.6 % (47.5 %), without `EFFECTS` `motes` 5.3 % to 7.3 % (12.3 %). The speed is 6 to 15 times `rt`'s on these: small scenes.
+
+**Broken on purpose, each caught (but two), and put back byte for byte** (4096 samples):
+
+| Break | Where it showed | Means | Blocks RMS |
+| --- | --- | --- | --- |
+| the cap's inside decision inverted | `sectionCut` | 2.7 % to 3.2 % | 22.4 % |
+| the studio is cut like any part | `sectionStudio` | 3.3 % to 51 % | 88.2 % |
+| the cap's box empty (no cap is ever made) | `sectionCut` | 3.0 % to 4.2 % | 22.0 % |
+| capsule: the end spheres dropped | `streaks` | 0.8 % to 4.2 % | 12.6 % |
+| disc: its radius twice | `snowflakes` | 10.6 % to 18.9 % | 30.4 % |
+| drop: the cone dropped | `dropShapes` | 0.9 % | 6.4 % |
+| widened particle: coverage taken as 1 | `specks` | 4.3 % to 4.6 % | 5.6 % |
+| the camera sees what the reflections see | `unseen` | 0.2 % to 0.7 % | 23.8 % |
+| forward lobe: its asymmetry flipped | `motes` | 0.2 % to 0.5 % | 2.1 % |
+| weather: the film does not darken what is porous | `wetParts` | 1.6 % to 1.9 % | 6.0 % |
+| weather: dust does not colour | `dustParts` | 0.3 % to 1.4 % | 5.8 % |
+| weather: snow cover without its exponential | `wetParts` | 0.4 % to 0.7 % | 2.6 % |
+| weather: the samples read at the wrong corner weights | `wetParts` | 0.0 % to 0.1 % | 8.7 % |
+| floor: its cells read transposed | `wetFloorFine` | 0.2 % | 8.3 % |
+| catcher: dust and snow do not cover it | `wetCatcher` | 31.9 % to 38.9 % | 93.7 % |
+| catcher: the film does not darken what is behind | `wetCatcher` | 0.9 % to 1.1 % | 2.0 % |
+| the particle's tint ignored | `mixed` | 0.1 % to 0.8 % | 2.1 % |
+| a disc is not a thin wall | `flakesClear` | 0.5 % to 0.7 % | 10.3 % |
+| the weather's water is not a thin wall to shadows | `drips` | 0.1 % to 1.4 % | 6.0 % |
+| rough paths refract clear particles | `rain` | 0.7 % to 0.8 % | 1.3 % |
+
+Four breaks were not caught by their first scene, and the scenes were changed until they were: the capsule's ends (`rain` had 90 thin streaks: `streaks`), the floor's blend (`wetFloor` was smooth: `wetFloorFine`, a checker), the disc as a thin wall (`snowflakes` was opaque: `flakesClear`) and the water as a thin wall to shadows (`wetParts` had six small drops: `drips`, 80 big ones). Two are **not caught and cannot be**, as G11's one: the widening of a particle to a minimum size (the engine weighs it by its coverage so that the mean does not move: only the noise does) and a mirror particle left to next-event estimation (the MIS weighs it to nothing, as `MIS` says: the same mean). Both are variance, not a mean; the unit test pins the constants and the shader's guard is the engine's formula.
+
+**Found on the way.**
+
+- **A clear particle is a thin wall to a shadow ray.** The first run of `rain` was 1.3 % to 4 % dark: `straight()` is zero for a clear solid that is not thin, and the engine makes a wall of the particle's material (`wall.flags |= THIN`) before asking its straight transmittance. The scene with only the shadow flag (`rainShadowOnly`) isolated it.
+- **A scene's name is its identity.** The first scenes of the particles were called `drops` and replaced G11's pane of drops in the record; renamed `dropShapes`.
+- **The unused clear material has a block.** The G1 test that pins the surfaces' size now leaves the scenes with effects out: their material, used by no instance before the engine's block, has a block like any clear material.
+
+**What did not fit the plan.**
+
+- **The engine's block is for the whole file.** The page's rt.wasm reads the scene once, with its meshes, for each different file (hashed), to give the particles, the meshes and the caps. A heavy model with effects pays a load of the module for that; a scene without them, or with a section that does not cap, does not ask.
+- **The widened particle moves the origin.** The engine keeps the ray and raises its `t_min` after the widened particle; the shader moves the origin past it and adds the step to the distance. Same pictures, but a light crossed in that stretch would be counted twice by the engine and once by the card: not seen in any scene.
+- **The recorded simulations' meshes are the engine's** (the caps are not shaded in the passes of the card: G14).
+- **Real projects.** `tools/gpu-project-check.mjs`, in the built app, the card against the CPU in the Full view of the app's example: `sectionCut` (cut through its axis, capped), `air` (dust motes), `snow` (snowflakes) and `rainfall` (rain) name the card, give no reason for the CPU, match its mean to 0.04 %, 0.01 %, 0.01 % and 0.02 %, and have no cell more than 10 levels away; the first view takes 14 to 27 seconds on a loaded machine (its shader is compiled then). The rain, dust and snow on the parts come from a recorded simulation of the physics, which the check does not run: the scenes of `gpu-check.mjs` (the file's own sections) stand for them. AMD, Intel and the desktop's own window are still not tried.
+
+Tests: `tests/g12-gpu-effects.test.ts` (5: the gaps with and without the block, the section's plane, the part's samples, the shader's constants pinned to the engine's, and the engine's block read from the real rt.wasm: caps, the weather's meshes, the particles, the records in the BVH), `rt-core` `the_block_of_a_cut_scene_says_which_solids_it_caps`, `tests/g1-gpu.test.ts` (its list of gaps, with and without rt.wasm), `tests/g1-gpu-browser.test.ts` (the pictures and the controls on Chrome's software adapter, the effects prepared by the page's own rt.wasm).
+
 ## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
 the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
 gap of `gpuGaps` gone at the end. (G8, wood and fabric, G9, what is inside
-a solid, G10, the lights left, and G11, the camera, are done: above.)
+a solid, G10, the lights left, G11, the camera, and G12, the effects, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
 | **G9** — **done** | What is inside a solid: scattering media (wax, milk, soap: the random walk of E9) and liquids in their glass (the nested solids of S7) | `MEDIA`, `NESTED` (both gone) |
 | **G10** — **done** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES` (but a profile that does not read), `LIGHTS` (gone), `INSTANCE_FLAGS` (but the one-sided part) |
 | **G11** — **done** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA` (gone), `LENS` (but a camera the engine has not prepared for the card) |
-| **G12** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` |
+| **G12** — **done** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` (all gone, but a scene the engine has not prepared for the card) |
 | **G13** | Caustics: the photon map on the card | `CAUSTICS` |
 | **G14** | What an image asks for: Finish by Noise by blocks, the passes (alpha, albedo, normal, depth, shadow, reflection, light groups) | `ADAPTIVE`, `PASSES` |
 
