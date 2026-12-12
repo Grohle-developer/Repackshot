@@ -9,6 +9,7 @@ import { EDGE_VEC4 } from './edges';
 import { LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
 import { wgslCamera } from './wgsl-camera';
+import { wgslCaustics } from './wgsl-caustics';
 import { wgslEffects } from './wgsl-effects';
 import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
@@ -39,6 +40,7 @@ struct Scene {
   view: vec4f,     // G11, the camera: the panorama's projection (0 none, 1 equirectangular, 2 fisheye), its two fields of view (radians), where the camera's block starts in the tables (0: none)
   fx: vec4f,       // G12, the camera's footprint for the particles: where its rays start, the width of a pixel per unit of distance
   fx2: vec4f,      // G12: its width at any distance; where the section's numbers start in the surfaces (0: none); where the floor's weather does (0: none)
+  caus: vec4f,     // G13: where the caustics' numbers start in the tables (0: none), the photons of a pass, the buckets of its grid
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -69,6 +71,8 @@ override SECTION: bool = false;
 override WEATHER: bool = false;
 override FLOORWET: bool = false;
 override EFFECTS: bool = false;
+// G13: the scene renders caustics: a pass of photons for each sample, gathered by its paths.
+override CAUSTICS: bool = false;
 struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
@@ -79,7 +83,8 @@ struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 @group(0) @binding(5) var<storage, read_write> sums: array<vec4f>;
 @group(0) @binding(6) var<uniform> sc: Scene;
 @group(0) @binding(7) var<uniform> job: Step;
-@group(0) @binding(8) var<storage, read_write> lum2: array<f32>;
+/// The variance of each pixel as the bits of a float (G13: after the pixels, the heads of the photons' grid, which are atomic).
+@group(0) @binding(8) var<storage, read_write> lum2: array<atomic<u32>>;
 /// The sharp edges and, G5, the meshes' own texture coordinates.
 @group(0) @binding(9) var<storage, read> edges: array<vec4f>;
 @group(0) @binding(10) var envImage: texture_2d<f32>;
@@ -861,6 +866,7 @@ ${wgslPrograms(SURFACE_VEC4)}
 ${wgslPatterns(SURFACE_VEC4, PERMUTATION_AT)}
 ${wgslCamera()}
 ${wgslEffects(SURFACE_VEC4)}
+${wgslCaustics(SURFACE_VEC4)}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -1029,9 +1035,10 @@ fn chance(i: u32, c: Chosen) -> f32 {
 }
 /// The cumulative share of the flux up to and with light i (the environment's, the last, ends at 1): the engine's \`cdf\`, which the static selection picks by.
 fn fluxCdf(i: u32) -> f32 { if (i >= lightCount()) { return 1.0; } return L(i, 8u).y; }
-struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool }
+/// photon (G13): the light sends caustic photons, so the photon map brings its light through a surface that focuses light.
+struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool }
 fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
-  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true);
+  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false);
   let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
   if (n == 0u || c.total == 0.0) { return r; }
   var i = 0u; var pmf = 0.0;
@@ -1065,10 +1072,10 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
     let d2 = dot(d, d); r.distance = sqrt(d2); r.wi = d / r.distance;
     let cs = abs(dot(r.wi, normalize(cross(b - a, e - a))));
     if (!(cs > 0.0 && d2 > 0.0)) { return r; }
-    r.radiance = L(i, 5u).xyz; r.pdf = pmf * d2 / (L(i, 3u).w * cs);
+    r.radiance = L(i, 5u).xyz; r.pdf = pmf * d2 / (L(i, 3u).w * cs); r.photon = true;
     return r;
   }
-  r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5;
+  r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5; r.photon = r.glossy && flags.x < 3.0;
   if (flags.x == 2.0) {
     let sun = L(i, 7u);
     r.delta = sun.w > 0.5; r.radiance = L(i, 5u).xyz;
@@ -1107,13 +1114,15 @@ fn sphereCone(radius: f32, d2: f32) -> f32 {
   return select(o, 0.0, o < 1e-7);
 }
 /// The light of the area, point and spot lights a ray crosses before tmax. pdf < 0: the camera's ray. offset: how far behind o the vertex it left is.
-fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32) -> vec3f {
+fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAreas: bool) -> vec3f {
   var sum = vec3f(0.0);
   for (var i = 0u; i < lightCount(); i++) {
     let flags = L(i, 0u);
     if (flags.x == 2.0 || select(flags.y, flags.z, pdf < 0.0) < 0.5) { continue; }
     let centre = L(i, 1u);
     if (flags.x < 2.0) {
+      // G13: the photon map brings the light of the area lights (they all send photons) where the path has been through a surface that focuses it.
+      if (noAreas) { continue; }
       let n = L(i, 4u); let den = dot(d, n.xyz);
       if (den >= 0.0) { continue; }
       let t = dot(centre.xyz - o, n.xyz) / den;
@@ -1139,12 +1148,12 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32) -> v
   return sum;
 }
 /// The environment and the suns in a direction.
-fn escaped(d: vec3f, pdf: f32, c: Chosen) -> vec3f {
+fn escaped(d: vec3f, pdf: f32, c: Chosen, noSuns: bool) -> vec3f {
   var sum = sky(d);
   if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * skyPdf(d)); }
   for (var i = 0u; i < lightCount(); i++) {
     let flags = L(i, 0u); let sun = L(i, 7u);
-    if (flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
+    if (noSuns || flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
     var w = 1.0;
     if (pdf >= 0.0) { w = heuristic(pdf, chance(i, c) / sun.z); }
     sum += L(i, 5u).xyz * w;
@@ -1175,7 +1184,7 @@ fn backplate() -> vec3f {
   return mix(mix(platePixel(a.x, a.y), platePixel(b.x, a.y), t.x), mix(platePixel(a.x, b.y), platePixel(b.x, b.y), t.x), t.y);
 }
 fn behind(d: vec3f) -> vec3f {
-  if (sc.back.w == 0.0) { return escaped(d, -1.0, Chosen(vec3f(0.0), -1.0)) * sc.optics.z; }
+  if (sc.back.w == 0.0) { return escaped(d, -1.0, Chosen(vec3f(0.0), -1.0), false) * sc.optics.z; }
   if (PLATE && sc.back.w == 3.0) { return backplate(); }
   return sc.back.xyz;
 }
@@ -1290,15 +1299,22 @@ fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
     var h = Walk(vec3f(1.0), FAR);
     if (shadow) { h = walk(prior, wi, limit, FAR, k == 1u); }
     if (k == 0u) { open += light; if (h.t >= FAR) { lit += light * lum(h.keep); } continue; }
-    let all = crossed(prior, wi, FAR, pdf, by, 0.0) + escaped(wi, pdf, by);
+    let all = crossed(prior, wi, FAR, pdf, by, 0.0, false) + escaped(wi, pdf, by, false);
     var got = all;
-    if (h.t < FAR) { got = crossed(prior, wi, h.t, pdf, by, 0.0); }
+    if (h.t < FAR) { got = crossed(prior, wi, h.t, pdf, by, 0.0, false); }
     let a = lum(all); let r = lum(got * h.keep);
     if (a < FAR && r < FAR) { open += a; lit += r; }
   }
   let keep = select(1.0, clamp(lit / open, 0.0, 1.0), open > 0.0);
   if (sc.back.w == 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0 - keep); }
-  return vec4f(behind(d) * keep, 1.0);
+  // G13: the caustics on it, relative to the open floor's light, times the background (with a transparent one they are not shown).
+  var caustic = vec3f(0.0);
+  if (CAUSTICS && open > 0.0) {
+    let depth = u32(sc.floor.z);
+    let c = gatherPhotons(x, n, select(0u, depth - 1u, depth > 1u), true, load(1u), vec3f(0.0, 0.0, 1.0), mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0)), 0.0) / open;
+    if (finite(c)) { caustic = clamp(c, vec3f(0.0), vec3f(64.0)); }
+  }
+  return vec4f(behind(d) * (keep + caustic), 1.0);
 }
 // ---------------------------------------------------------------- G9: what is inside a solid (integrator/medium.rs, integrator/nested.rs, integrator/mod.rs)
 const NONE = 0xffffffffu;
@@ -1528,6 +1544,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   var exitPdf = -1.0; var exitPrior = prior; var wallId = NONE; var wallBefore = 0.0;
   // G12: every vertex since the camera scattered by a narrow lobe (the path still sees small clear particles refract); small clear particles crossed straight since the last vertex; the weight of the widened particles the camera ray went through or shaded (their coverage).
   var sharp = true; var crossings = 0u; var alphaW = 1.0;
+  // G13: where the path is in the split of the caustics (caustics.rs CausticState): 0 before its first surface that does not focus light, 1 after one, 2 after one and through a surface that focuses light since.
+  var cstate = 0u;
   scat = false; lLen = 0u;
   loop {
     var h = Hit(FAR, NONE, vec2f(0.0));
@@ -1543,13 +1561,15 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);
     if (GLASS && near < FAR) { through *= exp(-inside * near); }
+    // G13: the photon map brings the light of the lights that send photons here.
+    let dropped = CAUSTICS && cstate == 2u;
     // After a walk, the segment to its exit vertex crosses no light.
     var on = vec3f(0.0);
-    if (exitEta2 == 0.0) { on = crossed(o, d, near, pdf, prior, offset); }
+    if (exitEta2 == 0.0) { on = crossed(o, d, near, pdf, prior, offset, dropped); }
     sum += capped(through * on, bounce >= 2u);
     if (near >= FAR) {
       if (pdf < 0.0) { if (sc.back.w == 2.0) { alpha = select(0.0, 1.0, peak(on) > 0.0); } else { sum += through * behind(d); } }
-      else { sum += capped(through * escaped(d, pdf, prior), bounce >= 2u); }
+      else { sum += capped(through * escaped(d, pdf, prior, dropped), bounce >= 2u); }
       break;
     }
     var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
@@ -1761,7 +1781,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           var w = 1.0;
           if (pdf >= 0.0 && e.w >= 0.0) { let l = u32(e.w); let far = offset + h.t; w = heuristic(pdf, chance(l, prior) * far * far / (L(l, 3u).w * max(abs(dot(facing, d)), 1e-7))); }
           var light = e.xyz; if ((TEXTURES || PROGRAMS) && block > 0u) { light = m.emission; }
-          sum += capped(through * light * w, bounce >= 2u);
+          if (!(dropped && e.w >= 0.0)) { sum += capped(through * light * w, bounce >= 2u); }
           break;
         }
       }
@@ -1806,11 +1826,23 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     if (wo.z <= 0.0) { break; }
     // G9 (Bsdf::medium_exit): where a walk leaves, a Lambertian lobe that transmits to the outside, of the albedo exitEta2 and nothing else.
     let ex = MEDIA && exitEta2 > 0.0;
+    // G13: every surface that does not focus light gathers the photons (the first one's light is direct, a later one's indirect); the state after this vertex, unless its event turns out straight, says whether the light of the photon lights is the map's.
+    var nextState = cstate;
+    if (CAUSTICS) {
+      let caster = surfaces[id * ${SURFACE_VEC4}u + 24u].w > 0.5;
+      if (!caster) {
+        // A medium's exit vertex gathers the photons on the outside of its surface, where its lobe looks.
+        let budget = select(0u, depth - bounce - 1u, depth > bounce + 1u);
+        sum += capped(through * gatherPhotons(from0, select(ng, -ng, ex), budget, false, s, wo, f, select(0.0, exitEta2, ex)), cstate != 0u);
+      }
+      nextState = select(1u, select(0u, 2u, cstate != 0u), caster);
+    }
+    let dropNee = CAUSTICS && nextState == 2u;
     let w = chances(s, wo);
     let start = lift(x, ng);
     let here = choose(x);
     let us = rnd(); let ls = lightSample(here, us, rnd2());
-    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && (ls.delta || !mirror)) {
+    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && (ls.delta || !mirror) && !(dropNee && ls.photon)) {
       let wi = ls.wi * f;
       var e: Eval;
       if (ex) { e = Eval(vec3f(select(0.0, exitEta2 / PI, wi.z < 0.0)), max(-wi.z, 0.0) / PI); } else { e = respondF(s, wo, wi, w, !ls.glossy, fs, fg, fa); }
@@ -1825,7 +1857,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
               leaves = beyondOf(h, x, ls.wi, pdf < 0.0); reach = ls.distance - max(dot(leaves - x, ls.wi), 0.0);
             } else if (GLASS) { leaves = lift(from0, -ng); }
           }
-          if (ex) { let a = exitArrives(leaves, ls.wi, reach); kept = select(vec3f(0.0), a.keep, a.ok); } else { kept = arrives(leaves, ls.wi, reach); }
+          if (ex) { let a = exitArrives(leaves, ls.wi, reach); kept = select(vec3f(0.0), a.keep, a.ok && !(CAUSTICS && a.walls && ls.photon)); } else { kept = arrives(leaves, ls.wi, reach); }
         }
         if (peak(kept) > 0.0) {
           var k = 1.0;
@@ -1862,7 +1894,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
     let travelled = offset + h.t;
     cone += sc.cone.y * (offset + near); offset = 0.0;
-    pdf = select(density, 1.0e30, mirror); prior = here;
+    pdf = select(density, 1.0e30, mirror); prior = here; cstate = nextState;
     sharp = sharp && density >= 100.0; crossings = 0u;
     if (MEDIA) {
       // E9b: a BSDF sample of an exit vertex that crosses a thin wall in and out is, for multiple importance sampling, one straight event of that vertex, as its shadow rays cross the wall.
@@ -1954,7 +1986,7 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     var o = sc.eye.xyz; var d = sc.forward.xyz;
     var weight = vec3f(1.0);
     var cameraOk = true;
-    camSample = job.sample + k; camPixel = i;
+    camSample = job.sample + k; camPixel = i; causIter = job.sample + k;
     let bits = select(0u, blku(1u), sc.view.w > 0.5);
     if (PANORAMA && sc.view.x > 0.5) {
       // K3: a pinhole at the camera's position, along the panorama's direction; a fisheye sees nothing past 180 degrees from its axis.
@@ -2002,6 +2034,6 @@ fn main(@builtin(global_invocation_id) g: vec3u) {
     if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
   }
   sums[i] += total;
-  lum2[i] += squares;
+  atomicStore(&lum2[i], bitcast<u32>(bitcast<f32>(atomicLoad(&lum2[i])) + squares));
 }
 `;

@@ -42,7 +42,7 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // G11: the panoramas (the sphere, a part of it, a fisheye, a fisheye past its circle), the thin lens (an iris, the squeeze, the tilt and the shift, the bands,
   // a picture), the traced lenses (a triplet, a wide, a fisheye, the anamorphic adapter, a tilt, a mirror, one with strong aberrations, the overrides), the
   // filters and the front glass, the camera prepared by the engine's own rt.wasm as the app does.
-  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden', 'equirect', 'fisheyeFull', 'iris', 'squeeze', 'mask', 'traced', 'tracedAnamorphic', 'tracedTilt', 'filters', 'filters2', 'drops', 'sectionCut', 'sectionStudio', 'motes', 'rain', 'dropShapes', 'wetParts', 'dustParts', 'flight', 'wetFloor', 'wetCatcher'])('%s is the same picture', async (title) => {
+  it.each(['flat', 'catcher', 'coats', 'bevels', 'plate', 'labels', 'glass', 'coats with everything', 'tyres', 'worn', 'outputs', 'woodgrain', 'cloths', 'grains', 'wax', 'milk', 'liquid', 'wedge', 'seen', 'ies', 'ies2', 'many', 'hidden', 'equirect', 'fisheyeFull', 'iris', 'squeeze', 'mask', 'traced', 'tracedAnamorphic', 'tracedTilt', 'filters', 'filters2', 'drops', 'sectionCut', 'sectionStudio', 'motes', 'rain', 'dropShapes', 'wetParts', 'dustParts', 'flight', 'wetFloor', 'wetCatcher', 'causticBall', 'causticTiny', 'causticOff', 'causticMetal', 'causticCatcher'])('%s is the same picture', async (title) => {
     // G6: the shader with every feature, which a scene gets while its own is compiled.
     const [name, everything] = [title.split(' ')[0], title.includes('everything')];
     expect(adapter).not.toBeNull();
@@ -71,15 +71,17 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
   // emit chosen by flux, and parts the camera does not see.
 
   // G12: the section view (capped, with a studio floor it does not cut), dust, rain, drops of every shape, the rain and dust on the parts, drops in the air and the floor under weather, the effects prepared by the engine's own rt.wasm as the app does.
+  // G13: caustics (a glass ball, the same with the photons off, polished metal, a shadow catcher), each pass of photons traced by the card; without the feature the focus is missing.
   // G10: the control: the shader without the profiles draws the IES lights as points; without the camera's flag the hidden parts are seen.
-  it.each([['ies', 'IES'], ['ies2', 'IES'], ['hidden', 'HIDDEN'], ['equirect', 'PANORAMA'], ['fisheyeFull', 'PANORAMA'], ['iris', 'LENS'], ['tracedTilt', 'LENS'], ['drops', 'PANE'], ['dropsLaid', 'PANE'], ['sectionCut', 'SECTION'], ['motes', 'EFFECTS'], ['wetParts', 'WEATHER'], ['wetFloor', 'FLOORWET']] as const)('%s without %s is another picture', async (name, feature) => {
+  it.each([['ies', 'IES'], ['ies2', 'IES'], ['hidden', 'HIDDEN'], ['equirect', 'PANORAMA'], ['fisheyeFull', 'PANORAMA'], ['iris', 'LENS'], ['tracedTilt', 'LENS'], ['drops', 'PANE'], ['dropsLaid', 'PANE'], ['sectionCut', 'SECTION'], ['motes', 'EFFECTS'], ['wetParts', 'WEATHER'], ['wetFloor', 'FLOORWET'], ['causticTiny', 'CAUSTICS']] as const)('%s without %s is another picture', async (name, feature) => {
     expect(adapter).not.toBeNull();
     const r = await page.evaluate(([n, s, size, off]) => window.gpuRun!(n, s, size, [off]), [name, SAMPLES, SIZE, feature] as const);
     const bytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const gpu = new Float32Array(bytes(r.sum).buffer);
     const cpu = renderWithPasses(await loadRt(), bytes(r.rsb), SIZE[0], SIZE[1], SAMPLES, 0).image.sum;
     const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
-    expect(Math.max(...[0, 1, 2].map((c) => Math.abs(mean(gpu, c) / mean(cpu, c) - 1)))).toBeGreaterThan(0.03);
+    // The photons only bring the caustic's light sooner (the path tracer alone finds it too, by chance): without them the picture's mean is a little short at these samples, and its blocks far noisier (tools/gpu-check.mjs: 11 % against 1 %).
+    expect(Math.max(...[0, 1, 2].map((c) => Math.abs(mean(gpu, c) / mean(cpu, c) - 1)))).toBeGreaterThan(feature === 'CAUSTICS' ? 0.012 : 0.03);
   }, 180000);
 
   // G7, G8: what a picture averages away (a thread, a pore, one instruction among a hundred): the shader's own numbers, at

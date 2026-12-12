@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Rendering
+
+- **Caustics on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders the scenes with caustics on: the focus behind a glass ball or a cylinder, the light thrown by polished metal, coloured and dispersive glass, a liquid in its glass, a medium lit through a wall of glass and the caustics on the shadow catcher. The card traces a pass of photons for each sample, as the engine does, and its pictures match the CPU's. A scene that also has ambient particles, the weather's drops or a section view stays on the CPU, and the meter says why (G13).
+
 ## v0.2.6 — 2026-12-12
 
 ### General

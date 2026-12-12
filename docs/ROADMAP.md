@@ -9388,13 +9388,88 @@ Four breaks were not caught by their first scene, and the scenes were changed un
 
 Tests: `tests/g12-gpu-effects.test.ts` (5: the gaps with and without the block, the section's plane, the part's samples, the shader's constants pinned to the engine's, and the engine's block read from the real rt.wasm: caps, the weather's meshes, the particles, the records in the BVH), `rt-core` `the_block_of_a_cut_scene_says_which_solids_it_caps`, `tests/g1-gpu.test.ts` (its list of gaps, with and without rt.wasm), `tests/g1-gpu-browser.test.ts` (the pictures and the controls on Chrome's software adapter, the effects prepared by the page's own rt.wasm).
 
+## G13 · The caustics on the GPU — **Opus** — done
+
+**What.** The seventh part of *everything on the GPU* (G7): the photon map of E5b-1, so that `CAUSTICS` is gone from `GpuGap` for every scene whose photons the card can cross: glass and polished metal throwing light on the floor, liquids in their glass, coloured and dispersive glass, a medium lit through a wall, and the caustics on the shadow catcher.
+
+**Design: (b), the card emits and traces the photons itself.** The engine's estimator is stochastic progressive photon mapping in its probabilistic form: every sample index of the image is a pass with its own `caustic_photons` photons, its own hashed grid and its own radius `r_i² = r_1² Π (k + 2/3) / (k + 1)`, and the film averages the passes. Option (a), the engine building the map and `rt.wasm` handing it over, would mean one single-threaded wasm pass of photons and one upload for each of the 4096 samples, which is what the card is there to avoid; and the map of pass *i* is not the map of pass *i + 1*, so it cannot be made once and gathered by all. So the card reproduces what the engine does in each pass, and the engine prepares nothing: no export of `rt.wasm`, no Rust touched.
+
+**Done.**
+
+- **A sample is three dispatches** (`wgsl-caustics.ts`, `tracer.ts`). `photonClear` empties the heads of the grid, `photonTrace` traces photon *i* of pass `job.sample` from its own stream of random numbers (a hash of the photon, the sample and the seed, as the engine's PCG stream per seed, sample and photon) and puts the ones that land in the grid, and `main` gathers them. The photons are in the sums' buffer after the pixels (4 vec4 each: where it landed and the next of its bucket, the direction it came from with the casters it crossed and whether it landed on the catcher, its flux, the surface's normal); the heads are in the variance buffer after the pixels, as atomics (`lum2` is now `array<atomic<u32>>` with its sums bit-cast, one writer a pixel). No new binding: the card needs no more storage buffers than before. The buckets are the next power of two over twice the photons, the cell is the diameter of the pass's radius, a cell's list is a linked list made by `atomicExchange` (the order inside a cell is not the engine's, the sum is), and a query visits at most eight cells and checks that the photon is in the cell it asked for.
+- **Emission** is `CausticSetup::emit` and `sample_towards`. The spheres photons are aimed at (the tight sphere of each part that focuses light, one for all of them past 16), and the sources with their selection weights (glossy area lights by their radiance, area and the flux they send at the spheres; glossy suns by the area of the spheres; emitting parts by theirs) are worked out by `render/gpu/caustics.ts` and ride in the tables, with the radius of each of 65536 passes (in `f32`, as the engine adds them up). The shader picks the source by its share, a point on it (rectangle, disc, triangle by area, a sun's disc over the spheres' discs with the engine's tilt), a direction inside the cone of one sphere, and divides the flux by the density of the mixture of every cone that holds it, by the density of the point, by the share of the light and by the photons of the pass.
+- **Tracing** is `trace_photon`: it crosses casters only (smooth glass and metal, thin or solid: `core/caustics.ts` `isCaster`, but for the materials that scatter), stops on the first receiver and stores the photon if it crossed at least one caster, goes straight through a cut-out (by its opacity) and a thin wall (not an event, not counted), takes the absorption of the solid it is in, gives it its band and wavelength at the first dispersive glass (the factor of 3), carries flux and not radiance (the 1/η² of the refraction undone) with Veach's correction for shading normals (at most 10), uses the bevel and the terminator point of the camera paths and Russian roulette from the third caster, and takes the floor, visible or a catcher, for a receiver too (flagged when it is the catcher).
+- **The camera paths** do what `integrator/mod.rs` does with `CausticState` (`wgsl.ts`: `cstate`). Every surface that does not focus light gathers the photons within the pass's radius that landed on a surface facing as the visible point does (geometric normals within 60°) and crossed no more casters than the depth allows, with the surface's own `f` for the way each came, by the kernel `2 (1 - d²/r²) / π r²`, clamped as indirect light after the first receiver. After a receiver and then a caster, the light of the lights that send photons is dropped from the BSDF-sampled rays (area lights, emitting parts, the suns of the sky) and from next-event estimation to them (`LightRay.photon`). And, G9's piece, the shadow rays from a medium's exit vertex that cross a wall leave the light of the photon lights to the map. The shadow catcher adds the caustics of its plane relative to the light the open floor gets (at most 64 times it), times the background, but for a transparent one.
+- **Gaps.** `CAUSTICS` stays for exactly one case: a scene that renders caustics and also has particles in the air, the weather's drops or a section view (`gpuGaps`). The photons are not taught to cross the particles, the water's meshes or the cut on the card, and no scene checks that. Without photons, without a part that focuses light or without a light that sends them there is nothing to trace and no gap. The shader has a sixth feature behind `override` (`CAUSTICS`): a scene without caustics does not compile it, and a shader of the other kind is never taken for it (`compiled()` checks the feature both ways, as the environment's).
+- **The queue.** Samples are put in the queue one after the other (the job's numbers written before each submit, in the queue's own order), a batch at a time and waited for after each; the work of a batch is set by what the one before took, as before.
+
+**Measured** (the same card as G11, reported as NVIDIA Blackwell, against `rt` with all its threads, 4096 samples, scenes of 240 x 180, 16384 photons and a first radius of 3 pixels, `tools/gpu-check.mjs`):
+
+| Scene | What it has | Means | 8 x 8 blocks RMS (p99) | GPU | `rt` |
+| --- | --- | --- | --- | --- | --- |
+| `causticBall` | a glass ball under a small light: the focus and the shadow | 0.02 % | 0.49 % (0.30 %) | 11.8 s | 22.8 s |
+| `causticTiny` | the same under a light of 8 mm (the control of the feature) | 0.03 % | 0.92 % (0.34 %) | 12.5 s | 23.9 s |
+| `causticOff` | the same with the photons off | 0.03 % | 1.00 % (2.13 %) | 1.1 s | 9.0 s |
+| `causticCylinder` | a glass cylinder and a ball | 0.01 % | 0.42 % (0.42 %) | 3.6 s | 18.8 s |
+| `causticMetal` | chrome and gold, by reflection | 0.03 % | 0.51 % (0.33 %) | 1.7 s | 16.1 s |
+| `causticDispersive` | crystal (Abbe 55), a tinted ball, a sun with a size, the clamp on | 0.03 % | 0.63 % (0.37 %) | 14.5 s | 25.1 s |
+| `causticLiquid` | water in a glass box, milk in a flask (priorities), the clamp on | 0.23 % | 1.35 % (8.30 %) | 104.8 s | 149.5 s |
+| `causticMilk` | milk and juice behind glass walls (no priorities), the clamp on | 0.02 % | 0.81 % (1.25 %) | 76.7 s | 71.3 s |
+| `causticPane` | a thin wall in front of a ball, an emitting part | 0.01 % | 0.25 % (0.66 %) | 2.9 s | 15.9 s |
+| `causticCatcher` | the ball over a shadow catcher | 0.02 % | 0.60 % (0.12 %) | 7.0 s | 20.3 s |
+| `causticSoft` | a light of 110 mm, depth 3 | 0.00 % | 0.10 % (0.27 %) | 4.2 s | 22.2 s |
+| `causticWall` | a ball and a white wall, a gather of 10 pixels | 0.00 % | 0.21 % (0.38 %) | 37.5 s | 44.9 s |
+| `causticReceivers` | two smooth balls whose focus falls on a rough gold ball and a frosted glass ball (receivers, not casters) | 0.00 % | 0.29 % (0.52 %) | 14.2 s | 22.7 s |
+
+The photons cost the card what `causticBall` takes over `causticOff` (10.7 s for 4096 passes of 16384 photons with their grids and their gathers, about 6 million photons a second), against the 13.8 s that `rt` takes more on all its cores. The speed is 0.9 to 10 times `rt`'s, less than for the scenes without photons: the passes are 4096 in a sequence and the gather is the cost, and the photons themselves, 16384 threads, do not fill the card; the scenes with a wide gather or with a medium inside (`causticMilk`, `causticLiquid`, `causticWall`) are the slow ones.
+
+The scenes of before, rendered again (`plastics`, `coats`, `catcher`, `sky`, `emitters`, `glass`, `glasses`, `wax`, `milk`, `liquid`, `example`) and the controls of G4 to G9 (`sky`, `emitters`, `glass`, `wax`, `liquid`), as they were: means within 0.15 %, blocks within 1.7 % (the catcher's p99 7.4 %).
+
+**What a mean cannot see.** The engine's split is exact: nothing is counted twice and nothing is lost. So the picture a scene gives with its caustics is, on average, the picture of the path tracer alone, only far less noisy; a mean cannot tell a card that traces photons from one that does not. The blocks can, where the light is small: `causticTiny` without `CAUSTICS` is 4.8 % in blocks (the card with them, 0.9 %). So the control and the breaks below are read in the blocks, and the scenes are made so that the path tracer alone is not enough: small lights, smooth glass.
+
+**Broken on purpose, each caught (but a few), and put back byte for byte** (4096 samples):
+
+| Break | Where it showed | Means | Blocks RMS |
+| --- | --- | --- | --- |
+| the shader without `CAUSTICS` (the control) | `causticTiny` | -0.04 % | 4.8 % (against 0.9 %) |
+| the gather radius 1.5 times | `causticTiny` | -2.65 % | 46.6 % |
+| photon power not divided by the count | `causticBall` | 42 375 % | 733 898 % |
+| the lights not dropped after a caster (BSDF rays) | `causticBall` | 2.52 % | 43.5 % |
+| the cell of the grid not the diameter in the gather | `causticBall` | -2.57 % | 44.8 % |
+| the emission ignores the light's size (its centre only) | `causticSoft` | 0.56 % | 17.6 % |
+| a photon that crossed no caster is stored (the floor) | `causticCylinder` | 2.85 % | 14.1 % |
+| the dispersion's band without its factor of 3 | `causticDispersive` | -0.21 % to -0.25 % | 3.5 % (against 0.6 %) |
+| the catcher's caustics dropped | `causticCatcher` | -2.25 % | 38.1 % |
+| the photon lights' rule through a wall dropped | `causticMilk` | 5.95 % to 11.82 % | 32.2 % |
+| rough glass and metal taken for casters (the surface filter of the photons) | `causticReceivers` | -0.26 % to 0.08 % | 5.4 % (against 0.3 %) |
+
+Not caught by a pass or a fail: the radius that never shrinks (`causticTiny`, blocks 0.9 % to 1.7 %; `causticWall`, with its 10 pixels, 0.2 % to 0.6 %: a blur at the focus, inside the limit) and the gather's normal test taken out (`causticWall`: no block moved; the photons of the floor that a wall within the gather's radius would take are few next to the direct light there). I found no scene that makes either fail, and both stay open. (Which surfaces store photons and which let them through, the other filter, is guarded by `causticReceivers`.) Three more cannot be caught and the reasons are the engine's: the 1/η² left in the refraction (a path that enters a solid and leaves it multiplies by η² and by 1/η²: it cancels along every photon that lands), Veach's correction of the shading normal (about 1 with the fine normals of a ball) and next-event estimation to a photon light not dropped (the shadow ray to it from after a caster is stopped by the glass anyway; the case that is not stopped is the wall's, which is the break above). A sixth, a photon stored before any caster on a geometry receiver (not the floor), changes nothing in these scenes either, where every photon crosses a caster before it lands on anything but the floor.
+
+**Found on the way.**
+
+- **A shader that does more is not the same shader.** `compiled()` took the first compiled pipeline whose features held the scene's, as G6 made it for scenes that wait for their own: a scene without caustics was given the shader of one with them, which read the caustics' numbers from the first floats of the tables and took 212 s for a picture of 0.3 s. A scene never takes the shader of one with or without caustics unlike itself.
+- **A clamp for the milk and the crystal.** Milk lit through its glass by the photons has rare very bright samples in both engines (the sparkles the engine's own notes speak of), and so has a crystal (a path carries one wavelength: 7 % in blocks without photons, 2 % with). The blocks of those pictures are noise at any samples that fit in a check; the indirect clamp, the same on both sides, keeps the scenes (`causticLiquid`, `causticMilk`, `causticDispersive`) comparable. The crystal's balls are small (radius 20 and 16): with the first, larger ones the blocks were at 1.9 % of a 2 % limit, noise that more photons (65536) did not lower, and that more samples cannot, as the limit falls with them; the pictures are 0.6 % now. The unclamped `causticLiquid` is 0.2 % in means and 3.9 % in blocks at 4096 samples, the milk's sparkles in both.
+
+**What did not fit the plan.**
+
+- **The photons do not cross the particles, the weather's drops nor the section view** (the gap above). They are the CPU's.
+- **The photons' surfaces are the engine's `Prepared::material`: plain.** The card's photon uses the surface record and the clear parts' blocks, with the bevel and the terminator of the camera paths, and no textures, patterns or programs, as the engine's.
+- **Order inside a cell.** The engine keeps the photons of a cell in the order they were traced; the card's linked list is in the order the threads got there. The sum is the same up to rounding, not the bits.
+- **After pass 65 536** the radius goes on as the sixth root of the pass, not the engine's exact product (nothing in the app renders that many samples).
+- **The photon pass's own time** is not measured apart: the passes are in the queue together with the gathers, and the table gives the difference.
+- **The browser test** has the five pictures (`causticBall`, `causticTiny`, `causticOff`, `causticMetal`, `causticCatcher`) and the control; at 256 samples and 96 x 72 the control is 2.4 % in the mean and 1.2 % is its limit, not the 3 % of the others (the photons bring the light sooner; they do not change its mean). Its `afterAll` times out (10 s) closing the browser of the software adapter after a long run: the tests themselves pass.
+- **Real projects.** `tools/gpu-project-check.mjs`, in the built app, the card against the CPU in the Full view of the app's example with Advanced ▸ Caustics on (Medium): `causticGlass` (a tinted glass body and a crystal cap) and `causticChrome` (a chrome body, the crystal cap) name the card, give no reason for the CPU, match its mean to 0.02 % and 0.01 %, and have no cell more than 12 levels away; the first view takes 21 to 23 seconds (its shader and the photon passes are compiled then). `glass`, `glow` and `air` give what they gave. AMD, Intel and the desktop's own window are still not tried.
+
+Tests: `tests/g13-gpu-caustics.test.ts` (11: the engine's constants pinned to the shader's, which parts focus light, the spheres, the lights' weights, the radius of each pass, the packed scene and its numbers, the gaps and the shader's switches), `tests/g1-gpu.test.ts` (its list of gaps, with a test of its own for `CAUSTICS`, with and without rt.wasm), `tests/g1-gpu-browser.test.ts` (the pictures and the control on Chrome's software adapter).
+
 ## G9 to G14 · Everything on the GPU — **Fable** decides, **Opus** builds — planned
 
 What is left for *Render with ▸ GPU* to render any scene, by what keeps most
 scenes on the CPU first. Each is a phase and a pull request, compared with
 the engine scene by scene as G1 to G9 were (`tools/gpu-check.mjs`), with its
 gap of `gpuGaps` gone at the end. (G8, wood and fabric, G9, what is inside
-a solid, G10, the lights left, G11, the camera, and G12, the effects, are done: above.)
+a solid, G10, the lights left, G11, the camera, G12, the effects, and G13, the
+caustics, are done: above.)
 
 | Phase | What | The gaps it closes |
 | --- | --- | --- |
@@ -9402,7 +9477,7 @@ a solid, G10, the lights left, G11, the camera, and G12, the effects, are done: 
 | **G10** — **done** | The lights left: IES profiles, more than 63 lights and emitting parts, parts the camera does not see | `IES` (but a profile that does not read), `LIGHTS` (gone), `INSTANCE_FLAGS` (but the one-sided part) |
 | **G11** — **done** | The camera left: panoramas, the traced lens with its filters, the front glass | `PANORAMA` (gone), `LENS` (but a camera the engine has not prepared for the card) |
 | **G12** — **done** | In the air and on the parts: the ambient effects (particles), rain, dust and snow, the section view | `EFFECTS`, `WEATHER`, `SECTION` (all gone, but a scene the engine has not prepared for the card) |
-| **G13** | Caustics: the photon map on the card | `CAUSTICS` |
+| **G13** — **done** | Caustics: the photon map on the card | `CAUSTICS` (but a scene with particles, the weather's drops or a section) |
 | **G14** | What an image asks for: Finish by Noise by blocks, the passes (alpha, albedo, normal, depth, shadow, reflection, light groups) | `ADAPTIVE`, `PASSES` |
 
 `ENVIRONMENT` and `BACKPLATE` are what no scene of the app has (an HDRI that

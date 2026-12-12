@@ -85,7 +85,7 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
@@ -161,8 +161,24 @@ export class GpuTracer {
     return p;
   }
 
+  /** G13: the photon passes of a scene's shader (empty the grid, trace the photons): the same constants as its own, other entry points. */
+  private readonly photonPipelines = new Map<string, Promise<{ clear: GPUComputePipeline; trace: GPUComputePipeline }>>();
+
+  private photons(features: Partial<GpuFeatures>): Promise<{ clear: GPUComputePipeline; trace: GPUComputePipeline }> {
+    const on = this.features(features);
+    const key = on.join();
+    let p = this.photonPipelines.get(key);
+    if (!p) {
+      const constants = Object.fromEntries(on.map((f) => [f, 1]));
+      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint, constants } });
+      p = Promise.all([make('photonClear'), make('photonTrace')]).then(([clear, trace]) => ({ clear, trace }));
+      this.photonPipelines.set(key, p);
+    }
+    return p;
+  }
+
   private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
-    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED' && k !== 'SECTION' && k !== 'WEATHER' && k !== 'FLOORWET' && k !== 'EFFECTS')) && !this.without.includes(k));
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED' && k !== 'SECTION' && k !== 'WEATHER' && k !== 'FLOORWET' && k !== 'EFFECTS' && k !== 'CAUSTICS')) && !this.without.includes(k));
   }
 
   /**
@@ -173,7 +189,7 @@ export class GpuTracer {
     const on = this.features(features);
     const own = this.ready.get(on.join());
     if (own || this.without.length > 0) return own?.pipeline ?? null;
-    for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP')) return r.pipeline;
+    for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP') && r.on.includes('CAUSTICS') === on.includes('CAUSTICS')) return r.pipeline;
     return null;
   }
 
@@ -381,8 +397,11 @@ export class GpuTracer {
     };
     const none = env && p.plate ? null : texture(1, 1, 'rgba8unorm', null, 4);
     const plate = p.plate ? texture(p.plate.width, p.plate.height, 'rgba8unorm', p.plate.data as Uint8Array<ArrayBuffer>, 4) : none!;
-    const sums = buffer(pixels * 16, STORAGE | COPY_SRC);
-    const lum2 = buffer(pixels * 4, STORAGE | COPY_SRC);
+    // G13: the photons of a pass go after the pixels' sums (4 vec4 each), the heads of their grid after the pixels' variances.
+    const caustics = p.caustics;
+    if (caustics) this.fits((pixels + caustics.photons * 4) * 16);
+    const sums = buffer((pixels + (caustics?.photons ?? 0) * 4) * 16, STORAGE | COPY_SRC);
+    const lum2 = buffer((pixels + (caustics?.buckets ?? 0)) * 4, STORAGE | COPY_SRC);
     const out = buffer(pixels * 20, MAP_READ | COPY_DST);
     const job = buffer(16, UNIFORM | COPY_DST);
     const group = d.createBindGroup({
@@ -410,10 +429,12 @@ export class GpuTracer {
       throw new Error(fault.message || 'out of memory');
     }
     let pipeline: GPUComputePipeline;
+    let photon: { clear: GPUComputePipeline; trace: GPUComputePipeline } | null = null;
     try {
       const own = this.pipeline(p.features);
       own.catch(() => {});
       pipeline = this.compiled(p.features) ?? (await own);
+      if (caustics) photon = await this.photons(p.features);
       void this.warm();
     } catch (err) {
       end();
@@ -426,6 +447,50 @@ export class GpuTracer {
       const last = done + total;
       // Its own shader may be there by now.
       pipeline = this.compiled(p.features) ?? pipeline;
+      if (caustics && photon) {
+        // G13: every sample has its own pass of photons (as in the engine, where each sample index is a pass): the grid is emptied, the photons traced and put in it, and the sample's paths gather them. Samples are put in the queue one after another, in batches, and waited for after each.
+        const groupsFor = (n: number): [number, number] => {
+          const g = Math.ceil(n / 64);
+          const x = Math.min(g, 4096);
+          return [x, Math.ceil(g / x)];
+        };
+        const [cx, cy] = groupsFor(caustics.buckets);
+        const [tx, ty] = groupsFor(caustics.photons);
+        while (done < last) {
+          const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
+          const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));
+          const t = performance.now();
+          for (let k = 0; k < count; k++) {
+            if (stopped?.()) return null;
+            if (this.lost) throw new Error('the graphics card was lost');
+            const sample = done + k;
+            d.queue.writeBuffer(job, 0, new Uint32Array([sample, 1, scene.render.seed >>> 0, 0]));
+            const e = d.createCommandEncoder();
+            const c = e.beginComputePass();
+            c.setBindGroup(0, group);
+            c.setPipeline(photon.clear);
+            c.dispatchWorkgroups(cx, cy);
+            c.setPipeline(photon.trace);
+            c.dispatchWorkgroups(tx, ty);
+            c.end();
+            d.queue.submit([e.finish()]);
+            for (let row = 0; row < p.height; row += rows) {
+              d.queue.writeBuffer(job, 0, new Uint32Array([sample, 1, scene.render.seed >>> 0, row]));
+              const m = d.createCommandEncoder();
+              const mc = m.beginComputePass();
+              mc.setPipeline(pipeline);
+              mc.setBindGroup(0, group);
+              mc.dispatchWorkgroups(Math.ceil(p.width / GROUP), Math.ceil(Math.min(rows, p.height - row) / GROUP));
+              mc.end();
+              d.queue.submit([m.finish()]);
+            }
+          }
+          await d.queue.onSubmittedWorkDone();
+          const ms = Math.max(0.5, performance.now() - t);
+          work = Math.min(2 ** 30, Math.max(p.width * GROUP, p.width * p.height * count * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
+          done += count;
+        }
+      }
       while (done < last) {
         const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
         const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));

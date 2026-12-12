@@ -24,6 +24,8 @@
 //   traced G11: a catalogue lens (a double Gauss) traced through its surfaces, with a gold diffusion in front.
 //   fisheye G11: a fisheye panorama from the camera's place.
 //   rain   G11: rain and dust on the front glass, the lens stopped down so that they read.
+//   causticGlass  G13: a tinted glass body and a crystal cap with the caustics on (Advanced ▸ Caustics: On, Medium quality).
+//   causticChrome G13: a chrome body and a crystal cap, caustics on; the light and the parts' own caustic of the example.
 //   sectionCut G12: the example cut through its axis, capped.
 //   air    G12: dust motes in the air (the forward lobe) before the example.
 //   snow   G12: snowflakes (discs) falling before the example.
@@ -103,6 +105,9 @@ const camera = (s, patch) => ({ ...s, camera: { ...s.camera, cameras: { ...s.cam
 const { defaultSection } = await load('/src/core/section.ts');
 const withEffect = (s, preset) => reduce(s, { type: 'effect/add', preset });
 
+/** Advanced ▸ Caustics: On, at Medium quality (the engine's photons; on the card, a pass of them for each sample). */
+const withCaustics = (s) => ({ ...s, render: { ...s.render, advanced: { ...s.render.advanced, caustics: 'ON', causticsQuality: 'MEDIUM' } } });
+
 const PROJECTS = {
   sectionCut: async () => {
     const s = example();
@@ -142,6 +147,8 @@ const PROJECTS = {
     const label = { id: 'l1', image: LABEL(), origin: FRONT.map((v, i) => (i === 2 ? 74 : 28 * v)), normal: FRONT, uAxis: [-FRONT[1], FRONT[0], 0], widthMm: 26, rotationDeg: 0, depthMm: 12, roughness: 0.5, coat: 0, relief: 0.3 };
     return dressed(dressed(example(), 'cap', 'CRYSTAL'), 'body', 'GLASS_TINT', { textures: { ...defaultTextures(), labels: [label] } });
   },
+  causticGlass: async () => withCaustics(dressed(dressed(example(), 'cap', 'CRYSTAL'), 'body', 'GLASS_TINT')),
+  causticChrome: async () => withCaustics(dressed(dressed(example(), 'cap', 'CRYSTAL'), 'body', 'CHROME')),
   glow: async () => dressed(dressed(example(), 'cap', 'LED_NEUTRAL'), 'collar', 'ABS_GLOSS'),
   tyre: async () => dressed(dressed(example(), 'body', 'TYRE_OLD'), 'cap', 'TYRE_NEW'),
   wood: async () => {
