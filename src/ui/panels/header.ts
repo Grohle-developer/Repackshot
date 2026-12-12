@@ -15,6 +15,7 @@ import { GUIDES, guideName, replayGuide, resetGuides } from '../first-use';
 import { startTour } from '../tour';
 import { togglePresentation } from '../presentation';
 import { effectiveMode, type ViewportMode } from '../ui-state';
+import { openMaterialSheet } from '../material-sheet-commands';
 import { lightMenuItems, primitiveMenuItems } from './add-menu';
 import { baseName, workspaceTabs } from './workspaces';
 
@@ -108,6 +109,7 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
           { label: t('menu.exportImage'), run: () => void cmd.exportViewport(ctx) },
           { label: t('menu.exportUsdz'), run: () => cmd.openExportAr(ctx, 'USDZ') },
           { label: t('menu.exportGlb'), run: () => cmd.openExportAr(ctx, 'GLB') },
+          { label: t('menu.exportSheet'), run: () => openMaterialSheet(ctx) },
         ],
       },
       { label: t('menu.exportLibrary'), icon: 'download', run: () => cmd.exportLibraryFile(ctx) },
