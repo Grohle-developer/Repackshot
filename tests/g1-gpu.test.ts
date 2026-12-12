@@ -122,9 +122,7 @@ describe('what is the GPU’s', () => {
     ['ENVIRONMENT', 'an HDRI that is not a file', (s) => void ((s.bitmaps = [{ format: 2, width: 1, height: 1, data: new Uint8Array(12) }]), Object.assign(s.environment, { kind: 3, hdriMap: 0 }))],
     ['BACKPLATE', 'a background image no card has to take', (s) => void ((s.bitmaps = [{ format: 1, width: 8193, height: 1, data: new Uint8Array(8193 * 4) }]), Object.assign(s.environment, { backgroundMode: 3, backplateMap: 0 }))],
     ['IES', 'a photometric light', (s) => void (s.lights[0].kind = 5)],
-    ['LIGHTS', 'too many lights', (s) => void (s.lights = Array.from({ length: 64 }, () => s.lights[0]))],
-    ['LIGHTS', 'too many lights and emitting parts', (s) => void ((s.lights = Array.from({ length: 63 }, () => s.lights[0])), Object.assign(s.materials[0], { kind: 2, flags: 1, emission: [1, 1, 1], emissionPower: 4 }))],
-    ['INSTANCE_FLAGS', 'a part the camera does not see', (s) => void (s.instances![0].flags = 4)],
+    ['INSTANCE_FLAGS', 'a one-sided part', (s) => void (s.instances![0].flags = 1)],
     ['EMPTY', 'nothing', (s) => void (s.instances = [])],
   ];
   it.each(cases)('%s: %s is the CPU’s', (gap, _what, change) => {
@@ -158,7 +156,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -225,7 +223,7 @@ describe('the buffers', () => {
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES) expect(p.surfaces.length).toBe(((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4);
       // G8: the noise's permutation, twice, after the engine's tables.
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0));
       expect(p.uniforms.length).toBe(14 * 4);

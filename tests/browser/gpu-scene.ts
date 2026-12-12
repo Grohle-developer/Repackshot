@@ -74,7 +74,7 @@ function plateImage(width: number, height: number): RsbScene['bitmaps'][number] 
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid' };
+export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -249,6 +249,33 @@ function vessels(materials: Partial<RsbMaterial>[], parts: { mesh: MeshData; mat
 const WATER = { kind: 1, transmission: 1, roughness: 0, ior: 1.33, baseColor: [0.55, 0.85, 0.7], absorptionMm: 60 } as Partial<RsbMaterial>;
 const MILK = { kind: 1, transmission: 1, roughness: 0, ior: 1.35, baseColor: [1, 1, 1], scatterMm: 0.35, scatterColor: [0.997, 0.993, 0.975], scatterG: 0 } as Partial<RsbMaterial>;
 const JUICE = { kind: 1, transmission: 1, roughness: 0, ior: 1.35, baseColor: [1, 1, 1], scatterMm: 0.9, scatterColor: [0.997, 0.74, 0.3], scatterG: 0 } as Partial<RsbMaterial>;
+
+// ---------------------------------------------------------------- G10: the lights left
+/** An IES file (LM-63, type C, `TILT=NONE`, candela) of `f(gamma, phi)` over the given angles, in degrees. */
+function iesFile(vertical: number[], horizontal: number[], f: (gamma: number, phi: number) => number): string {
+  const rows = horizontal.map((phi) => vertical.map((g) => f(g, phi).toFixed(3)).join(' ')).join('\n');
+  return `IESNA:LM-63-2002\n[LUMINAIRE] generated\nTILT=NONE\n1 1000 1 ${vertical.length} ${horizontal.length} 1 2 0 0 0\n1 1 10\n${vertical.join(' ')}\n${horizontal.join(' ')}\n${rows}\n`;
+}
+const steps = (from: number, to: number, step: number): number[] => Array.from({ length: Math.round((to - from) / step) + 1 }, (_, i) => from + i * step);
+const RADIANS = Math.PI / 180;
+/** A beam about the axis, nothing above the horizon of the light: rotational. */
+const BEAM = iesFile(steps(0, 90, 5), [0], (g) => 20 + 980 * Math.cos(g * RADIANS) ** 6);
+/** A lobe at 45 degrees from the axis that is strong on one side only (its horizontal angle 70): all 360 degrees given. */
+const WASHER = iesFile(steps(0, 180, 10), steps(0, 360, 30), (g, p) => 15 + 985 * Math.exp(-(((g - 45) / 25) ** 2)) * (0.08 + 0.92 * Math.max(0, Math.cos((p - 70) * RADIANS)) ** 2));
+/** Wide along the horizontal angle 0 and narrow across it: the quadrant of it (0 to 90) given. */
+const BLADE = iesFile(steps(0, 180, 15), steps(0, 90, 30), (g, p) => 10 + 990 * Math.exp(-(((g - 55) / 30) ** 2)) * (0.05 + 0.95 * Math.cos(p * RADIANS) ** 4));
+/** Bright towards the horizontal angle 0 and dim towards 180: its half (0 to 180) given. */
+const SIDE = iesFile(steps(0, 90, 10), steps(0, 180, 30), (g, p) => 10 + 990 * Math.cos((g * RADIANS) / 1.4) ** 3 * Math.cos((p * RADIANS) / 2) ** 2);
+/** Bright at 270 and dim at 90, nothing in between given beyond them: its half (90 to 270). */
+const EDGE = iesFile(steps(0, 90, 10), steps(90, 270, 30), (g, p) => 10 + 990 * Math.cos((g * RADIANS) / 1.2) ** 4 * (0.1 + 0.9 * (0.5 - 0.5 * Math.cos((p - 90) * RADIANS))));
+const iesLight = (l: Partial<RsbLight>, ies: string): RsbLight => ({ ...light({ kind: 5, flags: GLOSSY, ...l }), ies });
+
+/** A deterministic scatter of numbers in [0, 1). */
+function scatter(seed: number): () => number {
+  let x = seed >>> 0;
+  return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296);
+}
+
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
@@ -624,6 +651,69 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       ],
       { lights: [{ ...KEY, sizeX: 400, sizeY: 300 }] },
     );
+  },
+  /** G10: lights that follow a photometric profile: a rotational beam, an asymmetric one over all 360 degrees, a quadrant of a blade. */
+  ies: () =>
+    base(MIXED, {
+      lights: [
+        iesLight({ position: [-110, -60, 330], direction: [0.2, 0.1, -1], up: [0, 1, 0], sizeX: 30, power: 6 }, BEAM),
+        iesLight({ position: [230, -110, 190], direction: [-0.8, 0.45, -0.35], up: [0, 0, 1], sizeX: 0, power: 5, color: [1, 0.85, 0.7] }, WASHER),
+        iesLight({ position: [-20, -330, 120], direction: [0.05, 1, -0.2], up: [0.4, 0, 1], sizeX: 36, power: 4, color: [0.7, 0.85, 1] }, BLADE),
+      ],
+      environment: { ...defaultEnvironment(), strength: 0.15 },
+    }),
+  /** G10: the other two symmetries (a half to 180, a half from 90 to 270), turned about their axis, a light with no size, and one of the same profile as another. */
+  ies2: () =>
+    base(MIXED, {
+      lights: [
+        iesLight({ position: [180, -200, 260], direction: [-0.5, 0.5, -0.7], up: [1, 0, 0], sizeX: 0, power: 6, flags: 0 }, SIDE),
+        iesLight({ position: [-210, 40, 220], direction: [0.8, -0.2, -0.6], up: [0, 1, 0.3], sizeX: 30, power: 5, color: [1, 0.9, 0.75], flags: 0 }, EDGE),
+        iesLight({ position: [60, 220, 150], direction: [-0.2, -1, -0.15], up: [0, 0, 1], sizeX: 40, power: 3, color: [0.8, 0.9, 1] }, SIDE),
+      ],
+      environment: { ...defaultEnvironment(), strength: 0.1 },
+    }),
+  /** G10: more than 63 lights and emitting parts: 120 lights of every kind but the sun on a grid over the scene, and 100 small parts that emit, in a ring, with the environment. */
+  many: () => {
+    const s = base([RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE, { kind: 2, flags: 1, emission: [1, 0.75, 0.5], emissionPower: 4 }, { kind: 2, flags: 1, emission: [0.5, 0.7, 1], emissionPower: 3 }]);
+    const r = scatter(11);
+    const lights: RsbLight[] = [];
+    for (let k = 0; k < 120; k++) {
+      const [gx, gy] = [(k % 12) - 5.5, Math.floor(k / 12) - 4.5];
+      const position: [number, number, number] = [gx * 55 + (r() - 0.5) * 30, gy * 45 + (r() - 0.5) * 30, 260 + r() * 120];
+      const color: [number, number, number] = [0.5 + 0.5 * r(), 0.5 + 0.5 * r(), 0.5 + 0.5 * r()];
+      const kind = k % 4;
+      const target = [(r() - 0.5) * 80, (r() - 0.5) * 80, 20];
+      const direction = target.map((v, i) => v - position[i]) as [number, number, number];
+      if (kind === 0) lights.push(light({ kind: 0, position, direction, up: [0, 0, 1], sizeX: 18 + 10 * r(), sizeY: 12 + 10 * r(), power: 0.03 * (0.5 + r()), color }));
+      else if (kind === 1) lights.push(light({ kind: 1, position, direction, up: [0, 1, 0], sizeX: 20, power: 0.025 * (0.5 + r()), color, spreadDeg: 100 }));
+      else if (kind === 2) lights.push(light({ kind: 3, position, sizeX: 8 * r(), power: 0.06 * (0.5 + r()), color }));
+      else lights.push(light({ kind: 4, position, direction, sizeX: 4, spreadDeg: 45 + 30 * r(), angleDeg: 10, power: 0.08 * (0.5 + r()), color }));
+    }
+    s.lights = lights;
+    const cube = moved(box([-4, -4, -4], [4, 4, 4]));
+    s.meshes.push({ positions: cube.positions, normals: cube.normals, indices: cube.indices, materialId: 4 });
+    const at = s.instances!.length;
+    for (let k = 0; k < 100; k++) {
+      const a = (k / 100) * 2 * Math.PI + r() * 0.05;
+      const ring = 170 + 70 * r();
+      s.instances!.push({ mesh: 4, transform: [1 + r(), 0.3 * r(), 0, ring * Math.cos(a), 0, 1 + r(), 0.3 * r(), ring * Math.sin(a), 0, 0, 1, 30 + 130 * r()], materialId: 4 + (k % 2), flags: 0 });
+    }
+    void at;
+    s.environment = { ...defaultEnvironment(), strength: 0.2 };
+    return s;
+  },
+  /** G10: parts the camera does not see, and light that does: a hidden ceiling over half the scene (its shadow falls, a polished ball shows its underside), a hidden emitter, a hidden wall seen through a glass ball. */
+  hidden: () => {
+    const s = base([RED, WHITE, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [1, 1, 1] }, { baseColor: [0.95, 0.93, 0.88], metallic: 1, roughness: 0.04 }, { kind: 2, flags: 1, emission: [1, 0.8, 0.55], emissionPower: 6 }, { baseColor: [0.7, 0.15, 0.1], roughness: 0.5 }]);
+    const parts = [
+      { mesh: moved(box([-230, -130, 168], [0, 130, 172])), material: 1 },
+      { mesh: moved(box([-185, -20, 40], [-175, 60, 110])), material: 4 },
+      { mesh: moved(box([-220, 130, 0], [220, 136, 170])), material: 5 },
+    ];
+    for (const p of parts) s.meshes.push({ positions: p.mesh.positions, normals: p.mesh.normals, indices: p.mesh.indices, materialId: p.material });
+    parts.forEach((p, k) => s.instances!.push({ mesh: 4 + k, transform: at(0, 0, 0), materialId: p.material, flags: 4 }));
+    s.lights = [{ ...KEY, power: 7 }];
+    return s;
   },
   /** The app's example as it opens. */
   example: () => {

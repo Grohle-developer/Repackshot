@@ -13,6 +13,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Rendering
 
+- **IES lights, hundreds of lights and parts the camera does not see on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders lights that follow an IES profile, scenes with more than 63 lights and parts that emit, and parts hidden to the camera (a ceiling out of a plan view that still lights the room), with the engine's own reading of the profile and choice of lights (G10).
 - **Translucent solids and liquids in their glass on the graphics card.** With *Render with ▸ GPU* (or *Automatic*) the card now renders wax, soap, milk, juice and translucent plastics (the light that walks inside the solid), and a liquid in its glass, a vessel with its drink, with the priorities of the nested solids. They match the CPU's picture. Still rendered by the CPU with *GPU* chosen, and the meter says why: caustics, the lens's optics, panoramas, ambient effects, rain and snow, the section view and IES lights (G9).
 
 ## v0.2.5 — 2026-12-12
