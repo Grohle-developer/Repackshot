@@ -170,7 +170,7 @@ export type EnvironmentAction = { type: 'env/set'; patch: Partial<EnvironmentSta
 export type ImageAction = { type: 'image/set'; patch: Partial<ImageState> } & ActionBase;
 
 /** Sent to subscribers when the history moves or the state is replaced; reducers ignore it. */
-export type HistoryAction = { type: 'history/undo' | 'history/redo' | 'history/reset' | 'history/commit' } & ActionBase;
+export type HistoryAction = { type: 'history/undo' | 'history/redo' | 'history/reset' | 'history/commit' | 'history/sandbox' } & ActionBase;
 
 /** Every action the store understands. */
 export type Action =
@@ -224,6 +224,7 @@ export const VOLATILE_ACTIONS: ReadonlySet<ActionType> = new Set<ActionType>([
   'history/redo',
   'history/reset',
   'history/commit',
+  'history/sandbox',
 ]);
 
 export function isVolatile(action: Action): boolean {
@@ -441,6 +442,21 @@ export interface Store {
    * last save or load` (a counter, never a comparison of states).
    */
   revision(): number;
+  /**
+   * Y3: a sandbox for the presentation mode. While it is open every action changes the state the viewport shows, but
+   * nothing of it is kept: no history entry, no revision, the project is as clean or as dirty as it was, undo and
+   * redo do nothing, and a save does not mark. `endSandbox` puts the project back exactly as it was when it began
+   * (what only the running application knows, such as a render job's progress, is carried over).
+   */
+  beginSandbox(): void;
+  endSandbox(): void;
+  sandboxed(): boolean;
+  /**
+   * The project itself: the state the sandbox began with while one is open, else the current state. Whatever writes
+   * the project (save, export, a copy for the queue) reads this, never `get()`, so the presentation's temporary
+   * look can not end up in a file.
+   */
+  projectState(): ProjectState;
 }
 
 interface HistoryEntry {
@@ -492,6 +508,8 @@ export function createStore(initial: ProjectState = createInitialState()): Store
   let savedRev = 0;
   state = withDirty(state, false);
   const listeners = new Set<Listener>();
+  /** Y3: the project as it was when the sandbox began, while one is open. */
+  let sandbox: ProjectState | null = null;
   const queue: Action[] = [];
   let notifying = false;
   /** Applies what listeners dispatched while they were being told (they wait their turn: one notification at a time). */
@@ -516,6 +534,26 @@ export function createStore(initial: ProjectState = createInitialState()): Store
 
   const apply = (action: Action): void => {
     const prev = state;
+    if (sandbox) {
+      // Nothing that happens here is the project's: it is reduced and shown, never recorded.
+      if (action.type === 'meta/saved') {
+        // The file holds the project (`projectState`) as it was at `revision`: the sandbox's snapshot is as clean
+        // as that makes it, and so is what is shown.
+        savedRev = action.revision ?? rev;
+        const dirty = rev !== savedRev;
+        sandbox = withDirty(sandbox, dirty);
+        if (prev.meta.dirty !== dirty) {
+          state = withDirty(prev, dirty);
+          notify(state, prev, action);
+        }
+        return;
+      }
+      const reduced = reduce(prev, action);
+      if (reduced === prev) return;
+      state = withDirty(reduced, sandbox.meta.dirty);
+      notify(state, prev, action);
+      return;
+    }
     if (action.type === 'meta/saved') {
       // The file holds the project as it was at `revision`; anything changed since is not in it.
       savedRev = action.revision ?? rev;
@@ -560,6 +598,7 @@ export function createStore(initial: ProjectState = createInitialState()): Store
       return () => listeners.delete(fn);
     },
     undo() {
+      if (sandbox) return;
       const entry = past.pop();
       if (!entry) return;
       const prev = state;
@@ -571,6 +610,7 @@ export function createStore(initial: ProjectState = createInitialState()): Store
       drain();
     },
     redo() {
+      if (sandbox) return;
       const entry = future.pop();
       if (!entry) return;
       const prev = state;
@@ -614,6 +654,8 @@ export function createStore(initial: ProjectState = createInitialState()): Store
       }
     },
     reset(next) {
+      // Another project takes the place of everything, the sandbox's too.
+      sandbox = null;
       const prev = state;
       rev = ++lastRev;
       savedRev = rev;
@@ -625,6 +667,24 @@ export function createStore(initial: ProjectState = createInitialState()): Store
       drain();
     },
     revision: () => rev,
+    beginSandbox() {
+      if (sandbox) return;
+      sandbox = state;
+    },
+    endSandbox() {
+      if (!sandbox) return;
+      const was = sandbox;
+      sandbox = null;
+      const prev = state;
+      // What the running application changed meanwhile (language, theme, the playhead, a job's progress) stays; the
+      // project, its selection and its saved state come back as they were.
+      state = { ...carryVolatile(was, prev, was.meta.dirty), selection: was.selection };
+      lastGesture = null;
+      notify(state, prev, { type: 'history/sandbox' });
+      drain();
+    },
+    sandboxed: () => sandbox !== null,
+    projectState: () => sandbox ?? state,
   };
   return store;
 }

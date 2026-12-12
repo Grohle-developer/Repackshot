@@ -19,6 +19,7 @@ const TABLE = {
   'menu.saveAs': ['Save project as…', 'Guardar proyecto como…'],
   'menu.import': ['Import model…', 'Importar modelo…'],
   'menu.exportImage': ['Export viewport image', 'Exportar imagen del visor'],
+  'menu.present': ['Full screen presentation', 'Vista a pantalla completa'],
   'menu.exportLibrary': ['Export library…', 'Exportar biblioteca…'],
   'menu.importLibrary': ['Import library…', 'Importar biblioteca…'],
   'menu.language': ['Language', 'Idioma'],
@@ -4708,6 +4709,33 @@ const TABLE = {
   'fug.name.variants': ['Variants', 'Variantes'],
   'fug.name.light-placement': ['Light placement', 'Colocación de luces'],
   'fug.name.ambient': ['Ambient effects', 'Efectos de ambiente'],
+  'fug.name.presentation': ['Presentation mode', 'Modo presentación'],
+  // Presentation mode (Y3, UI.md §2.12)
+  'action.present': ['Present the product full screen', 'Presentar el producto a pantalla completa'],
+  'present.label': ['Presentation', 'Presentación'],
+  'present.exit': ['Exit', 'Salir'],
+  'present.turntable': ['Turntable', 'Plato giratorio'],
+  'present.resetView': ['Reset view', 'Restablecer vista'],
+  'present.variants': ['Variants', 'Variantes'],
+  'present.cameras': ['Cameras', 'Cámaras'],
+  'present.studios': ['Studios', 'Estudios'],
+  'present.empty': ['Import a model first: there is nothing to present yet', 'Importa un modelo primero: todavía no hay nada que presentar'],
+  'present.busy': ['Close the open window first, then present', 'Cierra primero la ventana abierta y luego presenta'],
+  'fug.presentation.turn.title': ['Turn the product', 'Gira el producto'],
+  'fug.presentation.turn.text': [
+    'Drag or use one finger to turn it, pinch or scroll to zoom, two fingers to pan. The arrow keys turn it by steps. Turntable spins it slowly (off by default if your system asks for less motion), and Reset view goes back to the camera.',
+    'Arrastra o usa un dedo para girarlo, pellizca o usa la rueda para acercar, dos dedos para desplazar. Las flechas lo giran por pasos. Plato giratorio lo hace girar despacio (apagado por defecto si tu sistema pide menos movimiento), y Restablecer vista vuelve a la cámara.',
+  ],
+  'fug.presentation.strips.title': ['Variants, cameras and studios', 'Variantes, cámaras y estudios'],
+  'fug.presentation.strips.text': [
+    'The strips show what the project offers: its variants, its cameras and the studios saved with it. Choose one to show it. Nothing is kept: when you leave, the project is exactly as it was. They hide when nothing moves and return with the pointer or a touch.',
+    'Las tiras muestran lo que ofrece el proyecto: sus variantes, sus cámaras y los estudios guardados con él. Elige uno para mostrarlo. Nada se guarda: al salir, el proyecto queda exactamente como estaba. Se ocultan cuando nada se mueve y vuelven con el puntero o al tocar.',
+  ],
+  'fug.presentation.exit.title': ['Leaving', 'Salir'],
+  'fug.presentation.exit.text': [
+    'Esc, this Exit button or the back gesture on a tablet leave the presentation. Nothing here edits the project, so you can hand the screen to a client.',
+    'Esc, este botón Salir o el gesto de volver en una tableta salen de la presentación. Nada aquí edita el proyecto, así que puedes dar la pantalla a un cliente.',
+  ],
   // Physics workspace
   'fug.physics.transport.title': ['Start the simulation', 'Inicia la simulación'],
   'fug.physics.transport.text': [

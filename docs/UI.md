@@ -3274,6 +3274,48 @@ until *Render the groups* is pressed (the same button stops it).
 Captures: `docs/ui/light-mix.png`, `docs/ui/light-mix-evening.png`
 (`tools/light-mix-check.mjs`).
 
+### 2.13 · Presentation mode (phase Y3)
+
+The product full screen, for showing it to a client on a tablet or a laptop, and
+nothing that edits it. *Menu ▸ Full screen presentation*, the command palette
+and `Shift P` enter it (`F5` reloads the page and `F11` is the browser's own
+full screen, so neither is used). Entering asks for real full screen where the
+browser or the desktop window allows it; where it is refused (iOS, some
+WebViews) a layer that fills the page does the same. It does not start with
+nothing imported, nor over an open window (render, Settings, material or lens
+editor): it says so.
+
+**The view.** The viewport fills the screen in the mode it was in, Fast or
+Full. There are no panels, bars, meter, axes, gizmos, selection outlines, light
+glyphs or composition guides; the part is not selected and the camera is
+unlocked while it lasts. Drag or one finger orbits, pinch or the wheel zooms
+(from a quarter to four times the distance the camera had) and two fingers
+pan. The arrow keys turn the product by 15° steps (left and right) or tilt the
+view (up and down). *Turntable* (`T`) turns it slowly (in Full it steps, 18° at a time with a pause
+to let the picture refine); with
+`prefers-reduced-motion` it is off when the mode opens. *Reset view* (`R`) goes
+back to the active camera as the project had it.
+
+**The strips.** Small strips at the bottom, each shown only when it has
+something to offer: the project's **variants** (their picture and name), its
+saved **cameras** (when there are two or more) and the **studios**: the
+project's, then the library's. Choosing one shows it for the presentation. The strips and the two buttons
+at the top (*Turntable*, *Reset view*) and the *Exit* button hide after three
+seconds without movement and come back with the pointer or a touch. Chips are at
+least 40 px high.
+
+**Leaving.** `Esc`, the *Exit* button, leaving full screen from the browser, and
+on a tablet the back gesture. The project is then exactly as it was: while the
+mode lasts the store is in a sandbox (`beginSandbox` / `endSandbox`,
+core/store.ts) where every action is shown and none is kept — no undo entry, no
+revision, not dirty, undo and redo do nothing — and leaving puts the state back
+(what the running application changed meanwhile, such as a render job's
+progress, is kept). The automatic recovery copy does not run inside it. Colours
+are the interface's greys in both themes; the first time it is entered a
+first-use guide of three steps explains it (§4.8).
+
+---
+
 ## 3 · Command palette and keyboard
 
 `Ctrl/⌘ K` opens the **palette**: a centred field with a list below.
@@ -3562,11 +3604,11 @@ real controls of the feature and saying what they do and the usual flow.
 is a live region and each step puts the focus on *Next*, so a screen reader
 reads every step; with reduced motion the ring does not animate.
 
-Ten guides: the **Physics**, **Video** and **Animation** workspaces, the
+Eleven guides: the **Physics**, **Video** and **Animation** workspaces, the
 **Queue**, the **render window**, the **node material editor**, the **lens
 editor**, the **Variants** tab, **light placement** (the *Tune lights* section
 opened, or *Place by reflection* pressed) and the **Ambient effects** gallery
-(its *Add* pressed). The steps, the anchors they ring (`data-guide`) and the
+(its *Add* pressed) and the **presentation mode** (§2.13). The steps, the anchors they ring (`data-guide`) and the
 rule that starts each one are in `src/ui/first-use.ts`; the words are the
 `fug.*` strings, in English and Spanish.
 
@@ -3583,7 +3625,7 @@ the settings document with the tour's state (`layout.guidesSeen`,
 tour or another guide is on screen, and then it is not counted as seen. One
 whose feature is already on screen when the application opens explains itself,
 except Tune lights and the Ambient gallery, which are remembered open or are not
-a first use. **Help ▸ Feature guides** lists the ten (it opens the feature and
+a first use. **Help ▸ Feature guides** lists the eleven (it opens the feature and
 runs the guide, seen or not), *Show a guide the first time* (a check: on by
 default) and *Show all guides again*. `?tour=0` never starts one, and automation
 (`navigator.webdriver`: browser checks and captures) does not either unless the

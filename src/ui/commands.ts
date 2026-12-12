@@ -702,7 +702,8 @@ export async function saveProject(ctx: Ctx, opts: { saveAs?: boolean } = {}): Pr
   let revision = store.revision();
   const make = (): Blob => {
     revision = store.revision();
-    return services.project.serialize(store.get());
+    // Y3: during a presentation the file carries the project, never the presentation's temporary look.
+    return services.project.serialize(store.projectState());
   };
   let result;
   try {

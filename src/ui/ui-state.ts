@@ -235,6 +235,20 @@ export interface FirstUseState {
   how: 'first' | 'menu';
 }
 
+/**
+ * Y3: the presentation mode on screen (ui/presentation.ts): the product alone, full screen. It lives in the interface,
+ * never in the project (the project is a sandbox while it lasts, core/store.ts); not remembered.
+ */
+export interface PresentationUi {
+  /** The product turns slowly by itself. */
+  turntable: boolean;
+  /** The variant and the studio the person chose in it (null: as the project had them). */
+  variant: string | null;
+  studio: string | null;
+  /** The browser or the desktop window agreed to real full screen (otherwise a page-filling layer does the job). */
+  fullscreen: boolean;
+}
+
 /** The guided tour (phase U10): the step shown (an index into the steps this computer has), and how it started. */
 export interface TourState {
   step: number;
@@ -589,6 +603,8 @@ export interface UiState {
   tour: TourState | null;
   /** The first-use guide on screen, or null (not remembered). */
   firstUse: FirstUseState | null;
+  /** Y3: the presentation mode on screen, or null (not remembered). */
+  presenting: PresentationUi | null;
   runtimeNote: RuntimeNote;
   /** When the update feed last answered (remembered), and the latest release it named. */
   updateCheckedAt: number | null;
@@ -628,8 +644,9 @@ export interface UiState {
  * is selected, or the view is through one). Otherwise the glyphs stay out of the picture: a setup panel's outline
  * crossing the product (the key light is often between the camera and the part) must not read as part of it.
  */
-export function drawAllGlyphs(u: Pick<UiState, 'showGlyphs' | 'sceneTab' | 'lookThrough'>, selected: unknown): boolean {
-  return u.showGlyphs && (u.sceneTab === 'lights' || u.sceneTab === 'cameras' || selected !== null || u.lookThrough !== null);
+export function drawAllGlyphs(u: Pick<UiState, 'showGlyphs' | 'sceneTab' | 'lookThrough'> & { presenting?: PresentationUi | null }, selected: unknown): boolean {
+  // Y3: the presentation shows the product and nothing that edits it.
+  return !u.presenting && u.showGlyphs && (u.sceneTab === 'lights' || u.sceneTab === 'cameras' || selected !== null || u.lookThrough !== null);
 }
 
 /** The mode the viewport is in: Full only when chosen and the engine is ready. */
@@ -775,6 +792,7 @@ export function defaultUiState(): UiState {
     guidesOff: false,
     tour: null,
     firstUse: null,
+    presenting: null,
     runtimeNote: { checked: false, warning: null },
     updateCheckedAt: null,
     updateLatest: null,
