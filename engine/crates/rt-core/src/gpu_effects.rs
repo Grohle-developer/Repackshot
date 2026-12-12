@@ -112,7 +112,11 @@ pub fn gpu_effects_block(scene: &Scene) -> Vec<u32> {
     out.extend((0..file as usize).map(|i| u32::from(solids.get(i).copied().unwrap_or(0))));
     let fallback = Material::default();
     for (kind, mesh) in weather {
-        let caps = if kind == 0 { scene.caps() } else { scene.motes() };
+        let caps = if kind == 0 {
+            scene.caps()
+        } else {
+            scene.motes()
+        };
         let material = caps
             .and_then(|c| scene.materials.get(c.material as usize))
             .unwrap_or(&fallback);
@@ -181,4 +185,41 @@ pub fn gpu_effects_block(scene: &Scene) -> Vec<u32> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geometry::edges::faceted_box;
+    use crate::geometry::{Geometry, SectionPlane};
+
+    #[test]
+    fn the_block_of_a_cut_scene_says_which_solids_it_caps() {
+        let plane = SectionPlane::new(Vec3::new(0.0, 0.0, 1.0), 0.0, true).unwrap();
+        let mut scene = Scene {
+            materials: vec![Material::default()],
+            geometry: Geometry::from_meshes(vec![faceted_box(
+                Vec3::splat(-50.0),
+                Vec3::splat(50.0),
+                true,
+            )]),
+            section: Some(plane),
+            ..Scene::default()
+        };
+        scene.apply_section();
+        let block = gpu_effects_block(&scene);
+        assert_eq!(block[0], VERSION);
+        assert_eq!(block[1], 1, "one instance of the file");
+        assert_eq!((block[2], block[3]), (0, 0), "no weather, no particles");
+        assert_eq!(block[4], SECTION_BIT | 2, "a section that caps");
+        assert_eq!(block[HEADER], 1, "a closed solid wound outward");
+        assert_eq!(block.len(), HEADER + 1);
+        // Without a section nothing is capped and the header says so.
+        scene.section = None;
+        scene.apply_section();
+        let plain = gpu_effects_block(&scene);
+        assert_eq!(plain[4], 0);
+        assert_eq!(plain.len(), HEADER + 1);
+        assert_eq!(plain[HEADER], 0);
+    }
 }

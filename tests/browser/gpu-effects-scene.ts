@@ -52,7 +52,7 @@ function weatherOf(scene: RsbScene, instance: number, mix: { wet: number; dust: 
       for (const w of [[1 / 3, 1 / 3, 1 / 3], [0.6, 0.2, 0.2], [0.2, 0.6, 0.2], [0.2, 0.2, 0.6], [0.45, 0.45, 0.1]]) {
         if (dropList.length >= drops) break;
         const g = [0, 1, 2].map((a) => c[0][a] * w[0] + c[1][a] * w[1] + c[2][a] * w[2]);
-        dropList.push({ triangle: t, position: [g[0], g[1], g[2]] as const, radius: 3 + ((t + dropList.length) % 4) * 1.5 });
+        dropList.push({ triangle: t, position: [g[0], g[1], g[2]] as const, radius: drops > 20 ? 8 + ((t + dropList.length) % 4) * 3 : 3 + ((t + dropList.length) % 4) * 1.5 });
       }
     }
   }
