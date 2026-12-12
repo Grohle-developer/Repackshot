@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 220 files: 218 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 221 files: 219 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,10 @@ From newest to oldest: Unreleased and 41 versions, 32 of the versions with new s
 
 ### Unreleased
 
-Nothing yet: every screenshot in `docs/ui/` is already in a published version (the latest is v0.2.5).
+#### Y5 · Composition guides
+
+<a id="c-composition-guides"></a><img src="ui/composition-guides.png" width="480" alt="The app in dark theme with the example bottle framed in Fast mode: over the camera frame, thin grey guides — the thirds grid, the golden spiral curling in from the top right toward the bottle, and the two safe-area rectangles — with the Composition guides button of the view bar pressed."><br>
+`composition-guides.png` · `7226d2eb` · Thirds, the golden spiral mirrored horizontally and the safe areas over the frame of the active camera, several guides at once (`tools/screenshot.mjs`, `?example=1&mode=fast&guides=thirds,spiral,fliph,safe`, dark).
 
 ### v0.2.5 · 2026-12-12
 
@@ -1178,6 +1181,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`composition-guides.png`](#c-composition-guides) · Unreleased · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
 - [`lens-glass-fast.png`](#c-lens-glass-fast) · v0.1.21 · S3b
