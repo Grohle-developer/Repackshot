@@ -12,13 +12,21 @@ import type { ColourSpace } from '../core/colour-space';
 import { VERSION } from '../core/version';
 import { iccProfile } from '../io/icc';
 import { convertRtTiff, rtFormatOf, rtIntermediateBits, tagRtFile } from '../io/rt-output';
+import { planBatch, parseFrames, type BatchRequest } from './batch';
+import { exrOfLinear, isExrPath } from './exr-output';
 import { createMcpServer, objectSchema, type Tool, type ToolContent } from './mcp';
-import { cameraLabel, cameraOutput, finishArgument, freeOutput, openProject, parseSize, parseSpace, projectInfo, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, SPACE_NAMES, type RenderRequest, type SceneRequest } from './project-job';
+import { enginePassKeys, parsePassList, passFilesOf, passNamesOf, type PassRequest } from './passes-out';
+import { cameraLabel, cameraOutput, finishArgument, freeOutput, openProject, parseSize, parseSpace, projectInfo, projectSceneOf, resolveCameras, resolveLook, resolveVariants, rtArguments, sceneBytes, SPACE_NAMES, type RenderRequest, type SceneRequest } from './project-job';
+import type { PassFormat } from '../core/pass-files';
+import type { ProjectState } from '../core/store';
+import { writeRsb } from '../io/rsb';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
 USAGE:
     repackshot-cli render <project.repack>... -o <image|folder> [options]
+    repackshot-cli render <project.repack> --animation -o <folder> [--frames A-B] [--fps N] [options]
+    repackshot-cli render <project.repack> --camera all --studio all -o <folder> [options]
     repackshot-cli scene <project.repack> -o <scene.rsb> [options]
     repackshot-cli info <project.repack> [--json]
     repackshot-cli mcp
@@ -28,6 +36,8 @@ COMMANDS:
     render   renders a project with its own settings (camera, size, samples) to an image; PNG, or TIFF or DNG by the
              output's extension. Several projects, --camera all or --variant all write one image each: into the
              folder -o names, as <project>-<camera>.png (<project>-<camera>-<variant>.png with --variant)
+             With --animation, --studio or --name it renders as the render window's queue does: cameras x studios x
+             variants, or the frames of the timeline, each file named by the project's name template (-o is a folder)
     scene    writes the engine's scene (.rsb) of a camera, as Export scene does, for rt
     info     the project's cameras, variants, parts, materials and render settings
     mcp      a Model Context Protocol server on stdio, with the tools project_info, render_project, export_scene and
@@ -37,6 +47,15 @@ OPTIONS:
     -o, --output <path>     the image, scene or folder to write
     --camera <name|id|all>  the camera to render (default: the project's active camera)
     --variant <name|id|all> the variant of the product to render (default: the look the project was saved with)
+    --studio <name|id|all>  a studio saved in the project (the copies its queue kept), or all of them: one image each
+    --animation             render the frames of the timeline (the camera track decides the camera), one image each
+    --frames <A-B>          the frames to render, 1-based and inclusive: 10-20, 5, or 30- (to the end)
+    --fps <N>               frames per second of the animation (default: the project's)
+    --name <template>       the name template, with {project} {camera} {studio} {variant} {output} {date} {n} (default: the project's)
+    --first-number <N>      the render number {n} of the first image of a batch (default: the project's next)
+    --passes <list>         pass files beside each image: alpha, depth, normal, id, shadow, reflection, albedo, lightgroups
+                            or all (images only, as the render window)
+    --pass-format <f>       exr or png16, for the passes (default: the project's; albedo and light groups are always EXR)
     --size <WxH>            image size in pixels (default: the project's)
     --samples <N>           samples per pixel (default: the project's)
     --max-seconds <S>       stop after S seconds (default: the project's)
@@ -48,6 +67,9 @@ OPTIONS:
     --rt <path>             the rt to run (default: REPACKSHOT_RT, then the one installed with Repackshot, then PATH)
     --json                  info as JSON
 
+The output's extension also chooses EXR (.exr): linear light, not denoised. Passes and EXR need the engine (rt).
+An animation is written as numbered images: the video encoders are the browser's, so no MP4 or WebM is made here.
+
 The images a project uses: PNG textures and backplates are decoded; a JPEG texture renders without its picture
 (the command line has no JPEG decoder yet) and the command says so.
 `;
@@ -58,6 +80,15 @@ interface Options {
   output?: string;
   camera?: string;
   variant?: string;
+  studio?: string;
+  animation: boolean;
+  frames?: { from: number; to: number | null };
+  fps?: number;
+  name?: string;
+  firstNumber?: number;
+  passes?: PassRequest;
+  passesText?: string;
+  passFormat?: PassFormat;
   size?: { width: number; height: number };
   samples?: number;
   seconds?: number;
@@ -71,7 +102,7 @@ interface Options {
 }
 
 function parse(argv: string[]): Options {
-  const o: Options = { denoise: false, transparent: false, json: false, files: [] };
+  const o: Options = { animation: false, denoise: false, transparent: false, json: false, files: [] };
   const value = (i: number, name: string): string => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new UsageError(`${name} needs a value`);
@@ -95,6 +126,33 @@ function parse(argv: string[]): Options {
       case '--variant':
         o.variant = value(i++, a);
         break;
+      case '--studio':
+        o.studio = value(i++, a);
+        break;
+      case '--animation':
+        o.animation = true;
+        break;
+      case '--frames':
+        o.frames = parseFrames(value(i++, a));
+        break;
+      case '--fps':
+        o.fps = int(value(i++, a), a, 1);
+        break;
+      case '--name':
+        o.name = value(i++, a);
+        break;
+      case '--first-number':
+        o.firstNumber = int(value(i++, a), a, 1);
+        break;
+      case '--passes':
+        o.passesText = value(i++, a);
+        break;
+      case '--pass-format': {
+        const f = value(i++, a).toLowerCase();
+        if (f !== 'exr' && f !== 'png16') throw new UsageError(`${a} is exr or png16 (got "${f}")`);
+        o.passFormat = f === 'exr' ? 'EXR' : 'PNG16';
+        break;
+      }
       case '--size':
         o.size = parseSize(value(i++, a));
         break;
@@ -171,24 +229,53 @@ function runRt(rt: string, args: string[], log: (line: string) => void): Promise
   });
 }
 
+/** What an image is rendered with besides the picture (E8). */
+interface Extras {
+  /** The picture is an EXR, written from the linear image `rt` hands over. */
+  exr?: { ev: number; alpha: boolean; image: ProjectState['image'] };
+  /** The pass files beside the image. */
+  passes?: { request: PassRequest; project: ProjectState; camera?: string; dpi: number; ev: number; tonemap: number };
+}
+
 /**
  * C3: `rt` renders the image and the file ends with its colour space said inside it: rt's own sRGB file with the profile
  * added, or its 16-bit picture (a TIFF in `work`) converted to another space. A DNG is rt's file as it is.
+ * E8: an EXR is the linear image `rt` hands over, written by the application's encoder; the passes are written beside the
+ * image, from the planes `rt` hands over.
  */
-async function renderTo(rt: string, scene: string, req: RenderRequest, space: ColourSpace, work: string, log: (line: string) => void): Promise<void> {
-  const format = rtFormatOf(req.output);
-  const bits = rtIntermediateBits(format, space);
-  if (format === 'DNG' || bits === null) {
-    await runRt(rt, rtArguments(scene, req), log);
-    if (format !== 'DNG') writeFileSync(req.output, await tagRtFile(readFileSync(req.output), format));
-    else if (space !== 'SRGB') log(`${req.output}: a DNG carries its own colour matrix; the colour space is chosen when developing it`);
-    return;
+async function renderTo(rt: string, scene: string, req: RenderRequest, space: ColourSpace, work: string, log: (line: string) => void, extras: Extras = {}): Promise<void> {
+  const inputs = extras.exr || extras.passes ? join(work, 'engine-out') : undefined;
+  const asked: RenderRequest = inputs ? { ...req, aiInputs: inputs } : req;
+  if (extras.exr) {
+    const picture = join(work, 'picture.png');
+    await runRt(rt, rtArguments(scene, { ...asked, output: picture, finish: undefined }), log);
+    writeFileSync(req.output, exrOfLinear(readFileSync(`${inputs}.rpl`), { ...extras.exr, space }));
+    rmSync(picture, { force: true });
+    log(`${req.output}: OpenEXR, linear light, ${space === 'SRGB' ? 'sRGB (Rec. 709) primaries' : iccProfile(space).name}`);
+  } else {
+    const format = rtFormatOf(req.output);
+    const bits = rtIntermediateBits(format, space);
+    if (format === 'DNG' || bits === null) {
+      await runRt(rt, rtArguments(scene, asked), log);
+      if (format !== 'DNG') writeFileSync(req.output, await tagRtFile(readFileSync(req.output), format));
+      else if (space !== 'SRGB') log(`${req.output}: a DNG carries its own colour matrix; the colour space is chosen when developing it`);
+    } else {
+      const picture = join(work, 'picture.tif');
+      await runRt(rt, rtArguments(scene, { ...asked, output: picture, bits }), log);
+      writeFileSync(req.output, await convertRtTiff(readFileSync(picture), format, space));
+      rmSync(picture, { force: true });
+      log(`${req.output}: ${iccProfile(space).name}`);
+    }
   }
-  const picture = join(work, 'picture.tif');
-  await runRt(rt, rtArguments(scene, { ...req, output: picture, bits }), log);
-  writeFileSync(req.output, await convertRtTiff(readFileSync(picture), format, space));
-  rmSync(picture, { force: true });
-  log(`${req.output}: ${iccProfile(space).name}`);
+  if (extras.passes) {
+    const p = extras.passes;
+    const files = await passFilesOf(readFileSync(`${inputs}.rpp`), p.request, p.project, { imageName: basename(req.output), dpi: p.dpi, exposureEv: p.ev, tonemap: p.tonemap, ...(p.camera ? { camera: p.camera } : {}) });
+    for (const f of files) {
+      writeFileSync(join(dirname(resolve(req.output)), f.name), f.bytes);
+      log(f.name);
+    }
+  }
+  if (inputs) for (const ext of ['rpl', 'rpp']) rmSync(`${inputs}.${ext}`, { force: true });
 }
 
 // ------------------------------------------------------------------ the work
@@ -209,6 +296,18 @@ interface RenderJob extends SceneRequest, Omit<RenderRequest, 'output'> {
   /** C3: the colour space (default: the project's). */
   space?: ColourSpace;
   rt?: string;
+  /** E8: pass files beside each image. */
+  pass?: PassRequest;
+  /** E8: the batch the render window's queue makes (`--studio`, `--animation`, `--name`): `-o` is a folder. */
+  batch?: Pick<BatchRequest, 'studio' | 'animation' | 'frames' | 'fps' | 'name' | 'firstNumber'>;
+}
+
+/** The engine scene of an image and what its files are made from (E8: with the passes and the linear image it asks for). */
+function sceneOf(state: ProjectState, req: SceneRequest, extras: { passes?: PassRequest; exr: boolean }): { bytes: Uint8Array; ev: number; tonemap: number } {
+  // An EXR is written from `rt`'s linear image, which it hands over together with the planes of the passes: ask for at least one.
+  const keys = extras.passes ? enginePassKeys(extras.passes, state) : extras.exr ? (['albedo'] as const) : [];
+  const { scene } = projectSceneOf(state, { ...req, passes: keys });
+  return { bytes: writeRsb(scene), ev: scene.render.exposureEv, tonemap: scene.render.tonemap };
 }
 
 /** Renders the projects; returns the images written. */
@@ -217,6 +316,7 @@ async function render(job: RenderJob, log: (line: string) => void): Promise<stri
   const work = mkdtempSync(join(tmpdir(), 'repackshot-cli-'));
   const written: string[] = [];
   try {
+    if (job.batch) return await renderBatch(job, rt, work, log);
     const several = job.projects.length > 1 || job.cameraSelection?.toLowerCase() === 'all' || job.variantSelection?.toLowerCase() === 'all';
     if (several) mkdirSync(job.output, { recursive: true });
     for (const path of job.projects) {
@@ -230,14 +330,75 @@ async function render(job: RenderJob, log: (line: string) => void): Promise<stri
         if (!several) mkdirSync(dirname(resolve(output)), { recursive: true });
         const scene = join(work, `${written.length}.rsb`);
         // Size, samples and time go into the scene (the camera's frame follows the size); rt then just renders it.
-        writeFileSync(scene, sceneBytes(state, { camera: cam.id, width: job.width, height: job.height, samples: job.samples, seconds: job.seconds, transparent: job.transparent }));
+        const exr = isExrPath(output);
+        const pass = job.pass;
+        const made = sceneOf(state, { camera: cam.id, width: job.width, height: job.height, samples: job.samples, seconds: job.seconds, transparent: job.transparent }, { passes: pass, exr });
+        writeFileSync(scene, made.bytes);
         log(`${basename(path)} · ${name} → ${output}`);
-        await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }, job.space ?? state.render.colourSpace, work, log);
+        const space = job.space ?? state.render.colourSpace;
+        const transparent = job.transparent ?? (state.render.transparent && state.render.format === 'PNG');
+        await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }, space, work, log, {
+          ...(exr ? { exr: { ev: made.ev, alpha: transparent, image: state.image } } : {}),
+          ...(pass ? { passes: { request: pass, project: state, camera: cam.id, dpi: state.render.dpi, ev: made.ev, tonemap: made.tonemap } } : {}),
+        });
         written.push(output);
       }
     }
   } finally {
     rmSync(work, { recursive: true, force: true });
+  }
+  return written;
+}
+
+/**
+ * E8: a batch as the render window's queue makes it: cameras x studios x variants, or the frames of the timeline, one image
+ * each in the folder `-o`, named by the project's name template. The scene of each is the application's: its job's studio
+ * and variant on, the pose of the frame's instant (core/animation.ts `evaluate`).
+ */
+async function renderBatch(job: RenderJob, rt: string, work: string, log: (line: string) => void): Promise<string[]> {
+  const b = job.batch!;
+  const written: string[] = [];
+  mkdirSync(job.output, { recursive: true });
+  for (const path of job.projects) {
+    const saved = await open(path, log);
+    const request: BatchRequest = {
+      camera: job.cameraSelection,
+      studio: b.studio,
+      variant: job.variantSelection,
+      animation: b.animation,
+      frames: b.frames,
+      fps: b.fps,
+      name: b.name,
+      firstNumber: b.firstNumber,
+      width: job.width,
+      height: job.height,
+      samples: job.samples,
+      seconds: job.seconds,
+      transparent: job.transparent,
+    };
+    const plan = planBatch(saved, request);
+    for (const note of plan.notes) log(`${basename(path)}: ${note}`);
+    if (b.animation && job.pass) log(`${basename(path)}: passes are for images: an animation writes none (as the render window)`);
+    log(`${basename(path)}: ${plan.images.length} image${plan.images.length === 1 ? '' : 's'}`);
+    for (const [k, img] of plan.images.entries()) {
+      const s = img.job.settings;
+      const output = freeOutput(join(job.output, img.name), written);
+      const exr = isExrPath(output);
+      const pass = img.frame === null ? job.pass : undefined;
+      const made = sceneOf(img.project, { ...(img.camera ? { camera: img.camera } : {}), width: s.width, height: s.height, samples: s.maxSamples, seconds: s.maxSeconds, transparent: s.transparent, ...(img.time !== undefined ? { time: img.time } : {}), advanced: s.advanced }, { passes: pass, exr });
+      const scene = join(work, `${written.length}.rsb`);
+      writeFileSync(scene, made.bytes);
+      log(`${k + 1}/${plan.images.length} ${output}`);
+      const space = job.space ?? s.colourSpace;
+      // A 16-bit PNG or TIFF in sRGB is rt's own (a colour space of another kind converts from its 16-bit picture).
+      const bits = !exr && space === 'SRGB' && s.bitDepth === 16 && (s.format === 'PNG' || s.format === 'TIFF') ? (16 as const) : undefined;
+      await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(img.project), ...(bits ? { bits } : {}) }, space, work, log, {
+        ...(exr ? { exr: { ev: made.ev, alpha: s.transparent, image: img.project.image } } : {}),
+        ...(pass ? { passes: { request: pass, project: img.project, ...(img.camera ? { camera: img.camera } : {}), dpi: s.dpi, ev: made.ev, tonemap: made.tonemap } } : {}),
+      });
+      written.push(output);
+      if (pass) for (const n of passNamesOf(pass, img.project, basename(output))) written.push(join(job.output, n));
+    }
   }
   return written;
 }
@@ -420,7 +581,11 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'render': {
       if (o.files.length === 0 || !o.output) throw new UsageError('render takes one or more projects and -o <image|folder>');
-      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), space: o.space, rt: o.rt }, log);
+      const batch = o.studio !== undefined || o.animation || o.name !== undefined || o.firstNumber !== undefined;
+      if ((o.frames || o.fps !== undefined) && !o.animation) throw new UsageError('--frames and --fps are for --animation');
+      if (o.passFormat && o.passesText === undefined) throw new UsageError('--pass-format goes with --passes');
+      const pass = o.passesText !== undefined ? parsePassList(o.passesText, o.passFormat ?? 'EXR') : undefined;
+      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), space: o.space, rt: o.rt, ...(pass ? { pass } : {}), ...(batch ? { batch: { studio: o.studio, animation: o.animation, frames: o.frames, fps: o.fps, name: o.name, firstNumber: o.firstNumber } } : {}) }, log);
       return 0;
     }
     case 'mcp':
