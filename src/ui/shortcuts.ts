@@ -146,6 +146,10 @@ export const ACTIONS: readonly AppAction[] = [
   // Add ▸ Primitive (phase U9), one entry per shape of the catalogue.
   ...PRIMITIVE_KINDS.map((k): AppAction => ({ id: `add.${k}`, label: `prim.add.${k}` as StringKey, run: (ctx) => cmd.addPrimitive(ctx, k) })),
   { id: 'convertMesh', label: 'primitive.convert', run: (ctx) => cmd.convertToMesh(ctx) },
+  // Add ▸ Room (phase K2).
+  { id: 'addRoom', label: 'action.addRoom', run: (ctx) => cmd.addRoom(ctx, 'ROOM') },
+  { id: 'addCyclorama', label: 'action.addCyclorama', run: (ctx) => cmd.addRoom(ctx, 'CYCLORAMA') },
+  { id: 'exampleRoom', label: 'action.room.example', run: (ctx) => cmd.addExampleRoom(ctx) },
   // Add light ▸ (phase L4), one entry per kind, and the Lights and cameras button of the view bar.
   ...NEW_LIGHT_KINDS.map((k): AppAction => ({ id: `addLight.${k}`, label: `lights.addAction.${k}` as StringKey, run: (ctx) => cmd.addLight(ctx, k) })),
   // L5: an IES profile asks for its file first.
