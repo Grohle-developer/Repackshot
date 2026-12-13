@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the lens's veiling glare (O3).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the lens's veiling glare (O3); the lens effects, ghosts, star, bloom, halation, dust and scratches (O6).
+#### O6 · Lens effects
+
+<a id="c-o6-lens-effects"></a><img src="ui/o6-lens-effects.png" width="480" alt="A grid of eight panels, four across and two down, all of the same scene: a dark product in front of a bright window on a dark floor, with a small very bright light at the window's upper right. Top row: the render as it is; with ghost flare only, three grey hexagons of different sizes, one over the product and two at the lower left, and a second small square beside the light; with the diffraction star only, six thin spikes with coloured tips from the light; with bloom only, a wide soft glow over the window's upper right. Bottom row: with halation only, an orange glow around the light; with dust only, faint grey specks on the window; with scratches only, nearly indistinguishable from the render; and with all of them on.">
+`o6-lens-effects.png` · `fb5d6b27` · A dark product in front of a bright window, with a small light far brighter than white (about 1200 times), through a traced double Gauss with uncoated glass, a six-blade iris at f/16 (`tools/o6-sheet.mjs`, the engine at 256 samples, 480 × 270 each, the effects made by the application on the linear image): the render, each effect alone (ghosts, star, bloom, halation, dust, scratches) and all together. The ghosts are hexagons of the iris, the star has six spikes with a coloured fringe, the bloom is wide and keeps the light, the halation is orange; the scratches are too fine to read at this size. For the verdict on the default strengths.
+
 #### O3 · Veiling glare
 
 <a id="c-o3-veiling-glare"></a><img src="ui/o3-veiling-glare.png" width="480" alt="Two renders of the same scene side by side. A tall, dark rectangular product stands on a dark floor in front of a bright rectangular window that fills the middle of the frame, on a black wall. On the left, without the veil: the product is near black, the wall around the window is black and the floor is dark grey. On the right, with the veil of an uncoated lens: a soft halo of light spreads from the window's edges over the wall, the product's face is lifted to a dark grey and the wall and floor are grey, so the blacks are raised and the contrast between window and product is lower.">
@@ -1307,6 +1312,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o6-lens-effects.png`](#c-o6-lens-effects) · Unreleased · O6
 - [`o3-veiling-glare.png`](#c-o3-veiling-glare) · Unreleased · O3
 - [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5

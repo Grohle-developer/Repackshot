@@ -16,6 +16,8 @@ import { type Ctx, type Scope } from '../reactive';
 import { formatNumber, lbl, t, type StringKey } from '../strings';
 import { applyBokeh } from '../lens-commands';
 import { filterFields } from './insp-filters';
+import { lensEffectsFields } from './insp-lens-fx';
+import { lensEffectsActive } from '../../core/lens-effects';
 import { tiltShiftFields } from './insp-tilt';
 import { tracedLensFields } from './insp-traced';
 
@@ -220,5 +222,6 @@ export function opticsFields(ctx: Ctx, scope: Scope, camId: () => CameraId): HTM
     bokehSection,
     opticsSection,
     disclosure(ctx, 'cameraFilters', t('camera.filters'), filterFields(ctx, scope, camId), filtersOf(optics()).length > 0 || optics().frontGlass?.on === true),
+    disclosure(ctx, 'cameraLensFx', t('camera.fx'), lensEffectsFields(ctx, scope, camId), lensEffectsActive(optics().effects)),
   );
 }

@@ -10,6 +10,8 @@
 //
 //   veil      O3: a lens's veiling glare (core/veiling-glare.ts): a part f of the light is taken from where it is and
 //             spread over the whole picture by a wide kernel, with the energy kept. It comes first, since it happens inside the lens.
+//   lens fx   O6: the lens's ghosts, diffraction star, bloom, halation, dust and scratches (core/lens-effects-image.ts),
+//             after the veil and before the glow.
 //   glow      what is brighter than white bleeds around it: the part of each pixel over the threshold (with a soft
 //             knee) is blurred at two sizes, a narrow one and a wide one, relative to the picture's height, and added.
 //   sharpen   an unsharp mask of one pixel, taken on compressed values (x / (1 + x)) so a light against black gets an
@@ -26,6 +28,8 @@
 
 import { powf } from './f32math';
 import type { ImageState } from './store';
+import { applyLensFx } from './lens-effects-image';
+import type { LensFxPlan } from './lens-effects';
 import { GLARE } from './veiling-glare';
 
 export interface FinishSettings {
@@ -36,6 +40,8 @@ export interface FinishSettings {
   vignette: number;
   /** O3: the part of the light the lens's veiling glare spreads, 0 to GLARE.maxFraction (absent: none). */
   glare?: number;
+  /** O6: the lens effects (ghosts, the star, bloom, halation, dust, scratches) of core/lens-effects.ts; absent: none. */
+  lens?: LensFxPlan;
 }
 
 /** Where the picture is inside the image given, in its pixels (not necessarily whole). Absent: the image is the picture. */
@@ -69,7 +75,7 @@ const clamp01 = (v: number) => (v > 1 ? 1 : v > 0 ? v : 0);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 /** The adjustments of an image state within their ranges, or null when none does anything. */
-export function finishOf(img: Pick<ImageState, 'bloom' | 'sharpen' | 'saturation' | 'contrast' | 'vignette'>, veilFraction = 0): FinishSettings | null {
+export function finishOf(img: Pick<ImageState, 'bloom' | 'sharpen' | 'saturation' | 'contrast' | 'vignette'>, veilFraction = 0, lens: LensFxPlan | null = null): FinishSettings | null {
   const s: FinishSettings = {
     bloom: clamp01(num(img.bloom)),
     sharpen: clamp01(num(img.sharpen)),
@@ -79,12 +85,13 @@ export function finishOf(img: Pick<ImageState, 'bloom' | 'sharpen' | 'saturation
   };
   const glare = Math.min(GLARE.maxFraction, Math.max(0, num(veilFraction)));
   if (glare > 0) s.glare = glare;
-  return s.bloom === 0 && s.sharpen === 0 && s.saturation === 0 && s.contrast === 0 && s.vignette === 0 && glare === 0 ? null : s;
+  if (lens) s.lens = lens;
+  return s.bloom === 0 && s.sharpen === 0 && s.saturation === 0 && s.contrast === 0 && s.vignette === 0 && glare === 0 && !lens ? null : s;
 }
 
 /** A key of the adjustments: two states with the same key give the same picture. */
 export function finishKey(s: FinishSettings | null): string {
-  return s ? `${s.bloom}|${s.sharpen}|${s.saturation}|${s.contrast}|${s.vignette}|${s.glare ?? 0}` : '';
+  return s ? `${s.bloom}|${s.sharpen}|${s.saturation}|${s.contrast}|${s.vignette}|${s.glare ?? 0}|${s.lens?.key ?? ''}` : '';
 }
 
 /** The radius of a box blur that, run three times, is a Gaussian of standard deviation `sigma` (in pixels). */
@@ -420,6 +427,7 @@ export function finishLinear(rgba: Float32Array, width: number, height: number, 
     }
   }
   if (s.glare && s.glare > 0) veil(e, width, height, s.glare, pic.height);
+  if (s.lens) applyLensFx(e, width, height, pic, s.lens, gaussian);
   if (s.bloom > 0) glow(e, width, height, s.bloom, pic.height);
   if (s.sharpen > 0) sharpen(e, width, height, s.sharpen);
   if (s.saturation !== 0 || s.contrast !== 0) colour(e, s.saturation, s.contrast);
