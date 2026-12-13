@@ -11,6 +11,7 @@
 import type { CameraId, CameraState } from '../../core/camera';
 import { itemsOf, type LensItem } from '../../core/library';
 import { lensModelOf, OPTICS_LIMITS, OPTICS_NEUTRAL, opticsOf, tracedOf, type CameraOptics } from '../../core/optics';
+import { GLARE, veilFraction } from '../../core/veiling-glare';
 import { DEFAULT_MASTER, isAdapter, masterLenses, newTracedLens, TRACED_LIMITS, type EngineLensInfo, type TracedLens } from '../../core/traced-lens';
 import { COATINGS, LENS_CHARACTERS, LENS_PRESCRIPTIONS, lensPrescription, type LensCharacter, type LensPrescription } from '../../data/lenses';
 import { createLensPeek } from '../components/lens-peek';
@@ -178,6 +179,16 @@ export function tracedLensFields(ctx: Ctx, scope: Scope, camId: () => CameraId):
     );
     rows.push(tip(field(t('camera.lensCoating'), coating.el), 'camera.lensCoatingAux'));
     ownUpdates.push((x) => coating.set(x.coating ?? ''));
+    // O3: the veiling glare: the knob, and what the lens's glass and coating make of it.
+    const glareNow = h('div', { class: 'aux', 'data-glare-now': '' });
+    const showGlare = (x: TracedLens) => (glareNow.textContent = t('camera.lensGlareNow', { pct: n(veilFraction(x) * 100, 1) }));
+    const glare = slider({ value: tr.glare ?? 0, min: GLARE.control.min, max: GLARE.control.max, step: 0.01, ariaLabel: t('camera.lensGlare'), onChange: (v, g) => setTraced({ glare: v > 0 ? v : undefined }, 'camera.lensGlare', g) });
+    rows.push(tip(field(t('camera.lensGlare'), glare.el), 'camera.lensGlareAux'), glareNow);
+    showGlare(tr);
+    ownUpdates.push((x) => {
+      glare.set(x.glare ?? 0);
+      showGlare(x);
+    });
     // O2c: an edited lens has its gaps in the lens editor (its variable gap is one of them).
     const gap = tr.edited ? undefined : p.variable?.[0];
     if (gap) {

@@ -72,6 +72,7 @@ import { DisplayCurve } from './tonemap';
 import { makeCurve } from './false-colour';
 import { readArea, spotRect, type AreaReading, type PixelRect } from '../core/zones';
 import { finishOf } from '../core/image-finish';
+import { veilOfProject } from '../core/veiling-glare';
 import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, retryDelay, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
 import { ScanCache, scanFrame } from './frame-scan';
@@ -959,7 +960,7 @@ export class NativeEngine {
     const acc = job.acc;
     const curve = this.displayCurve();
     // E5b-2a: the image adjustments; a change of them draws the view again.
-    if (this.finish.update(this.state!.image)) {
+    if (this.finish.update(this.state!.image, veilOfProject(this.state!))) {
       if (job.scale === 1) for (const t of acc.tiles) this.dirty.add(t.index);
       this.presentAll = true;
     }
@@ -1302,7 +1303,7 @@ export class NativeEngine {
       if (!this.liveCurve || this.liveCurve.state !== state || !this.liveCurve.curve.same(ev, tone.tonemap, zones)) {
         this.liveCurve = { state, curve: makeCurve(ev, tone.tonemap, zones) };
       }
-      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }, zones ? null : finishOf(state.image)));
+      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }, zones ? null : finishOf(state.image, veilOfProject(state))));
     } catch (err) {
       if (isAbort(err) || init.signal?.aborted) throw err;
       console.warn(`render ${id}: no live picture (${err instanceof Error ? err.message : String(err)})`);

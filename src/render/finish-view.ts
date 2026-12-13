@@ -51,8 +51,8 @@ export class FinishView {
   lastMs = 0;
 
   /** Takes the project's adjustments; true when they are not the ones it had (the view must be drawn again). */
-  update(image: ImageState): boolean {
-    const next = finishOf(image);
+  update(image: ImageState, veil = 0): boolean {
+    const next = finishOf(image, veil);
     const key = finishKey(next);
     if (key === this.key) return false;
     this.key = key;
