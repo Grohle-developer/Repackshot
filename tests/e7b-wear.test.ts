@@ -79,9 +79,11 @@ function before(s: ProjectState): ProjectState {
 
 describe('old projects keep their look', () => {
   it('a wear drawn by v0.1.34 writes the bytes that version wrote', () => {
-    // Taken at the commit this phase started from (894ba5c), where `around` did not exist.
+    // Taken at the commit this phase started from (894ba5c), where `around` did not exist. COPPER's were re-taken at M4, which
+    // changed the catalogue's copper on purpose (its base colour is now copper's measured reflectivity, and the wear's edge
+    // substrate derives from it); the `around` logic they pin did not change (CAR_PAINT's are those of v0.1.34 still).
     for (const [preset, basic, want] of [
-      ['COPPER', 'WORKSHOP', ['4b79bd4', '8fb02adf', '50d10e80']],
+      ['COPPER', 'WORKSHOP', ['e2edbd5d', 'b3d8b0aa', '162c51c9']],
       ['CAR_PAINT', 'ALL', ['e877b7f8', '730d5c93', 'cbbd745c']],
     ] as const) {
       const s = wearCell(preset, basic);

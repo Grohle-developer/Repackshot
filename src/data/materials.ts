@@ -1,5 +1,17 @@
 import { TYRE_GRAPHS } from './material-graphs';
-import type { MaterialCategoryEntry, MaterialPreset } from './types';
+import { COATED_PRESETS, METALS, type MetalKey } from './metals';
+import type { MaterialCategoryEntry, MaterialParams, MaterialPreset } from './types';
+
+/**
+ * M4: the params of a metal of the catalogue: the reflectivity and edge tint fitted from the public tables of its n and k
+ * (data/metals.ts), a whole metal, and the finish the preset adds.
+ */
+function metalParams(metal: MetalKey, finish: MaterialParams, coated?: string): MaterialParams {
+  const m = METALS[metal];
+  // A coated preset (cast iron, anodised aluminium, zinc plating) keeps the metal's edge tint and the colour of its finish.
+  const reflectivity = (coated && COATED_PRESETS[coated]?.reflectivity) || m.reflectivity;
+  return { baseColor: [...reflectivity, 1], edgeTint: [...m.edgeTint, 1], metallic: 1, ...finish };
+}
 
 // Material library: the 77 base presets in their order, grouped by category;
 // the five set pieces of L6 (cards, acrylic floors, a black mirror), each in its
@@ -33,62 +45,62 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
   {
     key: 'ALU_ANOD', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Aluminio anodizado', en: 'Anodised aluminium' },
-    params: { baseColor: [0.52, 0.54, 0.57, 1], metallic: 1, roughness: 0.35 },
+    params: metalParams('ALUMINIUM', { roughness: 0.35 }, 'ALU_ANOD'),
   },
   {
     key: 'ALU_BRUSH', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Aluminio cepillado', en: 'Brushed aluminium' },
-    params: { baseColor: [0.56, 0.57, 0.58, 1], metallic: 1, roughness: 0.28, anisotropic: 0.7 },
+    params: metalParams('ALUMINIUM', { roughness: 0.28, anisotropic: 0.7 }),
   },
   {
     key: 'ALU_POLISH', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Aluminio pulido', en: 'Polished aluminium' },
-    params: { baseColor: [0.6, 0.61, 0.63, 1], metallic: 1, roughness: 0.08 },
+    params: metalParams('ALUMINIUM', { roughness: 0.08 }),
   },
   {
     key: 'INOX', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Acero inoxidable', en: 'Stainless steel' },
-    params: { baseColor: [0.62, 0.63, 0.64, 1], metallic: 1, roughness: 0.3 },
+    params: metalParams('STAINLESS', { roughness: 0.3 }),
   },
   {
     key: 'STEEL_BRUSH', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Acero cepillado', en: 'Brushed steel' },
-    params: { baseColor: [0.55, 0.56, 0.57, 1], metallic: 1, roughness: 0.32, anisotropic: 0.8 },
+    params: metalParams('STAINLESS', { roughness: 0.32, anisotropic: 0.8 }),
   },
   {
     key: 'CHROME', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Cromo pulido', en: 'Polished chrome' },
-    params: { baseColor: [0.85, 0.86, 0.88, 1], metallic: 1, roughness: 0.03 },
+    params: metalParams('CHROMIUM', { roughness: 0.03 }),
   },
   {
     key: 'BRASS', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Laton', en: 'Brass' },
-    params: { baseColor: [0.8, 0.6, 0.25, 1], metallic: 1, roughness: 0.25 },
+    params: metalParams('BRASS', { roughness: 0.25 }),
   },
   {
     key: 'COPPER', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Cobre', en: 'Copper' },
-    params: { baseColor: [0.72, 0.32, 0.18, 1], metallic: 1, roughness: 0.22 },
+    params: metalParams('COPPER', { roughness: 0.22 }),
   },
   {
     key: 'GOLD', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Oro', en: 'Gold' },
-    params: { baseColor: [0.94, 0.72, 0.25, 1], metallic: 1, roughness: 0.15 },
+    params: metalParams('GOLD', { roughness: 0.15 }),
   },
   {
     key: 'TITANIUM', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Titanio', en: 'Titanium' },
-    params: { baseColor: [0.48, 0.47, 0.46, 1], metallic: 1, roughness: 0.38 },
+    params: metalParams('TITANIUM', { roughness: 0.38 }),
   },
   {
     key: 'CAST_IRON', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Fundicion', en: 'Cast iron' },
-    params: { baseColor: [0.16, 0.16, 0.17, 1], metallic: 1, roughness: 0.62 },
+    params: metalParams('IRON', { roughness: 0.62 }, 'CAST_IRON'),
   },
   {
     key: 'ZINC', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Zincado', en: 'Zinc plated' },
-    params: { baseColor: [0.66, 0.67, 0.68, 1], metallic: 1, roughness: 0.42 },
+    params: metalParams('ZINC', { roughness: 0.42 }, 'ZINC'),
   },
 
   // --- Plastics ---

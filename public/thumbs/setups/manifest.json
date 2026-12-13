@@ -6,338 +6,338 @@
  "scenes": {
   "ACID": {
    "hero": "BOX",
-   "rsb": "9de87559fa337e1aa62493923eec767477a102c4cf33f88fb2b3a6a1e91a023d",
-   "png": "7d4539739b7c9ace41005d4886097fc050cff316fdb6da7bdddaf8c338218343"
+   "rsb": "fa35fb3a831f56ae8167935cf8100183670bcd39a5008cacab92aaf17c51dae4",
+   "png": "b2a59365e874167891a1fc4f1fa719d2cd10c6279098d25311410d73270529ee"
   },
   "ANGER": {
    "hero": "BOTTLE",
-   "rsb": "249f8e4063d361bd6805a1db6c09957f17c08558e65aae2b4d2fba595fab9f2b",
-   "png": "3440ec55041cae9de536a7b7fe78a2bc5d6830c667f691f6095860f4f8d6eb08"
+   "rsb": "def5e800df107c60b229cb37334b31243436ae9611df30f80035b3c2f1563861",
+   "png": "166d39697762005e3f0fe9ef37772b5827ae7459298471f43675030bded005f2"
   },
   "ATELIER": {
    "hero": "RING",
-   "rsb": "7d37c3563c85dd77ecf761785fab835261c7291e9bd12cc287e7fb46cd6aa789",
-   "png": "9c11b0886a560f2a465a73c2fbeb19bc849b32483084758f668598cf23c2c6c7"
+   "rsb": "6745dd53854daa1fbef0ca138dd1d282726064aba5f227928b1338fa96f57e54",
+   "png": "3e0e8a770758be2e55cd285dfdf8cc2bc07678c7cd007063776dc0c3371929dc"
   },
   "BACKLIT": {
    "hero": "SPHERES",
-   "rsb": "97cc1736442d43c316f7052cf3939774b6923b5ca8dedf5c0963588c104cfeeb",
-   "png": "ac67a27aa5f45d830fc0d82c1a37a78922bf3b4ee978e9506be2825b4b535b43"
+   "rsb": "81d9ec5af7face47cddfb6081e31c3acaf0ace619a68d8e54958b8209550adee",
+   "png": "84355a049f033c02be45b06896a64a4bb93f929b4d30cf39c3f8686e10c6f90d"
   },
   "BACKLIT_LIQUID": {
    "hero": "BOTTLE",
-   "rsb": "ded4a48572da862e00d65aa0039c6f5a301adeda8603a6f320990c102add825a",
-   "png": "809229314eb2990942b79a4de806f353772dea9a3b8b9b8ef1e4c244b3c2f0c6"
+   "rsb": "68ed0feae40851048ae34214f94c956b012cf34296357260e38b74d0a42440d3",
+   "png": "28c58b98168a8411ebff54a45df627104639dd5d5e21e5afdad2e640ceb09c1b"
   },
   "BLACK_ON_BLACK": {
    "hero": "BOX",
-   "rsb": "0df674b885517cbbc81dda0b21d1ee45ab32b894e7b390bef88a00f53d6f6fd8",
-   "png": "bad893c41c4af2bb324dbf1ef814dce0ea8aca04183e4acc762dc404e20e055d"
+   "rsb": "ac183dcf338aa7c5020eba737fcb12843208e4125f5435c9a13db558c2d143b0",
+   "png": "35981ed84c38bdc021bde594bb09273bacd3fddc5d4759b3519e93d0e4c24315"
   },
   "BLUE_TUNNEL": {
    "hero": "BOX",
-   "rsb": "db2c1d7fa90027de73acaa6d90b0cd231574042e5302801fe2d1ed8d011541cc",
-   "png": "2ba864f41bebf71d1f2713306a8b4981fff34aaaa93b1a19fd00adb4f110baed"
+   "rsb": "3489e3da8a2377fe7b5c5b665076dd0af129dcbccffe8a45a607b57dd0c842e0",
+   "png": "3707f5400350104eeaf4f98f8c4cbbd17f116f924c540c58104785ee9d487e5b"
   },
   "BRIGHT_FIELD": {
    "hero": "BOTTLE",
-   "rsb": "971bd8fee913a90eed1d5f5aacd5d6003cc974b15b96087f4dbb98accc5b2ea6",
-   "png": "c5053b759929ff377948efda1836ce41bffe8b47609ee84999dbec7faf561023"
+   "rsb": "aa66dceb0446158372affe8ac3494b1cee56e4f1c38f13d2ac9e4885ec2500fc",
+   "png": "b6de506ea4cea2be12b3e4b3b945209d364fd6e1fb7f2f0fa912e00518b3e0b0"
   },
   "BROAD": {
    "hero": "SPHERES",
-   "rsb": "c9b123256b86193efe8d072f8ab1027966afd465e6d5cea44641209e62513e61",
-   "png": "ff699548f97f66c912b8994d181d3a7bb01129795a134cc10071d109889d9ad1"
+   "rsb": "d2f7916cfb48153d0ef7261916b2e4be4d225dc323e7a025155314544eac30ba",
+   "png": "d267b099d53b46bf14be4a73b70697eb7e8d384bccc8e68ee575ead5e3877c49"
   },
   "BUTTERFLY": {
    "hero": "SPHERES",
-   "rsb": "c6f4c9d225d0aac338bc16671aff96dee92d05f4a8059e8f319d276f9944cf6f",
-   "png": "1539d2e364c04dd50899f5c328a05d94deebbf0e1446fa29fe42aca953a5ae3f"
+   "rsb": "1e15295b8d3e3e6c7cf8bdb600fb07796454f5e1b0dc687c7d93c09e0b19012b",
+   "png": "16383dbd91c6499fd0e179beed65a5b18f698eeed665ba8f907e2b14cb91d3b0"
   },
   "CALM": {
    "hero": "BOTTLE",
-   "rsb": "c45cd93bcb1d6d4e7c826b3db84e13168e541b4c7fb68ffe74cffaa0c0f382bd",
-   "png": "05f1da481016abc76a1387fa9813be9994c3b33ef8ab29d4edb71e6df0c5f05e"
+   "rsb": "801ee6544202a5814a48a097511eb7f34495f5e36549326b19b0d88515cf34d7",
+   "png": "12b4d74c86640beb6392215cc1ac4eff301e2a1e409499a5ce83c6503f10794d"
   },
   "CANDY": {
    "hero": "BOTTLE",
-   "rsb": "63a510ca9c833fc87cc0a0b6f5c9ed109c8793345159392c46b952312b6c8f39",
-   "png": "46ae23b7df7ff1f9224ba6c5584788c6573d3996f7d13450fc5fb24e0d74defd"
+   "rsb": "4aa7a8e034acad94b1871bc83b866a3c96515eb59e79f81efb0fc6dd79cffa39",
+   "png": "a34bf6920c84ef9a2230eca26e9c5d4f3f4ea563a32c906e361305d7314b7dc0"
   },
   "CATALOG_FLAT": {
    "hero": "SPHERES",
-   "rsb": "2d5753455d3b44bbdac326c408d87fa90b60e902488a9b922245a5a78dc377b7",
-   "png": "7109367fae0f4bcef3f1610a387c4bf295f9ee775a2b812728bc02e2e6f9a5ef"
+   "rsb": "b5d7f3d65956ce3d890eaa1b50539084141f7b888dbe3e270ecdca78b49c5e41",
+   "png": "e367c0ac5a3b1beb460d4e77ba703bdce2ad792d98bc57668a4abb722416b520"
   },
   "CHIAROSCURO": {
    "hero": "BOTTLE",
-   "rsb": "d9e1a7dd9f489c26a0912ee7ff6458ae01daf9403ea3763842cb25d8a2776825",
-   "png": "fc5bd628a0e653bc513189bf7ad557e90c9a362804273769957ad880531fb68a"
+   "rsb": "4e6a1c4def7f6d296609206e014d471922cec96088a218165e6faa5d919a67cd",
+   "png": "314675cf1f834b7636186011aa2b64430f49eaa73efaa8d0f848f637bdf1f70c"
   },
   "CHROME_FAMILY": {
    "hero": "CHROME",
-   "rsb": "38c13f8d95f2963759bf21f96308bb97c3523bfb5f5bbdb5657b38cbde503b86",
-   "png": "d4abc9de7e3f055427e199c2ce0caaa133363487515ac8d80210b3814f88e9fb"
+   "rsb": "0c942dbfed2eafbc409aa210b70e3bfcdc4c80c50eda21d76b85a9259d422b95",
+   "png": "6a6e2449d8f5942e4dbc082ccb7a5b10d473ae5b31652ccaba56aea29fdff35c"
   },
   "CLAMSHELL": {
    "hero": "SPHERES",
-   "rsb": "e89b8eb0f8bfd8dec3eb88ef37bd3c367fbb22fee007e4c3188acf6459d882f0",
-   "png": "db638ec373bcfde2e6a49fd30dbef2c417624fbb446cc6f9f3465bd5698dbca0"
+   "rsb": "680016e9d1650342848d7b3868ca91a96abb3900c643eb094834c617fc6bd6be",
+   "png": "e3207ccf0f00dfaa48fb838249a72e52e866e7c61e6fd63c9113fd5ad49693c0"
   },
   "COLOR_DUO": {
    "hero": "BOX",
-   "rsb": "eb0a9654fb6c742578c27f5ebd5fe3a0de60ece8ce673f9d8639f95c23686338",
-   "png": "0014242ebebd94fb14f3284c7996d622058f01bf9ccde5409bdff20fcf9b1d66"
+   "rsb": "80f43f73b279c8816cc0fb370f9354388dfd1d7e9eac4fa65f7ca0bc7af5186a",
+   "png": "45baedb5ea9d2bb7dd0daf2faadc3468acdf882d91307ba850475112828fc682"
   },
   "COPPER_GLOW": {
    "hero": "BOX",
-   "rsb": "ba3fe38378ffc3215c5614c2b5160b2f978bd088b995aca8489eba39072e1c01",
-   "png": "b3eb9a6d7238c6fc1ef76f442f20b8c35418637999ae521ad940161c4f4b16fc"
+   "rsb": "787957d13b0c76a609c8ac82122a736a8051de4751de07171ced1caa8986c9fa",
+   "png": "993b19f215a8740b3138911688b41fc56eb26ebbfd743eb28889ad13326d5563"
   },
   "CYBER": {
    "hero": "BOTTLE",
-   "rsb": "36ec3d62eeb9e73cb70afece5b521df11fc027a0b93a6164ab95cbc736287883",
-   "png": "1747e02084ad50e35c6e1a4aef5c163d245bcef5a4cabca102d1556168b23b60"
+   "rsb": "f0a83707a31f4f3b7ca408c3524f14f3e31a8d540cda2dc5d7b158526c0c93e1",
+   "png": "dc2358d0a9de4fc32e7a8f77090f77198d3207ed00bec6a96f28e0de800a587a"
   },
   "DARK_FIELD": {
    "hero": "SPHERES",
-   "rsb": "1dd58dbbbd5cb35ac1baf46e42bb79d58c8a39abe8a1cc88d5f2ee520b25d817",
-   "png": "d71d16a932b7cd7957eaa16857f6ab5d36a5b9613c2c3f633951031bc251cfbc"
+   "rsb": "f6beb176a8f521ac7f82c1eb72c1b34d5912657c8cf824580073810bd5291fca",
+   "png": "88bca15474e9d7ae8bbb77ba6e6cfa32cb464c32e6832be3ad27d5d36302d574"
   },
   "DAWN": {
    "hero": "BOTTLE",
-   "rsb": "796400c854c81a811fc157f6df82ff6636ef4f4144207c891f49393f6526a75b",
-   "png": "7d29f1695e7b00b36b92e6f607956d79aadfbc5c3f8a912e67383f2fdeb2e4b4"
+   "rsb": "d9f7764bdd73821bf9c29e96ed8fbe066765116d84e43e41817c881433964794",
+   "png": "4e3d5a4a2c27a7d73da9851259e8c7be2058276ff2039297ce848f9e9d69d2f2"
   },
   "ECLIPSE": {
    "hero": "BOTTLE",
-   "rsb": "7f89b1b94490486eea9d0bd848c87df6b492eae900cb47547675da1e1d6ceb91",
-   "png": "873798355dcbef96bd043a7ae21edfe44ac0f979d770bb6329f7106a03c24a83"
+   "rsb": "223b63787786020bb19d4a5f56cbee62e31faa20a4ca323b41db1b80d40ea485",
+   "png": "248947838a9876624dfbd653820ed02c64e50391de509a3ed3b9049b2d15b15c"
   },
   "EDGE": {
    "hero": "SPHERES",
-   "rsb": "f44386bde1fbc32199d20e009294bbf93bfff2d594c2719525382eeb5c975b5b",
-   "png": "2b5a9dbaabd64abdf8c6487a1dc5e7c44ece9ab3be7ec6fe9ffa198845dbb562"
+   "rsb": "27b9ad39f77c83ccd2792cc41638ad058ab57cbb4276d216db298a97234de9d6",
+   "png": "76ea13fe52201bfc624da744917cdea8bb0ad88381ece8ef2ffdb79ef5cc6a17"
   },
   "EDITORIAL": {
    "hero": "RING",
-   "rsb": "4154c94cca5857db15b9feb793fad2ee3e961292b09e01ae20a1cd6008456737",
-   "png": "cc97bf190ebcede6021f8b4f0ffc72a025a748439b3c9779f809a86d98755d99"
+   "rsb": "c71cb96bb9f43486db1f48f7d83d79686405a03c78da9112b84c8cb109520342",
+   "png": "c8a82074c5990182a017dedefa46821d048ed6267729a446ab0c8806afb722e1"
   },
   "FLAT_LAY": {
    "hero": "BOX",
-   "rsb": "d027e34b83ddd3d05feae65e4258f70e3730a04a8b58ab69b72a3b8f9d5a2be3",
-   "png": "196772fae29dc5c99e1b601d2400bfd064337ed1b2d1b23ee2e3a80881296347"
+   "rsb": "92c8850e541c17a4edf347cd149f47afd078d421ae639f817beb5eadf0cca5b8",
+   "png": "feb8f3c73e03a964023da172d2bfc2b1e1b6de0dcd5d14eed580f4bb83655d83"
   },
   "FLOATING": {
    "hero": "SPHERES",
-   "rsb": "ceea762d8ebc603875f21134b51d654507dc1ac3364a9e5176d4b2417d8c22c5",
-   "png": "650fbfbfc52ed8f175b87843159b7bbd4261db696c4c1a4865ba999f5f28693b"
+   "rsb": "7ed3c6ffea5d70c6f0aa2efc5d9b254d9958c7783e59646dbdbad49dfc358592",
+   "png": "4fe3b6fe9cf9ec37f5ec0348310e4d548a92ff0f5860e084e14e50cb2d19563a"
   },
   "FROST": {
    "hero": "BOX",
-   "rsb": "d26544224fe78fef352083602810817b1c9afeb44f50be146efdebed1badd632",
-   "png": "bed01e4af3bd99f176e3ffa69086b800a16bf1f15b2abdfcf47235d0bb82b7ce"
+   "rsb": "8eb5af5cfe1b290b5a7f1c4505e6559404e038681688d6c6a35e4a4c679871c0",
+   "png": "7278c9273e7dc3b264ce6bb38f0796b0cca02654cbb0738dbffa7c1c15c18a3b"
   },
   "GALLERY": {
    "hero": "RING",
-   "rsb": "4e7733b2c0074447792b8e0da4a13b32f35b01622a0fd4e411650a2fe1976d9d",
-   "png": "19944b953f89edbf22ebb8a6d34c67506d2f03eaf1403da56fe81537955ac5d9"
+   "rsb": "a18e1f2a046ed90707e3a2a569da8c15454802477ab4d10d357ea250033e2dc8",
+   "png": "56a451e41d2118f3eca5f65a1637cf606a49a17e30e8ead55690a07a9b2a7004"
   },
   "GLASS_DARK_FIELD": {
    "hero": "BOTTLE",
-   "rsb": "dcad1debc09cf3602905f9f1a8a53bf1ed2aa05d33d1aac21cbf813f9c59f249",
-   "png": "3048bfcbfa1b70471863bab75ec32a4a2ca32b90743c310720ede3df8cd85edd"
+   "rsb": "d8b6bd585c5dbd417467bdaed8dd4b930ea0ae8accbfb31517d817a4a21f933c",
+   "png": "309387de54353b0f3b03b08f4580867964219ccf2d5d7bcb6c0742b4c5fbc3f6"
   },
   "GOLDEN_HOUR": {
    "hero": "BOTTLE",
-   "rsb": "0ac36fc18a5c02e980fd1190995bc0df14b5f64f5e66a7fbaaccb87ac52867c8",
-   "png": "ad55352fd4aafe8172dbfb17f4dcccba9b63cfb1cf342186e533f63ed4e4e08b"
+   "rsb": "f8a027214048fbe2c33d3c6ea876b41c828066774689f9b9d02ba01da29f7c5d",
+   "png": "503896aabd441a583b6c003fdf74df6810c547603f92dac61f918d02ffc78536"
   },
   "GRADIENT_POOL": {
    "hero": "SPHERES",
-   "rsb": "c18b3fb487beca16c7396eb0e21aa77708b25dfa79b7f09ddeeaa3bb92f61300",
-   "png": "85024b65b8c09c4629a0286a449cb285ed77bf9a9f76c828c7ccaff9bf49f62d"
+   "rsb": "47b2029128d7dd1c6a8f77389173f2c05507495ea0929b47c64c247fe9fd205c",
+   "png": "7ff54668e65248b7629e6d81bc5169a69d1b9edb84efc4898be5bf94a67f9793"
   },
   "GRADIENT_SWEEP": {
    "hero": "SPHERES",
-   "rsb": "665b01592c8ec762761019159c44068498a50342a88009ccbca8ad8b8e461b7b",
-   "png": "0492a8bd670bfa5925c97ed7c922a467332313e8290d0f2326b748fa44f74722"
+   "rsb": "985c04bd31961969842f3beff1e427dd40f993f22b0f3c388022f4a7e82dfbd0",
+   "png": "9c9859f2987788a0e17717a571f70df1f9961733386911be64d4b4ce50a8ee99"
   },
   "GRAZING_LINE": {
    "hero": "CHROME",
-   "rsb": "a956ccd3c8fa5cd97c63291bb7dfe26dd59e545d97139a3df90e9d13459a2189",
-   "png": "93094c5e65a7f0727fceb4f379d7bd98d72d10ed72ebc318995a76877a15ada6"
+   "rsb": "44a44fb25ba236f6bafdfe966a782c6a3f2acdc900818a5b8f7f98fd179c113e",
+   "png": "31f67e096d25d0cb224750b027b9fec28992e81c6c1b09ba94ac5ee2c6cbd1ec"
   },
   "HIGH_KEY_WHITE": {
    "hero": "BOX",
-   "rsb": "bef932550e661028dd678de7c01e96eb15accc552c4b1e23a4340108a6f1f9df",
-   "png": "110008f02c42f7fa42bafb416bb9ce018c6f5a8ea84a48ccd714d9b0cb340749"
+   "rsb": "b683a77884e01e8ffa136b8c67caddd6437974cfe8a9ab1394c62b384e85f17b",
+   "png": "38bc284a2175041c633cc38dbf4515a01533c0c7ad99d0730abeac98ff67c4cd"
   },
   "HIGH_RING": {
    "hero": "CHROME",
-   "rsb": "291dce0a55342464639eb497a184cda910bbd1782448aa3ea04e3bd7b9bbd4d1",
-   "png": "e0f8ed63107cfda3905b1c8b7be1e8f445946c3ef66cd73a5a8b9bf3c284bf2c"
+   "rsb": "1573203c660839492cbdf55be21c2790ec95e024b2fe7898da8a5d97e64bffae",
+   "png": "9539f2b099f59d47eee1274b75224f74a13b23f7190270323e284c3bab4ad2d5"
   },
   "HOPE": {
    "hero": "BOTTLE",
-   "rsb": "e839a47567ebdbc32ab358188d4b8f591590c9b1b6d8d18bb86aafa69579adcb",
-   "png": "d589e734f0f53b5c7963fbc2874d4ae413f37b870be59b8ccfccd4aee484dcab"
+   "rsb": "14b3ce0817f011c8221571eed58e9edeccff73b38119e7b7ebc7081db23707a2",
+   "png": "f815f89cf198881bdd8d14058f97239fb191803ee9131d3b99c7dc4d4ec130a4"
   },
   "INNOCENCE": {
    "hero": "BOTTLE",
-   "rsb": "6b85d8af86c5993a282653c035ab1785a2116b3be17036367227706458998a6d",
-   "png": "5532656cb3be060e4052e115423d1760abde5017f66400a883943b954d10952e"
+   "rsb": "705054805c60562e56c9ae11f8dad93a1e3c0dd2d75fac82c0d06404982312f7",
+   "png": "7456922ef5aceec3957f2ba46bffed8d18aaf904bb6ccfc64166f1274b135482"
   },
   "INT_BLUE_HOUR": {
    "hero": "SPHERES",
-   "rsb": "3c50808748be70a89a360acce8220ba81788f092f15349bf7c314da75050084e",
-   "png": "cb67c152ff0a3024fcda65458968157e0896c3ca0a36b1365effca024cf03725"
+   "rsb": "0bbc8b0a93e955908c03f7f6fd0e2bc0c66b7112385251ed85ba4a4a4c039656",
+   "png": "7b1040e1854d353bcb3a9a8f2e93fb05a2107fc3772d728f8f236308e50c0326"
   },
   "INT_NIGHT_LAMPS": {
    "hero": "SPHERES",
-   "rsb": "3feb5446fec6ab62fabfd78d644a3649019e39ba660cb0e1c67baeb04b830392",
-   "png": "b41694454484efc46dc5873096bf5ca15040828e4e504f8077d1daa8a670cbf7"
+   "rsb": "390a5d315af58534e6596a7226b027d4e15a855893cb04448aef3af5ddcf92a5",
+   "png": "19ad503c879e1ce1e949c90e17a02ee2e8526b6385836d99838ca5c66db57ccc"
   },
   "INT_OVERCAST": {
    "hero": "SPHERES",
-   "rsb": "972520b9453c4c1da99a52e0c1d7aa3510e9b51ae6e82a6fc6954d405d113f99",
-   "png": "37522c917fc5b4f230d7952396ac7c7c26cc1d5aefeaa3d76c9697af7f037a65"
+   "rsb": "0a71d51e1c966ec637393e343925e2b202ff8d2907046ab073c3becd6dcee05b",
+   "png": "e75a627d500116804ad99dd96378e3bbe54fd85f044a91669cbc591660cc9a15"
   },
   "INT_WHITE_ROOM": {
    "hero": "SPHERES",
-   "rsb": "fb73ff6ef279a5d9a9e799f69ca7d25ada27d410596e9ec6602e0d6535ac47cb",
-   "png": "fa086a3a20a0b83906db039e0edc0ffd8deff6591e4495a216bc6eb185f82868"
+   "rsb": "8207f99f32f427cd0cbbd0080465317fdea261f252b3de4dbedc16f19aa9c14b",
+   "png": "986768305f55e5699e84a5961976302888c6cb1295f3e05544db8916d9aa65d9"
   },
   "INT_WINDOW_AFTERNOON": {
    "hero": "SPHERES",
-   "rsb": "7bd64838d96ad58a702c6968a30e7bec9e7ed65e54508a94740237e8b63f7a6b",
-   "png": "87661ac4c0325794f4ab977bfbfbe1e11669c59f02aee49baf83cbbe483c2a51"
+   "rsb": "7195b4d5fe5007b63d9d74517bd1aebdb9b93f5b1606d19ca40d77c7b9c5b8da",
+   "png": "93fc419ac3df385d2f7f51be6987a9b19665f3af308974959558e26bc70f9c65"
   },
   "INT_WINDOW_MORNING": {
    "hero": "SPHERES",
-   "rsb": "16028cda8d04c7167c9362627476f8c328339c70c6c8f966a76154efd784f19d",
-   "png": "41cc731544690ebb1ac8ecaaa0e52d952653fe817e78bddb4b170ca8e982fc76"
+   "rsb": "f616b35dbc9874094950da7c4f14b816c47b11f0d21140a6c02b3c7577a83b11",
+   "png": "2c74e99037270e9405c5a88a5cfea3c9b0310f0f3d23b90a8a1a86d24fe91dcf"
   },
   "INT_WINDOW_NOON": {
    "hero": "SPHERES",
-   "rsb": "82e9493b540dcb3a2714cf7e38baddb7ce2a868f160589f58839dfa89c892e73",
-   "png": "5f8c880e6da27be1e90edc964afaa0971f96c7293c48b7f817cb61c334396bae"
+   "rsb": "5ba198e1b8845b6a3cb5a2ddc32efb757c68ff202c98f479aff1462e0adde633",
+   "png": "38539ff3c2c544165187d5795db240cd878ca9860bdc06f58a905ddab668b08b"
   },
   "JEWEL_BOX": {
    "hero": "RING",
-   "rsb": "b2f617d568588802f75a5a3cb6c63987f092410878312e2ecc85fda131c6f286",
-   "png": "9708a3beb05dedc69591ec8edd032dcf527f1ed8d3ef47a80c656f4576055d4c"
+   "rsb": "7e6426777acb6d186285f1f03afa2c0f9388fdb33d55f9936c91fcd3d5008f0c",
+   "png": "ef5a5047444e3af8aed05733dbbf48b97977747035ade36130cad5f093def7ae"
   },
   "KEY_ONLY": {
    "hero": "SPHERES",
-   "rsb": "80cbd28f4abcd47d2d5ad7ab4e0aabcaa1c47f40155b2bde417e55039aa49397",
-   "png": "cb15b9c76b355a577aa525fa7d2d2fba6b62b6f135a8fa878fec7a19bea7721c"
+   "rsb": "3185d7c1ecb95c87f7468fda6000d3450705eb7ce8c289475c29237b5ab55ac3",
+   "png": "897f06062c9f0d22f07b0f657432591683b0f4e303b62d1d90b063b339710127"
   },
   "KEY_RIM": {
    "hero": "SPHERES",
-   "rsb": "f76779e1c8d034d41fa422d79889b49e114702046a7e4469ed57535e21e208bc",
-   "png": "7e3dc841a306f07dd506ad9765bc7b93fd5a21883fc568ddb28f47105cdc0c68"
+   "rsb": "a4ae15ce193d801434be72e933995735d39565d157d3fbf493d74b09e278f180",
+   "png": "fe04b8f93d258748263cfe4c7f622a8901c0708ffefd894c2585f5bde9493e34"
   },
   "LAVA": {
    "hero": "BOTTLE",
-   "rsb": "35f0f61a7757c3bbef2dbed54690923dac52284f2cb9e634ff3617dfb313ad42",
-   "png": "f9ad1e492dbbf4daaed702ffac7ebaf0c0d388bc181a757fd333abd309a6ce70"
+   "rsb": "965978b858d2232bc124c936ab4e225172829d878158c181fc75e9f94f5c8716",
+   "png": "c196ee26e4be1dedee7d34217d9da71f569bcc7775488a23fb4517225b7e0d1c"
   },
   "LIGHT_GRID": {
    "hero": "CHROME",
-   "rsb": "79c330661c9cc3f44a606aa54ad420c63f513b765d4aea301bfea1b9d21e6007",
-   "png": "6091e8ce7f6876bee6c5bef9e7774a8cf12524c4aa88dfa7013a5171c4bec774"
+   "rsb": "a8a4cfacded2614afa74a6bcdaa621d912a0affe9b280133afdd1a771faa72a8",
+   "png": "901e9d7e2389455880a0d67506b36bc39757a7e6d852d376c2e18f8e34fa9141"
   },
   "LOFT": {
    "hero": "RING",
-   "rsb": "fb8759ee4e5c42904874b44655caed4860d71ee40a327ab4c495820780a1db44",
-   "png": "ddda6a4430a257217760b9fcbc600470a4ce3b1f1e6631da5a31a0f23655b6c0"
+   "rsb": "0abd26c177c35efd2c638f7e8028cf31d7e02f67b9b9e327997f0135eb376893",
+   "png": "2e0b2eb72e56f7164ea1c47f955e3c7bd67409c5fad7c9a835d08496f82bc32e"
   },
   "LONG_STRIP": {
    "hero": "SPHERES",
-   "rsb": "e77671a508ccf8fe7e813de0884fba46270481d8d06e11fa0e24f859f455a71c",
-   "png": "f9c27840e32474dfa049789b20228ea8b6cf254e14cc0497257b534db5857ee5"
+   "rsb": "046427414675e7f2d8590d0429daaf9fbb7249e23dbe34267275b8fa2e503a19",
+   "png": "1edfa4ef7a6933deb579b708ec25bbada607a13af41ee364ad397a5fca95d412"
   },
   "LOOP": {
    "hero": "SPHERES",
-   "rsb": "e9604745afebe8b46f440851c74e09399cb47cac3cbc5b59bbb1c0fab7371502",
-   "png": "5d50864cabc039f6e2b440a3990c4564003fe4e0f18ee2fcb3013b5ede8c9a68"
+   "rsb": "136cbe199d6085e157bd0fa70b9e9931c8330e69661fc91668173ed3c3a6a69c",
+   "png": "e5aa00d64d9df5ff05ca3c5a765008081dbb49923348981aa9dc1ed57182e52e"
   },
   "LOW_KEY": {
    "hero": "BOTTLE",
-   "rsb": "5c0a09a2eec39abc36fc1db3a98ea28ccf4cd5d4cb628956c8b3bcce9d1125c7",
-   "png": "177a01d73eb24cb1b2b10836f16a84ce3cae615e62bf8faf3f3eab13944a3a9f"
+   "rsb": "4e1c68cbb6f1c3c4c3f191745b23ebbf1e9476e7f71ada37f60f588c68070259",
+   "png": "4195a736d3bcac7f567271d1585b5c0ec7406debc1719548a18c8e8144d0e81e"
   },
   "LOW_TENT": {
    "hero": "SPHERES",
-   "rsb": "13cc772ab76bf1ae5291a121212d57ea563dbd79f24aa75c02f3c8dfb5e2a7f7",
-   "png": "bc2a2bf4dfab484842791f670d2885bd383eab7651e415c50a1e3a30bcd674cc"
+   "rsb": "e55512244ca716bd15ad60ea10a97348c8a4307b729e50b58d331af1c4290a15",
+   "png": "9f1660b395620563f0f0a4cbe28d0a7dbeffec81d11d769a95ac2ae4e4854317"
   },
   "MAGENTA_BITE": {
    "hero": "BOTTLE",
-   "rsb": "1f37b26f723c84ecc99a8dc112bca70b6e510eed82c1ca2a6ea1153bb9003a68",
-   "png": "d7b961bd54cdd89181d7c88646dc4bc52173a90fd50def5a66b05867d8014630"
+   "rsb": "33af94b349784d80f76879a4e82547831358ab4651a4bda2b03f141595d1ae21",
+   "png": "b5496d1af6f652c7803e23a347f9f85892f0b16da81058f7ba53aa7ff6f85849"
   },
   "MELANCHOLY": {
    "hero": "BOTTLE",
-   "rsb": "1632f4055ce7a3eb39ea48366d4742c7d83b1a41a846663ffb140593b0e0e55a",
-   "png": "ef70de5f0d7345bb836eff838d95fbc0a94d22070f8d8c2169822a40163085fc"
+   "rsb": "8b1e6939593eb568a8abf53850ba294b0dc908de5b4a3bf4e3aa7caee485f255",
+   "png": "75b239fd9587e50a9fd00be951b48f6f9babae12de83965bd074a9b571794b4b"
   },
   "MIRROR_FLOOR": {
    "hero": "BOTTLE",
-   "rsb": "896cee48b9386880708138cd8d5567c1344d22bfb68a6e716eafce340f8e9383",
-   "png": "487bd9cddb8cae4b43ae795c948d21b1c68bb97da36d33177536f1f684c95ae4"
+   "rsb": "1e6225391481b935e51183e28388d5298c6033dbd4fe04fcd3165e198377cfc4",
+   "png": "c06c12cdfd081c4bb47b1df40e0b350082a2550bc3823241ea550fe1061bdb8a"
   },
   "MIRROR_SIDES": {
    "hero": "CHROME",
-   "rsb": "1426b8d6700792cbaecb41716761f0bffec994712cb788e6044f5d07fd531e5c",
-   "png": "9703ce5d08dc7fb5930d58e25cb58f021d850b810bf5c098a480c1c47eade053"
+   "rsb": "fe6c819bab0950c1529d51884e67661981e8b41923c1ef716d615a54cfb7d719",
+   "png": "91d3d80e7aa06b797b847eba0a12463bc769988c6d47ccbbb4d665e33879cab8"
   },
   "MOONLIGHT": {
    "hero": "BOTTLE",
-   "rsb": "4982cfebb511cf2a8ae9ac43ea34b9b444e8615ea34453207e649ec943ae6de8",
-   "png": "4dc75316ffc66b6a38940d5315e061acc3a80e20354032ac57d71f9fd6e6556c"
+   "rsb": "60ed0f7919721b44347970447969f97c18bdd62aaad3c217f92eef8aebc23d84",
+   "png": "c8a8305a5d55d6975cc2cba7bb876af498a3f875097a1f431e5839cf952ee811"
   },
   "MUSEUM": {
    "hero": "RING",
-   "rsb": "96902f1b2921b9c6baeb753ef0b6d7c9ab5e0be6b3eb4513751166c10dafc838",
-   "png": "bc98131cf8344ad41ffd3e93b3c71c6cb9797277de7e1c61e75405bba5440689"
+   "rsb": "9ebadc5c229dc80cad0284351570807cd251cfc7d3f71f022115f23ea2bfcca1",
+   "png": "fb3079c8e6adeb3aedcf5c85906899da23ee7f8b868d249d9f98a95a9b73125c"
   },
   "NEON_NOIR": {
    "hero": "BOTTLE",
-   "rsb": "a1741e54934eb0371afb3c983dd9462b8cf2c94010b03725e26a81c70858b047",
-   "png": "eaf22174b9f9865933dcd47c2f705722386c91c2b40f4e7290f83a5ffddd9ba4"
+   "rsb": "869301dc2c508168ad16adcb7b0eb7e13c9979cf64973143b8d537ea887150ab",
+   "png": "951b6340b2c3c0aa54584b1bbfc466b27be07143d609dc575c454bdfeb68749a"
   },
   "POISON": {
    "hero": "BOTTLE",
-   "rsb": "4da1e38d8ffec3d3d785dfa6ac3a69f66ea6dfbf45d45cbe5ddf76659db4a75b",
-   "png": "919e84596ffc9c7d09aeb3a426d3c94abf747754d77915db76424a50c1631f87"
+   "rsb": "3f977679c6217a3b3bd00f27e93d7e3f3820e4e8a8a780f8400946341826fdfb",
+   "png": "dcf77193f4fadd1b5330c67d3581e7ad5311294926f6a0e2924bc2d675ba0c8f"
   },
   "POP_COLOR": {
    "hero": "BOX",
-   "rsb": "c0cf38246762c61b9c045267711d136f25c75e1f9c4e0ce60bb2b49df90b8842",
-   "png": "3da61c92dc89ac2fff5160a7cafc6891705f02b8c75beb12f361ad7753584ed2"
+   "rsb": "6382f371b8247325dfbe9b4d7296aeb233e3c2cddf7294f9356134aff0b62ab1",
+   "png": "420f4616d337cdcb8505f04458772cfd17b8df7414bbbe5b303ab532560d6b65"
   },
   "PRESET": {
    "hero": "SPHERES",
-   "rsb": "ddf5c0ec08483b5d3c86c138a1bb6b124c544232b9f4f7000f447ddac55ba65f",
-   "png": "910447de2022f683cadc056f6148fc6eb36de742ecc7b7e06207e4922588a780"
+   "rsb": "925569f391b0f078f7593e72471cf52fa276e56b30dd0eedcf4e44c46eb246e2",
+   "png": "f7665eeaadd7c35f33352f74f55274be61cd1d913fb71aca220a9ada9a1c46f2"
   },
   "PROJECTOR": {
    "hero": "BOTTLE",
-   "rsb": "91c0f0fc97906b87ff2561cf45dc4195d82b61772ba3e35f176d09f6f81b80b0",
-   "png": "0a5fdb99eefddc7736859cf00470dc8f18b9b5c297cecf8dd06de7cf098434a7"
+   "rsb": "293b7c0fda80ea4f4f97b6a47d0c935c9aa890b504b12b52967a7e22fce22f1e",
+   "png": "7f7c2f532fd530caa3251778e776b07d6407de532591d82c33aa801bacc10fd7"
   },
   "PURPLE_POINT": {
    "hero": "BOX",
-   "rsb": "2372621f82324105ef0e4cb9d6734d319552b8762164e031399691df15c4b060",
-   "png": "2e5e072c9cfec692dfc4140b754ad3fc65dbb9766b75245a107f0ce577afdb0d"
+   "rsb": "8aeffebeb27708ca0a3b082f490c232e78fbf0c825ff50aa1d6d4a3b5e2034d0",
+   "png": "319ab4bccb3ed1af690cfbced0956ca7d12bfb969059620e6d10d413a23b788c"
   },
   "RAKING": {
    "hero": "SPHERES",
-   "rsb": "89f983c9cf3794f54f2866ce9e6b118642fb4a5ed9edefe71604ee57ea3ea189",
-   "png": "2688252194723a0fc2272f2bfa3c49ad6836b1f1bb377a592d4940074f48b186"
+   "rsb": "43678bf17956be3d9105837283e5ca61fefad65e8629faffdaa431a30f3c63c4",
+   "png": "8e478f28d86215f287662376dd7bedaeea3d3586194a7db070f7ad6282bb5daf"
   },
   "RAKING_TEXTURE": {
    "hero": "SHOE",
@@ -346,138 +346,138 @@
   },
   "REMBRANDT": {
    "hero": "SPHERES",
-   "rsb": "ede56f0b77080b78394ffd93713daaea5656b20dab6a489d5b0dbdd0d66920b0",
-   "png": "79b572b623c219cb25a8b5e73cd7a9cc0f31226bd878ff893f1e80cca757d7bf"
+   "rsb": "fc1b359e71f61b84e35a70f9736d60d94bc9039da879b40848048f0e06d340ac",
+   "png": "bf43559bab7b84d23b08c07e97dc4f9bbdef5bf44ebfe75ac91ca708a6a7ac3b"
   },
   "RING": {
    "hero": "SPHERES",
-   "rsb": "43204886319014f48c19e8c34418f0aefdafa6dc7c8c676dab4e7b4489cb8a82",
-   "png": "ca32a0e3c5ca3d23f9292d800400f32f845edc4e39275ceee409c9b5a16a5d0d"
+   "rsb": "fcf52ad364ec1f1ad490e29852ff8e7c6f24374e7df1cd16f7ec491424a3e3d8",
+   "png": "2cac4b485048015628f343dca5e48d1c22b50daf4b470ebe3da5bd2f913effbf"
   },
   "SCANNER": {
    "hero": "CHROME",
-   "rsb": "ad75773863408abf65d43e189992cd970c39a96f68b4ab72c2c366b0745c635a",
-   "png": "6f8cd97c1a556a66ff3210b50af316186466538d39867cc2c65fc6199a8be8ca"
+   "rsb": "50ad81a1a1e12f59bcaab7fa05912cf86c355d4919f81c3fd61ce7c4668ff7c4",
+   "png": "10d2c68d25bf925cf883efecc0f5a27ace912164ecdca7aac6aa3c19be5ebcea"
   },
   "SHORT": {
    "hero": "SPHERES",
-   "rsb": "8f447a4d86a7226084fac328fc185df5972d168e947fd10db2a39fe1ffd36ad9",
-   "png": "c34168c5f503b828389b758eee74098ae53acc0856d3401f580de6b9e3a6f9a6"
+   "rsb": "81938339f4b1263a15f5cc64b3f70af2cf3201875ef36111e3cdeaa6cda17a14",
+   "png": "5b2f5c63b8a83af9887936d126f0b99c9df1270c797c0f3ca324618498d6b953"
   },
   "SILHOUETTE": {
    "hero": "BOTTLE",
-   "rsb": "2acb06ec948e7ddb56bfc3f8195b44718175595bfc54c7c5fb1e6d303e40d498",
-   "png": "1e9fcf1a4a051e901c4782ebe4e8df61a14e90196994c4890b17799810853037"
+   "rsb": "cf2604d1d4e6ee8ec863a2a12a8b05c8ba04452e77b7b2439e67a1449351fb7c",
+   "png": "65e53196d85ba27f5508d15b071d43bf5829f0c9b8463e9f66b2fd5ee6a40c35"
   },
   "SILHOUETTE_GLOW": {
    "hero": "BOTTLE",
-   "rsb": "945d1540418caa18cf27479e92135364d622ecbc5bd642d6c1d0cca5fc823e74",
-   "png": "8fc2db3a89b1d1f5de05144bed015bfe8b7ed8e78c4be7bb7baa93be5bb12944"
+   "rsb": "2b7842b367c2ae244a6e5c536d48197858676d35fcac8dd561a1435b87ed51e6",
+   "png": "8fd0e5333f1299d7152c443beb8416cea03a405b2ef0275e68d4760cefaf34b9"
   },
   "SINGLE_POINT": {
    "hero": "CHROME",
-   "rsb": "6d0727dabe48f6d5236cddb63d89aa002275ea09eadf52ad526347a9a4e0f000",
-   "png": "885e10b76b531087d6976ca777082d55e8f34ea04b467dd27a981a1750a233e4"
+   "rsb": "0419810da0a45cd8df04b6e36b15dca3366ec9a4f354786f7fe95ae076a362f3",
+   "png": "723bc4e2b901b0432ada8edf5c8c32e30dd1f2469153bc8efc7533e760aaed11"
   },
   "SODIUM": {
    "hero": "BOTTLE",
-   "rsb": "b84eb53c1078435c190d82cb39e92d686f4daf190b75dae5fdc62b260fd31adf",
-   "png": "c82ac7a600680e516f26f83ffed1b9f9d99cbd847165ed6c3bdc9a5f0ada9cc7"
+   "rsb": "d7ff430c7e7bdbda10afa2972ef8f5b9ee768144c38ae69f81c8a86322acf5ba",
+   "png": "83b70e0e55049527307da29196dd366ec93cd2c3ae25b000bbe3d0d3bb9ab6a0"
   },
   "SPLIT": {
    "hero": "SPHERES",
-   "rsb": "095ee2dff6366ce637c51776ec3ab5049fa6c1e85f93d1f2f94e60ed9ee6cfa1",
-   "png": "9ab6feea18fb45b4437ed70dba37ec8b6ff35b4a762daed7c4326c23549f9416"
+   "rsb": "abd53762106fef057e10e33c4a8111789333eac01b5b482646d6e62f0fc20843",
+   "png": "73fd942c1bf7b07d6a7afb827278ae0892facf19a5eb206ad927e3a22dfc8ad7"
   },
   "STRENGTH": {
    "hero": "BOTTLE",
-   "rsb": "fce95abb5bdee15b75e807fc52c2c645d74ee000d3723a9f0bc92819a44e2c54",
-   "png": "506d94701cec2220ce8f72b1486ba4753056352f6ad6a03b8e90903eb0742c91"
+   "rsb": "90f5fbfcf4f52638b30f84aca6523d24a9f3ba4a451d6f4e90a3af35c3c13e1a",
+   "png": "7bc80e9e41081a255ba35ff62614fc27df340911899000f4bcf749db967139a3"
   },
   "STRIPES": {
    "hero": "CHROME",
-   "rsb": "7f150e1e65b672abb15eff55bc84fe30cf8c642a5ca520776105a2d3204acacc",
-   "png": "92192533bc7f3c8dc109667ce8fad5e9a50f05c140db037d702cdb916b09a053"
+   "rsb": "ac658879424018893047d8e60691c0b3145211623451fc9dad5e7ca3d826430d",
+   "png": "d434806d82ceac757bbf3ae55aef20b29c1e5f572ce6eb0d363573b7a7b76511"
   },
   "STRIP_EDGE": {
    "hero": "BOTTLE",
-   "rsb": "a58ce000ef9e347a52bbb0836ec338b575704a6a3c2df228ada636902113f2a1",
-   "png": "69dbb9446664b0c4f90f6439cfb28f4543bb3b11a1857e851a73bed0f270b540"
+   "rsb": "b197e6af1e2194c060ffda8578c050f33118877821ba8b82af4ff5627a80539a",
+   "png": "81f970aa5b2d6cba4d1d64385dbacffad62e1a44b96022a04397b790b1dcade0"
   },
   "SUN": {
    "hero": "BOTTLE",
-   "rsb": "933ceed41813d80b27aac9b325dda4696b3343009ca69eb4d6ca52221f12747c",
-   "png": "3d2ee6c80aa71c87273f5cb4efcc029b5aa53c0443c82af19a225499cfb422e5"
+   "rsb": "2fff56194e51fd0e5bc8bd6ea7f3d2adf1d03f782027d4d8bc33b3a1a11d143a",
+   "png": "23974bcb0d0913103ff8c4f9bedfd258846e13421cd5d03da0b42a205c762012"
   },
   "TEAL_ORANGE": {
    "hero": "BOTTLE",
-   "rsb": "136c069e201ef1add9ab626bbc3427b2ec70c08c45568cf4fc356ae2467c434e",
-   "png": "3637b3b9868244f0110700ce8c8242d4b5eb7ed334db0e6830390344a590cb53"
+   "rsb": "105fd10912a887d003c0a13dac50b5082f385d4ba2a7892a4bb279dc0d67f028",
+   "png": "1e449225901a25a193a08b3c75cb4389fa473548fc049795df18afc517ccabe6"
   },
   "THREE_POINT": {
    "hero": "SPHERES",
-   "rsb": "228f4995b3de4a4cdf376e45cf9748edc4e6a05abdd0bcb116cf2b2c2b1db4cb",
-   "png": "be3f74bd984b678f7cc97df95fd6cd337ee30a6516984a4ffd05fb2749cf17b5"
+   "rsb": "5ad6b9c65147a7baf3af02805263a026662b7cf0bfd3aecc34de8ff5b5df6860",
+   "png": "84d0d2c171d75efe75e2eb50f417144b8b8d3dbca7e5afa38cbb2e7cfcd6c28f"
   },
   "TOP": {
    "hero": "SPHERES",
-   "rsb": "859c0bdff19e1dbfcd3091e157a31d135623961653e960743f5175d007f7ca6e",
-   "png": "76b2ed2fb962c8ca3c6fa94e1fdbd7ae90b1896e66e1c02cbdb56e80f3ccf11f"
+   "rsb": "1df95db85ae84124ee82475008e22e9a91147feca70f7b1baf0aa0f13e9597a7",
+   "png": "914887b1810c24b8027cdce5cbc54ba284a30e583858464d82d2dc73aaaa801e"
   },
   "TWIN_SOFTBOX": {
    "hero": "SPHERES",
-   "rsb": "86b75f21ebbbbec507d0f95bfbb3896486e3138b2a5eebff97990f88479701d9",
-   "png": "21128241f76abbf0c51057a8f897229281dbd99581f93ab48dff74cffa040c4a"
+   "rsb": "2fc20dc644c453fc59a22e4880cac4d50a6c5366e97fa3644fd0cad119e78f11",
+   "png": "a250e7de8071c2080e063412d7876a77aefa7d916ea57f1a1755ba90f95a27a1"
   },
   "UNEASE": {
    "hero": "BOTTLE",
-   "rsb": "9eebd85878bb5df28a63764b0d0b8d97a0db6224f09f08a9277044905876cfc5",
-   "png": "a76edac89a05c6691e470fe7d7a8b68f627e6e88d1fe1842cfc5df207097645e"
+   "rsb": "26fbcebe21a4bc04bda95306b76cf5a795d42d0bdee8780b0fe38db29ccb3f48",
+   "png": "02274699cc8aba293dc338022a5db53019c1be47887039f1368100f189658234"
   },
   "UPLIGHT": {
    "hero": "CHROME",
-   "rsb": "fcf3041773a0d3035285d4bee0acc63a6b50d24435a3ee442372f8fc53616409",
-   "png": "8b191fad3eefbfc6089323f24165716529b2089b30dc4a01bbffa400381e9b33"
+   "rsb": "92f31537112e4547493bf307dca6ce795b35e92a9e19a8f7463b1299bc40fbcc",
+   "png": "0fb70a8ce02525e8e9cbe067b28699b56967626cb089cd115c25cb52b5ed2297"
   },
   "VITRINE": {
    "hero": "RING",
-   "rsb": "6ed819b935d9a404633adca3b081e20b3d55b47416d718f12ec1ec90aaf334ac",
-   "png": "3abe36f8cfe523f84724271235cfb80c849f5498203e200470387d33697ec3eb"
+   "rsb": "5f8e42c751465aa1f53d349418bee2958fe22a9b82db0ab1854b778f7a101f91",
+   "png": "0e296b9a0e2846616e99ed7831c5bfd75a89f359a60a57515eeac02f8d09fa4c"
   },
   "WARMTH": {
    "hero": "BOTTLE",
-   "rsb": "f337871356d2bd9e87133325d60c9f0fbfb6a37a66629529e0f741087675803b",
-   "png": "44a29dff026a9cae2c91aa1f029d4fa88f8fdef4dbd1a25d3d76e196c9fd6b4f"
+   "rsb": "0fd9b1a96fe5c66ed12cdde3cfb9485cfb15f8a7f4e7cd90fb25dbae01e304de",
+   "png": "ec22e3564616e05ca8b0800c11f26b3b659cec8cd0a5439a8330f13b4eb80f40"
   },
   "WARM_COOL_CINEMA": {
    "hero": "BOTTLE",
-   "rsb": "86794dd0bd7d52c7ee82aa2ae4e3530d7a2c06842321ae35f54288586fe1fa48",
-   "png": "c801077b595b1289f82042befcef22715587e69b4d8ea6441d800ff55dc14193"
+   "rsb": "83f88cdbf002d9495579815fa0c7bab9783f52b462b4c944eadd2047b23d8d83",
+   "png": "9bd63f65e2a21ee83cbf973f29d8eeb45e0303198b6240f629910f845685c594"
   },
   "WARM_RIM": {
    "hero": "BOX",
-   "rsb": "68e4c15eef3d9fdc3a9dedc59e81ac91d8374fb642e87fdd9a0f9e9d7a66c50f",
-   "png": "34f5b5c430e3a2b62d6b91b6b12949bd7d9fec0662a4d627409f78e3442d13c3"
+   "rsb": "3423a30d8392830db54a0a3ba0e4b43b1f78a3f4cb2e3a2b65568132c6464374",
+   "png": "3cfc941fc0bc7cbd7951e4951f1fe205964527f3fcf28a5121eda07115e18e13"
   },
   "WARM_WINDOW": {
    "hero": "SPHERES",
-   "rsb": "8ebc3f30ec0e587b6ad18c7ded3faa4daeaeb4f3e4cebbb1deba7568f0c842ed",
-   "png": "9244be51120c1ef597f42be2f6fa90205af24b96d67186f5ffc783f025e36781"
+   "rsb": "14bc4d8e9475643613b3a547b33fbeca9be54870b8761771a00bf65bda4f2153",
+   "png": "282058fa5c2f779e7c11eb6399a7bf3bd9e259fcf7399d5ce9884097bc4a0c1d"
   },
   "WHITE_SLICE": {
    "hero": "BOX",
-   "rsb": "5c38c36eae9766be81e92d0879ac75f3bbd285f0f4d56ee2db00625b13255db6",
-   "png": "423ca986bffa243f03a34dc95318af5d480c57b364c80ac01436bc452a5d14e2"
+   "rsb": "b70fd69b1e0aa99f5139f8b7bad1ae1fb707e2dc6e4bda60dc5650dce529090b",
+   "png": "5d07d535f4108485e0b4bb4c3c2d18be9d34b5194cca183b5d720af3832ae542"
   },
   "WINDOW": {
    "hero": "SPHERES",
-   "rsb": "39f4781ac342c4049b63b3bc6bcad5449e6d7e876e951ad4c82f5fb6e3c5b616",
-   "png": "323ae1a31632c5e565f73a0a9f1ab734b20f457bf8a6ea736261389fdfb04226"
+   "rsb": "db6677ef84ec2b2b40a830faa2a31295e95892433541acf32c0513394e4467fa",
+   "png": "ad1434b55b1ca0e305f4bab7f02151607372e5be492b925fddbdd33eef8737ca"
   },
   "WRAP": {
    "hero": "SPHERES",
-   "rsb": "df158a540153a7be143a55bfc740aecf99b9cdd9c76fa73918569eb2ef68a9b3",
-   "png": "bbdef77c5973a12cc42facab599ecaaf2ca610951d7439a9219e87d2f9425c59"
+   "rsb": "1aa49ccc5bec6c2501d66480135ec7c9551570f9f9bb22ad4e6f0ad65f017da6",
+   "png": "d8eefcd821a2787a2b772a95a00b5541d4d8f3098d6d6d49c791d20f15b72e91"
   }
  }
 }

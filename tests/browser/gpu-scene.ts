@@ -13,6 +13,7 @@ import { cameraGpuRsb, glassToRsb, lensToRsb } from '../../src/io/rsb';
 import { readCameraBlock, wantsCameraBlock } from '../../src/render/gpu/camera';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import type { MeshData } from '../../src/core/meshes';
+import { METALS, type MetalKey } from '../../src/data/metals';
 import { box, cylinder, moved, sphere } from './programs-scene';
 
 const GLOSSY = 1;
@@ -332,7 +333,31 @@ const caustic = (materials: Partial<RsbMaterial>[], parts: Parameters<typeof ves
 const CLEAR = { ...GLASS_WALL, ior: 1.5 } as Partial<RsbMaterial>;
 const CHROME = { baseColor: [0.95, 0.93, 0.88], metallic: 1, roughness: 0.04 } as Partial<RsbMaterial>;
 
+/**
+ * M4: a catalogue metal (data/metals.ts: its reflectivity and edge tint) on the four parts, from polished to matt, seen from a low
+ * camera so that the edges of the balls and the floor reflect at grazing angles: under the soft box and a second one behind the parts,
+ * whose reflection in the rim of each ball is the edge of the curve.
+ */
+function metalCase(key: MetalKey): RsbScene {
+  const m = METALS[key];
+  const own = (roughness: number): Partial<RsbMaterial> => ({ baseColor: [...m.reflectivity], edgeTint: [...m.edgeTint], metallic: 1, roughness });
+  const s = base([own(0.06), own(0.2), own(0.4), own(0.7)]);
+  const rim = light({ kind: 0, position: [40, 340, 170], direction: [-0.1, -0.9, -0.4], up: [0, 0, 1], sizeX: 320, sizeY: 180, power: 4 });
+  return { ...s, camera: { ...s.camera, position: [150, -430, 50], target: [5, -10, 38] }, lights: [{ ...KEY }, rim] };
+}
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** M4: the metals of the catalogue by the artist-friendly conductor Fresnel, under a soft box, with grazing views. */
+  metalGold: () => metalCase('GOLD'),
+  metalCopper: () => metalCase('COPPER'),
+  metalAluminium: () => metalCase('ALUMINIUM'),
+  metalChrome: () => metalCase('CHROMIUM'),
+  metalTitanium: () => metalCase('TITANIUM'),
+  /** M4: the same through the shader's own per-point surface (a material with a block: a hair under full opacity), as a textured or programmed metal gets. */
+  metalPoint: () => {
+    const s = metalCase('COPPER');
+    return { ...s, materials: s.materials.map((m) => ({ ...m, opacity: 0.9999 })) };
+  },
   /** Lambert, plastic, satin: the diffuse under its specular layer. */
   plastics: () => base([WHITE, RED, { baseColor: [0.05, 0.3, 0.1], roughness: 0.08 }, { baseColor: [0.8, 0.8, 0.8], roughness: 1 }]),
   /** Metals from polished to matt, and a half metal. */

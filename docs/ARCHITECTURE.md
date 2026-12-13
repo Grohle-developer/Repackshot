@@ -705,6 +705,16 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   those from before S7. More priorities than materials is an invalid file; an
   update replaces them. `rt_features` and `/api/info` raise bit 14 (value 16384,
   `FEATURE_NESTED_DIELECTRICS`). Rules in §5.6 ter.
+- **`MEDG`** (M4, at most one; an earlier engine skips it and draws the metal as
+  Schlick from its colour to white): the edge tints of the metals, `u32 count`
+  and `count × (u32 material; f32 edge_tint[3])`. For a material it names,
+  `MATL.base_color` is the metal's *reflectivity* (the reflectance at normal
+  incidence) and the metal's Fresnel is Gulbrandsen's conductor curve
+  (`rt_core::bsdf::conductor`, below). Written after the `PATN` sections, only for the
+  materials that have one: without it the bytes and the *hashes* are those from
+  before M4. A material that is not there, or a second `MEDG`, is an invalid
+  file. `rt_features` and `/api/info` raise bit 18 (value 262144,
+  `FEATURE_CONDUCTOR_FRESNEL`).
 - **`CAMR`** (K3; 60 B as always, 76 B with the K3 fields): after
   `ortho_width`, `u32 projection` (0 the usual one, pinhole, simple
   lens or orthographic according to `ortho`; 1 equirectangular; 2 equidistant
@@ -1893,6 +1903,23 @@ colour in sRGB) stored in `RGBA8` without encoding or decoding, and
 copies it as is to the canvas before the outlines and the *gizmo*.
 
 ### 5.2 sexies · Materials: energy, scattering media and dispersion (E9)
+
+**Conductor Fresnel** (M4, `rt_core::bsdf::conductor`, `src/core/conductor.ts`).
+A metal with an edge tint carries Gulbrandsen's artist-friendly pair (*Artist
+Friendly Metallic Fresnel*, JCGT 3(4), 2014): its reflectivity `r` (what the base
+colour is) and an edge tint `g`, per colour channel. They give a complex index
+(`n = g (1 − r)/(1 + r) + (1 − g)(1 + √r)/(1 − √r)`,
+`k² = ((n + 1)² r − (n − 1)²) / (1 − r)`, `r` held below 0.9999) and the Fresnel
+reflectance is the textbook one for an absorbing medium, averaged over the two
+polarisations: `r` at normal incidence and 1 at grazing, only `+ − × ÷` and
+`sqrt`. A metal without the tint keeps Schlick between its colour and
+`min(1, 50 colour)`, bit for bit. The multiple-scattering lobe of such a metal
+uses the curve's own hemispherical average (8-point Gauss–Legendre) instead of
+Schlick's `F_avg`. The GPU mirrors it (`wgsl.ts` `conductor3`, the surface
+record's last vec4); Fast shades the metal with the Schlick colour whose
+average equals the curve's (`render/materials.ts` `fastMetalColour`). The
+catalogue's metals are fitted from public tables of n and k
+(`tools/metal-fit.mjs`, `src/core/metal-fit.ts`, `src/data/metals.ts`).
 
 **Energy compensation** (`rt_core::bsdf::energy`, tables in
 `bsdf/energy_table.rs`). Single-scattering GGX loses the light that

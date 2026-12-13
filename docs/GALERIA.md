@@ -22,11 +22,11 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 101 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 102 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the render region and the floor's reflection in Fast (E5b-2).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2).
 
 #### E5b-2 · The floor's reflection in Fast, and the render region
 
@@ -35,6 +35,11 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 
 <a id="c-render-region"></a><img src="ui/render-region.png" width="480" alt="The example bottle in Fast mode with a white-edged rectangle over its body, with a handle at each corner and side midpoint. A small chip inside it at the bottom reads Region 678 × 364 px, Redraw, Whole frame."><br>
 `render-region.png` · `7096b233` · The render region drawn on the viewport (`tools/region-check.mjs`): the rectangle with its eight handles and its chip, after dragging it out, moving it and resizing it.
+
+#### M4 · The metals' edge tint
+
+<a id="c-m4-metals"></a><img src="ui/m4-metals.png" width="480" alt="A sheet of 24 balls in four rows of six, each with its name under it, on a grey floor under a soft box. Rows one and two are anodised, brushed and polished aluminium, stainless and brushed steel and chrome, first as the catalogue had them (mid greys) and then now (a blue-grey anodised ball as before, light neutral aluminium, warm grey steels, a darker neutral chrome). Rows three and four are brass, copper, gold, titanium, cast iron and zinc, before and after: the old brass, copper and gold are more saturated (copper orange), the new ones softer (brass pale yellow, copper a dusky rose-brown, gold yellow-orange), titanium a neutral grey, and cast iron and zinc plating almost as before."><br>
+`m4-metals.png` · `275c154b` · The twelve metals of the catalogue before and after M4 (`tools/metal-sheet.mjs`, the engine at 1024 samples, 256 px balls, a stop down): the hand-set colours with Schlick to white against the reflectivity and edge tint fitted from public tables of n and k, with Gulbrandsen's conductor Fresnel. For the verdict on their look.
 
 #### N3 · Camera walk
 
@@ -1216,6 +1221,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
+- [`m4-metals.png`](#c-m4-metals) · Unreleased · M4
 - [`tyre-materials.png`](#c-tyre-materials) · v0.2.1 · M6
 - [`tyre-materials-close.png`](#c-tyre-materials-close) · v0.2.1 · M6
 - [`m3b-graphs.png`](#c-m3b-graphs) · v0.1.12 · M3b

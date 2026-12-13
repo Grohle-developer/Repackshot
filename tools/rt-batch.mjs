@@ -27,7 +27,8 @@ export function run(cmd, args, { cwd, env = {}, quiet = false } = {}) {
 
 /** Writes the scenes of `mode` into `dir` and returns its scenes.json. */
 export function dumpScenes(root, dir, mode, extra = {}) {
-  run('npx', ['vitest', 'run', 'tests/setup-thumbs-dump.test.ts'], { cwd: root, quiet: true, env: { REPACKSHOT_THUMBS_DIR: dir, REPACKSHOT_THUMBS_MODE: mode, ...extra } });
+  // vitest by node, not `npx`: Windows does not spawn a .cmd without a shell.
+  run(process.execPath, [join(root, 'node_modules', 'vitest', 'vitest.mjs'), 'run', 'tests/setup-thumbs-dump.test.ts'], { cwd: root, quiet: true, env: { REPACKSHOT_THUMBS_DIR: dir, REPACKSHOT_THUMBS_MODE: mode, ...extra } });
   return JSON.parse(readFileSync(join(dir, 'scenes.json'), 'utf8'));
 }
 

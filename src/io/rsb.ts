@@ -90,6 +90,12 @@ export const TAG_SECT = 'SECT';
  */
 export const TAG_NEST = 'NEST';
 const TAG_LGRP = 'LGRP';
+/**
+ * M4: the edge tints of the metals (`u32 count; count x (u32 material; f32 edge[3])`, after the PATN sections, only for the materials that have
+ * one). Such a material's `baseColor` is its reflectivity and the engine gives it Gulbrandsen's conductor Fresnel. An engine of
+ * before skips the section and draws the metal with Schlick between its colour and white.
+ */
+export const TAG_MEDG = 'MEDG';
 /** `INST.flags` bit 1: the section view does not cut this instance (the studio, not the model). Written only with a section. */
 export const INSTANCE_NO_SECTION = 2;
 /** `INST.flags` bit 2 (K3): the camera does not see this instance; everything else does (rt-core `INSTANCE_NO_CAMERA`). */
@@ -447,6 +453,11 @@ export interface RsbMaterial {
   scatterG: number;
   /** E9c: Abbe number of solid glass without a medium (0: no dispersion). */
   abbe: number;
+  /**
+   * M4: the edge tint of the metal part (0..1 per channel). Present: `baseColor` is the metal's reflectivity (its reflectance at
+   * normal incidence) and its Fresnel is the artist-friendly conductor curve (core/conductor.ts); absent: Schlick, as always.
+   */
+  edgeTint?: RsbVec;
   /** M2a: the texture block, written only when the scene carries textures (`RsbScene.textures`). */
   textures?: RsbTextures;
 }
@@ -1048,6 +1059,9 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   // S7: the priorities, only when one is above 0 (a scene without is the bytes of before).
   const priorities = (scene.priorities ?? []).some((p) => p > 0) ? scene.priorities! : null;
   if (priorities) size += 8 + 4 + 4 * priorities.length;
+  // M4: the edge tints, only for the materials that have one.
+  const tinted = scene.materials.flatMap((m, i) => (m.edgeTint ? [{ id: i, tint: m.edgeTint }] : []));
+  if (tinted.length > 0) size += 8 + 4 + 16 * tinted.length;
   // K8: the light groups; a light whose LGHT is not written (an IES one without its profile) takes its group with it.
   const groups = scene.lightGroups ?? null;
   const groupLights = groups ? scene.lights.flatMap((l, i) => (written.includes(l) ? [groups.lights[i] ?? 0] : [])) : [];
@@ -1154,6 +1168,15 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       for (let i = 0; i < PATN_PARAMS; i++) w.f32(p.params[i] ?? 0);
       w.u32(p.variant);
       w.u32(p.seed >>> 0);
+    });
+  }
+  if (tinted.length > 0) {
+    w.section(TAG_MEDG, 4 + 16 * tinted.length, () => {
+      w.u32(tinted.length);
+      for (const t of tinted) {
+        w.u32(t.id);
+        w.vec(t.tint);
+      }
     });
   }
   if (withMeshes) {
@@ -1640,6 +1663,8 @@ export function materialToRsb(inst: MaterialInstance | null | undefined, opts: {
     case 'SIMPLE':
       m.baseColor = rgbOf(p.baseColor, [0.8, 0.8, 0.8]);
       m.metallic = clamp01(num(p.metallic, 0));
+      // M4: the edge tint of a metal; the colour is then its reflectivity. A material without it keeps Schlick.
+      if (Array.isArray(p.edgeTint) && m.metallic > 0) m.edgeTint = rgbOf(p.edgeTint, [1, 1, 1]).slice(0, 3).map(clamp01) as RsbVec;
       m.roughness = clamp01(num(p.roughness, 0.5));
       m.coat = clamp01(num(p.coat, 0));
       m.coatRoughness = clamp01(num(p.coatRoughness, 0.03));

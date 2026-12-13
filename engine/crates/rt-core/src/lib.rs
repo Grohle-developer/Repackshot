@@ -167,6 +167,10 @@ pub const FEATURE_LIGHT_GROUPS: u32 = 65536;
 /// and what is next to the surface, other parts included). An engine without it rejects a program
 /// with them, so the page writes `EDGE` and `CAVITY` in their place for it.
 pub const FEATURE_SURROUNDINGS: u32 = 32768;
+/// Bit 18 of [`FEATURES`] (M4): the engine reads the edge tints of the metals (`MEDG`) and gives
+/// them Gulbrandsen's conductor Fresnel ([`bsdf::conductor`]). An engine without it skips the
+/// section and draws the metal as Schlick between its colour and white.
+pub const FEATURE_CONDUCTOR_FRESNEL: u32 = 262144;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -188,7 +192,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_NESTED_DIELECTRICS
     | FEATURE_SURROUNDINGS
     | FEATURE_PATH_PASSES
-    | FEATURE_LIGHT_GROUPS;
+    | FEATURE_LIGHT_GROUPS
+    | FEATURE_CONDUCTOR_FRESNEL;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)
