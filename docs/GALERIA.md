@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 231 files: 229 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 232 files: 230 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); motion blur (N5).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); motion blur (N5); scatter (S1).
+
+#### S1 · Scatter and instances
+
+<a id="c-s1-scatter"></a><img src="ui/s1-scatter.png" width="480" alt="The application with a flat grey plane seen from a low angle, covered edge to edge by ten thousand small white pebbles of different sizes, piled a little over the plane's edge on the far side. On the left, the parts tree with a Sphere and a Plane, the Plane selected. On the right, the inspector's Primitive section (a 300 by 300 millimetre plane) and under it the open Scatter section: the part to scatter (Sphere), a preset list, Surface chosen, faces up, density 50, limit 10,000, minimum distance 0, sizes 0.6 to 1.4, stretch 0.35 and the other fields."><br>
+`s1-scatter.png` · `3b43d733` · the Scatter section on a plane (*Scatter this part*: a 1.6 mm ball; the *Pebbles* preset with the density raised to 50 per cm² and the limit to 10,000), in *Fast* (`tools/s1-check.mjs --copies 10000 --gpu`: the browser's own graphics, ANGLE on the card; the earlier captures are SwiftShader's). The ten thousand copies are one instanced mesh, one draw call; the project saves the numbers and makes the same copies again on open. The defaults and the presets' numbers are a first look (◆: the lead's call, rule 11).
 
 #### N5 · Motion blur
 
@@ -1234,6 +1239,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1
 - [`presentation-mode.png`](#c-presentation-mode) · Unreleased · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
