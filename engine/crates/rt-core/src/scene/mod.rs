@@ -532,6 +532,10 @@ pub const LIGHT_FLAG_CAMERA: u32 = 2;
 /// Light flag (bit 2, L4): the light casts no shadow (its shadow rays are not traced). Files from
 /// before it never set the bit: every light casts shadows.
 pub const LIGHT_FLAG_NO_SHADOW: u32 = 4;
+/// Light flag (bit 3, L1): with `LIGHT_FLAG_CAMERA` on a rect or a disk, the camera sees a soft
+/// disc in the panel's window and not the panel with its edges (the *clear field*); its emission
+/// and its reflections do not change. Files from before it never set the bit.
+pub const LIGHT_FLAG_CLEAR_FIELD: u32 = 8;
 
 /// A light source.
 #[derive(Clone, Debug, PartialEq)]

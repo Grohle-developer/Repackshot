@@ -6,14 +6,16 @@
 //
 // REPACKSHOT_THUMBS_MODE: THUMBS (default: every setup on its hero, 256 x 256, 96 spp), SHEET (the 16 sets on
 // BOTTLE, BOX and CHROME, and the product types' own rigs before and after L6, 512 x 512, 96 spp).
-// REPACKSHOT_THUMBS_SIZE (WxH), REPACKSHOT_THUMBS_SPP and REPACKSHOT_THUMBS_KEYS (a comma list) override them.
+// L1: CLEARFIELD, BACKLIT, SILHOUETTE and ECLIPSE (or the keys) before and after the clear field, from a low, wide camera
+// that sees the panel (tools/clear-field-sheet.mjs). REPACKSHOT_THUMBS_SIZE (WxH), REPACKSHOT_THUMBS_SPP and REPACKSHOT_THUMBS_KEYS (a comma list) override them.
 // Each RSB has a line in <dir>/scenes.json: its file, setup, hero, product type and the sha-256 of the RSB.
 
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'vitest';
 import { sha256Hex } from '../src/core/sha256';
-import { projectScene, writeRsb } from '../src/io/rsb';
+import { LIGHT_FLAG_CLEAR_FIELD, projectScene, writeRsb } from '../src/io/rsb';
+import { reduce } from '../src/core/store';
 import { LIGHT_SETUPS } from '../src/data/light-setups';
 import { PRESET_SETS, STUDIO_PRESETS, studioPreset } from '../src/data/studios';
 import type { LightSpec, SetHero } from '../src/data/types';
@@ -23,6 +25,7 @@ import { heroOf, setupScene, THUMB, thumbRsb, thumbView } from './set-heroes';
 const dir = process.env.REPACKSHOT_THUMBS_DIR;
 const mode = process.env.REPACKSHOT_THUMBS_MODE ?? 'THUMBS';
 const sheet = mode === 'SHEET';
+const clearField = mode === 'CLEARFIELD';
 const [width, height] = (process.env.REPACKSHOT_THUMBS_SIZE ?? (sheet ? '512x512' : `${THUMB.width}x${THUMB.height}`)).split('x').map(Number);
 const spp = Number(process.env.REPACKSHOT_THUMBS_SPP ?? (sheet ? 96 : THUMB.spp));
 const keys = process.env.REPACKSHOT_THUMBS_KEYS?.split(',').map((k) => k.trim()).filter(Boolean);
@@ -46,7 +49,25 @@ describe.skipIf(!dir)('setup thumbnails: RSB dump', () => {
   it(`writes the ${mode} scenes at ${width}x${height}, ${spp} spp`, () => {
     mkdirSync(dir!, { recursive: true });
     const entries: Entry[] = [];
-    if (!sheet) {
+    if (clearField) {
+      // L1: the setups whose light the camera sees, from a low, wide camera that has the panel in frame (the default
+      // framing is above the horizon of the floor, which hides the panel); before = the flag off, which is the file as it
+      // was before the clear field.
+      for (const key of (keys ?? ['BACKLIT', 'SILHOUETTE', 'ECLIPSE'])) {
+        let s = setupScene(key, { width, height });
+        const id = s.camera.active;
+        s = reduce(s, { type: 'camera/set', id, patch: { elevation: Number(process.env.REPACKSHOT_CLEAR_EL ?? 6), focalMm: Number(process.env.REPACKSHOT_CLEAR_FOCAL ?? 35) } });
+        const setup = LIGHT_SETUPS.find((x) => x.key === key)!;
+        const scene = projectScene(s, thumbView(setup, width, height, spp)).scene;
+        for (const variant of ['before', 'after'] as const) {
+          const lights = scene.lights.map((l) => ({ ...l, flags: variant === 'before' ? l.flags & ~LIGHT_FLAG_CLEAR_FIELD : l.flags }));
+          const bytes = writeRsb({ ...scene, lights });
+          const file = `${key.toLowerCase()}-${variant}.rsb`;
+          writeFileSync(join(dir!, file), bytes);
+          entries.push({ file, setup: key, hero: heroOf(setup), preset: 'GENERIC', variant, sha256: sha256Hex(bytes) });
+        }
+      }
+    } else if (!sheet) {
       for (const setup of LIGHT_SETUPS) {
         if (keys && !keys.includes(setup.key)) continue;
         const bytes = thumbRsb(setup.key, width, height, spp);

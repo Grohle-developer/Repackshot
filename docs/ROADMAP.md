@@ -7284,7 +7284,7 @@ What did not fit the plan:
 - **`engine/README.md` is in English** (as each phase has left it); the L5 part
   goes there in English, like the rest of that file.
 
-## L1 · Reflection placement, clear field, editable lights — **Sonnet**
+## L1 · Reflection placement, clear field, editable lights — **Sonnet** — done
 
 **What.** Exact reflection placement with the Rust engine's `pick`
 (mirror the camera ray about the picked normal and put the light at its
@@ -7300,6 +7300,86 @@ edges; light-by-light editing with `modified`; *Reset setup*.
 (x, y), the light ends up in the reflected direction (dot product > 0.999);
 capture of BACKLIT, SILHOUETTE and ECLIPSE with the disc visible and no
 rectangles.
+
+**Done.** The reflection placement and the editable lights came with L4 (*Place by reflection*, the rig's own lights,
+*Reset setup*); this PR is what was left, the clear field (*Suggested order* 10, item 3).
+
+- **What it is.** A light the camera sees (`camera`) and that is a rect or a disk is seen, by the camera and by what
+  reaches it straight through glass, as a **soft disc in the panel's window** and not as the panel with its edges. The
+  disc is the ellipse inscribed in the panel (the disk itself for a disk), so it never touches an edge from any
+  side. Its rim is a smootherstep (zero first and second derivative at both ends) whose width is an **angle from the ray's
+  origin**: `CLEAR_FIELD_RIM` (0.5) of the panel's apparent radius `atan(√(hx·hy) / d)`, no less than a quarter of a degree
+  (`CLEAR_FIELD_MIN_RIM`), so a far or small light is a soft glow and never a hard dot. The angular distance to the rim is the
+  first-order `(1 − s) / |∇θ s|` (`s` the normalised radius in the window, `∇θ s` its gradient with respect to the ray's
+  direction): seen at a grazing angle the panel is narrow in angle, the gradient large, and the disc dims and softens, never
+  a thin bright strip. The radiance is the panel's own (with its spread falloff), its luminance bounded at
+  `CLEAR_FIELD_MAX_RADIANCE` (64, six stops above white). **Only what the camera sees directly changes**: the light's
+  emission (what it lights), its reflections in glossy surfaces (the softbox's shape in a highlight is what L3 judges) and
+  its shadows are the same bits as before; the lens filters' connection to a light (`camera_light_radiance`) sees the same
+  disc as the path does.
+- **The file.** `LGHT.flags` bit 3 (`LIGHT_FLAG_CLEAR_FIELD`, 8), meaningful with bit 1 (`camera`) on kinds 0 and 1.
+  A file without it is drawn as ever (no pinned hash of the engine changed: 0 of the engine tests moved but the new ones).
+  The application writes it on every rect or disk it flags `camera` (`lightToRsb`): so **BRIGHT_FIELD, BACKLIT,
+  SILHOUETTE and ECLIPSE** are the setups that change, and their four thumbnails and pinned hashes were taken again. A sun,
+  a point, a spot or a sphere light the camera sees keep their look (they have no window: a sphere is already a disc, a
+  sun is a disc of its own angular size).
+- **The GPU** (`wgsl.ts` `clearField`, `scene.ts`): the same function in the shader, the record's camera number 2 for a
+  light with a clear field. Three new scenes in `tests/browser/gpu-scene.ts`, at 4096 samples, GPU against `rt`:
+
+  | scene | what | means (R G B A) | blocks RMS | p99 |
+  | --- | --- | --- | --- | --- |
+  | `clearBacklit` | a panel behind the parts, seen through a glass ball too | −0.00 −0.00 −0.01 0.00 % | 0.07 % | 0.29 % |
+  | `clearEclipse` | a small disk whose radiance (124) is over the bound | −0.00 −0.00 −0.00 0.00 % | 0.13 % | 0.35 % |
+  | `clearGrazing` | a soft box in frame about 76° from its normal | 0.00 0.00 0.00 0.00 % | 0.19 % | 1.01 % |
+
+  **Breaks, on purpose** (each caught, restored): the disc off in the shader (means +29 %, +175 %, +91 %); the apparent
+  radius ×2 (−19 %, −44 %, −13 %); no bound (`clearEclipse` +61 %, the other two untouched, as they should be); the rim in
+  window units and not in angle (+1.4 %, +1.1 %, **+40 %** on the grazing view: the scene that is there for it); and the
+  host not sending the flag (+29 %, +175 %, +91 %).
+- **Fast** has not changed: since U1 the viewport draws a camera light as a soft disc (a sprite at the panel's position),
+  never as a rectangle.
+- **Tests.** `light/clear_field_tests.rs` (10): the rim is half the apparent radius wide and halves with twice the
+  distance; no corner or edge of the panel is seen; the weight changes by less than 0.1 between rays 0.02° apart on a rect
+  and a disk seen on axis and from 45°, 70° and 85°; seen from the side it only dims; the radiance is bounded and a light
+  under the bound is untouched; a tiny distant light has no step over 0.15 per 0.01°; emission, glossy reflections and a
+  file without the bit do not change; the lens filters see the same disc; the bit alone shows nothing. **Reintroduced
+  errors, all caught:** the disc off (5 tests fail), the radius ×2 (2), no bound (1), the rim in window units (1),
+  reflections given the disc too (1). `tests/l1-clear-field.test.ts` (7): the bit, which lights carry it, the file, the
+  four setups, and that no other setup carries it; with the exporter's line removed three of them fail.
+- **The capture**, `docs/ui/l1-clear-field.png` (`tools/clear-field-sheet.mjs`): BACKLIT, SILHOUETTE and ECLIPSE before and
+  after, from a low, wide camera that has the panel in frame (the default framing looks down on the floor, which hides the
+  panel).
+
+**◆ For Fable** (rule 11; the data is prepared, not decided):
+1. **The softness of the rim**: `CLEAR_FIELD_RIM` = 0.5 of the apparent radius, and `CLEAR_FIELD_MIN_RIM` = 0.25°.
+   A wider rim reads as a glow; a narrower one as a cut-out disc. The capture shows 0.5.
+2. **The falloff curve**: a smootherstep in radiance (linear light). In the display a light much over white keeps a
+   crisp look: the ECLIPSE disk's radiance is 35.6 (five stops over white; BRIGHT_FIELD 3.0, SILHOUETTE 1.2, BACKLIT 0.8), so its rim
+   reads soft but is a short gradient on screen;
+   a perceptual falloff (the weight applied in the display's curve) would soften it more and would no longer be physical.
+3. **The bound** (`CLEAR_FIELD_MAX_RADIANCE` = 64, six stops above white): none of the four setups reaches it (ECLIPSE's
+   35.6 is the highest), so it only caps a very small powerful light of the user's; lower, and a light seen through a tinted
+   glass loses its punch.
+4. **The disc is the inscribed ellipse**, so a wide soft box seen head on gives a rounder, smaller light than the panel's
+   rectangle (about 79 % of its area). The alternative, the circumscribing ellipse, would reach the corners and bring the
+   edges back.
+
+**What did not fit the plan.**
+
+- Only rects and disks have a window. A **sun** (a disc of its own angular size), a **point or spot** (a sphere of uniform
+  radiance, whose silhouette is a disc already) and an **IES** light keep their look; their hard silhouette is not
+  softened. "No light is ever seen as an object with edges" is true of the panels, which are what the setups show.
+- The clear field is in the **file** as a bit and not implied by `camera`, so a file made before it keeps its look; the
+  application sets it, so every project that uses `camera: true` changes (four setups of the catalogue). There is no
+  control to turn it off per light: the flag is derived from *camera*.
+- A straight edge can still be seen in BACKLIT and SILHOUETTE: it is the **floor's horizon**, where the shadow-catching
+  floor cuts the panel's lower half, not the light. With the default framing (high camera, long lens) the panel is out of
+  frame or hidden by the floor in these setups; the clear field matters when the camera is low or wide.
+- The distance to the rim is first order in angle: for a panel 28° across, half a rim from the edge the weight is 0.40
+  where the exact angle would give 0.5 (the test allows 0.1 of it). It is invisible in a picture and keeps the shader a
+  handful of lines.
+- The lens filters' connection to a light (O3a) is tested in the engine, and the GPU has no separate path for it, so there
+  is no GPU check of it.
 
 ## L2 · Own thumbnails — **Sonnet**
 
@@ -20788,8 +20868,8 @@ captures; `npm run qa` and the engine's gates green.
        little cost.
     3. **L1** and **L2** are closed:
        - **L1.** The reflection placement and the editable lights came with
-         L4 (*Place by reflection*). What is left is the clear field: a light
-         the camera sees reads as a soft disc, never as a panel with edges.
+         L4 (*Place by reflection*). The clear field, a light the camera sees
+         reading as a soft disc and never as a panel with edges, closed it.
        - **L2.** The setups' thumbnails are the engine's, with their hashes
          checked by the suite (L6). The materials' thumbnails are rendered
          by the app as they are shown, so the 77 spheres are not made: that
