@@ -775,6 +775,25 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   BVH over the copies whose leaves are records (box, the copy's own surface record, the
   mesh's root and the world-to-mesh rows): a ray is taken to the mesh's space by them and
   walks the mesh's BVH (`walkInstances`, `Hit.inst`, `render/gpu/scene.ts`).
+- **`VOLM`** (S5, any number, at most four used; an earlier engine skips it and renders clear
+  air): an ambient volume (haze, light shafts, ground fog), 60 bytes: `u32 kind` (0 the same
+  density everywhere in the box, 1 ground fog), `u32 flags` (0), `f32 min[3] max[3]` (the box, mm),
+  `f32 sigma_t` (extinction per mm; at `base_z` for the fog), `albedo[3]`, `g` (Henyey-Greenstein, read
+  within ±0.9), `base_z` and `height` (the fog's floor and scale height, mm; 0 for kind 0). Written
+  only when a volume is on and the engine reads it (`SceneView.volumes`, `readsVolumes`). The
+  engine (`integrator/volume.rs`): a ray's segment to the next surface (or the sky) is clipped to the
+  box and **delta tracking** decides whether it scatters in it (a majorant per chunk of ground fog, over
+  which the density changes by a factor `e` at most; the exact `σt` for the uniform kind, where no collision
+  is null); the grey `σt` makes the weight of a ray that goes through one, so the path is scattered with
+  probability `1 - T` and keeps the albedo as a weight (energy-conserving for a white medium). At a
+  scattering vertex a light is sampled as at a surface and **multiple importance sampling** (the power
+  heuristic) weighs it against the phase function's own sample (a normalised density, so that sample has
+  weight 1); the shadow rays of the vertex and of every surface go through the air by **ratio tracking**
+  (analytic `exp(-σt d)` for the uniform kind). The numbers are hashed dimensions beyond the Sobol
+  table (`sampler::volume_dim`): a scene without volumes draws what it drew before. `rt_features` and
+  `/api/info` raise bit 22 (value 4194304, `FEATURE_VOLUMES`). The card has the same functions
+  (`render/gpu/wgsl-volumes.ts`, `override VOLUMES`), the volumes' numbers at the end of the tables
+  (`volumeBlock`, 16 floats each) and `sc.vol` in the uniforms.
 - **`CAMR`** (K3; 60 B as always, 76 B with the K3 fields): after
   `ortho_width`, `u32 projection` (0 the usual one, pinhole, simple
   lens or orthographic according to `ortho`; 1 equirectangular; 2 equidistant

@@ -130,6 +130,11 @@
 //!             target[3] up[3] (the camera when the shutter closes); (u32 instance; f32
 //!             transform[12])[count] (an instance's object-to-world rows when it closes). The
 //!             `CAMR` and `INST` sections are the poses when the shutter opens ([`crate::shutter`])
+//! VOLM 60 B  an ambient volume (S5, new, any number (at most four are used), written after MOTN,
+//!             only when one is on): u32 kind (0 uniform: haze, light shafts; 1 ground fog) flags
+//!             (0); f32 min[3] max[3] (the box it fills, mm); f32 sigma_t (extinction per mm, at
+//!             `base_z` for ground fog) albedo[3] g (Henyey-Greenstein, -0.9 to 0.9) base_z height
+//!             (ground fog: the floor it lies on and the scale height, mm; 0 for a uniform one)
 //! ```
 //!
 //! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK` and `MOTN` may appear at most once (a missing one means
@@ -544,6 +549,8 @@ pub const TAG_LLNK: [u8; 4] = *b"LLNK";
 pub const TAG_MOTN: [u8; 4] = *b"MOTN";
 /// S1: a scattered mesh, many poses (`SCAT`).
 pub const TAG_SCAT: [u8; 4] = *b"SCAT";
+/// S5: an ambient volume (`VOLM`).
+pub const TAG_VOLM: [u8; 4] = *b"VOLM";
 /// `LLNK`: the id of the studio floor in a link's list.
 pub const LINK_FLOOR: u32 = u32::MAX;
 
@@ -899,6 +906,36 @@ fn parse_instance(r: &mut Reader) -> Result<Instance, RsbError> {
         transform: Transform::from_rows(rows),
         material_id: r.u32()?,
         flags: r.u32()?,
+    })
+}
+
+/// A `VOLM` section (S5): one ambient volume.
+fn parse_volume(r: &mut Reader) -> Result<crate::integrator::volume::Volume, RsbError> {
+    let kind = r.u32()?;
+    let flags = r.u32()?;
+    let min = r.vec3()?;
+    let max = r.vec3()?;
+    let sigma_t = r.f32()?;
+    let albedo = Rgb::new(r.f32()?, r.f32()?, r.f32()?);
+    let g = r.f32()?;
+    let base_z = r.f32()?;
+    let height = r.f32()?;
+    if kind > crate::integrator::volume::KIND_GROUND {
+        return Err(RsbError::Invalid {
+            tag: TAG_VOLM,
+            reason: "unknown kind",
+        });
+    }
+    Ok(crate::integrator::volume::Volume {
+        kind,
+        flags,
+        min,
+        max,
+        sigma_t,
+        albedo,
+        g,
+        base_z,
+        height,
     })
 }
 
@@ -1325,6 +1362,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut light_groups: Option<LightGroups> = None;
     let mut light_links: Option<Vec<LightLink>> = None;
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
+    let mut volumes: Vec<crate::integrator::volume::Volume> = Vec::new();
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
     let mut light_profiles: Vec<(usize, u32)> = Vec::new();
@@ -1553,6 +1591,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                     },
                 )?;
             }
+            TAG_VOLM => volumes.push(parse_volume(&mut r)?),
             _ => {} // Unknown section: skipped for forward compatibility.
         }
     }
@@ -1908,6 +1947,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     // N5: the instances that move, but the emitters (the light sampled for a lamp is posed once).
     scene.motion = frame_motion.filter(|m| !m.is_empty());
     scene.apply_motion();
+    scene.volumes = volumes;
     Ok(scene)
 }
 
@@ -2275,6 +2315,22 @@ impl Scene {
                         }
                     }
                 }
+            });
+        }
+        // S5: the ambient volumes, only when there are any.
+        for v in &self.volumes {
+            w.section(TAG_VOLM, |w| {
+                w.u32(v.kind);
+                w.u32(v.flags);
+                w.vec3(v.min);
+                w.vec3(v.max);
+                w.f32(v.sigma_t);
+                w.f32(v.albedo.r);
+                w.f32(v.albedo.g);
+                w.f32(v.albedo.b);
+                w.f32(v.g);
+                w.f32(v.base_z);
+                w.f32(v.height);
             });
         }
         if !self.images.is_empty() {

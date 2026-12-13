@@ -15,7 +15,7 @@ import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe } from '../core/pattern-r
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
 import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
-import { effectFxam, engineParticleCap, fxamPayload, type AmbientEffect, type FxamFields } from '../core/effects';
+import { activeVolumes, effectFxam, engineParticleCap, fxamPayload, isVolumeEffect, type AmbientEffect, type FxamFields } from '../core/effects';
 import { instanceFromPreset } from '../core/materials';
 import type { EffectMaterial } from '../data/effects';
 import { flattenGraph } from '../core/material-preview';
@@ -116,6 +116,10 @@ const TAG_LLNK = 'LLNK';
  * of before skips it and draws the frame sharp (rt-core `scene::rsb`, `shutter`).
  */
 export const TAG_MOTN = 'MOTN';
+/** S5: an ambient volume (haze, light shafts, ground fog; rt-core `integrator::volume`). */
+export const TAG_VOLM = 'VOLM';
+/** Bytes of a `VOLM` payload. */
+export const VOLM_BYTES = 60;
 /** Bytes of an instance of a `MOTN` section. */
 export const MOTN_INSTANCE_BYTES = 52;
 /** `LLNK`: the id of the studio floor in a link's list (rt-core `LINK_FLOOR`). */
@@ -542,6 +546,21 @@ export interface RsbMotion {
   instances: { instance: number; transform: number[] }[];
 }
 
+/**
+ * S5: an ambient volume (`VOLM`): a participating medium in a box. `kind` 0 fills the box evenly (haze, light shafts), 1 is ground fog
+ * (the density falls off as `exp(-(z - baseZ) / height)` above `baseZ`). Units: mm, extinction per mm.
+ */
+export interface RsbVolume {
+  kind: number;
+  min: RsbVec;
+  max: RsbVec;
+  sigmaT: number;
+  albedo: RsbVec;
+  g: number;
+  baseZ: number;
+  height: number;
+}
+
 /** N5: the number of bytes of a `MOTN` payload. */
 export function motnBytes(m: RsbMotion): number {
   return 8 + (m.cameraClose ? 36 : 0) + MOTN_INSTANCE_BYTES * m.instances.length;
@@ -729,6 +748,8 @@ export interface RsbScene {
    * every copy; the engine's instances are `instances` and then the copies, set by set. Absent or empty: nothing.
    */
   scatter?: RsbScatter[];
+  /** S5: the ambient volumes (VOLM, after MOTN), for an engine with bit 22; absent or empty: clear air, the bytes of before. */
+  volumes?: RsbVolume[];
 }
 
 /** K2: a portal, a rectangle in world space (mm): its corner, its two sides; `u × v` faces into the room. */
@@ -1179,6 +1200,8 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   // N5: the poses at the closing of the shutter, only when something moves (a still frame is the bytes of before).
   const motion = scene.motion && (scene.motion.cameraClose || scene.motion.instances.length > 0) ? scene.motion : null;
   if (motion) size += 8 + motnBytes(motion);
+  const volumes = (scene.volumes ?? []).filter((v) => v.sigmaT > 0);
+  size += volumes.length * (8 + VOLM_BYTES);
 
   const w = new ByteWriter(size);
   w.tag(RSB_MAGIC);
@@ -1478,6 +1501,20 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       }
     });
   }
+  // S5: the ambient volumes, only when there are any.
+  for (const v of volumes) {
+    w.section(TAG_VOLM, VOLM_BYTES, () => {
+      w.u32(v.kind);
+      w.u32(0);
+      w.vec(v.min);
+      w.vec(v.max);
+      w.f32(v.sigmaT);
+      w.vec(v.albedo);
+      w.f32(v.g);
+      w.f32(v.baseZ);
+      w.f32(v.height);
+    });
+  }
   if (portals.length > 0) {
     w.section(TAG_PORT, 4 + PORT_BYTES * portals.length, () => {
       w.u32(portals.length);
@@ -1730,6 +1767,11 @@ export interface SceneView {
    * (render/engine.ts `readsScatter`). Off by default: the copies go as ordinary instances, which every engine reads.
    */
   scatter?: boolean;
+  /**
+   * S5: write the ambient volumes (the VOLM sections: haze, light shafts, ground fog) for an engine with bit 22
+   * (render/engine.ts `readsVolumes`). Off by default: an engine of before skips them and renders clear air.
+   */
+  volumes?: boolean;
 }
 
 /** A scene and the identity of its geometry: an equal `meshKey` means the same MESH sections. */
@@ -2835,11 +2877,14 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const cap = view.particleCap ?? engineParticleCap();
   const effects: RsbEffect[] = [];
   for (const e of state.effects) {
-    if (!e.enabled) continue;
+    // S5: a volume is air, not particles: no material, no FXAM (it has its own section below).
+    if (!e.enabled || isVolumeEffect(e)) continue;
     const materialId = materials.push(effectMaterial(state, e)) - 1;
     materialOrder.push(null);
     effects.push(effectFxam(state, e, materialId, cap, view.drops === true));
   }
+  // S5: the ambient volumes (haze, light shafts, ground fog), for an engine that reads them: the box around the scene and the camera.
+  const volumes: RsbVolume[] = view.volumes ? activeVolumes(state, [camera.position[0], camera.position[1], camera.position[2]]).map((v) => ({ kind: v.kind, min: [v.min[0], v.min[1], v.min[2]], max: [v.max[0], v.max[1], v.max[2]], sigmaT: v.sigmaT, albedo: [v.albedo[0], v.albedo[1], v.albedo[2]], g: v.g, baseZ: v.baseZ, height: v.height })) : [];
 
   // Q1: the cutting plane, as it goes to the engine (`cutting`, resolved before the instances).
   const section: RsbSection | null = cutting ? { normal: [cutting.normal[0], cutting.normal[1], cutting.normal[2]], distance: cutting.distance, cap: cutting.cap } : null;
@@ -2996,7 +3041,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
 
   return {
-    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(volumes.length > 0 ? { volumes } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
     meshKey: meshKeys.join(';') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),

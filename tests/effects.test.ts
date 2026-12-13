@@ -36,9 +36,9 @@ import { apply, exampleState } from './helpers';
 const added = (s: ProjectState, preset: EffectKind = 'DUST_MOTES') => apply(s, { type: 'effect/add', preset });
 
 describe('the catalogue of effects', () => {
-  it('has the eight presets of S4a and the drops of S3 with stable keys, and the three volumes of S5 coming soon', () => {
-    expect(AVAILABLE_EFFECTS.map((p) => p.key)).toEqual(['DUST_MOTES', 'POLLEN', 'RAIN', 'SNOW', 'DUST_CLOUD', 'ASH', 'BUBBLES', 'CONFETTI', 'WATER_DROPS']);
-    expect(EFFECT_PRESETS.filter((p) => p.soon).map((p) => p.key)).toEqual(['HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG']);
+  it('has the eight presets of S4a, the drops of S3 and the three volumes of S5 with stable keys, none coming soon', () => {
+    expect(AVAILABLE_EFFECTS.map((p) => p.key)).toEqual(['DUST_MOTES', 'POLLEN', 'RAIN', 'SNOW', 'DUST_CLOUD', 'ASH', 'BUBBLES', 'CONFETTI', 'WATER_DROPS', 'HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG']);
+    expect(EFFECT_PRESETS.filter((p) => p.soon)).toEqual([]);
     // The FXAM kind codes are unique and never zero.
     const codes = EFFECT_PRESETS.map((p) => p.code);
     expect(new Set(codes).size).toBe(codes.length);
@@ -81,9 +81,8 @@ describe('effects through the store', () => {
     expect(store.get().effects.map((x) => x.id)).toEqual(['fx2', 'fx3']);
   });
 
-  it('a preset coming soon, or one that does not exist, adds nothing', () => {
+  it('a preset that does not exist adds nothing', () => {
     const s = exampleState();
-    expect(apply(s, { type: 'effect/add', preset: 'HAZE' })).toBe(s);
     expect(apply(s, { type: 'effect/add', preset: 'NOPE' as never })).toBe(s);
   });
 
@@ -122,7 +121,7 @@ describe('effects through the store', () => {
     expect([e.name, e.time, e.seed, e.cap, e.region.marginMm]).toEqual(['Beam dust', 2.5, 77, 5000, 40]);
     // To the preset it already has: nothing.
     expect(apply(changed, { type: 'effect/preset', id: 'fx1', preset: 'SNOW' })).toBe(changed);
-    expect(apply(changed, { type: 'effect/preset', id: 'fx1', preset: 'GROUND_FOG' })).toBe(changed);
+    expect(apply(changed, { type: 'effect/preset', id: 'fx1', preset: 'NOPE' as never })).toBe(changed);
   });
 
   it('removing is undoable', () => {

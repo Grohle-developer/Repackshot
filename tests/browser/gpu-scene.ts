@@ -6,7 +6,7 @@ import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core
 import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
-import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScatter, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
+import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScatter, type RsbScene, type RsbVolume, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import { normalizeOptics, type CameraOptics } from '../../src/core/optics';
 import { newTracedLens } from '../../src/core/traced-lens';
 import { cameraGpuRsb, glassToRsb, lensToRsb } from '../../src/io/rsb';
@@ -116,7 +116,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -431,7 +431,60 @@ function leafPoses(n: number, seed: number, size: number): RsbScatter['poses'] {
   });
 }
 
+/** S5: a dim studio with a dark backdrop, so that the air has the key light to glow with and nothing else. */
+const DIM = { ...defaultEnvironment(), strength: 0.12, backgroundMode: 1, backgroundColor: [0.02, 0.022, 0.028] as [number, number, number] };
+
+/** S5: an ambient volume (src/io/rsb.ts `RsbVolume`): haze through the parts' box by default. */
+const volume = (v: Partial<RsbVolume>): RsbVolume => ({ kind: 0, min: [-450, -650, 0], max: [450, 450, 450], sigmaT: 0.0012, albedo: [1, 1, 1], g: 0.4, baseZ: 0, height: 0, ...v });
+
+/**
+ * S5: a small room lit by the sun through a window, the air of it hazy: a wall 20 mm thick at y = 0 with a window (x ±90, z 140 to 380),
+ * tall and wide enough that no sun comes over or around it; a back wall; the floor; the camera inside, to the side, looking across the beam.
+ */
+function windowRoom(sun: number[], haze: Partial<RsbVolume>, wall: number[][] = [[-3000, 0, 0, -90, 20, 3000], [90, 0, 0, 3000, 20, 3000], [-90, 0, 0, 90, 20, 140], [-90, 0, 380, 90, 20, 3000]]): RsbScene {
+  // The wall with the window, the back wall and the two ends: a closed room 900 mm long (x), 500 deep (y).
+  const parts = [...wall, [-3000, 480, 0, 3000, 500, 3000], [-480, 0, 0, -460, 500, 3000], [460, 0, 0, 480, 500, 3000]];
+  const meshes = parts.map((q, i) => {
+    const m = moved(box([q[0], q[1], q[2]], [q[3], q[4], q[5]]));
+    return { positions: m.positions, normals: m.normals, indices: m.indices, materialId: i % 2 };
+  });
+  const len = Math.hypot(...sun);
+  return {
+    camera: { ...defaultCamera(), position: [-430, 250, 190], target: [0, 250, 190], up: [0, 0, 1], focalMm: 24, sensorMm: 36, fstop: 0, focusDist: 0, ortho: false, orthoWidth: 300 },
+    materials: ([{ baseColor: [0.7, 0.68, 0.62], roughness: 0.8 }, { baseColor: [0.45, 0.5, 0.6], roughness: 0.8 }] as Partial<RsbMaterial>[]).map(material),
+    meshes,
+    instances: meshes.map((m, mesh) => ({ mesh, transform: at(0, 0, 0), materialId: m.materialId, flags: 0 })),
+    lights: [{ ...defaultLight(), kind: 2, direction: sun.map((v) => v / len) as [number, number, number], power: 8, flags: GLOSSY, angleDeg: 0.5, color: [1, 0.95, 0.85] }],
+    // A dim sky through the window and over the room: the air has something to glow with where the sun is not.
+    environment: { ...defaultEnvironment(), strength: 0.08, backgroundMode: 1, backgroundColor: [0.01, 0.01, 0.012] },
+    floor: { mode: 1, z: 0, color: [0.4, 0.4, 0.4] },
+    render: { ...defaultRender(), width: 240, height: 180, seed: 7, pixelFilter: 0, maxDepth: 6 },
+    bitmaps: [],
+    volumes: [volume({ min: [-450, 0, 0], max: [450, 500, 600], sigmaT: 0.003, g: 0.6, ...haze })],
+  };
+}
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** S5: haze through the studio: the parts, the floor and the key light, a white medium of 1.2 per metre around them (aerial perspective and the glow round the light). */
+  hazeStudio: () => ({ ...base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM }), volumes: [volume({ sigmaT: 0.0004, g: 0.5 })] }),
+  /** S5: a warm, absorbing haze, backward-scattering, thicker: the albedo and the sign of the phase function matter. */
+  hazeWarm: () => ({ ...base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM }), volumes: [volume({ sigmaT: 0.0008, albedo: [1, 0.8, 0.55], g: -0.5 })] }),
+  /** S5: the sun through a window into a hazy room: a shaft across the camera's view, the patch on the floor, the wall's shadow. */
+  shaftsWindow: () => windowRoom([0.2, 0.9, -0.3], {}),
+  /** S5: the same room with a blind across the window: two slats, so three shafts, and the solid between them dark. */
+  shaftsBlind: () => windowRoom([0.2, 0.9, -0.3], {}, [[-3000, 0, 0, -90, 20, 3000], [90, 0, 0, 3000, 20, 3000], [-90, 0, 0, 90, 20, 140], [-90, 0, 380, 90, 20, 3000], [-90, 0, 195, 90, 20, 225], [-90, 0, 290, 90, 20, 320]]),
+  /** S5: ground fog: thick at the floor, thinning out over a hand's height, around the parts; the fog is heterogeneous (delta tracking against a majorant). */
+  groundFog: () => {
+    const s = base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM });
+    return { ...s, camera: { ...s.camera, position: [130, -400, 62], target: [5, -10, 42] }, volumes: [volume({ kind: 1, min: [-700, -800, 0], max: [700, 500, 400], sigmaT: 0.005, g: 0.2, height: 40 })] };
+  },
+  /** S5: haze and fog and glass together: a glass ball in the fog (nested media and the volumes), the key light behind. */
+  hazeGlass: () => {
+    const mats = [...MIXED, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] } as Partial<RsbMaterial>];
+    const s = base(mats, { lights: [{ ...KEY, power: 7 }], environment: DIM });
+    const withGlass = { ...s, instances: s.instances!.map((i, k) => (k === 3 ? { ...i, materialId: 4 } : i)) };
+    return { ...withGlass, volumes: [volume({ sigmaT: 0.0008 }), volume({ kind: 1, min: [-700, -800, 0], max: [700, 500, 400], sigmaT: 0.008, height: 60 })] };
+  },
   /** S1: ten thousand pebbles lying on the floor around the parts (one mesh, ten thousand poses: the card keeps the mesh's BVH once and a BVH over the pebbles). */
   scatterPebbles: () => scattered({ ...base(MIXED), camera: { ...base(MIXED).camera, position: [0, -230, 150], target: [0, -10, 5] } }, blob(), 3, pebblePoses(10000, 7, [105, 85], 2.2)),
   /** S1: two thousand leaves on the large ball, each turned to its surface and spun about its normal. */

@@ -93,7 +93,7 @@ import { NativeEngine } from './render/native';
 import { GpuLane } from './render/gpu/choice';
 import { WarmUp } from './render/gpu/warm';
 import { DualEngine } from './render/gpu/dual';
-import { GpuTracer } from './render/gpu/tracer';
+import type { GpuTracer } from './render/gpu/tracer';
 import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type RenderedPixels, type SceneSource } from './render/pathtracer';
 import { msaaSamples } from './core/antialias';
 import { PreviewEngine } from './render/preview';
@@ -109,7 +109,7 @@ import { writePhysicsScene } from './io/phys';
 import { wetBytes } from './core/wet';
 import { engineGlassPane, hasGlassExports } from './render/glass-pane';
 import type { RenderOptions } from './render/engine';
-import { readsGlassLayout, readsLightGroups, readsNested, readsPathPasses, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
+import { readsGlassLayout, readsLightGroups, readsNested, readsPathPasses, readsVolumes, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
 import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
 import { bakeLaneCount, GraphWorkers } from './render/graph-client';
@@ -331,7 +331,8 @@ let gpuCard: Promise<GpuTracer | null> | null = null;
 const openGpuCard = async (): Promise<GpuTracer | null> => {
   const held = await gpuCard;
   if (!held || held.lost) {
-    gpuCard = GpuTracer.open({
+    // The card's shader sources and tracer are a chunk of their own: nothing needs them before the first render on the card.
+    gpuCard = (await import('./render/gpu/tracer')).GpuTracer.open({
       warm: true,
       spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
       decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
@@ -647,6 +648,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
       wetFloor: readsWetFloor(i.features),
       wetMotes: readsWetMotes(i.features),
       nested: readsNested(i.features),
+      volumes: readsVolumes(i.features),
       pathPasses: readsPathPasses(i.features),
       lightGroups: readsLightGroups(i.features),
       native: { threads: i.threads, isa: i.isa, simd: i.simd, os: i.os, arch: i.arch, engineVersion: i.engineVersion },
@@ -671,7 +673,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
     const t = new PathTracerEngine(pool, sceneSource, loaded.simd);
     poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd, gpu: false };
     void applyDevice(t, cfg.device);
-    useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), pathPasses: readsPathPasses(t.features), lightGroups: readsLightGroups(t.features) });
+    useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), volumes: readsVolumes(t.features), pathPasses: readsPathPasses(t.features), lightGroups: readsLightGroups(t.features) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.warn(`path tracer: ${reason}`);
@@ -1443,7 +1445,7 @@ const services: AppServices = {
   },
   exportScene(state) {
     // M2b: with the textures `rt` reads (the images decoded since the materials took them); M3b: and the programs; L5: and the IES lights.
-    const { scene } = projectScene(state, { width: state.render.width, height: state.render.height, maxSamples: state.render.maxSamples, maxSeconds: state.render.maxSeconds, transparent: state.render.transparent && state.render.format === 'PNG', textures: true, programs: true, ies: true, drops: true, glassLayout: true, wetParts: true, wetFlight: true, wetShapes: true, nested: true, motionBlur: true, scatter: true });
+    const { scene } = projectScene(state, { width: state.render.width, height: state.render.height, maxSamples: state.render.maxSamples, maxSeconds: state.render.maxSeconds, transparent: state.render.transparent && state.render.format === 'PNG', textures: true, programs: true, ies: true, drops: true, glassLayout: true, wetParts: true, wetFlight: true, wetShapes: true, nested: true, motionBlur: true, scatter: true, volumes: true });
     return new Blob([writeRsb(scene) as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
   },
   async importFile(file, options) {

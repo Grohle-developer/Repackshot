@@ -163,6 +163,31 @@ pub const fn medium_dim(bounce: u32, event: u32) -> u32 {
     DIM_MEDIUM + (b * MEDIUM_EVENTS + e) * MEDIUM_DIMS_PER_EVENT
 }
 
+/// First logical dimension of the ambient volumes (S5, [`crate::integrator::volume`]): beyond the
+/// Sobol table, so a scene without volumes draws exactly the numbers it drew before. Their block
+/// ends where [`DIM_DISPERSION`] starts.
+pub const DIM_VOLUME: u32 = 7 << 20;
+/// Dimensions of one path vertex's volume work (free flight, the light's shadow ray, a surface's).
+pub const VOLUME_DIMS_PER_VERTEX: u32 = 4096;
+/// Path vertices with their own block of volume dimensions; later ones share the last.
+pub const VOLUME_BOUNCES: u32 = 128;
+
+/// The logical dimension `draw` of the volume work at path vertex `bounce`.
+#[inline]
+pub const fn volume_dim(bounce: u32, draw: u32) -> u32 {
+    let b = if bounce < VOLUME_BOUNCES {
+        bounce
+    } else {
+        VOLUME_BOUNCES - 1
+    };
+    let d = if draw < VOLUME_DIMS_PER_VERTEX {
+        draw
+    } else {
+        VOLUME_DIMS_PER_VERTEX - 1
+    };
+    DIM_VOLUME + b * VOLUME_DIMS_PER_VERTEX + d
+}
+
 /// The logical dimension of the chromatic band of a lens camera sample (O1, [`crate::optics`]):
 /// beyond the Sobol table and the cut-outs, so a scene without a `LENS` section draws exactly the
 /// numbers it drew before. It is used through [`PixelSampler::stratum`], not as a number.

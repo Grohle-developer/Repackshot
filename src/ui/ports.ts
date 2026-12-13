@@ -91,6 +91,8 @@ export interface EngineStatus {
    * the engine renders; `boxesOnly` when there is no rt.wasm and only the region boxes are drawn. Absent: no effect.
    */
   particles?: { shown: number; total: number; boxesOnly: boolean };
+  /** Preview (S5): the ambient volumes that are on: haze and ground fog drawn as a plain fog, light shafts not at all. Absent: none. */
+  volumes?: { haze: boolean; fog: boolean; shafts: boolean };
   /**
    * Preview (S3b): its approximation of the camera's front glass, the engine's drops and motes it draws; `noEngine`
    * without rt.wasm. Absent: no front glass.

@@ -178,7 +178,9 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_MOTION_BLUR, 1048576);
     // S1: and the scattered meshes (the `SCAT` section: instances of one mesh by compact poses).
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SCATTER, 2097152);
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(4194303.0));
+    // S5: and the ambient volumes (the `VOLM` section: haze, light shafts, ground fog).
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_VOLUMES, 4194304);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(8388607.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }
