@@ -16703,7 +16703,7 @@ the camera, from the floor up; the fog's up to eight scale heights) and the albe
 - **Two grids at most**, with the four uniform volumes; the rest of a file are ignored (as S5's).
 - **The passes (albedo, normal, depth, the AI-POST inputs) look through the smoke**, as through S5's air, and a smoke in the shadow catcher's alpha is S5's rule; no volume caustics.
 - **Fast is an approximation**: points without light, shadow or scattering, thinned to 6,000, one soft sprite for all, colour and opacity of the voxel only; the engine's GPU tracer and `rt` are the check.
-- **No screenshot of the interface.** The gallery has the three renders (`tools/s6-sheet.mjs`); the Ambient editor with a gas was not captured in a browser in this phase (it is written and typed, with its commands tested by a fake simulator, and the browser check `tools/ambient-check.mjs` was not extended). The manual check is in `docs/testing/windows-checklist.md`, step 23.
+- **No screenshot of the interface.** The gallery has the three renders (`tools/s6-sheet.mjs`); the Ambient editor with a gas was not captured in a browser in this phase (it is written and typed, with its commands tested by a fake simulator, and the browser check `tools/ambient-check.mjs` was not extended). The manual check is in `docs/testing/windows-checklist.md`, point 293.
 
 ### S4a · Ambient: stateless air particles — **Opus**, verdict **Fable** — done
 
