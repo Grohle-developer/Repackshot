@@ -20,7 +20,7 @@ import {
   type Ghost,
   type LensFxPlan,
 } from '../src/core/lens-effects';
-import { applyLensFx, dustGate, findSources, seeded, type Blur } from '../src/core/lens-effects-image';
+import { applyLensFx, dustGate, findSources, ghostEdge, seeded, type Blur } from '../src/core/lens-effects-image';
 import { normalizeOptics } from '../src/core/optics';
 import { createInitialState, type ProjectState } from '../src/core/store';
 import { composeLens, newTracedLens, type TracedLens } from '../src/core/traced-lens';
@@ -86,6 +86,20 @@ const plan = (patch: Partial<LensFxPlan> = {}): LensFxPlan => ({
   ...patch,
 });
 
+/** A ghost of known place, size and colour, the same in every band. */
+const mkGhost = (i: number, j: number, k: number, spread: number, colour: [number, number, number]): Ghost => ({
+  i,
+  j,
+  k,
+  spread,
+  colour,
+  strength: (colour[0] + colour[1] + colour[2]) / 3,
+  bands: [
+    { k, spread },
+    { k, spread },
+    { k, spread },
+  ],
+});
 const traced = (key: string, patch: Partial<TracedLens> = {}): TracedLens => ({ ...newTracedLens(key), ...patch });
 const withOptics = (s: ProjectState, optics: unknown, patch: Partial<{ fstop: number }> = {}): ProjectState => {
   const cam = activeCamera(s);
@@ -149,7 +163,8 @@ describe('the ghost list of a lens', () => {
     const S = c.surfaces;
     const z: number[] = [0];
     for (let k = 1; k < S.length; k++) z.push(z[k - 1] + (S[k - 1].d ?? 0));
-    const after = S.map((s) => s.glass?.nd ?? 1);
+    // The engine's green band: the index at 545 nm, not the d line.
+    const after = S.map((s) => (s.glass ? bandIndices(s.glass.nd, s.glass.vd)[1] : 1));
     const before = after.map((_, k) => (k === 0 ? 1 : after[k - 1]));
     /** An exact meridional ray along the path (reflect at j going forward, then at i going back): final height at the sensor plane. */
     const exact = (y0: number, theta: number, j: number, i: number, bf: number) => {
@@ -343,10 +358,7 @@ describe('the diffraction star', () => {
 
 describe('ghost flare in the image', () => {
   /** A hand-made ghost list: two ghosts of known place, size and colour. */
-  const ghosts = (): Ghost[] => [
-    { i: 0, j: 1, k: -0.5, spread: 1, colour: [0.004, 0.002, 0.001], strength: 0.0023 },
-    { i: 1, j: 2, k: 0.4, spread: 0.5, colour: [0.001, 0.002, 0.003], strength: 0.002 },
-  ];
+  const ghosts = (): Ghost[] => [mkGhost(0, 1, -0.5, 1, [0.004, 0.002, 0.001]), mkGhost(1, 2, 0.4, 0.5, [0.001, 0.002, 0.003])];
   // f = 50/36 · 192 = 267 px; entrance radius f / 2N = 16.7 px at f/8: spread 1 → radius 16.7 px, 0.5 → 8.3 px.
   const base = () => point(2000, 0);
 
@@ -390,9 +402,11 @@ describe('ghost flare in the image', () => {
       const e = frame(() => 0);
       e.fill(5000, (54 * W + 96) * 3, (54 * W + 96) * 3 + 3);
       // A ghost at the centre of the picture (k = 0) of radius 16 px.
-      applyLensFx(e, W, H, PIC, plan({ ghosts: { list: [{ i: 0, j: 1, k: 0, spread: 1, colour: [0.01, 0.01, 0.01], strength: 0.01 }], gain: 1 }, iris: { blades, roundness: blades ? 0 : 1, rotationDeg: 0 } }), blur);
+      applyLensFx(e, W, H, PIC, plan({ ghosts: { list: [mkGhost(0, 1, 0, 1, [0.01, 0.01, 0.01])], gain: 1 }, iris: { blades, roundness: blades ? 0 : 1, rotationDeg: 0 } }), blur);
+      // The area over half the interior's value (the rim is soft: the half-height contour is the iris's edge).
+      const top = e[(54 * W + 96 + 6) * 3 + 1];
       let area = 0;
-      for (let i = 1; i < e.length; i += 3) if (e[i] > 0) area++;
+      for (let i = 1; i < e.length; i += 3) if (e[i] > top / 2) area++;
       return area;
     };
     // The polygon of a circumradius r has the area n/2 r² sin(2π/n): under the disc's π r².
@@ -670,6 +684,109 @@ describe('off by default, and the project', () => {
     for (let y = 0; y < H; y++) for (let x = 100; x < 180; x++) if (Math.abs(y - H / 2) > 0) expect(Math.sign(c[(y * W + x) * 4] - other[(y * W + x) * 4])).toBe(Math.sign(a[(y * W + x) * 4] - rgba[(y * W + x) * 4]));
     // Each effect adds to the plain finish: with effects off the finish is null and `finishLinear` hands the image back.
     expect(finishLinear(rgba, W, H, 1, finishOfProject(s))).toBe(rgba);
+  });
+});
+
+describe('ghosts are soft, translucent and split by band', () => {
+  /** One round ghost at the centre of the picture, from a source at the centre; `at(dx)` is its value `dx` px right of the centre. */
+  const roundGhost = (spread: number, bg = 0): ((dx: number) => number) => {
+    const e = frame(() => bg);
+    e.fill(5000, (54 * W + 96) * 3, (54 * W + 96) * 3 + 3);
+    applyLensFx(e, W, H, PIC, plan({ ghosts: { list: [mkGhost(0, 1, 0, spread, [0.01, 0.01, 0.01])], gain: 1 }, iris: { blades: 0, roundness: 1, rotationDeg: 0 } }), blur);
+    return (dx) => e[(54 * W + 96 + dx) * 3 + 1];
+  };
+
+  it('has a smooth rim: no step across it over a fraction of the ghost’s own level, and monotone', () => {
+    // f = 267 px, f/8: spread 1.8 is a radius of 30 px; its rim is the circle of confusion, a third of the radius wide.
+    const at = roundGhost(1.8);
+    const inner = at(8);
+    expect(inner).toBeGreaterThan(0);
+    let prev = at(8) / inner;
+    let widest = 0;
+    let from = -1;
+    let to = -1;
+    for (let dx = 9; dx <= 60; dx++) {
+      const v = at(dx) / inner;
+      widest = Math.max(widest, Math.abs(v - prev));
+      expect(v).toBeLessThanOrEqual(prev + 1e-6);
+      if (v < 0.9 && from < 0) from = dx;
+      if (v < 0.1 && to < 0) to = dx;
+      prev = v;
+    }
+    expect(widest).toBeLessThan(0.2);
+    expect(to - from).toBeGreaterThanOrEqual(5);
+    // A less defocused ghost has a harder edge; a focused one is nearly a cut-out.
+    expect(ghostEdge(0.1)).toBeLessThan(ghostEdge(1));
+    expect(ghostEdge(1)).toBeLessThan(ghostEdge(10));
+    expect(ghostEdge(0)).toBe(LENS_FX.ghostEdge.min);
+    expect(ghostEdge(1e9)).toBeCloseTo(LENS_FX.ghostEdge.max, 6);
+  });
+
+  it('only adds light, the same whatever is behind it: the scene shows through', () => {
+    const bgOf = (x: number, y: number) => 0.05 + 0.5 * (x / W) + 0.3 * (y / H);
+    const base = frame(bgOf);
+    base.fill(5000, (54 * W + 96) * 3, (54 * W + 96) * 3 + 3);
+    const e = base.slice();
+    applyLensFx(e, W, H, PIC, plan({ ghosts: { list: [mkGhost(0, 1, 0, 1.8, [0.01, 0.01, 0.01])], gain: 1 }, iris: { blades: 0, roundness: 1, rotationDeg: 0 } }), blur);
+    for (let i = 0; i < e.length; i++) expect(e[i]).toBeGreaterThanOrEqual(base[i]);
+    // Two pixels inside the ghost, over different backgrounds, gain the same light: it is added, not painted over.
+    const gain = (x: number, y: number) => e[(y * W + x) * 3 + 1] - base[(y * W + x) * 3 + 1];
+    expect(Math.abs(bgOf(104, 54) - bgOf(88, 54))).toBeGreaterThan(0.03);
+    expect(gain(104, 54)).toBeCloseTo(gain(88, 54), 6);
+    expect(gain(104, 54)).toBeGreaterThan(0);
+  });
+
+  it('traces each band with the glass’s index at its wavelength: apart for a dispersive glass, together for one that is not', () => {
+    const lens = (vd: number): LensSurface[] =>
+      [
+        { kind: 'plane', r: null, d: 5, glass: null, semiAperture: 10, role: 'stop', coating: null },
+        { kind: 'sphere', r: 50, d: 8, glass: { nd: 1.6, vd }, semiAperture: 10, role: 'normal', coating: 'none' },
+        { kind: 'sphere', r: -50, d: null, glass: null, semiAperture: 10, role: 'normal', coating: 'none' },
+      ] as LensSurface[];
+    const flat = ghostsOfSurfaces(lens(0), 0);
+    expect(flat.length).toBe(1);
+    for (const g of flat) for (const b of g.bands) expect(b).toEqual(g.bands[1]);
+    const disp = ghostsOfSurfaces(lens(30), 0);
+    expect(disp.length).toBe(1);
+    const [r, g, b] = disp[0].bands;
+    expect(g).toEqual({ k: disp[0].k, spread: disp[0].spread });
+    expect(Math.abs(r.k - b.k)).toBeGreaterThan(1e-4 * Math.abs(g.k));
+    expect(Math.abs(r.spread - b.spread)).toBeGreaterThan(1e-4 * g.spread);
+    // The same band order as the glass: red and blue on either side of green, and small (a fringe, not another ghost).
+    expect((r.spread - g.spread) * (g.spread - b.spread)).toBeGreaterThan(0);
+    expect(Math.abs(r.spread - b.spread)).toBeLessThan(0.1 * g.spread);
+    // A real lens's ghosts have bands too: the green one is the list's own.
+    const some = ghostList(traced('double_gauss_normal', { coating: 'none' }));
+    expect(some.some((x) => Math.abs(x.bands[0].k - x.bands[2].k) > 1e-5)).toBe(true);
+    for (const x of some) expect(x.bands[1]).toEqual({ k: x.k, spread: x.spread });
+  });
+
+  it('draws the bands where their own trace puts them: the red ghost and the blue one are apart', () => {
+    const e = frame(() => 0);
+    const sx = 150;
+    e.fill(3000, (40 * W + sx) * 3, (40 * W + sx) * 3 + 3);
+    const g = mkGhost(0, 1, 0.5, 0.8, [0.01, 0.01, 0.01]);
+    g.bands = [
+      { k: 0.46, spread: 0.8 },
+      { k: 0.5, spread: 0.8 },
+      { k: 0.54, spread: 0.8 },
+    ];
+    const src = e.slice();
+    applyLensFx(e, W, H, PIC, plan({ ghosts: { list: [g], gain: 1 }, iris: { blades: 0, roundness: 1, rotationDeg: 0 } }), blur);
+    const centroid = (c: number) => {
+      let m = 0;
+      let mx = 0;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const v = e[(y * W + x) * 3 + c] - src[(y * W + x) * 3 + c];
+        if (x === sx && y === 40) continue;
+        m += v;
+        mx += v * x;
+      }
+      return mx / m;
+    };
+    // x = c + k (p − c): the red ghost is nearer the centre than the blue one by 0.08 (p − c) = 4.6 px.
+    expect(centroid(2) - centroid(0)).toBeCloseTo(0.08 * (sx + 0.5 - W / 2), 0);
+    for (let c = 0; c < 3; c++) expect(sum(e, c) - sum(src, c)).toBeCloseTo(2998 * 0.01, 2);
   });
 });
 

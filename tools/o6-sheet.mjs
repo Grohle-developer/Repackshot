@@ -101,58 +101,52 @@ try {
   const FSTOP = Number(opt('fstop', '16'));
   const all = { ghosts: 1, star: 1, bloom: 0.6, halation: 0.8, dust: 1, scratches: 1, seed: 11 };
   const none = { ghosts: 0, star: 0, bloom: 0, halation: 0, dust: 0, scratches: 0, seed: 11 };
-  // The panels: the render as it is, each effect alone, and all of them.
-  const PANELS = [
-    ['before', none],
-    ['ghosts', { ...none, ghosts: all.ghosts }],
-    ['star', { ...none, star: all.star }],
-    ['bloom', { ...none, bloom: all.bloom }],
-    ['halation', { ...none, halation: all.halation }],
-    ['dust', { ...none, dust: all.dust }],
-    ['scratches', { ...none, scratches: all.scratches }],
-    ['all', all],
-  ];
   // The veil of O3 is off here: the panels show the O6 effects alone.
-  const traced = { ...newTracedLens('double_gauss_normal'), coating: COATING, glare: 0 };
-  const optics = normalizeOptics({ traced, blades: 6, roundness: 0, effects: all });
+  const tracedOf = (coating) => ({ ...newTracedLens('double_gauss_normal'), coating, glare: 0 });
   const m = box([-48, -34, 0], [48, 34, 120]);
   const material = instanceFromPreset('m', 'ACRYLIC_BLACK', 100);
   material.params = { ...material.params, roughness: 0.45 };
   const light = (l) => ({ ...defaultLight(), flags: 0, spreadDeg: 180, angleDeg: 0, color: [1, 1, 1], ...l });
   const camera = { ...defaultCamera(), position: [60, -520, 85], target: [0, 0, 62], up: [0, 0, 1], focalMm: 50, sensorMm: 36, fstop: FSTOP, focusDist: 0, ortho: false, orthoWidth: 300 };
-  const scene = {
-    camera: { ...camera, lens: lensToRsb(optics, W, H) },
-    materials: [materialToRsb(material)],
-    meshes: [{ positions: new Float32Array(m.p.flat()), normals: new Float32Array(m.n.flat()), indices: new Uint32Array(m.i.flat()), materialId: 0 }],
-    instances: null,
-    lights: [
-      // The window: a large rectangle behind the product that the camera sees (flag 2), facing it.
-      light({ kind: 0, flags: 2, position: [0, 300, 105], direction: [0, -1, 0], up: [0, 0, 1], sizeX: 300, sizeY: 170, power: Number(opt('window', '0.3')) }),
-      // The bright light: a small rectangle in front of the window, seen by the camera, far brighter than white.
-      light({ kind: 0, flags: 2, position: [120, 290, 150], direction: [0, -1, 0], up: [0, 0, 1], sizeX: 10, sizeY: 10, power: Number(opt('lamp', '0.3')) }),
-      // A weak key from the front, so the product's face is dark but not black.
-      light({ kind: 0, position: [-300, -260, 260], direction: [0.7, 0.55, -0.45], up: [0, 0, 1], sizeX: 200, sizeY: 140, power: 0.5 }),
-    ],
-    environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.004, 0.004, 0.005] },
-    floor: { mode: 1, z: 0, color: [0.05, 0.05, 0.05] },
-    render: { ...defaultRender(), width: W, height: H, seed: 11, pixelFilter: 3, exposureEv: 0 },
-    bitmaps: [],
+  /** The scene rendered by `rt` with a lamp of power `lamp`: 0.3 is about 1200 times white, 30 a sun, about 100 000. */
+  const renderScene = (lamp, name) => {
+    const optics = normalizeOptics({ traced: tracedOf(COATING), blades: 6, roundness: 0, effects: all });
+    const scene = {
+      camera: { ...camera, lens: lensToRsb(optics, W, H) },
+      materials: [materialToRsb(material)],
+      meshes: [{ positions: new Float32Array(m.p.flat()), normals: new Float32Array(m.n.flat()), indices: new Uint32Array(m.i.flat()), materialId: 0 }],
+      instances: null,
+      lights: [
+        // The window: a large rectangle behind the product that the camera sees (flag 2), facing it.
+        light({ kind: 0, flags: 2, position: [0, 300, 105], direction: [0, -1, 0], up: [0, 0, 1], sizeX: 300, sizeY: 170, power: Number(opt('window', '0.3')) }),
+        // The bright light: a small rectangle in front of the window, seen by the camera, far brighter than white.
+        light({ kind: 0, flags: 2, position: [120, 290, 150], direction: [0, -1, 0], up: [0, 0, 1], sizeX: 10, sizeY: 10, power: lamp }),
+        // A weak key from the front, so the product's face is dark but not black.
+        light({ kind: 0, position: [-300, -260, 260], direction: [0.7, 0.55, -0.45], up: [0, 0, 1], sizeX: 200, sizeY: 140, power: 0.5 }),
+      ],
+      environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.004, 0.004, 0.005] },
+      floor: { mode: 1, z: 0, color: [0.05, 0.05, 0.05] },
+      render: { ...defaultRender(), width: W, height: H, seed: 11, pixelFilter: 3, exposureEv: 0 },
+      bitmaps: [],
+    };
+    const file = join(WORK, `${name}.rsb`);
+    const tif = join(WORK, `${name}.tif`);
+    writeFileSync(file, writeRsb(scene));
+    execFileSync(rt, [file, '-o', tif, '--format', 'tiff', '--bits', '32', '--samples', String(SAMPLES)], { stdio: 'pipe' });
+    const t = readTiff(tif);
+    if (t.width !== W || t.height !== H) throw new Error(`rt wrote ${t.width}x${t.height}`);
+    const rgba = new Float32Array(W * H * 4);
+    for (let p = 0; p < W * H; p++) rgba.set([t.data[p * t.channels], t.data[p * t.channels + 1], t.data[p * t.channels + 2], 1], p * 4);
+    return rgba;
   };
-  const file = join(WORK, 'scene.rsb');
-  const tif = join(WORK, 'scene.tif');
-  writeFileSync(file, writeRsb(scene));
-  execFileSync(rt, [file, '-o', tif, '--format', 'tiff', '--bits', '32', '--samples', String(SAMPLES)], { stdio: 'pipe' });
-  const t = readTiff(tif);
-  if (t.width !== W || t.height !== H) throw new Error(`rt wrote ${t.width}x${t.height}`);
-  const n = t.channels;
-  const rgba = new Float32Array(W * H * 4);
-  for (let p = 0; p < W * H; p++) rgba.set([t.data[p * n], t.data[p * n + 1], t.data[p * n + 2], 1], p * 4);
+  const A = renderScene(Number(opt('lamp', '0.3')), 'lamp');
+  const B = renderScene(Number(opt('sun', '30')), 'sun');
 
   const s0 = createInitialState();
   const cam = activeCamera(s0);
   // The image adjustments (the glow of a new project among them) are off: only the lens effects are in the panels.
   const image = { ...s0.image, bloom: 0, sharpen: 0, saturation: 0, contrast: 0, vignette: 0 };
-  const stateOf = (effects) => ({ ...s0, image, camera: { ...s0.camera, cameras: { ...s0.camera.cameras, [s0.camera.active]: { ...cam, fstop: FSTOP, focalMm: 50, optics: normalizeOptics({ traced, blades: 6, roundness: 0, effects }) } } } });
+  const stateOf = (effects, coating) => ({ ...s0, image, camera: { ...s0.camera, cameras: { ...s0.camera.cameras, [s0.camera.active]: { ...cam, fstop: FSTOP, focalMm: 50, optics: normalizeOptics({ traced: tracedOf(coating), blades: 6, roundness: 0, effects }) } } } });
   const EV = Number(opt('ev', '-0.5'));
   const gain = 2 ** EV;
   const curve = toneCurve(1);
@@ -161,6 +155,36 @@ try {
     for (let p = 0; p < W * H; p++) exactPixel(img[p * 4], img[p * 4 + 1], img[p * 4 + 2], gain, curve, out, p * 3);
     return out;
   };
+  // [name, the render, the effects, the lens's coating]. Row 1: the render, then each effect alone; row 2: the rest and all of
+  // them; row 3: the same scene with a sun for a lamp (the bytes of the same render, the lens first uncoated, then single-layer
+  // and multi-layer coated: ghosts only), and a 4x crop of the scratches.
+  // The seed for the scratches' panels: of the first 80, the one whose scratches fall on the bright window and take most light
+  // (a scratch over a dark wall shows nothing, so a seed that puts them there would make a poor picture, not a different effect).
+  let scratchSeed = 11;
+  let scratchLoss = -1;
+  for (let seed = 1; seed <= 80; seed++) {
+    const img = finishLinear(A, W, H, 1, finishOfProject(stateOf({ ...none, scratches: 1, seed }, 'none')));
+    let loss = 0;
+    for (let p = 0; p < W * H; p++) loss += A[p * 4 + 1] - img[p * 4 + 1];
+    if (loss > scratchLoss) {
+      scratchLoss = loss;
+      scratchSeed = seed;
+    }
+  }
+  const PANELS = [
+    ['before', A, none, 'none'],
+    ['ghosts, uncoated', A, { ...none, ghosts: all.ghosts }, 'none'],
+    ['star', A, { ...none, star: all.star }, 'none'],
+    ['bloom', A, { ...none, bloom: all.bloom }, 'none'],
+    ['halation', A, { ...none, halation: all.halation }, 'none'],
+    ['dust', A, { ...none, dust: all.dust }, 'none'],
+    ['scratches', A, { ...none, scratches: all.scratches, seed: scratchSeed }, 'none'],
+    ['all', A, all, 'none'],
+    ['sun, before', B, none, 'none'],
+    ['sun, ghosts single-layer', B, { ...none, ghosts: 4 }, 'single'],
+    ['sun, ghosts multi-layer', B, { ...none, ghosts: 4 }, 'multi'],
+    ['scratches, 4x crop', A, { ...none, scratches: all.scratches, seed: scratchSeed }, 'none'],
+  ];
   const COLS = 4;
   const ROWS = Math.ceil(PANELS.length / COLS);
   const GAP = 6;
@@ -173,21 +197,40 @@ try {
     for (let p = 0; p < W * H; p++) for (let c = 0; c < 3; c++) t[c] += img[p * 4 + c];
     return t;
   };
-  const base = total(rgba);
-  PANELS.forEach(([name, effects], k) => {
-    const state = stateOf(effects);
-    const settings = finishOfProject(state);
+  PANELS.forEach(([name, src, effects, coating], k) => {
+    const settings = finishOfProject(stateOf(effects, coating));
     const t0 = performance.now();
-    const img = settings ? finishLinear(rgba, W, H, 1, settings) : rgba;
+    const img = settings ? finishLinear(src, W, H, 1, settings) : src;
     const ms = performance.now() - t0;
-    const px = bytes(img);
+    let px = bytes(img);
+    if (name.endsWith('crop')) {
+      // The crop of a quarter of the picture's width where the scratches took the most light, magnified 4 times, pixels as they are.
+      const cw = W / 4;
+      const ch = Math.floor(H / 4);
+      let best = [0, 0];
+      let bestLoss = -1;
+      for (let y0 = 0; y0 + ch <= H; y0 += 4) for (let x0 = 0; x0 + cw <= W; x0 += 4) {
+        let loss = 0;
+        for (let y = y0; y < y0 + ch; y += 2) for (let x = x0; x < x0 + cw; x += 2) loss += src[(y * W + x) * 4 + 1] - img[(y * W + x) * 4 + 1];
+        if (loss > bestLoss) {
+          bestLoss = loss;
+          best = [x0, y0];
+        }
+      }
+      const zoomed = new Uint8Array(W * H * 3).fill(0);
+      for (let y = 0; y < ch * 4; y++) for (let x = 0; x < W; x++) zoomed.set(px.subarray(((best[1] + Math.floor(y / 4)) * W + best[0] + Math.floor(x / 4)) * 3, ((best[1] + Math.floor(y / 4)) * W + best[0] + Math.floor(x / 4)) * 3 + 3), (y * W + x) * 3);
+      px = zoomed;
+      stats.push(`crop at ${best.join(',')} of ${W} x ${H}`);
+    }
     const ox = (k % COLS) * (W + GAP);
     const oy = Math.floor(k / COLS) * (H + GAP);
     for (let y = 0; y < H; y++) sheet.set(px.subarray(y * W * 3, (y + 1) * W * 3), ((oy + y) * SW + ox) * 3);
     const tt = total(img);
-    stats.push(`${name.padEnd(9)} ${ms.toFixed(0).padStart(4)} ms  light ${tt.map((v, c) => (v / base[c]).toFixed(4)).join(' ')} of the render's`);
+    const base = total(src);
+    stats.push(`${name.padEnd(26)} ${ms.toFixed(0).padStart(4)} ms  light ${tt.map((v, c) => (v / base[c]).toFixed(4)).join(' ')} of the render's`);
   });
-  const plan = lensFxOfProject(stateOf(all));
+  stats.push(`scratch seed ${scratchSeed}`);
+  const plan = lensFxOfProject(stateOf(all, 'none'));
   result = { sheet, width: SW, height: SH, stats, ghosts: plan?.ghosts?.list.length ?? 0 };
 } finally {
   await server.close();

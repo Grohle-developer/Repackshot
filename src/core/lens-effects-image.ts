@@ -16,7 +16,7 @@
 //
 // "Source" and "excess" are said of the exposed image: the part of a pixel over a threshold, with a soft knee.
 
-import { LENS_FX, spikeAngles, stopFactor, unit, type Ghost, type LensFxPlan } from './lens-effects';
+import { LENS_FX, spikeAngles, stopFactor, unit, type LensFxPlan } from './lens-effects';
 
 /** `gaussian` of core/image-finish.ts, passed in to keep the modules apart: a blur of `sigma` px of `a` (w × h × 3), `b` scratch. */
 export type Blur = (a: Float32Array, b: Float32Array, w: number, h: number, sigma: number) => void;
@@ -172,19 +172,32 @@ function irisMetric(blades: number, roundness: number, rotationRad: number): (u:
   };
 }
 
-/** Adds `colour` spread over the iris shape of radius `r` px at (cx, cy): the shape's weights sum to 1, so the total added is `colour`. */
-function splatShape(e: Float32Array, w: number, h: number, cx: number, cy: number, r: number, iris: Iris, colour: readonly [number, number, number]): void {
+/** The edge of a ghost as a fraction of its radius: its circle of confusion, from a nearly focused ghost (small `spread`) to a strongly defocused one. */
+export function ghostEdge(spread: number): number {
+  const E = LENS_FX.ghostEdge;
+  return E.min + ((E.max - E.min) * spread) / (spread + 1);
+}
+
+/**
+ * Adds `colour` spread over the iris shape of radius `r` px at (cx, cy), with an edge `edge · r` wide (px) that falls
+ * smoothly from full to nothing across the rim (a smoothstep of the iris metric: the defocused image of an extended
+ * source, not a cut-out). The weights sum to 1, so the total added is `colour`; light is only ever added.
+ */
+function splatShape(e: Float32Array, w: number, h: number, cx: number, cy: number, r: number, iris: Iris, colour: readonly [number, number, number], edge: number): void {
   const metric = iris.metric;
-  const x0 = Math.floor(cx - r - 1);
-  const x1 = Math.ceil(cx + r + 1);
-  const y0 = Math.floor(cy - r - 1);
-  const y1 = Math.ceil(cy + r + 1);
+  // Half-width of the soft rim in metric units: the rim runs from 1 − half to 1 + half (never under a pixel).
+  const half = Math.max(edge / 2, 0.5 / r);
+  const reach = r * (1 + half) + 1;
+  const x0 = Math.floor(cx - reach);
+  const x1 = Math.ceil(cx + reach);
+  const y0 = Math.floor(cy - reach);
+  const y1 = Math.ceil(cy + reach);
   const weight = (x: number, y: number) => {
     const m = metric((x + 0.5 - cx) / r, (y + 0.5 - cy) / r);
-    const a = (1 - m) * r + 0.5;
-    return a > 1 ? 1 : a > 0 ? a : 0;
+    const t = (1 + half - m) / (2 * half);
+    return t >= 1 ? 1 : t <= 0 ? 0 : t * t * (3 - 2 * t);
   };
-  // Small ghosts: the weights summed pixel by pixel (their soft edge counts); big ones: the shape's area.
+  // Small ghosts: the weights summed pixel by pixel; big ones: the shape's area (the rim is symmetric about the edge).
   let sum = 0;
   if (r <= 24) {
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) sum += weight(x, y);
@@ -206,8 +219,8 @@ function splatShape(e: Float32Array, w: number, h: number, cx: number, cy: numbe
 }
 
 /** A ghost's radius on the picture, px: its spread (a fraction of the entrance pupil, f / 2N long), at least the minimum. */
-export function ghostRadiusPx(g: Ghost, fPx: number, fNumber: number, lines: number): number {
-  const r = (g.spread * fPx) / (2 * Math.max(fNumber, 0.5));
+export function ghostRadiusPx(spread: number, fPx: number, fNumber: number, lines: number): number {
+  const r = (spread * fPx) / (2 * Math.max(fNumber, 0.5));
   return Math.max(LENS_FX.ghostRadius.min * lines, r);
 }
 
@@ -222,13 +235,21 @@ function drawGhosts(e: Float32Array, w: number, h: number, pic: Pic, plan: LensF
   const turned = irisShape(plan.iris.blades, plan.iris.roundness, rot + Math.PI);
   for (const s of sources) {
     for (const g of gh.list) {
-      const r = ghostRadiusPx(g, fPx, plan.fNumber, pic.height);
-      const colour: [number, number, number] = [s.flux[0] * g.colour[0] * gh.gain, s.flux[1] * g.colour[1] * gh.gain, s.flux[2] * g.colour[2] * gh.gain];
-      // The brightest pixel of the ghost is about its light over the disc's area: too faint to show is not drawn.
-      // A ghost wider than a few pictures is skipped for the same reason (and for its cost).
-      if (r > LENS_FX.ghostRadius.max * pic.height) continue;
-      if (Math.max(colour[0], colour[1], colour[2]) / (Math.PI * r * r) < LENS_FX.ghostFloor) continue;
-      splatShape(e, w, h, cx + g.k * (s.x - cx), cy + g.k * (s.y - cy), r, g.k < 0 ? turned : upright, colour);
+      // Each band is its own ghost: its own place and size (the glass's index at that wavelength), its own reflectance.
+      // Bands that coincide (a glass without dispersion) are drawn in one go.
+      const same = g.bands.every((b) => b.k === g.bands[0].k && b.spread === g.bands[0].spread);
+      const groups: number[][] = same ? [[0, 1, 2]] : [[0], [1], [2]];
+      for (const bandsOf of groups) {
+        const ref = g.bands[bandsOf[0]];
+        const r = ghostRadiusPx(ref.spread, fPx, plan.fNumber, pic.height);
+        const colour: [number, number, number] = [0, 0, 0];
+        for (const c of bandsOf) colour[c] = s.flux[c] * g.colour[c] * gh.gain;
+        // A ghost wider than a few pictures is skipped (too faint, too costly), and so is one whose brightest pixel,
+        // about its light over the disc's area, would be too faint to show.
+        if (r > LENS_FX.ghostRadius.max * pic.height) continue;
+        if (Math.max(colour[0], colour[1], colour[2]) / (Math.PI * r * r) < LENS_FX.ghostFloor) continue;
+        splatShape(e, w, h, cx + ref.k * (s.x - cx), cy + ref.k * (s.y - cy), r, ref.k < 0 ? turned : upright, colour, ghostEdge(ref.spread));
+      }
     }
   }
 }

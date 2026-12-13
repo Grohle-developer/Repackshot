@@ -35,7 +35,7 @@ export function lensFxOfProject(state: Pick<ProjectState, 'camera'>): LensFxPlan
     focalOverSensor: cam.focalMm / 36,
   };
   plan.key = [
-    ghosts ? `${traced!.key}:${traced!.coating ?? ''}:${ghosts.gain}:${ghosts.list.map((g) => g.i * 1000 + g.j).join(',')}` : '',
+    ghosts ? `${traced!.key}:${traced!.coating ?? ''}:${ghosts.gain}:${ghosts.list.map((g) => `${g.i}.${g.j}.${g.bands.map((b) => `${b.k}:${b.spread}`).join(":")}.${g.strength}`).join(',')}` : '',
     star ? star.gain : '',
     plan.bloom,
     plan.halation,

@@ -6149,13 +6149,23 @@ the shader or the scene file. **No Rust was added**: nothing in `engine/` change
   reflectances, band by band, with the engine's own coating curves (rt-core `optics::traced::reflectance`, the three-band
   Cauchy index), so an uncoated lens gives white ghosts, a single layer violet and amber ones, and a multi-layer one ghosts
   about 10³ times weaker (`R_i R_j` of 2 to 5 × 10⁻³ uncoated against 2.5 × 10⁻⁶ multi-layer). The list is sorted strongest
-  first (ties by the order of the surfaces). The paraxial numbers were checked against an **exact meridional ray trace** (real
-  spheres, vector Snell and reflection) for twelve pairs of the double Gauss: position ratio and size agree to 10⁻³.
+  first (ties by the order of the surfaces). **Per band**: each ghost is traced three times, with the glass's index at the engine's
+  red, green and blue wavelengths (the same Cauchy as the three-band chromatic aberration, from the prescription's `nd` and `vd`),
+  so the bands of a ghost have their own place and size (`Ghost.bands`; the top-level `k` and `spread` are green's): apart for a
+  dispersive glass, identical for one without dispersion (`vd` 0). The sensor is the green focus, shared by the bands. The paraxial
+  numbers were checked against an **exact meridional ray trace** (real spheres, vector Snell and reflection, the green band's
+  indices) for twelve pairs of the double Gauss: position ratio and size agree to 10⁻³.
   Lenses with mirrors or cylinders (the catadioptric and the anamorphic adapter) have none.
   In the picture (`lens-effects-image.ts`): the brightest sources are found on the image (excess over an exposed 2, collected
   in blocks of a 72nd of the height; the strongest block with its neighbours within two blocks is a source, at most 8, until
-  one a thousandth as strong as the first), and each source draws the strongest 12 ghosts: a copy of its light, in the shape
-  of the iris (blades, roundness, rotation, turned half a turn when `k < 0`), at its place, scaled by the colour of the ghost.
+  one a thousandth as strong as the first), and each source draws the strongest 12 ghosts, each band of each as its own
+  splat: the iris's shape (blades, roundness, rotation, turned half a turn when `k < 0`) at that band's place and size, scaled
+  by the band's reflectance product. **The edge is soft**: a ghost is a defocused image, so its rim is the circle of confusion,
+  a smoothstep of the iris metric whose width is `0.06 + 0.44 · spread / (spread + 1)` of the radius (`ghostEdge`: a nearly
+  focused ghost is crisp, a strongly defocused one has a rim up to half its radius wide). The weights sum to 1, so the energy is
+  as before, and **the light is only added** (tested: no pixel goes down, and the gain does not depend on what is behind). There
+  is **no inner ring in the model**: the lighter hexagon inside a larger one in the capture is two different ghosts (two surface
+  pairs) overlapping, a small bright one over a large faint one.
   **Energy:** adds `R_i R_j × gain` of each source's excess light per band (tested to the pixel sum); a ghost whose brightest
   pixel would be under 10⁻⁴, or wider than two picture heights, is not drawn.
 - **Diffraction star.** `n` spikes for `n` blades when `n` is even, `2n` when odd (the edges' normals and their opposites),
@@ -6190,7 +6200,7 @@ the shader or the scene file. **No Rust was added**: nothing in `engine/` change
 - **This phase is stacked on O3**: it uses `finishOf`'s veil argument and the veil's place in `finishLinear`; the branch carries
   O3's merge until O3 lands.
 
-**Tests.** `tests/o6-lens-effects.test.ts` (27): the ghost count `N (N − 1) / 2` for five lenses and none for the mirror and the
+**Tests.** `tests/o6-lens-effects.test.ts` (31): the ghost count `N (N − 1) / 2` for five lenses and none for the mirror and the
 adapter, the order, the strengths from the coatings (multi-layer's fixed curve, uncoated from the closed Fresnel form, single
 violet and amber, the ratios between coatings), the **exact-trace cross-check** of position and size; spikes `n`/`2n`, their
 directions, their count seen on a ring of pixels, the energy added at three f-numbers, the reach, the red tips longer than the
@@ -6198,9 +6208,9 @@ blue; the ghosts at `c + k (p − c)` with the right energy and colour per band 
 energy kept and its reach against the Glow's; the halation's energy, tint and reach; the dust never adding light, bright against
 dark, the stop, the seed, the subset property, the same place at another size; **off by default** (a new project, an old one with a
 traced lens, zeros dropped, the ranges, the JSON round trip), the plan's key, `finishLinear` (alpha, bits, the same specks in
-another frame); the strings in both languages. Mutation checked: spikes without the odd doubling fail 2, ghost strength from a
+another frame); the **soft rim** (no step across it over 0.2 of the ghost's level, monotone, wide enough, harder for a less defocused ghost), the ghosts **only adding light** over a varying background, the **per-band** traces (apart when dispersive, equal when not, red and blue ghosts drawn where their own trace puts them); the strings in both languages. Mutation checked (also: no soft edge fails the rim test): spikes without the odd doubling fail 2, ghost strength from a
 constant fails 2, dust without the brightness gate fails 1, the bloom without its energy normalisation fails 2.
-`tools/o6-sheet.mjs` makes `docs/ui/o6-lens-effects.png`.
+`tools/o6-sheet.mjs` makes `docs/ui/o6-lens-effects.png` (twelve panels; the third row is a sun for the light, with a single-layer and a multi-layer lens and the ghost control at its maximum, and a 4× crop of the scratches, whose seed is the one of the first 80 that puts them on the window).
 
 **◆ For Fable** (rule 11; the data is prepared, not decided), all in `LENS_FX`:
 1. The **default strengths**: ghosts at 1 (physical: `R_i R_j`, no artistic gain), star at 1 (0.12 of the source's light at f/∞).
@@ -6227,7 +6237,7 @@ constant fails 2, dust without the brightness gate fails 1, the bloom without it
   small discs) is a different thing, a wave effect on the out-of-focus discs themselves, so it **stays marked coming soon**.
 - **Dust is image-space and the S3 front glass is the engine's**: S3's pane (drops and dust drawn by the tracer, so they refract
   and blur in the real way) is still there; O6's specks are the cheap, seeded, deterministic overlay. They are not linked.
-- The capture's scratches are barely visible at 480 px (a line of a pixel); the dust and the other four show.
+- **Coated lenses' ghosts are very faint**: even with a sun for the light and the control at 4, a multi-layer double Gauss gives a dim blue disc; the ghosts show with an uncoated or single-layer lens, as they do in life. The scratches are hairlines (a pixel wide): the capture magnifies them.
 - Fast does not draw any of it; there is no cost measurement inside a full render beyond the function's.
 
 ## O4 · Simple and traced lens: options for each — **Opus** — done

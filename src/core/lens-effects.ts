@@ -59,6 +59,8 @@ export const LENS_FX = {
   ghostCap: 12,
   /** A ghost's radius, as a fraction of the picture's height: never under the first; one over the second is not drawn (too faint, too costly). */
   ghostRadius: { min: 0.004, max: 2 },
+  /** A ghost's edge, the circle of confusion of its defocus, as a fraction of its radius: from `min` (a nearly focused ghost) towards `max` (a strongly defocused one), by `spread / (spread + 1)`. */
+  ghostEdge: { min: 0.06, max: 0.5 },
   /** A ghost whose brightest pixel would be under this (exposed) is not drawn. */
   ghostFloor: 1e-4,
   /** Star: the share of a source's light it adds at control 1, at f/∞ (times `stopFactor`). */
@@ -140,8 +142,14 @@ export interface Ghost {
   j: number;
   /** Where the ghost of a source at p is: c + k (p − c). Negative: across the optical centre. */
   k: number;
-  /** Its size, as the fraction of the entrance pupil's radius it covers on the sensor (|A|). */
+  /** Its size, as the fraction of the entrance pupil's radius it covers on the sensor (|A|), in the green band. */
   spread: number;
+  /**
+   * Per band (red, green, blue): the same `k` and `spread` traced with the glass's index at that band's wavelength (the
+   * engine's three-band Cauchy), so the bands of a ghost are a little apart and a little different in size when the glass
+   * is dispersive, and identical when it is not. `k` and `spread` above are the green entry.
+   */
+  bands: [{ k: number; spread: number }, { k: number; spread: number }, { k: number; spread: number }];
   /** Its strength per band (red, green, blue): the product of the two surfaces' reflectances. */
   colour: [number, number, number];
   /** The mean of `colour`: what the list is sorted by. */
@@ -196,12 +204,13 @@ export function ghostsOfSurfaces(surfaces: readonly LensSurface[], stop: number)
   const m = surfaces.length;
   if (m < 2 || surfaces.some((s) => s.kind === 'mirror' || s.kind === 'cylinder')) return [];
   const cur = surfaces.map((s) => (s.r === null || s.r === 0 ? 0 : 1 / s.r));
-  const after = surfaces.map((s) => s.glass?.nd ?? 1);
-  const before = after.map((_, k) => (k === 0 ? 1 : after[k - 1]));
+  // The index after each surface and before it, per band (red, green, blue).
+  const afterB = [0, 1, 2].map((b) => surfaces.map((s) => (s.glass ? bandIndices(s.glass.nd, s.glass.vd)[b] : 1)));
+  const beforeB = afterB.map((a) => a.map((_, k) => (k === 0 ? 1 : a[k - 1])));
   const gap = surfaces.map((s) => (s.d === null ? 0 : s.d));
 
   /** Traces the paraxial ray (y at the first surface, w = n u) along the path; reflect at j and then at i (−1: none). Returns the heights at the stop and at the last surface, and its final reduced angle. */
-  const trace = (y0: number, w0: number, j: number, i: number): { yStop: number; y: number; w: number } => {
+  const trace = (b: number, y0: number, w0: number, j: number, i: number): { yStop: number; y: number; w: number } => {
     let y = y0;
     let w = w0;
     let k = 0;
@@ -209,6 +218,8 @@ export function ghostsOfSurfaces(surfaces: readonly LensSurface[], stop: number)
     let s = 1;
     let reflected = false;
     let yStop = 0;
+    const after = afterB[b];
+    const before = beforeB[b];
     for (let guard = 0; guard < 4 * m + 8; guard++) {
       if (k === stop && dir === 1 && !reflected) yStop = y;
       const inAbs = dir === 1 ? before[k] : after[k];
@@ -240,22 +251,29 @@ export function ghostsOfSurfaces(surfaces: readonly LensSurface[], stop: number)
     return { yStop, y, w: Number.NaN };
   };
 
-  // The direct path: the back focus (where a parallel ray focuses), the focal length and the chief ray through the stop.
-  const marginal = trace(1, 0, -1, -1);
-  const field = trace(0, 1, -1, -1);
-  if (!(Math.abs(marginal.w) > 1e-12) || !Number.isFinite(marginal.w) || !Number.isFinite(field.w)) return [];
+  // The direct path in green: the back focus (where a parallel ray focuses) fixes the sensor, which every band shares.
+  const marginal = trace(1, 1, 0, -1, -1);
+  if (!(Math.abs(marginal.w) > 1e-12) || !Number.isFinite(marginal.w)) return [];
   const bf = -marginal.y / marginal.w;
   if (!Number.isFinite(bf)) return [];
   const sensor = (r: { y: number; w: number }) => r.y + bf * r.w;
-  const f = sensor(field);
-  if (!(Math.abs(f) > 1e-9) || !Number.isFinite(f)) return [];
-  const alpha = Math.abs(marginal.yStop) > 1e-12 ? -field.yStop / marginal.yStop : 0;
+  // Per band: the chief ray through the stop (alpha) and where the direct image of a field angle lands (f).
+  const chief: { alpha: number; f: number }[] = [];
+  for (let band = 0; band < 3; band++) {
+    const m1 = trace(band, 1, 0, -1, -1);
+    const fld = trace(band, 0, 1, -1, -1);
+    const alpha = Math.abs(m1.yStop) > 1e-12 ? -fld.yStop / m1.yStop : 0;
+    const direct = trace(band, alpha, 1, -1, -1);
+    const f = sensor(direct);
+    if (!Number.isFinite(f) || !(Math.abs(f) > 1e-9)) return [];
+    chief.push({ alpha, f });
+  }
 
   const coated: number[] = [];
   const bands: [number, number, number][] = [];
   surfaces.forEach((s, k) => {
     if (s.coating === null || s.role === 'stop') return;
-    const glass = after[k] > 1 ? s.glass : k > 0 ? surfaces[k - 1].glass : null;
+    const glass = s.glass ? s.glass : k > 0 ? surfaces[k - 1].glass : null;
     if (!glass) return;
     coated.push(k);
     bands.push(bandReflectance(s.coating, bandIndices(glass.nd, glass.vd)));
@@ -265,14 +283,14 @@ export function ghostsOfSurfaces(surfaces: readonly LensSurface[], stop: number)
     for (let b = a + 1; b < coated.length; b++) {
       const i = coated[a];
       const j = coated[b];
-      const ray1 = trace(1, 0, j, i);
-      const ray2 = trace(alpha, 1, j, i);
-      if (!Number.isFinite(ray1.w) || !Number.isFinite(ray2.w)) continue;
+      const tr = [0, 1, 2].map((band) => {
+        const ray1 = trace(band, 1, 0, j, i);
+        const ray2 = trace(band, chief[band].alpha, 1, j, i);
+        return { k: sensor(ray2) / chief[band].f, spread: Math.abs(sensor(ray1)), ok: Number.isFinite(ray1.w) && Number.isFinite(ray2.w) };
+      });
+      if (!tr.every((x) => x.ok && Number.isFinite(x.k) && Number.isFinite(x.spread))) continue;
       const colour: [number, number, number] = [bands[a][0] * bands[b][0], bands[a][1] * bands[b][1], bands[a][2] * bands[b][2]];
-      const k = sensor(ray2) / f;
-      const spread = Math.abs(sensor(ray1));
-      if (!Number.isFinite(k) || !Number.isFinite(spread)) continue;
-      out.push({ i, j, k, spread, colour, strength: (colour[0] + colour[1] + colour[2]) / 3 });
+      out.push({ i, j, k: tr[1].k, spread: tr[1].spread, bands: [tr[0], tr[1], tr[2]].map((x) => ({ k: x.k, spread: x.spread })) as Ghost['bands'], colour, strength: (colour[0] + colour[1] + colour[2]) / 3 });
     }
   }
   out.sort((p, q) => q.strength - p.strength || p.i - q.i || p.j - q.j);
