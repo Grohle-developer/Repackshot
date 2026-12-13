@@ -57,7 +57,7 @@ import { fitFactor } from '../core/live-frame';
 import { LivePicture } from './live-frame';
 import type { ProjectState } from '../core/store';
 import { regionActive, regionInImage, regionTiles, type RegionWindow } from '../core/region';
-import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
+import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
 import { ALBEDO_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
 import { passContext, resolvePasses } from './gpu/passes';
@@ -1038,6 +1038,8 @@ export class PathTracerEngine implements RenderEngine {
         ...(readsNested(this.pool.features) ? { nested: true } : {}),
         // N5: and the motion blur, when it blurs what moves.
         ...(readsMotionBlur(this.pool.features) ? { motionBlur: true } : {}),
+        // S1: and the scattered meshes, when it reads them.
+        ...(readsScatter(this.pool.features) ? { scatter: true } : {}),
     };
   }
 
@@ -1640,6 +1642,8 @@ export class PathTracerEngine implements RenderEngine {
       ...(readsNested(this.pool.features) ? { nested: true } : {}),
       // N5: and the motion blur, when it blurs what moves.
       ...(readsMotionBlur(this.pool.features) ? { motionBlur: true } : {}),
+      // S1: and the scattered meshes, when it reads them.
+      ...(readsScatter(this.pool.features) ? { scatter: true } : {}),
     };
   }
 

@@ -758,6 +758,23 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   once, in the middle of the exposure, by the page. The card poses the moving parts in
   BVHs of their own (`render/gpu/motion.ts`). `rt_features` and `/api/info` raise bit 20
   (value 1048576, `FEATURE_MOTION_BLUR`).
+- **`SCAT`** (S1, any number, after the `INST` sections; an earlier engine skips it and
+  draws none of the copies, and the page then writes the same copies as `INST`
+  sections): a scattered mesh. `u32 mesh_id, material_id, flags, count`, then `count`
+  poses of ten `f32`: position, a quaternion `x y z w` and a scale per axis (40 bytes a
+  copy, against 68 for an `INST`, and the mesh once). The copies are instances of the
+  one mesh after the file's own, set by set and in order (`geometry/scatter.rs`: the
+  matrix is the rotation times the scale and the position, in IEEE `+ - * / sqrt` only,
+  the same bits on every platform). Memory is the mesh once and the same few dozen bytes
+  a copy whatever the mesh has: the top level (a BVH over the instances' boxes) and each
+  mesh's own BVH were already two levels. The placement (random points over the faces or
+  through a box, a minimum distance, the turn toward the normal, a seed) is the page's
+  (`core/scatter.ts`): the engine draws what the file says, so the same file gives the
+  same pixels. `rt_features` and `/api/info` raise bit 21 (value 2097152,
+  `FEATURE_SCATTER`). The card keeps each mesh's BVH once, in the mesh's own space, and a
+  BVH over the copies whose leaves are records (box, the copy's own surface record, the
+  mesh's root and the world-to-mesh rows): a ray is taken to the mesh's space by them and
+  walks the mesh's BVH (`walkInstances`, `Hit.inst`, `render/gpu/scene.ts`).
 - **`CAMR`** (K3; 60 B as always, 76 B with the K3 fields): after
   `ortho_width`, `u32 projection` (0 the usual one, pinhole, simple
   lens or orthographic according to `ortho`; 1 equirectangular; 2 equidistant

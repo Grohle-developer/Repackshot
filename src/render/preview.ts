@@ -72,6 +72,7 @@ import { wearGraph, wearVariant, wornVariants } from '../core/wear-graph';
 import { paintedState } from '../core/paint-graph';
 import { BAKE_SIZE, fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
 import type { MaterialInstance } from '../core/materials';
+import { poseRows, visibleScatters } from '../core/scatter';
 import type { GraphWorkers } from './graph-client';
 
 /** Model space (Z up, mm) to three.js space (Y up): (x, y, z) -> (x, z, -y). */
@@ -338,6 +339,10 @@ export class PreviewEngine implements RenderEngine {
   private readonly objects = new Map<NodeId, THREE.Object3D>();
   /** S3c: the recorded rain, dust and snow on the parts at the playhead's frame. */
   private readonly weather = new WeatherPreview(this.modelRoot);
+  /** S1: the scattered copies, one `InstancedMesh` for each scatter of the scene (core/scatter.ts), sharing the source part's geometry and materials. */
+  private scattered: THREE.InstancedMesh[] = [];
+  /** S1: how many copies the last sync drew, and how long it took to lay them (ms), for the meter and the checks. */
+  private scatterStats: { copies: number; ms: number } = { copies: 0, ms: 0 };
   private readonly geometries = new Map<string, THREE.BufferGeometry>();
   /** S9: the geometry each cloth part draws while the pose shows a recorded frame of it (its layout key, the geometry). */
   private readonly clothGeometries = new Map<NodeId, { layout: string; geometry: THREE.BufferGeometry }>();
@@ -807,6 +812,8 @@ export class PreviewEngine implements RenderEngine {
     if (matsChanged || fadesChanged) this.fades.applyMaterials(state, this.materials, pose, (m, inst, posed) => this.resetMaterial(m, inst, posed, state), (id) => [...this.wornMaterials.values()].filter((w) => w.id === id).map((w) => w.m));
     if (nodesChanged) this.syncNodes(state, prev);
     if (nodesChanged || matsChanged || fadesChanged) this.assignMaterials(state);
+    // S1: the scattered copies, after the materials they share.
+    if (nodesChanged || matsChanged || fadesChanged || this.scattered.length > 0) this.syncScatter(state, prev);
     // E5b-2: a glossy or mirror floor of a set reflects the product in Fast too.
     if (full || nodesChanged || matsChanged) this.syncMirror(state);
     const anim = state.animation;
@@ -874,6 +881,58 @@ export class PreviewEngine implements RenderEngine {
     if (this.gizmoSpec && (full || nodesChanged || planeMoved || state.selection !== prev.selection || (this.gizmoSpec.object && objectsMoved))) this.placeGizmo();
     if (objectsMoved || poseChanged || state.selection !== prev.selection) this.syncGlyphs();
     this.needsRender = true;
+  }
+
+  /**
+   * S1: each scatter of the scene (a part with a Scatter section and a source part) as one `InstancedMesh`: the source's
+   * geometry and materials once, a matrix for each copy (core/scatter.ts `poseRows`, the same numbers the engine reads), so a
+   * hundred thousand copies cost one draw call. Not pickable: a click goes through to what is under them.
+   */
+  private syncScatter(state: ProjectState, prev: ProjectState | null): void {
+    const t0 = performance.now();
+    const scatters = visibleScatters(state);
+    const same = prev !== null && this.scattered.length === scatters.length && this.scattered.every((m, i) => m.userData.scatter === scatters[i]);
+    if (same) {
+      // The copies are the same; the source's materials may have been replaced (a material change, a fade).
+      this.scattered.forEach((m, i) => {
+        const src = this.objects.get(scatters[i].source);
+        if (src instanceof THREE.Mesh) m.material = src.material;
+      });
+      return;
+    }
+    for (const m of this.scattered) {
+      m.removeFromParent();
+      m.dispose();
+    }
+    this.scattered = [];
+    let copies = 0;
+    for (const r of scatters) {
+      const src = this.objects.get(r.source);
+      if (!(src instanceof THREE.Mesh) || !src.geometry) continue;
+      const im = new THREE.InstancedMesh(src.geometry, src.material, r.poses.length);
+      const m = new THREE.Matrix4();
+      r.poses.forEach((p, i) => {
+        const a = poseRows(p);
+        m.set(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9], a[10], a[11], 0, 0, 0, 1);
+        im.setMatrixAt(i, m);
+      });
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
+      im.receiveShadow = src.receiveShadow;
+      im.frustumCulled = false;
+      im.userData.scatter = r;
+      // A click on a copy is a click on what is behind it.
+      im.raycast = () => undefined;
+      this.modelRoot.add(im);
+      this.scattered.push(im);
+      copies += r.poses.length;
+    }
+    this.scatterStats = { copies, ms: performance.now() - t0 };
+  }
+
+  /** S1: the copies the Fast view draws and the time it took to lay them out. */
+  scatterMeter(): { copies: number; ms: number } {
+    return { ...this.scatterStats };
   }
 
   /** M3a: the workers that bake material graphs (main.ts gives them; without them a graph shows its means). */
@@ -3148,6 +3207,7 @@ export class PreviewEngine implements RenderEngine {
   dispose(): void {
     this.controls?.dispose();
     this.clearEffects();
+    for (const m of this.scattered) m.dispose();
     this.gizmo.dispose();
     this.mirror.dispose();
     for (const g of this.geometries.values()) g.dispose();

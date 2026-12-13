@@ -90,3 +90,5 @@ flags `PART_DRY` and `PART_NO_DUST` and the family's angles; `start-plan.ts` say
 Focus stacking (O5): `focus-stack.ts` (a camera's stack, its range, the shots evenly spaced in the inverse of the distance,
 the blur coordinate of every pixel) and `stack-merge.ts` (the merge by depth, with the focus held back beside nearer edges,
 and by contrast, a Laplacian pyramid; both a shot at a time, on premultiplied linear RGBA).
+
+Scatter (S1): `scatter.ts` (a part's *Scatter* section as parameters, `ScatterSpec` and its limits; the generator, `scatterPoints` (by area over the faces that take copies, or through the box, with a minimum distance by dart throwing over a hash grid) and `scatterPoses` (the turn from the surface, the tilt and the spin, the size and the stretch, from streams of numbers of their own); `poseRows`, the pose's 3 x 4 matrix with the engine's own f32 steps (rt-core `geometry/scatter.rs`); `resolveScatter`, the copies of a target part from its mesh and matrix and the source's, kept for the last twelve; `scatter/set` and `scatter/clear`). The copies are never saved: the project keeps the numbers and the same copies are made again on open.

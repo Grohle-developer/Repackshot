@@ -248,7 +248,7 @@ fn particleCoverage(k: u32) -> f32 {
   return (r / w) * (r / w);
 }
 /// The record's index of whatever a hit is on.
-fn recordOf(h: Hit) -> u32 { if (h.tri == CAP) { return u32(h.b.x); } return u32(tris[h.tri].p0.w); }
+fn recordOf(h: Hit) -> u32 { if (h.tri == CAP) { return u32(h.b.x); } if (INSTANCED && h.inst != NOINST) { return u32(tris[h.inst].p0.w); } return u32(tris[h.tri].p0.w); }
 fn isParticle(h: Hit) -> bool { return EFFECTS && h.tri != CAP && h.tri != NONE && tris[h.tri].n0.w < -0.5; }
 
 // ---------------------------------------------------------------- the triangle a hit stands for
@@ -261,6 +261,7 @@ fn standIn(p: vec3f, n: vec3f, rec: u32, id: f32) -> Tri {
 }
 fn hitTri(h: Hit, o: vec3f, d: vec3f) -> Tri {
   // N5: a triangle of a part that moves, in the world at the path's time.
+  if (INSTANCED && h.inst != NOINST) { return instTri(h); }
   if (MOTION && h.tri >= u32(sc.mot.w) && h.tri < u32(sc.eyeC.w)) { return movedTri(h.tri); }
   if (!(SECTION || EFFECTS)) { return tris[h.tri]; }
   if (h.tri == CAP) {
@@ -296,7 +297,8 @@ fn mayCap(p: vec3f) -> bool {
 }
 /// Solid::inside_before for the surface \`h\` meets: it is on a capped instance, and the ray meets it from the inside of its solid.
 fn metFromInside(h: Hit, d: vec3f) -> bool {
-  let t = tris[h.tri];
+  var t = tris[h.tri];
+  if (INSTANCED && h.inst != NOINST) { t = instTri(h); }
   let f = recFlags(u32(t.p0.w));
   let code = (f >> 1u) & 3u;
   if (code == 0u) { return false; }
@@ -308,13 +310,13 @@ fn metFromInside(h: Hit, d: vec3f) -> bool {
 fn capHidden(rec: u32, kind: u32) -> bool { return kind == KIND_CAMERA && surfaces[rec * ${SV}u + 22u].w > 0.5; }
 /// cap_beyond: the cap at \`t\`, where the ray leaves the kept side without having hit anything: the next surface of the parts along it is met from inside its solid.
 fn capBeyond(o: vec3f, d: vec3f, t: f32, kind: u32) -> Hit {
-  let none = Hit(FAR, NONE, vec2f(0.0));
+  let none = Hit(FAR, NONE, vec2f(0.0), NOINST);
   if (surfaces[secAt() + 1u].x < 0.5 || !mayCap(o + d * t)) { return none; }
   let h = traceRaw(o, d, t, FAR, false, KIND_PARTS);
   if (h.tri == NONE || !metFromInside(h, d)) { return none; }
-  let rec = u32(tris[h.tri].p0.w);
+  let rec = recordOf(h);
   if (capHidden(rec, kind)) { return none; }
-  return Hit(t, CAP, vec2f(f32(rec), 0.0));
+  return Hit(t, CAP, vec2f(f32(rec), 0.0), NOINST);
 }
 /// first_exempt: the first studio instance the ray meets within [near, far], stepping over the surfaces of the cut model (at most 48).
 fn firstExempt(o: vec3f, d: vec3f, near: f32, far: f32, kind: u32) -> Hit {
@@ -326,11 +328,11 @@ fn firstExempt(o: vec3f, d: vec3f, near: f32, far: f32, kind: u32) -> Hit {
     t = bitcast<f32>(bitcast<u32>(max(h.t, 0.0)) + 1u);
     if (t > far) { break; }
   }
-  return Hit(far, NONE, vec2f(0.0));
+  return Hit(far, NONE, vec2f(0.0), NOINST);
 }
 /// exempt_in: the nearest studio instance within [from, to], the removed part of the ray's range.
 fn exemptIn(o: vec3f, d: vec3f, t0: f32, t1: f32, kind: u32) -> Hit {
-  var best = Hit(t1, NONE, vec2f(0.0));
+  var best = Hit(t1, NONE, vec2f(0.0), NOINST);
   let at = secAt(); let n = u32(surfaces[at + 1u].y);
   if (n == 0u || !(t0 <= t1)) { return best; }
   let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
@@ -366,8 +368,8 @@ fn traceSection(o: vec3f, d: vec3f, tmax: f32, any: bool, kind: u32) -> Hit {
     var next = nearest;
     if (EFFECTS) { next = traceRaw(o, d, sp.y, tmax, false, KIND_PARTS); }
     if (next.tri != NONE && metFromInside(next, d)) {
-      let rec = u32(tris[next.tri].p0.w);
-      if (!capHidden(rec, kind)) { return Hit(sp.y, CAP, vec2f(f32(rec), 0.0)); }
+      let rec = recordOf(next);
+      if (!capHidden(rec, kind)) { return Hit(sp.y, CAP, vec2f(f32(rec), 0.0), NOINST); }
     }
   }
   return nearest;

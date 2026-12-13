@@ -1941,6 +1941,19 @@ a part, a group or a point centred as the animation moves it, over the camera's 
 bars and a walk's gaze, and under the handheld shake; a lock on a part that is gone
 looks where the bars say.
 
+**Scatter (S1).** A part has a *Scatter* section: another part (the source) copied over
+its surface or through its volume as parameters, never as parts of the tree. The faces that
+take copies (the ones that look up, or all of them), the *density* (copies per cm² or cm³)
+and a *limit*, a *minimum distance* between two copies (Poisson-disc: a set too tight for
+its count has fewer, and the section says how many it made against how many it was asked
+for), the size between two multiples of the source's own and its stretch per axis, how far
+the copy's up axis follows the surface, a random tilt and spin, the height above the surface
+and a shake, and a *seed*. A preset sets the numbers (*Scatter on surface*, *Scatter in
+volume*, *Pebbles*, *Sprinkles*, *Petals*). The copies wear the source's material, turn and
+size. The project saves only these numbers; the copies are made again, the same, when it
+opens. Fast draws them as one instanced mesh (a hundred thousand copies are one draw call);
+the render sends the engine the mesh once and a compact pose for each copy.
+
 **Explode (`EXPLODE`)**, configurable (N6). CAD tools
 with an exploded view agree on three geometries and on hierarchical order
 (public documentation of Onshape, Fusion 360, SolidWorks

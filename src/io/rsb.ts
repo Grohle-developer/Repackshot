@@ -33,6 +33,7 @@ import { isSphereLike, lightFrame, SPOT_DEFAULTS, type LightInstance } from '../
 import { fabricMeanColor, type MaterialInstance } from '../core/materials';
 import { mat4Compose, mat4Invert, mat4Multiply, normalize, transformDirection, type Mat4 } from '../core/math';
 import { getMesh, type MeshData } from '../core/meshes';
+import { poseRows, visibleScatters } from '../core/scatter';
 import type { PassIds, PassInstance } from '../core/pass-ids';
 import { groupIndexes, lightGroupsOf } from '../core/light-mix';
 import { hasLightControl, lightWeights, litUnderSolo, type PartLink, type Solo } from '../core/light-links';
@@ -74,6 +75,11 @@ export const TAG_ENVR = 'ENVR';
 export const TAG_FLOR = 'FLOR';
 export const TAG_RNDR = 'RNDR';
 export const TAG_INST = 'INST';
+/** S1: a scattered mesh: one mesh, many compact poses (rt-core `geometry::scatter`). */
+export const TAG_SCAT = 'SCAT';
+/** Bytes of a `SCAT` header (mesh, material, flags, count) and of each pose (position 3, quaternion 4, scale 3 floats). */
+export const SCAT_HEADER_BYTES = 16;
+export const SCAT_POSE_BYTES = 40;
 export const TAG_BMAP = 'BMAP';
 /** M2a (read by the engine from M2b): the texture images, decoded to 8-bit rows (ARCHITECTURE §5.2). */
 export const TAG_IMGS = 'IMGS';
@@ -510,6 +516,26 @@ export interface RsbInstance {
   flags: number;
 }
 
+/** S1: one copy of a scattered mesh: its position, rotation (a quaternion x y z w) and scale along its own axes. */
+export interface RsbPose {
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  scale: [number, number, number];
+}
+
+/** S1: a scattered mesh (`SCAT`): the copies of one mesh, all with one material and flags, after the file's instances. */
+export interface RsbScatter {
+  mesh: number;
+  materialId: number;
+  flags: number;
+  poses: RsbPose[];
+}
+
+/** S1: bytes of a SCAT payload of `count` copies. */
+export function scatBytes(count: number): number {
+  return SCAT_HEADER_BYTES + SCAT_POSE_BYTES * count;
+}
+
 /** N5: what moves during the exposure (`MOTN`): the camera and the instances (by their position in the INST list) when the shutter closes. */
 export interface RsbMotion {
   cameraClose?: { position: RsbVec; target: RsbVec; up: RsbVec };
@@ -698,6 +724,11 @@ export interface RsbScene {
   portals?: RsbPortal[];
   /** N5: what moves during the exposure (MOTN, after LLNK), for an engine with bit 20; absent or empty: nothing, the bytes of before. */
   motion?: RsbMotion;
+  /**
+   * S1: the scattered meshes (SCAT, right after the INST sections), for an engine with bit 21: each is one mesh and a pose for
+   * every copy; the engine's instances are `instances` and then the copies, set by set. Absent or empty: nothing.
+   */
+  scatter?: RsbScatter[];
 }
 
 /** K2: a portal, a rectangle in world space (mm): its corner, its two sides; `u × v` faces into the room. */
@@ -1122,6 +1153,8 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   if (withMeshes) for (const b of scene.bitmaps) size += 8 + bitmapBytes(b);
   if (withMeshes && images.length > 0) size += 8 + imagesBytes(images);
   if (instances) size += instances.length * (8 + INST_BYTES);
+  const scatter = (scene.scatter ?? []).filter((s) => s.poses.length > 0);
+  for (const s of scatter) size += 8 + scatBytes(s.poses.length);
   const wetParts = scene.wetParts ?? [];
   for (const p of wetParts) size += 8 + wetpBytes(p);
   const wetFalling = scene.wetFalling ?? [];
@@ -1288,6 +1321,20 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
         w.u32(inst.flags);
       });
     }
+  }
+  // S1: the scattered meshes, after the instances: the copies are instances of one mesh, in this order.
+  for (const s of scatter) {
+    w.section(TAG_SCAT, scatBytes(s.poses.length), () => {
+      w.u32(s.mesh);
+      w.u32(s.materialId);
+      w.u32(s.flags);
+      w.u32(s.poses.length);
+      for (const p of s.poses) {
+        for (const v of p.position) w.f32(v);
+        for (const v of p.rotation) w.f32(v);
+        for (const v of p.scale) w.f32(v);
+      }
+    });
   }
   // S3c: the rain, dust and snow on the instances, after them (rt_core `Scene::to_rsb`).
   for (const p of wetParts) {
@@ -1678,6 +1725,11 @@ export interface SceneView {
    * Off by default: an engine of before skips the section and draws the frame sharp, and the page writes what it reads.
    */
   motionBlur?: boolean;
+  /**
+   * S1: write the scattered copies as SCAT sections (one mesh and a pose for each, 40 bytes) for an engine with bit 21
+   * (render/engine.ts `readsScatter`). Off by default: the copies go as ordinary instances, which every engine reads.
+   */
+  scatter?: boolean;
 }
 
 /** A scene and the identity of its geometry: an equal `meshKey` means the same MESH sections. */
@@ -2730,6 +2782,34 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
       }
     }
   }
+  // S1: the scattered copies, after every instance of the parts (the engine's numbering: the file's instances, then each set's
+  // copies in order): as SCAT sections (one mesh, a pose each) for an engine that reads them, else as ordinary instances.
+  const scatterSets: RsbScatter[] = [];
+  for (const r of visibleScatters(state)) {
+    const source = nodes[r.source];
+    const data = source?.mesh ? getMesh(source.mesh.id) : undefined;
+    const partOpacity = opacityOf(r.target);
+    if (!source || !data || data.indices.length === 0 || !(partOpacity > 0)) continue;
+    for (const part of partMeshes(source, data)) {
+      const materialId = materialFor(part.material, partOpacity, r.source);
+      let mi = meshIndex.get(part.key);
+      if (mi === undefined) {
+        mi = meshes.push({ ...part.mesh, materialId: 0 }) - 1;
+        meshIndex.set(part.key, mi);
+        meshKeys.push(part.key);
+      }
+      // The copies are as visible to the section and to the camera as the part they lie on.
+      const flags = (cutting && partIsExempt(state, r.target) ? INSTANCE_NO_SECTION : 0) | (view.cameras && hiddenToCamera(state, r.target) ? INSTANCE_NO_CAMERA : 0);
+      if (view.scatter) scatterSets.push({ mesh: mi, materialId, flags, poses: r.poses.map((p) => ({ position: p.position, rotation: p.rotation, scale: p.scale })) });
+      else for (const p of r.poses) instances.push({ mesh: mi, transform: poseRows(p), materialId, flags });
+      const pass: PassInstance = { node: r.source, material: part.material, materialId: materialId + 1 };
+      const made = { node: r.source, tris: part.tris ?? null };
+      for (let i = 0; i < r.poses.length; i++) {
+        passInstances.push(pass);
+        instanceParts.push(made);
+      }
+    }
+  }
   // A scene without parts still needs no material; one with parts always has its materials.
 
   // The resolved rig, posed like the preview poses it.
@@ -2916,7 +2996,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
 
   return {
-    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
     meshKey: meshKeys.join(';') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),

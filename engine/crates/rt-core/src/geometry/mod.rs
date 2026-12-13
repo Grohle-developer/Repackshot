@@ -24,6 +24,7 @@ pub mod edges;
 mod mesh;
 pub mod motion;
 pub mod particles;
+pub mod scatter;
 mod section;
 mod solid;
 mod transform;

@@ -207,7 +207,7 @@ struct Scene {
   back: vec4f,     // background colour, mode (0 environment, 1 colour, 2 transparent)
   floor: vec4f,    // mode (0 none, 1 visible, 2 catcher), z, depth, indirect clamp
   size: vec4f,     // lights, the environment's share of the flux, width, height
-  map: vec4f,      // G4, the environment image: its scale, the sine and cosine of its turn
+  map: vec4f,      // G4, the environment image: its scale, the sine and cosine of its turn; S1: the root of the instances' BVH in the nodes (0: none)
   grid: vec4f,     // G4: the columns and rows of its distribution, and where it starts in the tables; G6: where the clear lobe's energy does
   plate: vec4f,    // G4, the background image: from the picture to it, u × x + y, v × z + w
   plateAt: vec4f,  // G4: its width and height, and whether the background colour is around it
@@ -256,6 +256,8 @@ override FLOORWET: bool = false;
 override EFFECTS: bool = false;
 // G13: the scene renders caustics: a pass of photons for each sample, gathered by its paths.
 override CAUSTICS: bool = false;
+// S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
+override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
 override MOTION: bool = false;
 // G14: the passes of the image (render/gpu/passes.ts): the first hit of the camera rays (albedo, alpha, the exact passes), and the split of the light of the paths (the shadow, the reflection, the light groups).
@@ -382,7 +384,9 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 fn heuristic(a: f32, b: f32) -> f32 { if (!(a > 0.0)) { return 0.0; } let r = b / a; return 1.0 / (1.0 + r * r); }
 
 // ---------------------------------------------------------------- rays
-struct Hit { t: f32, tri: u32, b: vec2f }
+// S1: \`inst\` is the record in \`tris\` of the instance a hit is on (an instanced part, the top level of two: its triangle is of the mesh's own BVH, in the mesh's own space), or NOINST.
+struct Hit { t: f32, tri: u32, b: vec2f, inst: u32 }
+const NOINST = 0xffffffffu;
 fn slab(n: Node, o: vec3f, inv: vec3f, lo: f32, t: f32) -> f32 {
   let a = (n.lo - o) * inv; let b = (n.hi - o) * inv;
   let near = min(a, b); let far = max(a, b);
@@ -399,12 +403,14 @@ fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, 
 fn traceShadow(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SHADOW); }
 /// The traversal, over [lo, tmax] of the ray (without the section view): G10, RayClass::Camera steps over the parts hidden to the camera (INSTANCE_NO_CAMERA, the last number of a part's record); G12, the particles are records in the leaves; N5, the parts that move during the exposure, posed at the path's time.
 fn traceRaw(o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32) -> Hit {
-  var h = walkBvh(0u, o, d, lo, tmax, any, kind, Hit(tmax, 0xffffffffu, vec2f(0.0)));
+  var h = walkBvh(0u, o, d, lo, tmax, any, kind, Hit(tmax, 0xffffffffu, vec2f(0.0), NOINST), NOINST);
   if (MOTION && sc.mot.z > 0.5 && !(any && h.tri != 0xffffffffu)) { h = walkMoving(o, d, lo, any, kind, h); }
+  if (INSTANCED && sc.map.w > 0.5 && !(any && h.tri != 0xffffffffu)) { h = walkInstances(o, d, lo, any, kind, h); }
   return h;
 }
 /// The BVH whose root is node \`root\`, walked by the ray from the hit \`start\` (its \`t\` is the farthest a hit may be).
-fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32, start: Hit) -> Hit {
+/// \`inst\`: the instance (its record in \`tris\`) whose mesh this is, or NOINST.
+fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32, start: Hit, inst: u32) -> Hit {
   var h = start;
   // A zero component would make a NaN of 0 × infinity on a box's plane.
   let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
@@ -420,7 +426,7 @@ fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u
         if (EFFECTS && tris[k].n0.w < -0.5) {
           if (sees(tris[k].p0.w, kind)) {
             let t = particleHit(k, o, d, kind == KIND_CAMERA, first, h.t);
-            if (t < h.t) { h = Hit(t, k, vec2f(0.0)); if (any) { return h; } }
+            if (t < h.t) { h = Hit(t, k, vec2f(0.0), NOINST); if (any) { return h; } }
           }
           continue;
         }
@@ -430,7 +436,7 @@ fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u
         let i = 1.0 / det; let s = o - a; let u = dot(s, p) * i; let q = cross(s, e1); let v = dot(d, q) * i; let t = dot(e2, q) * i;
         if (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && t > first && t < h.t) {
           if (HIDDEN && kind == KIND_CAMERA && surfaces[u32(tris[k].p0.w) * ${SURFACE_VEC4}u + 22u].w > 0.5) { continue; }
-          h = Hit(t, k, vec2f(u, v));
+          h = Hit(t, k, vec2f(u, v), inst);
           if (any) { return h; }
         }
       }
@@ -447,6 +453,59 @@ fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u
     sp--; at = stack[sp];
   }
   return h;
+}
+// ---------------------------------------------------------------- S1: instanced parts (geometry/mod.rs: the top level over the instances, the bottom level of each mesh)
+/// The top level: a BVH over the instances' boxes (\`sc.map.w\` is its root). A leaf's items are records in \`tris\`: the box (p0 and p1), the instance's own record (p0.w), the root of its mesh's BVH (p1.w), and the rows of the world-to-mesh transform (n0, n1 and n2, the translation in w). The ray goes to the mesh's space by it (the same \`t\`) and walks the mesh's BVH, which exists once however many instances use it.
+fn walkInstances(o: vec3f, d: vec3f, lo: f32, any: bool, kind: u32, start: Hit) -> Hit {
+  var h = start;
+  let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
+  var stack: array<u32, ${STACK}>;
+  var sp = 0u;
+  var at = u32(sc.map.w);
+  if (slab(nodes[at], o, inv, lo, h.t) >= FAR) { return h; }
+  loop {
+    let n = nodes[at];
+    if (n.count > 0u) {
+      for (var k = n.next; k < n.next + n.count; k++) {
+        let p = tris[k];
+        if (slab(Node(p.p0.xyz, 0u, p.p1.xyz, 0u), o, inv, lo, h.t) >= FAR) { continue; }
+        if (HIDDEN && kind == KIND_CAMERA && surfaces[u32(p.p0.w) * ${SURFACE_VEC4}u + 22u].w > 0.5) { continue; }
+        let lo2 = vec3f(dot(p.n0.xyz, o) + p.n0.w, dot(p.n1.xyz, o) + p.n1.w, dot(p.n2.xyz, o) + p.n2.w);
+        let ld = vec3f(dot(p.n0.xyz, d), dot(p.n1.xyz, d), dot(p.n2.xyz, d));
+        h = walkBvh(u32(p.p1.w), lo2, ld, lo, h.t, any, kind, h, k);
+        if (any && h.tri != 0xffffffffu) { return h; }
+      }
+    } else {
+      let l = at + 1u; let r = n.next;
+      let a = slab(nodes[l], o, inv, lo, h.t); let b = slab(nodes[r], o, inv, lo, h.t);
+      if (a < FAR || b < FAR) {
+        if (a <= b) { if (b < FAR && sp < ${STACK}u) { stack[sp] = r; sp++; } at = l; }
+        else { if (a < FAR && sp < ${STACK}u) { stack[sp] = l; sp++; } at = r; }
+        continue;
+      }
+    }
+    if (sp == 0u) { break; }
+    sp--; at = stack[sp];
+  }
+  return h;
+}
+/// A triangle of an instanced part in the world: its corners by the instance's transform (the inverse of the stored one), its normals by the inverse transpose (the stored matrix's transpose), the instance's own record in p0.w (geometry/mod.rs \`hit_details\`).
+fn instTri(h: Hit) -> Tri {
+  var t = tris[h.tri];
+  let p = tris[h.inst];
+  let r0 = p.n0.xyz; let r1 = p.n1.xyz; let r2 = p.n2.xyz;
+  let k = 1.0 / dot(r0, cross(r1, r2));
+  let c0 = cross(r1, r2) * k; let c1 = cross(r2, r0) * k; let c2 = cross(r0, r1) * k;
+  let tr = -(c0 * p.n0.w + c1 * p.n1.w + c2 * p.n2.w);
+  t.p0 = vec4f(c0 * t.p0.x + c1 * t.p0.y + c2 * t.p0.z + tr, p.p0.w);
+  t.p1 = vec4f(c0 * t.p1.x + c1 * t.p1.y + c2 * t.p1.z + tr, t.p1.w);
+  t.p2 = vec4f(c0 * t.p2.x + c1 * t.p2.y + c2 * t.p2.z + tr, t.p2.w);
+  if (t.n0.w > 0.5) {
+    t.n0 = vec4f(normalize(r0 * t.n0.x + r1 * t.n0.y + r2 * t.n0.z), 1.0);
+    t.n1 = vec4f(normalize(r0 * t.n1.x + r1 * t.n1.y + r2 * t.n1.z), 1.0);
+    t.n2 = vec4f(normalize(r0 * t.n2.x + r1 * t.n2.y + r2 * t.n2.z), 1.0);
+  }
+  return t;
 }
 // ---------------------------------------------------------------- N5: motion blur (scene/mod.rs, geometry/motion.rs, shutter.rs)
 /// The time of the path being traced in the exposure, 0 (the shutter opens) to 1 (it closes).
@@ -477,7 +536,7 @@ fn walkMoving(o: vec3f, d: vec3f, lo: f32, any: bool, kind: u32, start: Hit) -> 
     let k = 1.0 / det;
     let c0 = cross(p.r1, p.r2) * k; let c1 = cross(p.r2, p.r0) * k; let c2 = cross(p.r0, p.r1) * k;
     let ov = o - p.t;
-    h = walkBvh(u32(surfaces[at].x), c0 * ov.x + c1 * ov.y + c2 * ov.z, c0 * d.x + c1 * d.y + c2 * d.z, lo, h.t, any, kind, h);
+    h = walkBvh(u32(surfaces[at].x), c0 * ov.x + c1 * ov.y + c2 * ov.z, c0 * d.x + c1 * d.y + c2 * d.z, lo, h.t, any, kind, h, NOINST);
     if (any && h.tri != 0xffffffffu) { return h; }
   }
   return h;
@@ -2077,7 +2136,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   var cstate = 0u;
   scat = false; lLen = 0u;
   loop {
-    var h = Hit(FAR, NONE, vec2f(0.0));
+    var h = Hit(FAR, NONE, vec2f(0.0), NOINST);
     var exitEta2 = 0.0;
     if (MEDIA && scat) {
       // Inside a medium: the walk takes the place of the straight segment.

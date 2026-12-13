@@ -27,6 +27,7 @@ import { reduceRoom, type RoomAction } from './room-ops';
 import { reduceReimport, type ReimportAction } from './reimport';
 import { reducePhysics, type PhysicsAction } from './physics';
 import { reduceLiquid, type LiquidAction } from './liquid';
+import { reduceScatter, type ScatterAction } from './scatter';
 import { reduceSceneType, type SceneTypeAction, type TypeMemory } from './scene-type';
 import { reducePrevious } from './previous-lights';
 import { reduceSet } from './sets';
@@ -197,6 +198,7 @@ export type Action =
   | SceneTypeAction
   | PhysicsAction
   | LiquidAction
+  | ScatterAction
   | MaterialAction
   | TextureAction
   | GraphAction
@@ -359,6 +361,9 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
     case 'physics':
       // Roles and settings, a simulation's final poses as one step, Reset, Record as animation (S2).
       return reducePhysics(state, action as PhysicsAction);
+    case 'scatter':
+      // S1: the Scatter section of a part.
+      return reduceScatter(state, action as ScatterAction);
     case 'liquid':
       // S7: Convert to liquid and the Liquid section.
       return reduceLiquid(state, action as LiquidAction);

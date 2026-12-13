@@ -58,6 +58,10 @@
 //! INST  60 B  u32 mesh_id; f32 transform[12] (rows of the 3x4 object-to-world matrix);
 //!             u32 material_id; u32 flags (1 one-sided, 2 not cut by the section view,
 //!             4 hidden to the camera: K3)
+//! SCAT  16 B  a scattered mesh (S1, new, any number, after the INST sections): u32 mesh_id
+//!             material_id flags count; (f32 position[3] rotation[4] (quaternion x y z w) scale[3])
+//!             [count]. The copies are instances of the one mesh, after the file's own, in order
+//!             (40 bytes each instead of 68, and the mesh once).
 //! PATN 108 B  u32 material kind; f32 color_a[3] color_b[3] scale_mm params[16];
 //!             u32 variant seed                                              (E6, new)
 //! LENS  72 B  u32 blades; f32 roundness rotation_deg; u32 profile; f32 profile_param
@@ -538,6 +542,8 @@ pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 pub const TAG_LLNK: [u8; 4] = *b"LLNK";
 /// The frame's motion: the poses at the closing of the shutter (N5).
 pub const TAG_MOTN: [u8; 4] = *b"MOTN";
+/// S1: a scattered mesh, many poses (`SCAT`).
+pub const TAG_SCAT: [u8; 4] = *b"SCAT";
 /// `LLNK`: the id of the studio floor in a link's list.
 pub const LINK_FLOOR: u32 = u32::MAX;
 
@@ -893,6 +899,36 @@ fn parse_instance(r: &mut Reader) -> Result<Instance, RsbError> {
         transform: Transform::from_rows(rows),
         material_id: r.u32()?,
         flags: r.u32()?,
+    })
+}
+
+/// A `SCAT` section (S1): `u32 mesh_id material_id flags count`, then `count` poses of ten `f32`
+/// (position, quaternion `x y z w`, scale).
+fn parse_scatter(r: &mut Reader) -> Result<crate::geometry::scatter::ScatterSet, RsbError> {
+    use crate::geometry::scatter::{Pose, ScatterSet, POSE_BYTES};
+    let mesh = r.u32()?;
+    let material_id = r.u32()?;
+    let flags = r.u32()?;
+    let count = r.u32()? as usize;
+    if count > r.remaining() / POSE_BYTES {
+        return Err(RsbError::SectionTooShort { tag: r.tag });
+    }
+    let mut poses = Vec::with_capacity(count);
+    for _ in 0..count {
+        let position = [r.f32()?, r.f32()?, r.f32()?];
+        let rotation = [r.f32()?, r.f32()?, r.f32()?, r.f32()?];
+        let scale = [r.f32()?, r.f32()?, r.f32()?];
+        poses.push(Pose {
+            position,
+            rotation,
+            scale,
+        });
+    }
+    Ok(ScatterSet {
+        mesh,
+        material_id,
+        flags,
+        poses,
     })
 }
 
@@ -1274,6 +1310,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut render = None;
     let mut meshes = Vec::new();
     let mut instances = Vec::new();
+    let mut scatter: Vec<crate::geometry::scatter::ScatterSet> = Vec::new();
     let mut bitmaps = Vec::new();
     let mut effects = Vec::new();
     let mut images: Option<Vec<Arc<TextureImage>>> = None;
@@ -1321,6 +1358,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                 meshes.push(mesh);
             }
             TAG_INST => instances.push(parse_instance(&mut r)?),
+            TAG_SCAT => scatter.push(parse_scatter(&mut r)?),
             TAG_MATL => {
                 let (material, textures) = parse_material(&mut r)?;
                 textured |= textures.is_some();
@@ -1648,6 +1686,25 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
         return Err(invalid_instance(
             "material_id does not refer to a MATL section",
         ));
+    }
+    // S1: the scattered meshes' copies come after the file's instances, set by set.
+    for set in &scatter {
+        let invalid_scatter = |reason| RsbError::Invalid {
+            tag: TAG_SCAT,
+            reason,
+        };
+        if set.mesh as usize >= available.len() {
+            return Err(invalid_scatter("mesh_id does not refer to a MESH section"));
+        }
+        if set.material_id as usize >= materials {
+            return Err(invalid_scatter(
+                "material_id does not refer to a MATL section",
+            ));
+        }
+        if instances.len().saturating_add(set.poses.len()) > crate::geometry::MAX_INSTANCES {
+            return Err(invalid_scatter("too many instances"));
+        }
+        instances.extend(set.instances());
     }
     if instances.len() > crate::geometry::MAX_INSTANCES {
         return Err(invalid_instance("too many instances"));

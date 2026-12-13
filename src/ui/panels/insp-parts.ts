@@ -35,6 +35,7 @@ import { lightFineControl } from './light-control';
 import { clothMaterialBlock } from './insp-cloth-material';
 import { physicsPointer, physicsSection } from './insp-physics';
 import { liquidSection } from './insp-liquid';
+import { scatterSection } from './insp-scatter';
 import { roomSection } from './insp-room';
 import { roomOf } from '../../core/room-ops';
 import * as phys from '../physics';
@@ -729,7 +730,9 @@ export function partsInspector(ctx: Ctx, scope: Scope, ids: string[], faces: boo
   const physTarget = faces && s.selection.faces ? [s.selection.faces.part] : ids;
   // S7: a liquid's preset and particles.
   const liquids = !faces && ids.length > 0 && ids.every((id) => s.scene.nodes[id]?.liquid) ? liquidSection(ctx, scope, ids) : null;
-  return h('div', null, room, pattern, primitive, liquids, materialSection(ctx, scope, ids, faces), texturesSection(ctx, scope, ids, faces), wearSection(ctx, scope, ids, faces), partSection(ctx, scope, ids, faces), physicsSection(ctx, scope, physTarget));
+  // S1: scatter another part over this one.
+  const scattering = !faces && ids.length === 1 && s.scene.nodes[ids[0]]?.kind === 'PART' && !s.scene.nodes[ids[0]]?.liquid ? scatterSection(ctx, scope, ids[0]) : null;
+  return h('div', null, room, pattern, primitive, liquids, scattering, materialSection(ctx, scope, ids, faces), texturesSection(ctx, scope, ids, faces), wearSection(ctx, scope, ids, faces), partSection(ctx, scope, ids, faces), physicsSection(ctx, scope, physTarget));
 }
 
 // --- Light -----------------------------------------------------------------------------
