@@ -8,7 +8,8 @@
 // `ink-3` is the grey of what is off: disabled controls, hidden rows, separators, grips, the empty picture of a
 // thumbnail. WCAG 1.4.3 does not ask a contrast of inactive controls or of decoration, and raising it to 4.5:1 would put
 // it on top of `ink-2` (both #5f5f5f in the light theme): it is measured and kept under `ink-2`, with no floor of its
-// own in the plain themes; in high contrast it reaches 4.5:1 too. Text that is read is not on it: the stylesheets are
+// own tier of 4.5:1; judgement call of 2026-12-13: it keeps a floor of 3:1 on every surface, and in high contrast it
+// reaches 4.5:1 too. Text that is read is not on it: the stylesheets are
 // scanned, and every rule that paints text in `ink-3` must be a disabled control or decoration (C1 moved the four that
 // were text, the *coming soon* label, the antialias rank and the names of hidden and switched-off rows, to `ink-2`).
 //
@@ -24,6 +25,8 @@ const css = readFileSync('src/ui/theme.css', 'utf8');
 /** The primary text (AAA) and the secondary text (AA). */
 const PRIMARY_RATIO = 7;
 const SECONDARY_RATIO = 4.5;
+/** The tertiary grey (what is off, decoration): not text that is read, but kept at 3:1 (WCAG 1.4.11's floor for graphics). */
+const TERTIARY_RATIO = 3;
 const PRIMARY = ['ink-0', 'ink-1'];
 const SECONDARY = ['ink-2'];
 const INKS = ['ink-0', 'ink-1', 'ink-2', 'ink-3'];
@@ -71,7 +74,7 @@ function pairsOf(t: Tokens): { text: string; surface: string; ratio: number }[] 
   return out;
 }
 
-const minimum = (text: string): number => (PRIMARY.includes(text) || text === 'inv-ink' ? PRIMARY_RATIO : SECONDARY.includes(text) ? SECONDARY_RATIO : 0);
+const minimum = (text: string): number => (PRIMARY.includes(text) || text === 'inv-ink' ? PRIMARY_RATIO : SECONDARY.includes(text) ? SECONDARY_RATIO : text === 'ink-3' ? TERTIARY_RATIO : 0);
 
 describe('text tokens reach their tier on the surfaces they sit on (7:1 primary, 4.5:1 secondary)', () => {
   it('the themes are read: every token of the matrix exists', () => {
@@ -83,7 +86,7 @@ describe('text tokens reach their tier on the surfaces they sit on (7:1 primary,
   });
 
   for (const [name, t] of Object.entries(THEMES)) {
-    it(`${name}: the primary text is at least 7:1 and the secondary at least 4.5:1 on every surface`, () => {
+    it(`${name}: the primary text is at least 7:1, the secondary 4.5:1 and the tertiary 3:1 on every surface`, () => {
       const below = pairsOf(t).filter((p) => p.ratio < minimum(p.text));
       expect(below.map((p) => `${p.text} on ${p.surface} ${p.ratio.toFixed(2)}:1 (needs ${minimum(p.text)}:1)`)).toEqual([]);
     });
@@ -117,6 +120,16 @@ describe('text tokens reach their tier on the surfaces they sit on (7:1 primary,
     expect(Math.min(...light.map((p) => p.ratio))).toBeGreaterThanOrEqual(SECONDARY_RATIO);
     // The grey before C1 does not reach 4.5:1 on the darkest panel: the checker is measuring, not assuming.
     expect(contrast(parseColour('#6b6b6b').rgb, parseColour(THEMES.light['--bg-3']).rgb)).toBeLessThan(SECONDARY_RATIO);
+  });
+
+  it('pins the tertiary greys raised to the 3:1 floor: light from #9a9a9a (2.1:1 on bg-3), dark from #6b6b6b (2.7:1 on bg-3)', () => {
+    expect(THEMES.light['--ink-3']).toBe('#7a7a7a');
+    expect(THEMES.dark['--ink-3']).toBe('#787878');
+    for (const [name, old] of [['light', '#9a9a9a'], ['dark', '#6b6b6b']] as const) {
+      const bg3 = parseColour(THEMES[name]['--bg-3']).rgb;
+      expect(contrast(parseColour(old).rgb, bg3), `the old ${name} grey is below the floor`).toBeLessThan(TERTIARY_RATIO);
+      expect(contrast(parseColour(THEMES[name]['--ink-3']).rgb, bg3)).toBeGreaterThanOrEqual(TERTIARY_RATIO);
+    }
   });
 
   it('the checker catches a pair below its tier (ink-3 of the light theme is measured, not assumed)', () => {
