@@ -17,6 +17,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Import
 
+- **Live links from Blender and other programs (Y12).** An add-on for Blender (`tools/blender/repackshot_link`, in the desktop packages as `addons/blender/repackshot_link.zip`) sends a collection as glTF, on a button or on save, to the Repackshot running on the same computer, and the linked model is replaced through *Replace model*'s matching: the parts that are still there keep their materials, labels, variants and moves, in one undo step. The inspector's *Live link* section links a model the first time, and each linked model has *Auto-update* and *Update now*; the replace sheet opens only when the matcher is unsure (or every time, in Preferences ▸ Import defaults). The launcher takes the model on `POST /api/link/model` with its own key, read from a pairing file in the data folder; no web page can use it. Any other program can use the same endpoint, or a script that watches an exported file (`docs/LINKS.md`).
 - **Replace model.** *File ▸ Replace model…* reads a new version of a model's file and keeps, part by part, the materials with their wear and labels, the names, visibility, locks, moves, physics roles, variants and animation clips. Parts are matched by path, then by name, then by shape and position; a sheet lists what was matched, what needs a second look and what has no counterpart, with a choice for each, before anything changes. It is one undo step, and what pointed at a part that is gone is removed and told (Y2).
 
 ### Animation

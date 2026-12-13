@@ -30,6 +30,7 @@ pub mod instance;
 pub mod json;
 pub mod kept;
 pub mod launcher;
+pub mod link;
 pub mod log;
 pub mod models;
 pub mod paths;

@@ -426,6 +426,29 @@ The installer (`packaging/windows/installer.nsi`), when silent: waits up to 30 s
 writes the AI models page, renews the desktop shortcut only if it exists and, with `/LAUNCH`, starts the application when done
 (`.onInstSuccess`). `tests/installer.rs` reads the script as text and checks the loop, `/LAUNCH` and those safeguards.
 
+### Live links (Y12)
+
+Models sent by a modelling program on this computer (`src/link.rs`, the design in `docs/LINKS.md`). `/api/info`
+says `linkApi: 1` (desktop only). Two kinds of caller, two tokens. **The add-on's routes** take the *link token*
+(`X-Repackshot-Token` is not accepted there), read from `<data>/link/pairing.json` (`{"app","link","port","token","pid"}`,
+mode `0600` on Unix; removed when the launcher closes), in `X-Repackshot-Link-Token`; they refuse any request with
+`Origin`, `Referer` or `Sec-Fetch-*` (403 `origin`), a wrong token (401), and a link switched off (403 `link-off`):
+
+- `GET /api/link/ping` -> `{"app":"repackshot","link":1,"version"}`.
+- `POST /api/link/model?name=<f>.glb|.gltf&program=<p>&object=<o>`, body the bytes (`Content-Length` required: 411;
+  over 256 MiB: 413 before reading; not a glTF binary: 400 `not-a-model`; another extension: 415) ->
+  `202 {"seq","name","bytes"}`. At most eight models wait in `<data>/link/incoming/`.
+
+**The page's routes** take the launch token:
+
+- `GET /api/link/status` -> `{"link","enabled","pairingFile","addonSeconds"?}` (`addonSeconds`: since the add-on last
+  called).
+- `GET /api/link/events?after=<n>` -> long poll (1 s) -> `{"enabled","seq","events":[{"seq","name","program","object",
+  "format","bytes","at"}]}` with what arrived after `n`.
+- `GET /api/link/incoming/<seq>` the bytes; `DELETE /api/link/incoming/<seq>` forgets them (204; 404 when gone).
+- `POST /api/link/enabled` `{"enabled":bool}` (off: what waits is dropped; a marker file `<data>/link/off`, so it
+  outlives a restart); `POST /api/link/rotate` a new link token, written to the pairing file (204).
+
 ### Page state
 
 On the desktop the page is only the interface (phase P3e): **everything it stores is written by the

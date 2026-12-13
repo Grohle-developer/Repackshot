@@ -20,6 +20,7 @@ import { nextId } from './ids';
 import { variantMaterials, type ProductVariant, type VariantNode } from './variants';
 import type { MotionClip } from './animation';
 import type { ImportOptions } from './import-options';
+import type { ModelLink } from './live-link';
 import type { ActionBase, ProjectState } from './store';
 
 /** What becomes of one part of the project: `FULL` brings everything over, `MATERIAL` only what it wears. `to: null` drops it. */
@@ -32,7 +33,10 @@ export interface ReplaceChoice {
 /** The answer for every part of the project (its id → what becomes of it). */
 export type ReplaceChoices = Record<NodeId, ReplaceChoice>;
 
-export type ReimportAction = { type: 'scene/replaceModel'; model: NodeId; payload: ModelPayload; choices: ReplaceChoices } & ActionBase;
+export type ReimportAction =
+  | ({ type: 'scene/replaceModel'; model: NodeId; payload: ModelPayload; choices: ReplaceChoices } & ActionBase)
+  /** Y12: a model's link to a modelling program, set, changed (Auto-update) or removed (null). */
+  | ({ type: 'scene/setLink'; model: NodeId; link: ModelLink | null } & ActionBase);
 
 /** What the sheet shows before anything changes. */
 export interface ReplacePlan {
@@ -270,6 +274,8 @@ export function replaceModel(state: ProjectState, modelId: NodeId, payload: Mode
   root.name = oldModel.name === stem && fresh.name ? fresh.name : oldModel.name;
   root.transform = cloneT(oldModel.transform);
   root.initial = cloneT(oldModel.initial ?? oldModel.transform);
+  // Y12: the link to a modelling program is the model's, not the file's: it stays unless the new file brings its own.
+  if (oldModel.source?.link && root.source && !root.source.link) root.source = { ...root.source, link: oldModel.source.link };
   nodes[newRoot] = root;
   for (const id of oldIds) delete nodes[id];
   const roots = state.scene.roots.map((r) => (r === modelId ? newRoot : r));
@@ -419,5 +425,11 @@ export function replaceModel(state: ProjectState, modelId: NodeId, payload: Mode
 
 /** The reducer of `scene/replaceModel`. */
 export function reduceReimport(state: ProjectState, action: ReimportAction): ProjectState {
+  if (action.type === 'scene/setLink') {
+    const n = state.scene.nodes[action.model];
+    if (!n || n.kind !== 'MODEL' || !n.source) return state;
+    const { link: _old, ...rest } = n.source;
+    return { ...state, scene: { ...state.scene, nodes: { ...state.scene.nodes, [n.id]: { ...n, source: action.link ? { ...rest, link: action.link } : rest } } } };
+  }
   return action.type === 'scene/replaceModel' ? replaceModel(state, action.model, action.payload, action.choices).state : state;
 }
