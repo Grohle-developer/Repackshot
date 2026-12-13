@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); false colour by exposure zones and the light meter (L9).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); false colour by exposure zones and the light meter (L9).
 
 #### L9 · False colour by zones and the light meter
 
@@ -48,6 +48,11 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 
 <a id="c-m4-metals"></a><img src="ui/m4-metals.png" width="480" alt="A sheet of 24 balls in four rows of six, each with its name under it, on a grey floor under a soft box. Rows one and two are anodised, brushed and polished aluminium, stainless and brushed steel and chrome, first as the catalogue had them (mid greys) and then now (a blue-grey anodised ball as before, light neutral aluminium, warm grey steels, a darker neutral chrome). Rows three and four are brass, copper, gold, titanium, cast iron and zinc, before and after: the old brass, copper and gold are more saturated (copper orange), the new ones softer (brass pale yellow, copper a dusky rose-brown, gold yellow-orange), titanium a neutral grey, and cast iron and zinc plating almost as before."><br>
 `m4-metals.png` · `275c154b` · The twelve metals of the catalogue before and after M4 (`tools/metal-sheet.mjs`, the engine at 1024 samples, 256 px balls, a stop down): the hand-set colours with Schlick to white against the reflectivity and edge tint fitted from public tables of n and k, with Gulbrandsen's conductor Fresnel. For the verdict on their look.
+
+#### N4 · Camera moves library
+
+<a id="c-camera-moves"></a><img src="ui/camera-moves.png" width="320" alt="The Camera moves section of the Animation workspace's right panel, a narrow column. Below its title, a grid of fourteen cards of three to a row, each with a small icon and a name: Turntable, Three-quarter push-in, Pull-back reveal, Arc rise (chosen, white on black), Truck slide, Pedestal, Dolly zoom, Spiral up, Spiral down, Rack focus, Macro edge slide, Exploded view orbit, Crane, Whip pan. Under them the description of the arc rise, the fields Length (6 s), Angle (100 %) and Ramp (The move's own), and an Add at the playhead button. Then Handheld camera: the Shake preset (Medium) with its description, Intensity 100 %, Frequency 0.5 Hz, Seed 2, Length 6 s and an Add handheld button."><br>
+`camera-moves.png` · `3b50a933` · The library with the arc rise chosen, over the example (`tests/n4-camera-moves-browser.test.ts` with `REPACKSHOT_SHOT`): the cards of the moves, the parameters of the chosen one and the handheld camera's.
 
 #### N3 · Camera walk
 
@@ -1420,6 +1425,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
+- [`camera-moves.png`](#c-camera-moves) · Unreleased · N4
 - [`camera-walk.png`](#c-camera-walk) · Unreleased · N3
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3

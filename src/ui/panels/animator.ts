@@ -12,6 +12,7 @@ import { dyn } from '../names';
 import type { Ctx, Scope } from '../reactive';
 import { getLang, t } from '../strings';
 import { toggleTracingWalk, walkAroundSelection, canWalkAround } from '../walk-commands';
+import { cameraMovesSection } from './anim-moves';
 import { propsColumn } from './anim-props';
 
 const SCOPES: readonly QuickScope[] = ['PART', 'PRODUCT', 'CAMERA'];
@@ -72,7 +73,7 @@ export function animatorPanel(ctx: Ctx, scope: Scope): HTMLElement {
   return h(
     'div',
     { class: 'animator', 'data-guide': 'animator' },
-    h('div', { class: 'animator-quick' }, quickGrid(ctx, scope)),
+    h('div', { class: 'animator-quick' }, quickGrid(ctx, scope), cameraMovesSection(ctx)),
     h('div', { class: 'animator-props' }, propsColumn(ctx, scope)),
   );
 }

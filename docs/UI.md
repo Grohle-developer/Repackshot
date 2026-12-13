@@ -1702,7 +1702,19 @@ so that a product animation takes a click and reads like one made by hand.
   over the first half and returns over the second (a lid opens and closes in
   one bar; the row says *· there and back*). A joint's actions add **Add the
   way back**: a second bar right after it that takes the part back.
+- **Camera moves** (N4), a folded section under the quick moves: a card per move
+  of the library (turntable, push-in, reveal, arc rise, truck, pedestal, crane,
+  spirals, whip pan…). A click chooses one, a double click adds it; its
+  *Length*, *Distance*, *Angle* (a percentage of the move's own, shown when the
+  move has them) and *Ramp* are set below, and *Add at the playhead* puts its
+  bars on the active camera as one undo step. **Handheld camera** is in the same
+  section: a *Shake* preset (subtle, medium, strong), *Intensity*, *Frequency*
+  and *Seed*, and *Add handheld* for a bar of its own; a camera clip's
+  properties have *Add handheld* for a bar over it with the same span. The same
+  seed always gives the same shake.
 - The rest of the panel is the selected animation's properties, as below.
+
+![the camera moves library: the cards, the chosen move's parameters and the handheld camera's](ui/camera-moves.png)
 
 ![the product animator: the Cap opened about its hinge, the quick moves and the hinge's place on the part](ui/animator.png)
 

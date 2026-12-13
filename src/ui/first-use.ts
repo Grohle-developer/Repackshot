@@ -22,7 +22,7 @@ import type { Ctx } from './reactive';
 import { t, type StringKey } from './strings';
 import type { SceneTab, UiState, Workspace } from './ui-state';
 
-export type GuideId = 'physics' | 'video' | 'animation' | 'queue' | 'render-window' | 'node-editor' | 'lens-editor' | 'variants' | 'light-placement' | 'ambient' | 'presentation' | 'texture-drag' | 'camera-walk';
+export type GuideId = 'physics' | 'video' | 'animation' | 'queue' | 'render-window' | 'node-editor' | 'lens-editor' | 'variants' | 'light-placement' | 'ambient' | 'presentation' | 'texture-drag' | 'camera-walk' | 'camera-moves';
 
 export interface GuideStep {
   /** Stable; the step's words are `fug.<guide>.<step>.title` and `.text`. */
@@ -236,6 +236,22 @@ export const GUIDES: readonly Guide[] = [
       { id: 'points', targets: ['walk-chip'] },
       { id: 'finish', targets: ['walk-chip'] },
       { id: 'edit', targets: ['walk-chip'] },
+    ],
+  },
+  {
+    id: 'camera-moves',
+    // The camera moves library (N4) opened in the animator: the first time its section is unfolded, never at the start (it is folded then).
+    active: (u) => u.workspace === 'animation' && u.sections['camera-moves'] === false,
+    atStart: false,
+    open: (ctx) => {
+      ctx.ui.set({ workspace: 'animation', rightCollapsed: false, sections: { ...ctx.ui.get().sections, 'camera-moves': false } });
+      return true;
+    },
+    steps: [
+      { id: 'grid', targets: ['moves-grid'], panel: 'right' },
+      { id: 'params', targets: ['moves-params'], panel: 'right' },
+      { id: 'handheld', targets: ['moves-handheld'], panel: 'right' },
+      { id: 'edit', targets: ['anim-rows'] },
     ],
   },
 ];

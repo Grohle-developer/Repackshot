@@ -40,6 +40,7 @@ const KIND_ICON: Readonly<Record<string, IconName>> = {
   SLIDE: 'slide',
   SCREW: 'screw',
   WALK: 'walk',
+  HANDHELD: 'camera',
 };
 
 export function clipIcon(move: string): IconName {

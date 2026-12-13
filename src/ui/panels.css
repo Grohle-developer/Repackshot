@@ -2506,4 +2506,13 @@
 .ov-text-btn[data-light-meter][aria-pressed='true'] {
   background: var(--inv-bg);
   color: var(--inv-ink);
+
+/* N4: the camera moves library: its cards are the quick moves', three to a row so the names fit. */
+.moves-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* The chosen card stays inverted under the pointer too (the hover rule above would grey it with white text). */
+.moves-grid .quick-move[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--inv-bg);
+  border-color: var(--inv-bg);
 }
