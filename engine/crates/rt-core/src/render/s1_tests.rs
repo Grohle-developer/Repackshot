@@ -44,6 +44,43 @@ fn poses(n: u32) -> Vec<Pose> {
     out
 }
 
+/// A cube of side 2 about the origin: 12 triangles, or (`fine`) each face split in four about its centre, 24 of them. The
+/// same bounds either way, so the top level (which sees only the boxes) is the same by construction.
+fn cube(fine: bool) -> Mesh {
+    let mut p: Vec<Vec3> = Vec::new();
+    for i in 0..8u32 {
+        p.push(Vec3::new(
+            if i & 1 == 0 { -1.0 } else { 1.0 },
+            if i & 2 == 0 { -1.0 } else { 1.0 },
+            if i & 4 == 0 { -1.0 } else { 1.0 },
+        ));
+    }
+    // Faces as corner quads (counter-clockwise from outside).
+    let quads: [[u32; 4]; 6] = [
+        [0, 2, 3, 1],
+        [4, 5, 7, 6],
+        [0, 1, 5, 4],
+        [2, 6, 7, 3],
+        [0, 4, 6, 2],
+        [1, 3, 7, 5],
+    ];
+    let mut idx: Vec<u32> = Vec::new();
+    for q in quads {
+        if fine {
+            let c =
+                (p[q[0] as usize] + p[q[1] as usize] + p[q[2] as usize] + p[q[3] as usize]) * 0.25;
+            let ci = p.len() as u32;
+            p.push(c);
+            for k in 0..4 {
+                idx.extend([q[k], q[(k + 1) % 4], ci]);
+            }
+        } else {
+            idx.extend([q[0], q[1], q[2], q[0], q[2], q[3]]);
+        }
+    }
+    Mesh::new(&p, &[], &idx, 0).expect("valid")
+}
+
 fn set_of(n: u32) -> ScatterSet {
     ScatterSet {
         mesh: 0,
@@ -169,12 +206,12 @@ fn scattered_instances_draw_the_same_pixels_as_the_same_copies_written_one_by_on
 
 #[test]
 fn each_copy_costs_the_same_whatever_the_mesh_has() {
-    // The same 40 x 40 scatter of a 20-triangle ball and of a 1280-triangle one: the top level
+    // The same 40 x 40 scatter of a 12-triangle cube and of a 24-triangle one (the same bounds): the top level
     // (what grows with the copies) is the same, the mesh is stored once, and the triangles that
     // would be written by copy are only counted.
     let n = 40;
-    let low = Scene::from_rsb(&file_with(&set_of(n), ball(0))).expect("valid");
-    let high = Scene::from_rsb(&file_with(&set_of(n), ball(3))).expect("valid");
+    let low = Scene::from_rsb(&file_with(&set_of(n), cube(false))).expect("valid");
+    let high = Scene::from_rsb(&file_with(&set_of(n), cube(true))).expect("valid");
     let (a, b) = (low.geometry.bvh_stats(), high.geometry.bvh_stats());
     assert_eq!(
         a.nodes, b.nodes,
@@ -185,9 +222,9 @@ fn each_copy_costs_the_same_whatever_the_mesh_has() {
     assert_eq!(low.geometry.instances().len(), copies);
     assert_eq!(high.geometry.instances().len(), copies);
     // The mesh once, not once per copy.
-    assert_eq!(low.geometry.triangle_count(), 20);
-    assert_eq!(high.geometry.triangle_count(), 1280);
-    assert_eq!(high.geometry.instanced_triangle_count(), 1280 * copies);
+    assert_eq!(low.geometry.triangle_count(), 12);
+    assert_eq!(high.geometry.triangle_count(), 24);
+    assert_eq!(high.geometry.instanced_triangle_count(), 24 * copies);
     // The top level has one leaf per copy and fewer inner nodes than leaves.
     assert_eq!(a.leaves, copies);
     assert!(a.nodes < a.leaves);
@@ -288,17 +325,12 @@ fn the_memory_of_the_copies_is_a_fixed_record_each_and_the_mesh_once() {
     // An instance and what the kernels keep of it: a few dozen bytes each, whatever the mesh has.
     assert!(per_copy <= 192, "{per_copy} bytes a copy");
     let mut report = Vec::new();
-    for subdivisions in [0, 3] {
+    for fine in [false, true] {
         for n in [10u32, 40] {
-            let scene = Scene::from_rsb(&file_with(&set_of(n), ball(subdivisions))).expect("valid");
+            let scene = Scene::from_rsb(&file_with(&set_of(n), cube(fine))).expect("valid");
             let g = &scene.geometry;
             let copies = g.instances().len();
-            report.push((
-                subdivisions,
-                copies,
-                g.triangle_count(),
-                g.bvh_stats().nodes,
-            ));
+            report.push((fine, copies, g.triangle_count(), g.bvh_stats().nodes));
             // What grows with the copies is the instances (and the nodes over them); the mesh's triangles are counted once.
             assert_eq!(
                 g.instanced_triangle_count(),
@@ -306,8 +338,8 @@ fn the_memory_of_the_copies_is_a_fixed_record_each_and_the_mesh_once() {
             );
         }
     }
-    println!("S1 memory: {per_copy} B a copy (Instance + PreparedInstance); (subdivisions, copies, mesh triangles, tlas nodes) {report:?}");
-    // The same copies, in two meshes of 64 times the triangles: the same number of top-level nodes.
+    println!("S1 memory: {per_copy} B a copy (Instance + PreparedInstance); (fine, copies, mesh triangles, tlas nodes) {report:?}");
+    // The same copies, in two meshes of the same bounds: the same number of top-level nodes.
     assert_eq!(report[0].3, report[2].3);
     assert_eq!(report[1].3, report[3].3);
 }
@@ -316,3 +348,23 @@ fn the_memory_of_the_copies_is_a_fixed_record_each_and_the_mesh_once() {
 fn an_engine_that_reads_scatter_says_so() {
     assert_eq!(crate::FEATURES & crate::FEATURE_SCATTER, 2097152);
 }
+
+/// FNV-1a over the bits of a film.
+fn hash_of(film: &[f32]) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for v in film {
+        for b in v.to_bits().to_le_bytes() {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+    h
+}
+
+#[test]
+fn a_scatter_scene_gives_the_same_pixels_on_every_architecture() {
+    // Pinned: the native and the WebAssembly builds of this test must agree on the same hash (CLAUDE.md 8b).
+    let scene = Scene::from_rsb(&file_with(&set_of(6), ball(2))).expect("valid");
+    assert_eq!(hash_of(&film_of(&scene, 4)), PINNED_HASH);
+}
+
+const PINNED_HASH: u64 = 18428099214918978505;
