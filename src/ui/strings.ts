@@ -11,6 +11,7 @@ const TABLE = {
   'app.untitled': ['Untitled', 'Sin título'],
   'app.unsaved': ['Unsaved changes', 'Cambios sin guardar'],
   'app.renameProject': ['Rename the project', 'Renombrar el proyecto'],
+  'app.resizePanel': ['Drag to change the panel’s width (arrow keys also move it)', 'Arrastra para cambiar el ancho del panel (también con las flechas)'],
   'menu.open': ['Menu', 'Menú'],
   'menu.main': ['Main menu', 'Menú principal'],
   'menu.new': ['New', 'Nuevo'],

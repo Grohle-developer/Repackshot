@@ -282,4 +282,45 @@ describe.skipIf(!executablePath)('the interface keeps its layout at every screen
       await close();
     }
   });
+  // The owner's tablet: dragging a panel's edge with a finger did not work (the browser took the gesture as a scroll and
+  // cancelled it: the handle had no `touch-action: none`), and nothing showed the edge could be dragged.
+  it('resizes a side panel with a finger, and shows a grip on its edge', async () => {
+    const { page, close } = await open({ name: 'tablet', w: 1280, h: 800, dpr: 1, touch: true }, 'en');
+    try {
+      const before = await page.evaluate(() => {
+        const r = document.querySelector('.side-left .resizer') as HTMLElement;
+        const box = r.getBoundingClientRect();
+        const grip = getComputedStyle(r, '::after');
+        return {
+          x: box.left + box.width / 2,
+          y: box.top + box.height / 2,
+          handle: box.width,
+          grip: { w: parseFloat(grip.width), h: parseFloat(grip.height), bg: grip.backgroundColor },
+          width: (document.querySelector('.side-left') as HTMLElement).getBoundingClientRect().width,
+        };
+      });
+      // Always visible, and finger-sized on a touch screen.
+      expect(before.handle).toBeGreaterThanOrEqual(20);
+      expect(before.grip.h).toBeGreaterThanOrEqual(36);
+      expect(before.grip.bg).not.toBe('rgba(0, 0, 0, 0)');
+      // A real touch drag (the browser's own gesture handling decides whether it is a scroll), in steps.
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', x: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: before.y }] });
+      await touch('touchStart', before.x);
+      for (let i = 1; i <= 10; i++) {
+        await touch('touchMove', before.x + i * 8);
+        await page.waitForTimeout(16);
+      }
+      await touch('touchEnd', before.x + 80);
+      await page.waitForTimeout(200);
+      const after = await page.evaluate(() => ({
+        width: (document.querySelector('.side-left') as HTMLElement).getBoundingClientRect().width,
+        dragging: document.querySelector('.side-left .resizer')!.classList.contains('is-dragging'),
+      }));
+      expect(after.width - before.width).toBeGreaterThan(60);
+      expect(after.dragging).toBe(false);
+    } finally {
+      await close();
+    }
+  });
 });
