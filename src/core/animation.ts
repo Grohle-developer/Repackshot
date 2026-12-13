@@ -19,6 +19,7 @@ import { partsFrameIndex, type PartsTrack } from './wet-parts';
 import { clothFrameIndex, type ClothTrack } from './cloth';
 import { liquidFrameIndex, type LiquidTrack } from './liquid';
 import { isJointMove, jointLine, sanitizeJoint, type ClipJoint } from './joints';
+import { handheldAt, handheldEnvelope, sanitizeHandheld, type HandheldParams } from './handheld';
 import { editWalk, orbitOf, resolveWalk, walkFrame, type WalkParams } from './camera-walk';
 
 /**
@@ -121,6 +122,8 @@ export interface MotionClip {
   anchor?: ClipAnchor;
   /** N3, WALK: the path and how it is walked (core/camera-walk.ts). The clip's duration is the walk's: its speed follows. */
   walk?: WalkParams;
+  /** N4, HANDHELD: the shake (core/handheld.ts). It shakes the camera from the clip's start to its end, on top of the other camera clips. */
+  handheld?: HandheldParams;
   /**
    * PHYSICS of the camera (S3b): the recorded front glass of a run fed by the scene's rain and dust (core/wet.ts), its
    * drops and motes per frame. The clip moves nothing; it says which frame of the glass the camera shows.
@@ -151,7 +154,7 @@ export interface ClipAnchor {
 
 /** Moves offered for each kind of target, in wizard order (N1 appended PAN, FADE, SUN_ARC and the materials). */
 export const TARGET_MOVES: Readonly<Record<ClipTargetKind, readonly MoveKind[]>> = {
-  CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN', 'WALK'],
+  CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN', 'WALK', 'HANDHELD'],
   SUBJECT: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE'],
   // EXPLODE on a node: a model or a group (the interface offers it only for those). WS2 appended the joints.
   NODE: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE', 'HINGE', 'SLIDE', 'SCREW'],
@@ -220,6 +223,7 @@ export function defaultAmount(move: MoveKind): number {
     SUN_ARC: 90,
     PATH: 0,
     WALK: 0,
+    HANDHELD: 0,
     // WS2: a lid opens a right angle, a drawer leaves 100 mm, a cap turns twice (the animator sizes them to the part).
     HINGE: 90,
     SLIDE: 100,
@@ -631,6 +635,22 @@ export function evaluate(state: ProjectState, t: number): Pose {
       }
     }
     if (!walked) cp.distance = base.distance * Math.max(0.05, dolly);
+    // N4: the handheld clips shake the camera as the other clips have left it: it turns where it stands (as a pan does)
+    // and moves a little along its own axes. The noise is a function of the time alone, so every frame agrees.
+    for (const c of camClips) {
+      if (c.move !== 'HANDHELD') continue;
+      const hp = sanitizeHandheld(c.handheld);
+      if (!hp) continue;
+      const env = handheldEnvelope(c.start, clipEnd(c), t);
+      if (env <= 0) continue;
+      const s = handheldAt(hp, t, env);
+      const at = add(cp.target, polar(cp.azimuth, cp.elevation, cp.distance));
+      cp.azimuth -= s.yawDeg;
+      cp.elevation = clamp(cp.elevation + s.pitchDeg, -89, 89);
+      const { right, up, forward } = cameraBasis(cp.azimuth, cp.elevation);
+      const off = add(add(scale(right, s.offset[0]), scale(forward, s.offset[1])), scale(up, s.offset[2]));
+      cp.target = add(sub(at, polar(cp.azimuth, cp.elevation, cp.distance)), scale(off, size));
+    }
     pose.camera = cp;
   }
 
@@ -1151,6 +1171,8 @@ export function reduceAnimation(state: ProjectState, action: AnimationAction): P
                 ...('smoothness' in action.patch && action.patch.smoothness !== undefined ? { smoothness: clamp(action.patch.smoothness, 0, 1) } : {}),
                 // N1: the handles of a custom curve stay where they can be (x within 0..1).
                 ...('curve' in action.patch && action.patch.curve !== undefined ? { curve: [...normaliseCurve(action.patch.curve)] as [number, number, number, number] } : {}),
+                // N4: a shake stays within its limits.
+                ...('handheld' in action.patch && action.patch.handheld !== undefined ? { handheld: sanitizeHandheld(action.patch.handheld) ?? undefined } : {}),
               }
             : c,
         ),

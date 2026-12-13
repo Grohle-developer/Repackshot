@@ -12221,6 +12221,86 @@ next drag). `tools/camera-walk-check.mjs` records `docs/ui/camera-walk.png`.
   follows the walking camera; a DISTANCE focus follows the target of a target
   gaze.
 
+## N4 · Camera moves library — **Sonnet** — done
+
+**What.** The moves of `src/data/camera-moves.json` (A6) applied from the
+Animation workspace, a handheld camera and the ramps of the camera clips. The
+aspect ratios were done by U13.
+
+**Depends on.** A6, N1, N3, WS2.
+
+**Done.** **The library:** a *Camera moves* section of the animator
+(`ui/panels/anim-moves.ts`, folded until it is opened): a card per move of the
+json (turntable, push-in, pull-back reveal, arc rise, truck, pedestal, dolly
+zoom, spirals, rack focus, macro edge slide, exploded orbit, crane, whip pan)
+with an icon, its name and its description as the tip. A click chooses a card
+and a double click adds it; the parameters of the chosen one are its **length**,
+its **distance** and **angle** (a percentage of the move's own, shown only when
+the move has a dolly or a track, or an orbit, a rise or a spin) and its **ramp**.
+*Add at the playhead* (`ui/camera-moves-commands.ts`, `applyCameraMove`) puts the
+move's clips at the playhead, on the active camera (a turntable's turn on the
+product), selected, as **one undo step** (a rack focus that starts from another
+distance than the camera's also sets the camera's focus inside that step). The
+clips come from `expandCameraMove` of A6, extended with four options
+(`easing`, `curve`, `distanceScale`, `angleScale`) rather than a second
+expander; the result is ordinary clips, tuned afterwards in the properties.
+**The handheld camera** (`src/core/handheld.ts`): a new `HANDHELD` kind of the
+camera track (`MotionClip.handheld`), as its own bar on top of the others, or
+over a camera clip with the same span (*Add handheld* in that clip's properties).
+The shake is value noise on an integer lattice, hashed with 32-bit integer
+arithmetic only (no `Math.sin`, no clock, no `Math.random`), blended with the
+quintic curve and summed over 1 to 5 octaves with halving weights divided by
+their total, so it is deterministic on any machine, continuous with a
+continuous slope, and never leaves its bound. It turns the camera where it
+stands (pitch and yaw, as a pan does) and moves it a little along its own axes,
+scaled by a smooth envelope that rises and falls over the first and last
+quarter second (at most a quarter of the bar), so the bar starts and ends
+without a jump. Intensity (0 to 300 %), the lowest frequency (0.05 to 6 Hz),
+the layers and the seed are the parameters; the three presets of the json
+(subtle, medium, strong) fill them, and the amplitudes are copied into the
+clip so a saved project keeps its shake whatever the json becomes. **Ramps:**
+every camera clip already had the ease kinds, the smoothness knob and the
+custom two-handle curve (N1); N4 reuses them: the library applies a move with
+any of them (*Custom* starts from the classic curve, edited in the
+properties). All of them start at 0 and end at 1, so retiming a move never
+changes where it starts or ends (tested for every ease, the custom curves and
+the smoothness knob, and on the end pose of a move). First-use guide
+`camera-moves` (4 steps, started the first time the section is unfolded).
+`tests/n4-camera-moves.test.ts` checks that every move of the json expands to
+valid clips that play to finite poses; that applying one adds its clips at the
+playhead and one undo removes them; the noise (the same for the same seed in any
+order of evaluation, pinned values, bounded by its intensity, exactly zero at
+intensity 0 and outside the bar, no jump between frames at 60 fps, within
+limits for wild parameters); the ramps' endpoints and monotony; the save and
+open round trip; and the words and the guide in both languages.
+`tests/n4-camera-moves-browser.test.ts` opens the Animation workspace in
+Chromium, applies the arc rise, checks the bars on the timeline, adds a
+handheld over one and undoes both. `docs/ui/camera-moves.png` is the section.
+
+**What did not fit the plan.**
+
+- **No roll**: the camera has none (N3 found it), so the roll of the json's
+  presets is not played; the shake is pitch, yaw and position. Adding a roll
+  would touch the camera, the preview and the engine's projection.
+- **The presets' own focal and distance scaling** (`scaleWithFocal`,
+  `scaleWithDistance`) is not applied: the rotation is the same angle whatever
+  the lens (the image then moves more with a long lens, as with a real
+  camera) and the translation is in part sizes. The three presets are the
+  json's (subtle, medium, strong), not the "steady, walking, nervous" of the
+  request; a walking-pace preset would be another entry of the json. O1 judges
+  the amplitudes with renders.
+- **Handheld over a walk**: the shake is added after the camera's other clips,
+  so it also shakes a walk, on top of the walk's own steps.
+- **Rack focus between two parts** needs the parts the user picks; from the
+  library it runs between the near and the far default (`needsParts` and
+  `partDistancesMm` of the expander are not wired to a picker yet).
+- **The icons** are the animation kinds' (orbit, rise, zoom, pan, focus, spin,
+  explode), not a drawn diagram of each path.
+- **◆ The look of the shake** (amplitudes, frequencies, the quarter-second
+  envelope) is the lead's to judge; the engine and video render play it
+  through `evaluate` like any other clip, but no video of it was rendered
+  here (no engine build).
+
 ## X1 · Confirm the AI model — **Fable**, with Sonnet preparing
 
 **Part A, brought forward (U6 needs it) — done.** Sonnet prepared and the
@@ -15069,7 +15149,7 @@ one*.
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
 | **L8** | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
-| **N4** | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
+| **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
 | **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |
 | **S4a** — done | Opus | Ambient: stateless air particles (`rt-sim`, `FXAM`, spheres, discs and capsules, the *Ambient* section of *Scene*); preset values accepted; what follows, in S4b |
@@ -20731,8 +20811,8 @@ captures; `npm run qa` and the engine's gates green.
        - **O6**: ghosts, the diffraction star, bloom and halation, dust and
          scratches.
        - **N3**: the camera walk.
-       - **N4**: what is left of it, the panel that applies the moves, the
-         handheld camera and the ramps.
+       - **N4** (done): the panel that applies the moves, the handheld
+         camera and the ramps.
        - **N5**: walk-throughs, target lock and motion blur. It includes the
          motion blur S4 deferred to it.
     6. **The leftovers of the interface:**

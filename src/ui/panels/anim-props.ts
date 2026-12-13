@@ -49,6 +49,8 @@ import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
 import { clipHeader, clipSentence, clipTargetName } from '../sentence';
 import { L, formatNumber, getLang, lbl, t } from '../strings';
 import { jointKnobs } from './anim-joint';
+import { handheldKnobs } from './anim-handheld';
+import { addHandheldOver } from '../camera-moves-commands';
 import { walkKnobs } from './anim-walk';
 import { clipIcon } from './anim-tree';
 import type { WizardState } from '../ui-state';
@@ -293,11 +295,14 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   const move: HTMLElement[] = [];
   const physics = c0.move === 'PHYSICS';
   const walk = c0.move === 'WALK';
+  const handheld = c0.move === 'HANDHELD';
   if (c0.move === 'EXPLODE') move.push(...explodeKnobs(ctx, scope, id));
   // A recorded simulation (S2): no amount and no curve, what was simulated; its time like any other clip's.
   else if (physics) move.push(h('p', { class: 'note', style: 'margin:0', 'data-field': 'anim.physicsNote' }, t('anim.physicsNote')));
   // N3: a walk has its path, its eye height, its speed and its gaze, not an amount.
   else if (walk) move.push(...walkKnobs(ctx, scope, id));
+  // N4: a handheld shake has its intensity, its frequency and its seed, not an amount.
+  else if (handheld) move.push(...handheldKnobs(ctx, scope, id));
   else if (c0.move !== 'TINT' && c0.move !== 'MATERIAL_COLOR') {
     const amount = amountField(c0, (v, g) => patch({ amount: v }, g));
     scope.watch((s) => s.animation.clips.find((c) => c.id === id)?.amount, (v) => v !== undefined && amount.set(v));
@@ -329,7 +334,7 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   const reverse = toggle(c0.reverse === true, (v) => patch({ reverse: v }), t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'));
   reverse.el.setAttribute('data-tip', t('anim.reverseTip'));
   // WS2: there and back in one bar (a lid opens and closes); not for a recorded simulation or an on-off change.
-  const canBounce = !physics && !walk && c0.move !== 'VISIBILITY';
+  const canBounce = !physics && !walk && !handheld && c0.move !== 'VISIBILITY';
   const bounce = toggle(c0.bounce === true, (v) => patch({ bounce: v }), t('anim.bounce'));
   bounce.el.setAttribute('data-tip', t('anim.bounceTip'));
   bounce.el.setAttribute('data-field', 'anim.bounce');
@@ -400,13 +405,15 @@ function clipView(ctx: Ctx, scope: Scope, id: string): HTMLElement {
   if (c0.move === 'EXPLODE') body.push(section(ctx, 'anim-parts', t('ex.pinned'), exceptions(ctx, scope, id)));
   body.push(section(ctx, 'anim-time', t('anim.secTime'), h('div', { class: 'stack' }, field(t('anim.start'), start.el), field(t('anim.duration'), dur.el), field(t('anim.end'), end.el), field(t('anim.repeat'), repeat.el), field(t(c0.move === 'EXPLODE' ? 'anim.reverseExplode' : 'anim.reverse'), reverse.el), canBounce ? field(t('anim.bounce'), bounce.el) : null)));
   // A walk has its own soft start and stop: no curve to draw.
-  if (!physics && !walk) body.push(section(ctx, 'anim-curve', t('anim.secCurve'), h('div', { class: 'stack' }, ...curve)));
+  if (!physics && !walk && !handheld) body.push(section(ctx, 'anim-curve', t('anim.secCurve'), h('div', { class: 'stack' }, ...curve)));
   body.push(
     h(
       'div',
       { class: 'row anim-props-actions' },
       // WS2: a joint's way back as its own bar, right after this one (close what was opened).
       isJointMove(c0.move) ? h('button', { type: 'button', class: 'btn', 'data-action': 'joint.return', 'data-tip': t('joint.returnTip'), onclick: () => animator.addReturn(ctx, id) }, icon('undo', 14), t('joint.return')) : null,
+      // N4: a handheld shake over this camera clip, the same span.
+      c0.target.kind === 'CAMERA' && c0.move !== 'PHYSICS' && !handheld ? h('button', { type: 'button', class: 'btn', 'data-action': 'moves.handheldOver', 'data-tip': t('moves.handheldOverTip'), onclick: () => addHandheldOver(ctx, id) }, icon('camera', 14), t('moves.handheldOver')) : null,
       h('button', { type: 'button', class: 'btn', onclick: () => anim.duplicateClips(ctx, [id]) }, icon('duplicate', 14), t('common.duplicate')),
       h('button', { type: 'button', class: 'btn', onclick: () => anim.deleteClips(ctx, [id]) }, icon('trash', 14), t('common.delete')),
     ),
