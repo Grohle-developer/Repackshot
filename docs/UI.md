@@ -1314,7 +1314,9 @@ except the two that build things: *Create studio* and *Render*.
    *Faces* level it speaks of the part of the faces. At the *Faces* level the catalogue appears when a face is
    selected (until then, the inspector says *Click on a face…*) and
    the drop lands on the face under the cursor. Below, the
-   **parameters** of the material's family: colour, metal, roughness,
+   **parameters** of the material's family: colour, metal, *Edge tint*
+   (M4: once set, the colour of a metal is its reflectivity head on and the
+   edge goes to this colour; the catalogue's metals have it), roughness,
    clear coat, IOR, transmission, opacity, anisotropy, subsurface; glass
    (colour, roughness, IOR, transmission, *Absorption distance* in mm,
    *Walls*: *Solid · Thin wall*, and below them, E9, *Internal

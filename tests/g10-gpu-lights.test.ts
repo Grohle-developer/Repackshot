@@ -259,8 +259,9 @@ describe('parts hidden to the camera', () => {
   it('are stepped over by the camera’s ray alone: the first ray, and what goes on straight from it', () => {
     expect(WGSL).toContain('override HIDDEN: bool = false;');
     // G12: the ray has a kind (the engine's RayClass); the camera's alone steps over the hidden parts.
-    expect(WGSL).toContain('if (HIDDEN && kind == KIND_CAMERA && surfaces[u32(tris[k].p0.w) * 26u + 22u].w > 0.5) { continue; }');
-    expect(SURFACE_VEC4).toBe(26);
+    expect(WGSL).toContain('if (HIDDEN && kind == KIND_CAMERA && surfaces[u32(tris[k].p0.w) * 27u + 22u].w > 0.5) { continue; }');
+    // M4 appended a vec4 (the metal's edge tint) to the end of the record: the places before it did not move.
+    expect(SURFACE_VEC4).toBe(27);
     // The path's ray is a camera ray while it has not scattered (its density is below 0); every other trace is not.
     expect(WGSL).toContain('traceKind(o, d, FAR, false, select(select(KIND_ROUGH, KIND_SECONDARY, sharp), KIND_CAMERA, pdf < 0.0))');
     expect(WGSL).toContain('fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SECONDARY); }');

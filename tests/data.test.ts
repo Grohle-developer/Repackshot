@@ -59,6 +59,7 @@ import type {
   MaterialFamily,
   MoveKind,
 } from '../src/data';
+import { METALS } from '../src/data/metals';
 import { darken, lighten, wearDefaults } from '../src/core/wear';
 
 const CATEGORIES: readonly MaterialCategory[] = [
@@ -388,7 +389,8 @@ describe('materials', () => {
     expect(materialPreset('GOLD')).toMatchObject({
       category: 'METAL',
       family: 'SIMPLE',
-      params: { baseColor: [0.94, 0.72, 0.25, 1], metallic: 1, roughness: 0.15 },
+      // M4: gold's reflectivity and edge tint, fitted from its table of n and k (data/metals.ts).
+      params: { baseColor: [...METALS.GOLD.reflectivity, 1], edgeTint: [...METALS.GOLD.edgeTint, 1], metallic: 1, roughness: 0.15 },
     });
     expect(materialPreset('MIRROR')?.category).toBe('GLASS');
     expect(materialPreset('MIRROR')?.family).toBe('SIMPLE');
@@ -488,10 +490,11 @@ describe('wear defaults', () => {
 
   it('derives the edge substrate from the material colour', () => {
     const anod = wearDefaults('ALU_ANOD');
-    // lighten([0.52, 0.54, 0.57], 0.3)
-    expect(anod?.edgeColor[0]).toBeCloseTo(0.664, 12);
-    expect(anod?.edgeColor[1]).toBeCloseTo(0.678, 12);
-    expect(anod?.edgeColor[2]).toBeCloseTo(0.699, 12);
+    // lighten(the metal's reflectivity, 0.3): aluminium's, fitted from its table (M4; the hand-set colour was [0.52, 0.54, 0.57]).
+    const alu = METALS.ALUMINIUM.reflectivity;
+    expect(anod?.edgeColor[0]).toBeCloseTo(alu[0] + (1 - alu[0]) * 0.3, 12);
+    expect(anod?.edgeColor[1]).toBeCloseTo(alu[1] + (1 - alu[1]) * 0.3, 12);
+    expect(anod?.edgeColor[2]).toBeCloseTo(alu[2] + (1 - alu[2]) * 0.3, 12);
     expect(anod?.edgeMetal).toBe(1);
     // Plastic: lighter edge, darker scratch groove, not metallic.
     const abs = wearDefaults('ABS_MATTE');

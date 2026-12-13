@@ -328,6 +328,11 @@ export interface MaterialCategoryEntry {
 
 export interface MaterialParams {
   baseColor?: RGBA;
+  /**
+   * M4: the edge tint of a metal. Present, `baseColor` is the metal's reflectivity (its reflectance at normal incidence) and
+   * its Fresnel is Gulbrandsen's conductor curve; absent, the metal is Schlick from its colour to white, as it always was.
+   */
+  edgeTint?: RGBA;
   metallic?: number;
   roughness?: number;
   ior?: number;

@@ -1308,6 +1308,11 @@ const TABLE = {
   ],
   'param.baseColor': ['Colour', 'Color'],
   'param.metallic': ['Metal', 'Metal'],
+  'param.edgeTint': ['Edge tint', 'Tinte del borde'],
+  'param.edgeTint.tip': [
+    'The colour of the metal where you see it at a grazing angle. Once set, the base colour is what the metal reflects head on, and the edge is this colour: white gives a bright rim, dark a rim that stays close to the colour.',
+    'El color del metal donde se ve en ángulo rasante. Una vez fijado, el color base es lo que el metal refleja de frente, y el borde es este color: blanco da un borde brillante, oscuro uno que se queda cerca del color.',
+  ],
   'param.roughness': ['Roughness', 'Rugosidad'],
   'param.coat': ['Clear coat', 'Barniz'],
   'param.coatRoughness': ['Coat roughness', 'Rugosidad del barniz'],

@@ -448,7 +448,7 @@ impl Layer {
 
 /// Nodes and weights of 8-point Gauss–Legendre quadrature on `[0, 1]` (the textbook values on
 /// `[-1, 1]`, halved and shifted).
-const GAUSS_8: [(f32, f32); 8] = [
+pub(super) const GAUSS_8: [(f32, f32); 8] = [
     (0.019_855_072, 0.050_614_27),
     (0.101_666_76, 0.111_190_52),
     (0.237_233_8, 0.156_853_32),
