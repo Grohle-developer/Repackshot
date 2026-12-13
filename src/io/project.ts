@@ -111,6 +111,7 @@
 // Opening is all or nothing: the text is read and checked (envelope, schema, state, meshes) before the registry
 // or the store are touched, so a damaged file leaves the open project as it was.
 
+import { sanitizeBakedFrom } from '../core/env-bake';
 import { runDoctor } from '../core/doctor';
 import { parseIes } from '../core/ies';
 import type { LightInstance, SavedStudio } from '../core/lighting';
@@ -671,6 +672,13 @@ function withInteriorCamera(s: ProjectState): ProjectState {
     const { exterior: _e, ...rest } = env;
     const k = typeof env.exterior === 'number' && Number.isFinite(env.exterior) ? exteriorOf(env.exterior) : 1;
     out = { ...out, environment: k === 1 ? rest : { ...rest, exterior: k } };
+  }
+  // L9: the setup an environment was baked from, only when it reads as one.
+  const baked = (out.environment as EnvironmentState & { bakedFrom?: unknown }).bakedFrom;
+  if (baked !== undefined) {
+    const { bakedFrom: _b, ...rest } = out.environment as EnvironmentState & { bakedFrom?: unknown };
+    const ok = sanitizeBakedFrom(baked);
+    out = { ...out, environment: (ok ? { ...rest, bakedFrom: ok } : rest) as EnvironmentState };
   }
   const img = out.image as ImageState & { exposureMode?: unknown };
   if (img.exposureMode !== undefined && img.exposureMode !== 'AUTO') {

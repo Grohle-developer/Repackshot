@@ -69,6 +69,8 @@ import { parsePasses } from './pass-planes';
 import { abortError, adaptiveProgress, budgetProgress, type PassBudget } from './schedule';
 import { Accumulator, chooseScale, exactBytes, scaledSize } from './tiles';
 import { DisplayCurve } from './tonemap';
+import { makeCurve } from './false-colour';
+import { readArea, spotRect, type AreaReading, type PixelRect } from '../core/zones';
 import { finishOf } from '../core/image-finish';
 import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, retryDelay, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
@@ -306,6 +308,8 @@ export class NativeEngine {
   private gen = 0;
   private job: ViewJob | null = null;
   private curve: DisplayCurve | null = null;
+  /** L9: the view paints the exposure zones instead of the picture (render/false-colour.ts). */
+  private falseColour = false;
   private readonly dirty = new Set<number>();
   private presentAll = false;
   /** E5b-2a: the image adjustments of the view (render/finish-view.ts). */
@@ -903,11 +907,37 @@ export class NativeEngine {
     return this.meter.last;
   }
 
+  /** L9: the view paints the exposure zones (true) or the picture; every tile is drawn again. */
+  setFalseColour(on: boolean): void {
+    if (on === this.falseColour) return;
+    this.falseColour = on;
+    this.curve = null;
+    this.presentAll = true;
+    const job = this.job;
+    if (job && job.scale === 1 && job.pass > 0) for (const t of job.acc.tiles) this.dirty.add(t.index);
+  }
+
+  /**
+   * L9, the light meter: the luminance (linear, before the exposure) of a rectangle of the view (CSS pixels of the canvas;
+   * a point is a spot) and the exposure the zones are of; null while the full-resolution image is not there.
+   */
+  readLuminance(rect: { x0: number; y0: number; x1: number; y1: number } | { x: number; y: number }): { area: AreaReading; exposureEv: number } | null {
+    const job = this.job;
+    if (!job || job.scale !== 1 || job.pass === 0 || this.viewW <= 0 || !this.state) return null;
+    const acc = job.acc;
+    const kx = acc.width / this.viewW;
+    const ky = acc.height / this.viewH;
+    const px: PixelRect = 'x' in rect ? spotRect(rect.x * kx, rect.y * ky, acc.width, acc.height) : { x0: rect.x0 * kx, y0: rect.y0 * ky, x1: rect.x1 * kx, y1: rect.y1 * ky };
+    const exposureEv = this.displayCurve().ev;
+    const area = readArea(acc, px, exposureEv);
+    return area ? { area, exposureEv } : null;
+  }
+
   private displayCurve(): DisplayCurve {
     const tone = this.source.tone(this.state!);
     const ev = tone.auto ? tone.exposureEv + (this.meteredExposure() ?? 0) : tone.exposureEv;
-    if (!this.curve || this.curve.ev !== ev || this.curve.curve !== tone.tonemap) {
-      this.curve = new DisplayCurve(ev, tone.tonemap);
+    if (!this.curve || !this.curve.same(ev, tone.tonemap, this.falseColour)) {
+      this.curve = makeCurve(ev, tone.tonemap, this.falseColour);
       if (this.job && this.job.scale === 1 && this.job.pass > 0) for (const t of this.job.acc.tiles) this.dirty.add(t.index);
       this.presentAll = true;
     }
@@ -933,7 +963,8 @@ export class NativeEngine {
       if (job.scale === 1) for (const t of acc.tiles) this.dirty.add(t.index);
       this.presentAll = true;
     }
-    const fin = this.finish.settings;
+    // L9: the zones are painted over the image as it is, without the adjustments.
+    const fin = this.falseColour ? null : this.finish.settings;
     // The output frame inside the view: the glow's sizes and the vignette's shape are the picture's, not the canvas's.
     const frame = fin ? frameInImage(this.viewCamera?.(this.state!) ?? activeCamera(this.state!), this.viewW, this.viewH, acc.width, acc.height) : null;
     if (job.scale > 1) {
@@ -1267,10 +1298,11 @@ export class NativeEngine {
       const tone = this.source.tone(state);
       const metered = tone.auto ? meterExposure({ width: f.width, height: f.height, sum: f.sums, samplesAt: () => f.samples }) : null;
       const ev = tone.exposureEv + (metered ?? 0);
-      if (!this.liveCurve || this.liveCurve.state !== state || this.liveCurve.curve.ev !== ev) {
-        this.liveCurve = { state, curve: new DisplayCurve(ev, tone.tonemap) };
+      const zones = this.falseColour;
+      if (!this.liveCurve || this.liveCurve.state !== state || !this.liveCurve.curve.same(ev, tone.tonemap, zones)) {
+        this.liveCurve = { state, curve: makeCurve(ev, tone.tonemap, zones) };
       }
-      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }, finishOf(state.image)));
+      opts.onFrame?.(liveFrameOf({ sum: f.sums, width: f.width, height: f.height, samples: f.samples }, box, this.liveCurve.curve, { renderWidth: opts.width, renderHeight: opts.height, samples: f.samples, seconds: f.seconds, ...(f.adaptive ? { minSamples: f.adaptive.min } : {}) }, zones ? null : finishOf(state.image)));
     } catch (err) {
       if (isAbort(err) || init.signal?.aborted) throw err;
       console.warn(`render ${id}: no live picture (${err instanceof Error ? err.message : String(err)})`);

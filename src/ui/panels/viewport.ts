@@ -17,6 +17,7 @@ import { viewportTexture } from './viewport-texture';
 import { viewportWalk } from './viewport-walk';
 import { viewportOverlays } from './viewport-overlays';
 import { viewportRegion } from './viewport-region';
+import { viewportMeter } from './viewport-meter';
 
 function emptyState(ctx: Ctx, scope: Scope): HTMLElement {
   const msg = h('div', { class: 'note' });
@@ -134,6 +135,8 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
   // N3: tracing a camera walk on the floor, and the handles of the points of a walk.
   if (port) el.append(viewportWalk(ctx, scope, el));
   if (port) el.append(...viewportOverlays(ctx, scope, el));
+  // L9: the legend of the exposure zones and the light meter's layer, over the overlays' own.
+  if (port) el.append(viewportMeter(ctx, scope));
   // The results viewer: a layer over the viewport (UI.md §2.8), rebuilt when the result or the comparison changes; in
   // the same layer, its "in progress" mode (U14): the live view of a queue job while that job is in the queue.
   el.appendChild(

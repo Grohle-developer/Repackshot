@@ -82,7 +82,8 @@ import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } 
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
 import { cadFaceRegion } from '../core/faces';
 import { getMesh, retainMeshes } from '../core/meshes';
-import { boundsOf, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
+import { planBake, useBakedPatch, type BakeRequest } from '../core/env-bake';
+import { boundsOf, hasProduct, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
 import {
   cameraLookAt,
   defaultPatternParams,
@@ -1688,6 +1689,68 @@ export function toggleViewportDenoise(ctx: Ctx): void {
   const advanced = ctx.store.get().render.advanced;
   const denoise = toggledViewportDenoise(advanced.denoise);
   ctx.store.dispatch({ type: 'render/set', patch: { advanced: { ...advanced, denoise } }, label: L(denoiseIn(denoise, 'VIEWPORT') ? 'undo.denoiseOn' : 'undo.denoiseOff') });
+}
+
+/**
+ * L9: false colour by exposure zones on the viewport (core/zones.ts). It reads the path-traced image: in the Fast view
+ * there is no linear image, so it says so instead of turning on.
+ */
+export function toggleFalseColour(ctx: Ctx): void {
+  const on = !ctx.ui.get().falseColour;
+  if (on && ctx.services.viewport?.kind !== 'pathtracer') {
+    ctx.ui.toast(t('viewport.zonesFast'));
+    return;
+  }
+  ctx.ui.set({ falseColour: on });
+}
+
+/** L9: the light meter: a click reads a spot, a drag an area. It changes nothing in the project. */
+export function toggleLightMeter(ctx: Ctx): void {
+  const on = !ctx.ui.get().meterTool;
+  if (on && ctx.services.viewport?.kind !== 'pathtracer') ctx.ui.toast(t('viewport.zonesFast'));
+  ctx.ui.set({ meterTool: on });
+}
+
+/**
+ * L9: bakes the light setup to an environment: a job at the end of the render queue (core/env-bake.ts), which renders the
+ * lights and the set from the product's centre without the product, saves the panorama and keeps it as an environment.
+ * The queue starts if it is not running.
+ */
+export function bakeLights(ctx: Ctx, req: BakeRequest): boolean {
+  const state = ctx.store.get();
+  if (!hasProduct(state)) {
+    ctx.ui.toast(t('bake.noProduct'));
+    return false;
+  }
+  ctx.store.dispatch({ type: 'render/enqueueBake', at: Date.now(), bake: planBake(state, req), label: L('undo.envBake') });
+  ctx.ui.toast(t('bake.queued'));
+  startQueue(ctx);
+  return true;
+}
+
+/**
+ * L9: the baked environment in place of the lights, in one undo step: the panorama is the environment's HDRI (as it comes:
+ * rotation 0, strength 1) and every light that was on is switched off. The one the last bake made in this session, or the
+ * project's own (an environment that records the setup it was baked from).
+ */
+export function useBakedEnvironment(ctx: Ctx): boolean {
+  const state = ctx.store.get();
+  const env = state.environment;
+  const baked = ctx.ui.get().bakedEnvironment ?? (env.hdri && env.bakedFrom ? { ref: env.hdri, from: env.bakedFrom } : null);
+  if (!baked) return false;
+  const hidden = Object.values(state.scene.nodes)
+    .filter((n) => n.kind === 'PART' && n.visible && n.setPiece !== undefined && n.setPiece.kind !== 'FLOOR')
+    .map((n) => n.id);
+  ctx.store.transaction(L('undo.envBakeUse'), () => {
+    ctx.store.dispatch({ type: 'env/set', patch: { hdri: baked.ref, bakedFrom: baked.from, ...useBakedPatch() } });
+    for (const light of ctx.store.get().studio.lights) if (light.enabled) ctx.store.dispatch({ type: 'studio/setLight', id: light.id, patch: { enabled: false } });
+    // The panorama holds the set's cards and backdrop: standing in the scene too they would show twice, as geometry and
+    // in the light. The floor stays: it receives the product's shadow and reflection, which a panorama made without the
+    // product cannot hold (the shadow catcher, a plane of the engine, is not a node and stays as it is).
+    if (hidden.length > 0) ctx.store.dispatch({ type: 'scene/setVisible', ids: hidden, visible: false });
+  });
+  ctx.ui.toast(hidden.length > 0 ? t('bake.usedHidden', { n: hidden.length }) : t('bake.used'));
+  return true;
 }
 
 export function setSpace(ctx: Ctx, space: Space): void {
