@@ -18,6 +18,7 @@ import {
   type TextureMapping,
   type TextureSlotKey,
 } from '../../core/textures';
+import { openAssetsBrowser } from '../asset-commands';
 import { colorField, field, lengthField, numberField, segmented, select, slider, toggle } from '../components/controls';
 import { section } from '../components/section';
 import { h, icon } from '../dom';
@@ -367,6 +368,7 @@ export function texturesSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: bo
         { class: 'stack', 'data-textures': matId },
         h('div', { class: 'note' }, t('texture.engineNote')),
         ...TEXTURE_SLOTS.map((k) => slotRow(ctx, sc, matId, k)),
+        h('button', { type: 'button', class: 'btn sm', 'data-texture-sample': matId, 'data-tip': t('texture.sampleAux'), onclick: () => openAssetsBrowser(ctx, 'textures', matId) }, t('texture.sample')),
         any ? placeButton(ctx, sc) : null,
         any ? mappingBlock(ctx, sc, matId) : null,
         labelsBlock(ctx, sc, matId),

@@ -19,6 +19,7 @@ import './ui/components.css';
 import './ui/panels.css';
 import './ui/render.css';
 import './ui/settings.css';
+import './ui/assets.css';
 import './ui/material-editor.css';
 import './ui/lens-editor.css';
 import './ui/guards.css';
@@ -44,6 +45,9 @@ import { historyLimits, startViewportMode, withProjectDefaults, type Layout, typ
 import { createInitialState, createStore, reduce, type ProjectState } from './core/store';
 import { autoExposure } from './core/image-passes';
 import { fitQuality, offWhiteShare, overWhite } from './core/outputs';
+import type { AssetsPort } from './core/assets';
+import { createAssetsService, memoryCache } from './io/assets';
+import { opfsAssetCache } from './io/assets-opfs';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
@@ -1143,6 +1147,19 @@ function partLegendOf(project: ProjectState, camera?: string): LegendPart[] {
 /** K8: how a render of this exposure and curve shows a plane of light (its reflection pass). */
 const passLight = (ev: number, tonemap: number) => ({ gain: exposureGain(ev), words: (rgb: Float32Array) => rgbWords16(rgb, ev, tonemap) });
 
+/** K7: the downloader of the sample assets; the cache is opened at the first use. */
+function assetsService(): AssetsPort {
+  const cache = opfsAssetCache().then((c) => c ?? memoryCache());
+  return createAssetsService({
+    fetch: (url, init) => fetch(url, init),
+    cache: {
+      get: async (sha) => (await cache).get(sha),
+      put: async (sha, bytes) => (await cache).put(sha, bytes),
+      remove: async (sha) => (await cache).remove(sha),
+    },
+  });
+}
+
 const LAST_PROJECT_HANDLE = 'project:last';
 const services: AppServices = {
   viewport,
@@ -1524,6 +1541,8 @@ const services: AppServices = {
       return null;
     }
   },
+  // K7: the sample furniture and textures, downloaded on demand into the OPFS (memory where there is none).
+  assets: assetsService(),
   images: {
     async loadHdri(file) {
       const { loadHdri } = await import('./io/hdri');

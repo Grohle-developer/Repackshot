@@ -16,6 +16,7 @@ import { materialSheetDialog } from './panels/material-sheet';
 import { lightMixWindow } from './panels/light-mix';
 import { renderWindow } from './panels/render-window';
 import { viewerDone } from './panels/viewer-done';
+import { assetsBrowser } from './panels/assets-browser';
 import { settingsWindow } from './panels/settings-window';
 import { materialEditor } from './panels/material-editor';
 import { lensEditor } from './panels/lens-editor';
@@ -179,6 +180,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const mixHost = dynamic(sc, (_s, u) => (u.lightMix ? 'open' : null), (msc, key) => (key ? lightMixWindow(ctx, msc) : null), undefined, 'div', 'rw-mount');
     // The Settings window (UI.md §2.9).
     const settingsHost = dynamic(sc, (_s, u) => (u.settingsWindow ? 'open' : null), (wsc, key) => (key ? settingsWindow(ctx, wsc) : null), undefined, 'div', 'sw-mount');
+    // K7: the sample assets browser, over the application like the Settings window.
+    const assetsHost = dynamic(sc, (_s, u) => (u.assetsBrowser ? `${u.assetsBrowser.kind}:${u.assetsBrowser.material ?? ''}` : null), (asc, key) => (key ? assetsBrowser(ctx, asc) : null), undefined, 'div', 'sw-mount');
     // The material editor (UI.md §2.10, M3a): over the application without dimming it, one material at a time.
     const editorHost = dynamic(sc, (_s, u) => u.materialEditor?.material ?? null, (esc, key) => (key ? materialEditor(ctx, esc) : null), undefined, 'div', 'me-mount');
     // The lens editor (UI.md §2.11, O2c): over the application without dimming it, one camera's lens at a time.
@@ -199,8 +202,7 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const presentHost = dynamic(sc, (_s, u) => (u.presenting ? 'on' : null), (psc, key) => (key ? presentationLayer(ctx, psc) : null), undefined, 'div', 'pres-mount');
     // K6: the furniture deliverables' dialog.
     const deliverHost = dynamic(sc, (_s, u) => (u.deliverables ? 'open' : null), (dsc, key) => (key ? deliverablesDialog(ctx, dsc) : null), undefined, 'div', 'ar-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, exportArHost, sheetHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
-    sc.watch(
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, deliverHost, presentHost, tourHost, guideHost, updateHost);    sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null] as const,
       ([lc, rc, lw, rw, narrow, workspace, presenting]) => {
         next.toggleAttribute('data-presenting', presenting);
