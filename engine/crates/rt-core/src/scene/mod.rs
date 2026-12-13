@@ -1023,6 +1023,10 @@ pub struct Scene {
     /// (`LLNK`), by light in the order of [`Scene::lights`]; a light past the end has none. A
     /// scene without it renders bit for bit as before L8.
     pub light_links: Option<Vec<LightLink>>,
+    /// N5: the poses at the closing of the shutter (`MOTN`, [`crate::shutter`]): the camera's, and
+    /// the instances' (which [`Geometry::set_motion`] holds). The scene's own poses are those at
+    /// the opening. A scene without it renders bit for bit as before N5.
+    pub motion: Option<crate::shutter::FrameMotion>,
 }
 
 /// L8: which parts a light acts on (or which parts cast its shadow): the parts it names are the
@@ -1287,6 +1291,51 @@ impl Scene {
             })
             .collect();
         self.geometry.set_section(self.section, &capped);
+        // N5: every rebuild of the geometry (the particles, the weather) comes through here, and a rebuilt geometry has no motion.
+        if self.motion.is_some() && !self.geometry.has_motion() {
+            self.apply_motion();
+        }
+    }
+
+    /// N5: poses the instances of [`Scene::motion`] to move during the exposure
+    /// ([`Geometry::set_motion`]), but the emitters (a lamp's sampled light is posed once, so a
+    /// moving lamp would be seen where it is not lit from), and the camera's motion
+    /// ([`Scene::camera_motion`]). Call it after the instances or the motion change.
+    pub fn apply_motion(&mut self) {
+        let closing: Vec<(u32, crate::geometry::Transform)> = match &self.motion {
+            Some(m) => m
+                .instances
+                .iter()
+                .copied()
+                .filter(|&(i, _)| {
+                    let lamp = self
+                        .geometry
+                        .instances()
+                        .get(i as usize)
+                        .and_then(|inst| self.materials.get(inst.material_id as usize))
+                        .is_some_and(|m| m.is_emissive() && m.flags & MATERIAL_FLAG_LIGHT != 0);
+                    !lamp
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        self.geometry.set_motion(&closing);
+    }
+
+    /// N5: the camera's motion through the exposure, when the camera moves (and it is not a lens
+    /// whose filters connect to the lights, which are posed once: that one stays at its opening
+    /// pose).
+    pub fn camera_motion(&self) -> Option<crate::shutter::CameraMotion> {
+        let close = self.motion.as_ref()?.camera_close?;
+        if self.camera.lens.as_ref().is_some_and(|l| l.connects()) && self.camera.through_lens() {
+            return None;
+        }
+        crate::shutter::CameraMotion::new(&self.camera, close)
+    }
+
+    /// N5: true when anything moves during the exposure, so that samples draw a time.
+    pub fn has_motion(&self) -> bool {
+        self.geometry.has_motion() || self.camera_motion().is_some()
     }
 
     /// Builds the particles' BVHs again for the scene's camera and image size as they are now (a

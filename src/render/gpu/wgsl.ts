@@ -59,6 +59,8 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
     // Sample k of the dispatch: the pixel's own index of it, and the photon map's.
     ${blocks ? 'var index = first + job.sample + k;' : 'let index = job.sample + k;'}
     rng = mix32(i ^ mix32(index ^ mix32(job.seed)));
+    // N5: the time of the sample in the exposure, for its whole path.
+    if (MOTION) { shutterT = rnd(); }
     let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
     screen = uv;
     let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
@@ -116,19 +118,27 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
         }
       }
     }
+    // N5: the camera is where it is at the sample's time (the lens, its filters and the pane are in its own frame).
+    if (MOTION && cameraOk && sc.mot.x > 0.5) { let m = moveCamera(o, d, shutterT); o = m[0]; d = m[1]; }
+    let sampleT = shutterT;
     if (!cameraOk && !skip) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); skip = true; }
 //#passes
     // G14: the path for the image (phase 0), for the first hit of this sample's camera ray (1: albedo, coverage) and for the ray through the centre of the pixel (2: the exact passes) is one call, so that the compiler writes it out once.
     for (var phase = 0u; phase < select(select(1u, 3u, PASSES), 4u, SPLIT); phase++) {
       var po = o; var pd = d;
       var live = !skip;
+      if (MOTION) { shutterT = sampleT; }
       var exact = false;
       // (Written as conditions on the constant itself, so that a shader without passes has none of it.)
       if (PASSES) {
         if (phase == 1u) { live = live && (job.mask & ${SAMPLED_BITS}u) != 0u; }
         if (phase == 2u) {
           exact = index == 0u && (job.mask & ${EXACT_BITS}u) != 0u;
-          if (exact) { let cr = centreRay(at); po = cr.o; pd = cr.d; live = cr.ok; } else { live = false; }
+          if (exact) {
+            let cr = centreRay(at); po = cr.o; pd = cr.d; live = cr.ok;
+            // N5: the passes that do not depend on the sample are those of the middle of the exposure.
+            if (MOTION) { shutterT = 0.5; if (sc.mot.x > 0.5) { let m = moveCamera(po, pd, 0.5); po = m[0]; pd = m[1]; } }
+          } else { live = false; }
         }
         if (phase == 1u || phase == 2u) { firstOnly = true; fhKind = 0u; }
       }
@@ -206,6 +216,12 @@ struct Scene {
   fx: vec4f,       // G12, the camera's footprint for the particles: where its rays start, the width of a pixel per unit of distance
   fx2: vec4f,      // G12: its width at any distance; where the section's numbers start in the surfaces (0: none); where the floor's weather does (0: none)
   caus: vec4f,     // G13: where the caustics' numbers start in the tables (0: none), the photons of a pass, the buckets of its grid
+  mot: vec4f,      // N5, motion blur: whether the camera moves (1), where the moving parts' poses start in the surfaces, how many parts move, the first of their triangles
+  eyeC: vec4f,     // N5: the camera's position when the shutter closes (w: where the moving triangles end)
+  tgt0: vec4f,     // N5: the camera's target when the shutter opens, and closes (tgt1)
+  tgt1: vec4f,
+  upv0: vec4f,     // N5: its up direction when the shutter opens, and closes (upv1)
+  upv1: vec4f,
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -240,6 +256,8 @@ override FLOORWET: bool = false;
 override EFFECTS: bool = false;
 // G13: the scene renders caustics: a pass of photons for each sample, gathered by its paths.
 override CAUSTICS: bool = false;
+// N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
+override MOTION: bool = false;
 // G14: the passes of the image (render/gpu/passes.ts): the first hit of the camera rays (albedo, alpha, the exact passes), and the split of the light of the paths (the shadow, the reflection, the light groups).
 override PASSES: bool = false;
 override SPLIT: bool = false;
@@ -379,16 +397,22 @@ fn traceKind(o: vec3f, d: vec3f, tmax: f32, any: bool, kind: u32) -> Hit {
 }
 fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SECONDARY); }
 fn traceShadow(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit { return traceKind(o, d, tmax, any, KIND_SHADOW); }
-/// The traversal, over [lo, tmax] of the ray (without the section view): G10, RayClass::Camera steps over the parts hidden to the camera (INSTANCE_NO_CAMERA, the last number of a part's record); G12, the particles are records in the leaves.
+/// The traversal, over [lo, tmax] of the ray (without the section view): G10, RayClass::Camera steps over the parts hidden to the camera (INSTANCE_NO_CAMERA, the last number of a part's record); G12, the particles are records in the leaves; N5, the parts that move during the exposure, posed at the path's time.
 fn traceRaw(o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32) -> Hit {
-  var h = Hit(tmax, 0xffffffffu, vec2f(0.0));
+  var h = walkBvh(0u, o, d, lo, tmax, any, kind, Hit(tmax, 0xffffffffu, vec2f(0.0)));
+  if (MOTION && sc.mot.z > 0.5 && !(any && h.tri != 0xffffffffu)) { h = walkMoving(o, d, lo, any, kind, h); }
+  return h;
+}
+/// The BVH whose root is node \`root\`, walked by the ray from the hit \`start\` (its \`t\` is the farthest a hit may be).
+fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32, start: Hit) -> Hit {
+  var h = start;
   // A zero component would make a NaN of 0 × infinity on a box's plane.
   let inv = 1.0 / select(d, vec3f(1e-20), abs(d) < vec3f(1e-20));
   var stack: array<u32, ${STACK}>;
   var sp = 0u;
-  var at = 0u;
+  var at = root;
   let first = max(lo, EPS);
-  if (slab(nodes[0], o, inv, lo, tmax) >= FAR) { return h; }
+  if (slab(nodes[root], o, inv, lo, tmax) >= FAR) { return h; }
   loop {
     let n = nodes[at];
     if (n.count > 0u) {
@@ -423,6 +447,81 @@ fn traceRaw(o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u32) -> Hit
     sp--; at = stack[sp];
   }
   return h;
+}
+// ---------------------------------------------------------------- N5: motion blur (scene/mod.rs, geometry/motion.rs, shutter.rs)
+/// The time of the path being traced in the exposure, 0 (the shutter opens) to 1 (it closes).
+var<private> shutterT: f32;
+/// Vec4 of a moving part's record: its BVH (x: the root node, y and z: its triangles), the two quaternions, the two stretches (three rows each), the two translations.
+const MOVE_VEC4 = 11u;
+struct Pose { r0: vec3f, r1: vec3f, r2: vec3f, t: vec3f }
+/// geometry/motion.rs \`Moving::at\`: the rotation by the normalised blend of the quaternions, the stretch and the translation blended, at \`time\`.
+fn poseAt(at: u32, time: f32) -> Pose {
+  let q = normalize(mix(surfaces[at + 1u], surfaces[at + 2u], time));
+  let x = q.x; let y = q.y; let z = q.z; let w = q.w;
+  let a0 = vec3f(1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w));
+  let a1 = vec3f(2.0 * (x * y + z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - x * w));
+  let a2 = vec3f(2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y));
+  let s0 = mix(surfaces[at + 3u].xyz, surfaces[at + 6u].xyz, time);
+  let s1 = mix(surfaces[at + 4u].xyz, surfaces[at + 7u].xyz, time);
+  let s2 = mix(surfaces[at + 5u].xyz, surfaces[at + 8u].xyz, time);
+  return Pose(a0.x * s0 + a0.y * s1 + a0.z * s2, a1.x * s0 + a1.y * s1 + a1.z * s2, a2.x * s0 + a2.y * s1 + a2.z * s2, mix(surfaces[at + 9u].xyz, surfaces[at + 10u].xyz, time));
+}
+/// The moving parts: each one's BVH, in its own space, walked by the ray taken there.
+fn walkMoving(o: vec3f, d: vec3f, lo: f32, any: bool, kind: u32, start: Hit) -> Hit {
+  var h = start;
+  for (var i = 0u; i < u32(sc.mot.z); i++) {
+    let at = u32(sc.mot.y) + i * MOVE_VEC4;
+    let p = poseAt(at, shutterT);
+    let det = dot(p.r0, cross(p.r1, p.r2));
+    if (det == 0.0) { continue; }
+    let k = 1.0 / det;
+    let c0 = cross(p.r1, p.r2) * k; let c1 = cross(p.r2, p.r0) * k; let c2 = cross(p.r0, p.r1) * k;
+    let ov = o - p.t;
+    h = walkBvh(u32(surfaces[at].x), c0 * ov.x + c1 * ov.y + c2 * ov.z, c0 * d.x + c1 * d.y + c2 * d.z, lo, h.t, any, kind, h);
+    if (any && h.tri != 0xffffffffu) { return h; }
+  }
+  return h;
+}
+/// A triangle of a moving part in the world, at the path's time: its corners by the pose, its normals by the inverse transpose (geometry/mod.rs \`hit_details\`).
+fn movedTri(k: u32) -> Tri {
+  var t = tris[k];
+  for (var i = 0u; i < u32(sc.mot.z); i++) {
+    let at = u32(sc.mot.y) + i * MOVE_VEC4;
+    let head = surfaces[at];
+    if (k < u32(head.y) || k >= u32(head.z)) { continue; }
+    let p = poseAt(at, shutterT);
+    t.p0 = vec4f(vec3f(dot(p.r0, t.p0.xyz), dot(p.r1, t.p0.xyz), dot(p.r2, t.p0.xyz)) + p.t, t.p0.w);
+    t.p1 = vec4f(vec3f(dot(p.r0, t.p1.xyz), dot(p.r1, t.p1.xyz), dot(p.r2, t.p1.xyz)) + p.t, t.p1.w);
+    t.p2 = vec4f(vec3f(dot(p.r0, t.p2.xyz), dot(p.r1, t.p2.xyz), dot(p.r2, t.p2.xyz)) + p.t, t.p2.w);
+    if (t.n0.w > 0.5) {
+      let kd = 1.0 / dot(p.r0, cross(p.r1, p.r2));
+      let m0 = cross(p.r1, p.r2); let m1 = cross(p.r2, p.r0); let m2 = cross(p.r0, p.r1);
+      t.n0 = vec4f(normalize(vec3f(dot(m0, t.n0.xyz), dot(m1, t.n0.xyz), dot(m2, t.n0.xyz)) * kd), 1.0);
+      t.n1 = vec4f(normalize(vec3f(dot(m0, t.n1.xyz), dot(m1, t.n1.xyz), dot(m2, t.n1.xyz)) * kd), 1.0);
+      t.n2 = vec4f(normalize(vec3f(dot(m0, t.n2.xyz), dot(m1, t.n2.xyz), dot(m2, t.n2.xyz)) * kd), 1.0);
+    }
+    break;
+  }
+  return t;
+}
+/// scene/mod.rs \`Camera::basis\` (forward, right, up) of a camera at \`pos\` looking at \`tgt\` with \`upv\` about up.
+fn basisOf(pos: vec3f, tgt: vec3f, upv: vec3f) -> mat3x3f {
+  var f = tgt - pos;
+  let fl = length(f);
+  f = select(vec3f(0.0, 1.0, 0.0), f / fl, fl > 0.0);
+  var r = cross(f, upv);
+  let rl = length(r);
+  r = select(vec3f(0.0), r / rl, rl > 0.0);
+  if (dot(r, r) < 0.5) { r = normalize(cross(f, select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), abs(f.z) < 0.9))); }
+  return mat3x3f(f, r, cross(r, f));
+}
+/// shutter.rs \`CameraMotion::ray\`: a ray of the camera as it is when the shutter opens, carried with the camera to where it is at \`time\`.
+fn moveCamera(o: vec3f, d: vec3f, time: f32) -> mat2x3f {
+  let b0 = basisOf(sc.eye.xyz, sc.tgt0.xyz, sc.upv0.xyz);
+  let pos = mix(sc.eye.xyz, sc.eyeC.xyz, time);
+  let b1 = basisOf(pos, mix(sc.tgt0.xyz, sc.tgt1.xyz, time), mix(sc.upv0.xyz, sc.upv1.xyz, time));
+  let local = o - sc.eye.xyz;
+  return mat2x3f(pos + b1[1] * dot(local, b0[1]) + b1[2] * dot(local, b0[2]) + b1[0] * dot(local, b0[0]), b1[1] * dot(d, b0[1]) + b1[2] * dot(d, b0[2]) + b1[0] * dot(d, b0[0]));
 }
 fn blocked(o: vec3f, d: vec3f, distance: f32) -> bool {
   let tmax = select(FAR, distance * 0.9999, distance < FAR);

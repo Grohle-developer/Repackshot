@@ -17,6 +17,7 @@ import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
 import { NOISE_PERMUTATION } from '../../core/patterns';
 import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
+import { moveRecord, splitMotion, sweptBox } from './motion';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
 
@@ -70,6 +71,8 @@ export interface GpuScene {
   fx?: GpuEffects;
   /** G12: the same, laid out among the scene's instances by `expandEffects` (never given by the page). */
   fxPlan?: FxPlan;
+  /** N5: what moves during the exposure (src/io/rsb.ts `RsbMotion`): the instances and the camera when the shutter closes. Absent: nothing. */
+  motion?: { cameraClose?: { position: Vec; target: Vec; up: Vec }; instances: { instance: number; transform: number[] }[] };
   /** G14, K8: the light group of every light, of every material's emission, of the environment and of the background (src/io/rsb.ts `RsbLightGroups`); absent: all in group 0. */
   lightGroups?: { environment: number; backdrop: number; lights: number[]; materials: number[] };
 }
@@ -113,7 +116,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'EMPTY';
+export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'MOTION' | 'EMPTY';
 
 /** The widest and tallest background image every card with WebGPU takes. */
 const MAX_PLATE = 8192;
@@ -257,7 +260,37 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   // G10: a one-sided part (back faces not hit, a one-sided emitter): the page never writes it. The camera's flag is the GPU's.
   if (s.instances?.some((i) => (i.flags & INSTANCE_ONE_SIDED) !== 0)) out.add('INSTANCE_FLAGS');
   if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
+  // N5: what moves is the card's, but for what it does not do with it: the cut, the particles and the weather are posed once (the engine's own), and a bevel or a program that reads the part's edges looks at them where the part is at the opening.
+  const moving = movingOf(s);
+  if (moving.size > 0 || s.motion?.cameraClose) {
+    const programs2 = programsFor(s);
+    const edged = [...moving.keys()].some((k) => {
+      const inst = instancesOf(s)[k];
+      return bevelRadius(s.materials[inst.materialId], inst.transform) * (programs2[inst.materialId]?.bevel ?? 1) > 0 || !!programs2[inst.materialId]?.curvature || !!programs2[inst.materialId]?.rounded;
+    });
+    if (moving.size > 0 && (some(s.effects) || !!s.section || some(s.wetParts) || some(s.wetFalling) || !!s.wetFloor || hasCaustics(s) || edged)) out.add('MOTION');
+  }
   return [...out];
+}
+
+/**
+ * N5: the parts that move during the exposure and where each is when the shutter closes (its instance's number to its transform): the scene file's
+ * (`MOTN`), less the emitters (the engine poses the light it samples for a lamp once, geometry/mod.rs `set_motion`'s callers), a part that does not
+ * move, and one with no triangle.
+ */
+export function movingOf(s: Pick<GpuScene, 'motion' | 'instances' | 'meshes' | 'materials'>): Map<number, number[]> {
+  const out = new Map<number, number[]>();
+  const all = instancesOf(s as GpuScene);
+  for (const m of s.motion?.instances ?? []) {
+    const inst = all[m.instance];
+    if (!inst || out.has(m.instance) || m.transform.length !== 12 || !m.transform.every(Number.isFinite)) continue;
+    const material = s.materials[inst.materialId];
+    if (material && material.kind === MATERIAL_EMISSIVE && (material.flags & MATERIAL_FLAG_LIGHT) !== 0) continue;
+    if (Math.floor((s.meshes[inst.mesh]?.indices.length ?? 0) / 3) === 0) continue;
+    if (m.transform.every((v, k) => v === inst.transform[k])) continue;
+    out.set(m.instance, m.transform);
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ small vectors
@@ -708,6 +741,8 @@ export interface PackedGeometry {
   edgesOf: Float32Array<ArrayBuffer>;
   lo: V3;
   hi: V3;
+  /** N5: the parts that move: each one's instance, the root of its BVH (in `nodes`, in its own space) and its triangles (in `tris`, in its own space), after the others. */
+  moving: { instance: number; root: number; first: number; end: number }[];
 }
 
 /** What the parts are made of, apart from the rest of the scene: what the BVH worker is sent. */
@@ -723,6 +758,8 @@ export interface GeometryJob {
   bends: boolean[];
   /** G12: the particles of the ambient effects as the triangles' records (`TRI_FLOATS` each) that stand for them in the BVH. */
   prims: Float32Array;
+  /** N5: per instance, its transform when the shutter closes if it moves (the part is then in a BVH of its own, in its own space), else null. */
+  moving: (number[] | null)[];
 }
 
 /** G12, the identity of an instance that stands for nothing: the weather's meshes sit in the world already. */
@@ -805,6 +842,7 @@ export function geometryJob(s: GpuScene): GeometryJob {
     curvature: instances.map((i) => !!programs[i.materialId]?.curvature),
     bends: s.meshes.map((_, k) => instances.some((i) => i.mesh === k && !!programs[i.materialId]?.rounded)),
     prims: particleRecords(s),
+    moving: instances.map((_, k) => movingOf(s).get(k) ?? null),
   };
 }
 
@@ -872,6 +910,8 @@ export interface GpuFeatures {
   EFFECTS: boolean;
   /** G13: the scene renders caustics: a pass of photons for each sample, and a map of them to gather. */
   CAUSTICS: boolean;
+  /** N5: some part moves during the exposure, or the camera does: each sample draws a time. */
+  MOTION: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
   PASSES: boolean;
   /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
@@ -908,17 +948,21 @@ const rowsOf = (t: readonly number[]): V3[] => [[t[0], t[1], t[2]], [t[4], t[5],
 export const TRI_FLOATS = 24;
 
 /** The triangles of the parts in the world, before their BVH puts them in order. */
-function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[]): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
+function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[], which?: number[], local = false): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
   const instances = s.instances;
-  const parts = instances.reduce((n, i) => n + Math.floor(s.meshes[i.mesh].indices.length / 3), 0);
-  const count = parts + s.prims.length / 24;
+  // N5: the parts that do not move, with the particles; or (`which`, `local`) one that does, in its own space.
+  const picked = which ?? instances.map((_, k) => k).filter((k) => !s.moving[k]);
+  const prims = local ? new Float32Array(0) : s.prims;
+  const parts = picked.reduce((n, k) => n + Math.floor(s.meshes[instances[k].mesh].indices.length / 3), 0);
+  const count = parts + prims.length / 24;
   const raw = new Float32Array(count * 24);
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
   let o = 0;
-  instances.forEach((inst, k) => {
+  picked.forEach((k) => {
+    const inst = instances[k];
     const { positions, normals, indices } = s.meshes[inst.mesh];
-    const t = inst.transform;
+    const t = local ? IDENTITY : inst.transform;
     const rows = rowsOf(t);
     // The cofactors: normals by the inverse transpose, whose sign is the determinant's.
     const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
@@ -944,7 +988,7 @@ function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[]): { raw: Float3
     }
   });
   // G12: the particles go after the triangles, and are in no bounds (geometry/mod.rs: what lights the scene is framed by the parts).
-  raw.set(s.prims, parts * 24);
+  raw.set(prims, parts * 24);
   return { raw, count, lo, hi };
 }
 
@@ -993,7 +1037,12 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     }
     edgesOf.set(place, k * 2);
   });
-  const { raw, count, lo, hi } = layGeometry(s, laid);
+  const laying = layGeometry(s, laid);
+  const { lo, hi } = laying;
+  // N5: with nothing that stays (a part alone, turning), the BVH of the rest is one degenerate triangle no ray hits.
+  const hollow = laying.count === 0;
+  const raw = hollow ? new Float32Array(TRI_FLOATS) : laying.raw;
+  const count = hollow ? 1 : laying.count;
   const bvh = buildBvh(raw, TRI_FLOATS, count);
   const own = bvh.nodes.byteLength / 32;
   const nodes = new Uint8Array(bvh.nodes.byteLength + nodeCount * 32);
@@ -1046,7 +1095,60 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     edges.set(r, o);
     o += r.length;
   }
-  return { triangles: count, nodes: nodes.buffer, tris: inOrder(raw, TRI_FLOATS, bvh), edges, edgesOf, uvsOf, bendsOf, lo, hi };
+  // N5: each part that moves has a BVH of its own over its triangles in its own space, after the static one and the edges' (its inner nodes' children and its leaves' triangles are numbered from where it lies), and the box it sweeps is in the scene's bounds.
+  const still = inOrder(raw, TRI_FLOATS, bvh);
+  const moving: PackedGeometry['moving'] = [];
+  const trees2: Uint8Array[] = [];
+  const tris2: Float32Array[] = [];
+  let nodeAt = nodes.byteLength / 32;
+  let triAt = still.length / TRI_FLOATS;
+  s.moving.forEach((close, k) => {
+    if (!close) return;
+    const inst = instances[k];
+    const part = layGeometry(s, laid, [k], true);
+    const b = buildBvh(part.raw, TRI_FLOATS, part.count);
+    const copy = new Uint8Array(b.nodes.byteLength);
+    copy.set(new Uint8Array(b.nodes));
+    const u = new Uint32Array(copy.buffer);
+    for (let i = 0; i < copy.byteLength / 32; i++) u[i * 8 + 3] += u[i * 8 + 7] > 0 ? triAt : nodeAt;
+    moving.push({ instance: k, root: nodeAt, first: triAt, end: triAt + part.count });
+    trees2.push(copy);
+    tris2.push(inOrder(part.raw, TRI_FLOATS, b));
+    nodeAt += copy.byteLength / 32;
+    triAt += part.count;
+    // The scene's bounds hold the part wherever it goes.
+    const mesh = s.meshes[inst.mesh];
+    const a = [Infinity, Infinity, Infinity];
+    const z = [-Infinity, -Infinity, -Infinity];
+    for (let v = 0; v + 2 < mesh.positions.length; v += 3) for (let c = 0; c < 3; c++) {
+      a[c] = Math.min(a[c], mesh.positions[v + c]);
+      z[c] = Math.max(z[c], mesh.positions[v + c]);
+    }
+    const box = sweptBox(splitMotion(inst.transform, close), a, z);
+    for (let c = 0; c < 3; c++) {
+      lo[c] = Math.min(lo[c], box.lo[c]);
+      hi[c] = Math.max(hi[c], box.hi[c]);
+    }
+  });
+  let allNodes = nodes;
+  let allTris = still;
+  if (moving.length > 0) {
+    allNodes = new Uint8Array(nodeAt * 32);
+    allNodes.set(nodes);
+    let at = nodes.byteLength;
+    for (const t of trees2) {
+      allNodes.set(t, at);
+      at += t.byteLength;
+    }
+    allTris = new Float32Array(triAt * TRI_FLOATS);
+    allTris.set(still);
+    let ta = still.length;
+    for (const t of tris2) {
+      allTris.set(t, ta);
+      ta += t.length;
+    }
+  }
+  return { triangles: hollow ? 0 : count, nodes: allNodes.buffer, tris: allTris, edges, edgesOf, uvsOf, bendsOf, lo, hi, moving };
 }
 
 /** Whether the scene's environment is an image (an HDRI that is there, or the sky): `packScene` is then given it. */
@@ -1066,7 +1168,7 @@ function platePlacing(s: GpuScene, plate: { width: number; height: number }): nu
 }
 
 /** The rest of a scene without gaps, over its parts; `map`: its environment's image when it has one (`hasEnvMap`), null when that is black; `clearTables`: the clear lobe's energy when it has glass (`hasGlass`). */
-export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf' | 'bendsOf'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf' | 'bendsOf' | 'moving'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
   const { lo, hi, edgesOf, uvsOf, bendsOf } = geometry;
   const images = imagesOf(s);
   const programs = programsFor(s);
@@ -1268,6 +1370,15 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const sectionAt = sectionPlaneOf ? tail.at : -1;
   if (sectionPlaneOf) packSection(tail, sectionPlaneOf, !!(s.section as { cap?: boolean }).cap, sectionBoxes);
   const floorRel = s.wetFloor ? packFloor(tail, s.wetFloor as unknown as WetFloor) : -1;
+  // N5: the poses of the parts that move, after the floor's weather: per part its BVH and triangles, then the two ends of its motion (motion.ts).
+  const closing = movingOf(s);
+  const motionRel = tail.at;
+  for (const m of geometry.moving) {
+    const close = closing.get(m.instance);
+    if (!close) continue;
+    tail.floats(m.root, m.first, m.end, 0, ...moveRecord(splitMotion(instancesOf(s)[m.instance].transform, close)));
+  }
+  const movers = geometry.moving.filter((m) => closing.has(m.instance));
 
   // Camera (scene/mod.rs `generate_ray`).
   const c = s.camera;
@@ -1296,6 +1407,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const headLen = surfaces.length + l.records.length + solids.records.length + blocks.length + laidPrograms.length + laidPatterns.length;
   const tailStart = headLen / 4;
   for (const p of patches) surfaces[p.record] = tailStart + p.rel;
+  const cameraClose = s.motion?.cameraClose ?? null;
   const pixel = pano ? fovX / width : ortho ? c.orthoWidth / width : c.sensorMm / Math.max(width, height);
   const block = c.gpu ?? new Float32Array(0);
   const footprint = fxPlan?.sets[0]?.set;
@@ -1341,6 +1453,11 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     // G13: where the photon pass's numbers start in the tables (0: no caustics), its photons, the buckets of the grid.
     // G14: and the light group of the background.
     caustics && causBlock ? causAt : 0, caustics?.photons ?? 0, caustics?.buckets ?? 0, s.lightGroups?.backdrop ?? 0,
+    // N5: whether the camera moves, where the moving parts' poses start in the surfaces, how many, the first of their triangles; the camera when the shutter closes (its position, and where the moving triangles end), and its target and its up direction when it opens and when it closes.
+    cameraClose ? 1 : 0, movers.length > 0 ? tailStart + motionRel : 0, movers.length, movers[0]?.first ?? 0,
+    ...(cameraClose ? v3(cameraClose.position) : v3(c.position)), movers.length > 0 ? movers[movers.length - 1].end : 0,
+    ...v3(c.target), 0, ...(cameraClose ? v3(cameraClose.target) : v3(c.target)), 0,
+    ...v3(c.up), 0, ...(cameraClose ? v3(cameraClose.up) : v3(c.up)), 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(causAt + (causBlock?.length ?? 0));
@@ -1351,7 +1468,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (causBlock) tables.set(causBlock, causAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, PASSES: false, SPLIT: false },
     caustics,
   };
 }

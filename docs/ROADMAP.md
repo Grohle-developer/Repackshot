@@ -12759,8 +12759,8 @@ next drag). `tools/camera-walk-check.mjs` records `docs/ui/camera-walk.png`.
 - **The room walkthrough waits for K2** (there is no room to enter): the
   *Room tour* of SPEC §3.7 is not offered; *Trace walk* and *Walk around*
   work in any scene.
-- **Motion blur belongs to N5**: a walk renders sharp frames like every
-  other move. **The 4 s video of the walk around the bottle** was not
+- **Motion blur belongs to N5** (done there: a camera with a shutter angle blurs
+  a walk like every other move): a walk rendered sharp frames until then. **The 4 s video of the walk around the bottle** was not
   rendered here (no engine build and no ffmpeg in this environment); the
   acceptance is checked on `evaluate`, which is what both the preview and the
   engine play.
@@ -12865,6 +12865,189 @@ handheld over one and undoes both. `docs/ui/camera-moves.png` is the section.
   envelope) is the lead's to judge; the engine and video render play it
   through `evaluate` like any other clip, but no video of it was rendered
   here (no engine build).
+
+## N5 · Motion blur, target lock and recorded walk-throughs — **Opus** — done
+
+**What.** The tools of the camera that were left: what moves while the shutter
+is open blurs (the parts and the camera, in the engine and on the card), a camera
+can lock onto a part or a point, and the viewport's navigation can be recorded
+into a camera clip. It includes the motion blur S4 deferred to it.
+
+**Depends on.** N1, N3, N4, S4, G9–G14.
+
+**Done.**
+
+- **The shutter.** A camera has a *shutter angle* (`CameraState.shutterDeg`,
+  0 to 360°; absent, as in every camera of before, is no blur). A frame is
+  exposed for `angle / 360` of its time at the animation's rate
+  (`core/motion-blur.ts`), and it has three poses: when the shutter opens (the
+  frame's own, which `projectScene` writes as ever), in the middle of the
+  exposure and when it closes (`shutterPoses`, three `evaluate` calls).
+  Nothing is added to a frame that does not move: no clips, a shutter of 0, an
+  engine without bit 20, or a pose with nothing moving between its two instants
+  write **no section at all** and are the bytes of before.
+- **The data.** One new optional RSB section, `MOTN` (written after `LLNK`,
+  skipped by an engine that does not know it): the closing transform of each
+  instance **that moves** (instance index and the 12 numbers) and, when it moves,
+  the camera's closing position, target and up. `CAMR` and `INST` stay the
+  poses at the opening. `rt_features` and `/api/info` raise bit 20
+  (`FEATURE_MOTION_BLUR`, 1048576; `rt-app/tests/server.rs` pins it and the
+  sum 2097151); the page writes the section only for an engine that reads it
+  (`readsMotionBlur`).
+- **The engine** (`rt-core`: `shutter.rs`, `geometry/motion.rs`). Each sample
+  of a pixel draws a time `t` in [0, 1) from a sampler dimension of its own
+  (`DIM_TIME`, beyond every other, so no scene without motion draws another
+  number) and its **whole path**, the camera ray and every ray it spawns, sees
+  the world at `t`. The time is held in a thread-local for the length of the
+  path (`shutter::hold`, a guard that puts it back to 0): the geometry's
+  queries, about forty call sites that know nothing of time, ask it, and
+  everything that is not a camera sample (picking, the photon map, the light
+  sampling, the pixel filter's edges) sees the opening pose as before.
+  - **Moving parts.** `Geometry::set_motion` gives each moving instance two
+    transforms and poses it at `t`: both are split (polar decomposition) into a
+    translation, a rotation and a stretch; the translation and the stretch are
+    blended linearly and the rotation by a **normalised linear blend of the two
+    quaternions** (the shorter way round). *Linear, and nlerp rather than slerp:*
+    slerp needs `acos` and `sin`, which are not correctly rounded and differ
+    between platforms (the engine has no angle functions, `geometry/transform.rs`);
+    nlerp's angular speed is not quite even for a turn of more than about 90° in
+    one exposure, and an exposure is a fraction of a frame. A mirror or a
+    singular transform is blended entry by entry. The instance's transform
+    and its inverse at `t` serve the traversal (`tlas_instance`), the surface
+    details, the normals and the section's caps (`world_of`, `instance_parts`:
+    a `Cow`, so a still instance borrows what it always had).
+  - **The BVH.** The instance-level BVH is rebuilt over the box each moving part
+    **sweeps** (33 samples of its pose, 2 % padding for the rotation's arc):
+    one top-level bound per moving part, the meshes' BVHs untouched.
+  - **The camera** moves rigidly: its rays are made at the opening pose, with
+    its lens, filters and front glass, and carried to where the camera is at
+    `t` (`CameraMotion::ray`), which is exact for every projection and lens.
+    Position, target and up are blended linearly (a camera that turns about a
+    point by a large angle takes a chord, not an arc). A camera whose lens
+    effect filters connect to the lights stays at its opening pose.
+  - **Lights** are **posed once for the frame, in the middle of the exposure**
+    (the page does it: `projectScene` takes the lights', the environment's
+    rotation and the sky sun's pose from the middle pose). They do not blur;
+    what a moving part does to their shadows does. A part that is itself a lamp
+    (an emissive material sampled as a light) is left at its opening pose, so
+    that the light sampled for it and the one the camera sees agree.
+  - **Effects**: S4's particles are a function of the effect's own `time`
+    (nothing animates it yet), posed once with the frame; they do not blur, and
+    their capsule's streak (S4b) is their own look.
+  - **The exact passes** (normal, depth, ids) are those of the middle of the
+    exposure; the albedo pass takes each sample's own time.
+- **The card** (`render/gpu`: `motion.ts`, `scene.ts`, `wgsl.ts`). Moving parts
+  are not baked into the world's triangle list: each has a **BVH of its own over
+  its triangles in its own space**, after the static one (and the edges' trees)
+  in the same buffers, and a record of its two ends (two quaternions, two
+  stretches, two translations, eleven vec4 with its header). The traversal is the
+  static one, then each moving part with the ray taken into its space by the pose
+  at the path's time (`walkMoving`); the triangle a hit names is carried to the
+  world at that time where the shading asks for it (`hitTri`/`movedTri`: corners
+  and inverse-transpose normals). The camera's rigid map is the engine's, with the
+  basis rebuilt from the interpolated position, target and up. All of it is one
+  more `override` (`MOTION`): a scene without it compiles the shader it always
+  did. A scene whose moving parts meet what the card poses once (a section,
+  particles, weather, caustics, a bevel or an edge-reading program on a moving
+  part) is the CPU's (`GpuGap` `MOTION`); a moving camera alone never is.
+- **Target lock** (`core/camera-lock.ts`). A camera has a `lock`: a part, a group
+  or the model (its posed centre) or a point. `evaluate` poses the parts first
+  and then **turns the camera where it stands** to keep the target centred
+  (eye kept; target, azimuth, elevation and distance follow), over every clip of
+  the camera's track, a walk's gaze included, and under the handheld shake. The
+  focus goes with the distance if it did before. Setting it is a `camera/set`:
+  one undo step, saved with the project; a lock on a part that is gone looks
+  where the clips say. *Lock onto the selection*, *Lock onto the target point*
+  and *Unlock* are in the camera's fields next to the motion blur switch and
+  the shutter angle (`ui/panels/insp-motion.ts`).
+- **Recording** (`core/camera-record.ts`, the *Record camera* card of the
+  animator). While it records the project is in the store's **sandbox**: the
+  navigation changes the view and leaves no history, the camera is back where it
+  began when it ends, and **one undo step** (the bar) is the whole change. The raw
+  samples are made uniform at 30 Hz (a gap of more than a quarter of a second is
+  a hold, not a drift), smoothed by a Gaussian of 0.15 s whose ends keep their
+  place (odd reflection), and thinned to **keyframes spaced by what the camera
+  travelled**: the arc length of its eye and of its target along their curves
+  (N3's `walkPath`) plus the angle it turned through at its distance, at most 6 a
+  second and never more than 0.5 s apart. Playback is a monotone cubic (Fritsch
+  and Carlson) through the keys: no overshoot. It is a `RECORD` clip of the camera
+  track (`clip.record`, saved with the project); stretching the clip slows the
+  recording down.
+- **Drawing walk-throughs** was N3's (*Trace walk*, *Walk around the
+  selection*): nothing of it was missing, so nothing was added.
+
+**Measurements.**
+
+- *Engine* (`render/n5_tests.rs`, 6 tests): a bar 2 px wide that moves 40 px
+  during the exposure leaves a streak of 42 ± 3 px that holds the bar's area
+  (2 px of full darkness, ± 0.12) at an even darkness; two static bars under a
+  camera that slides 30 px have their peaks fall from 1.0 to under 0.2 and keep
+  their area, smeared to one side only; a shutter of 0 (closing pose equal to the
+  opening one) and a scene with no `MOTN` are bit for bit the same film; the
+  same bits with 32-, 16- and 7-pixel tiles and on every SIMD path.
+- *Card against the engine*, 4096 samples, 240 × 180 (`tools/gpu-check.mjs`; mean
+  of the picture per channel and RMS and 99th percentile of 8 × 8 blocks over the
+  reference's mean):
+
+  | scene | means | blocks RMS | p99 |
+  |---|---|---|---|
+  | `motionSpin` (the box turns 52°) | -0.01 % -0.00 % -0.00 % | 0.21 % | 0.78 % |
+  | `motionSlide` (the ball slides 90 mm) | -0.02 % -0.01 % -0.01 % | 0.21 % | 0.82 % |
+  | `motionCamera` (the camera moves 90 mm) | -0.02 % -0.01 % -0.01 % | 0.27 % | 1.08 % |
+  | `motionBoth` (all at once) | -0.00 % -0.00 % -0.00 % | 0.25 % | 0.98 % |
+
+  Deliberate breaks of the shader (restored after each): *the time ignored*
+  (every sample at the opening): the four fail (means up to 7 %, blocks RMS 11 to
+  37 %); *the camera not interpolated*: `motionCamera` and `motionBoth` fail
+  (blocks RMS 37 %), the two without a moving camera do not; *the traversal's
+  parts posed backwards against the shading's*: three fail (blocks RMS 5 to 23 %);
+  *the camera's clock backwards against the parts'*: `motionBoth` fails (blocks
+  RMS 21 %). **Swapping the two ends of everything is not a break**: the time is
+  uniform over the exposure, so the picture is the same in distribution and the
+  check says so (all four pass); only a swap of one clock against another is
+  visible, and those are caught. The control (`--controls`) with the shader
+  without `MOTION` fails on `motionSpin` (means 8 %).
+- *The page*: `tests/n5-motion.test.ts` (34 tests): the poses of a frame, the
+  `MOTN` bytes read back as the engine reads them, nothing written for a still
+  frame or a shutter of 0, the lights in the middle of the exposure, the lock
+  holding its target within 0.01° over a move and over a walk, recording (the
+  keyframe count, 2 or more and no more than 6 a second plus the holds of a
+  pause, a played-back roughness a quarter or less of the raw one, no overshoot,
+  one undo step), the card's packing and gaps, and the words in both languages.
+
+**What did not fit the plan.**
+
+- **Particles do not blur** (S4's bullet is closed as "decided, not done"): their
+  time is the effect's own freeze time, not the animation's; a particle set's BVH
+  is built for one instant, and blurring it would take a time per ray in the
+  particle structure. What S4a/S4b had stays: the capsule's streak for rain.
+- **Lights do not blur** (decided: posed once in the middle of the exposure); a
+  light that moves in the exposure shows where it is at its middle.
+- **A moving part that is a lamp stays at its opening pose**; the photon map
+  of the caustics, the edge bevel and the light sampling of emitters are the
+  opening pose's too. The card hands a scene that combines a moving part with
+  those (and with a section, particles or weather) to the CPU.
+- **The Fast preview does not blur**: only the engine's renders (the Full view,
+  the final render, the card) do; the viewport shows the posed frame sharp.
+- **No video of it was rendered** (no ffmpeg here): the acceptance is the still
+  `docs/ui/n5-motion-blur.png`, the engine's tests and the card's checks.
+- **A camera that turns about a point blurs along a chord**, not an arc; the
+  difference is the sagitta of a fraction of a frame.
+- **The buttons are not covered by a browser test** (the record card, the
+  motion fields): their commands are (`ui/motion-commands.ts`).
+
+**For the verdict** (rule 11, ◆):
+
+1. ◆ **The default shutter angle: 180°**, the film standard, offered when the
+   switch is turned on. It is **off by default** (a camera of before has none)
+   so that a project that was rendered does not change; whether new cameras
+   should start with it on is the lead's.
+2. ◆ **The recording's smoothing: a Gaussian of 0.15 s, at most 6 keyframes a
+   second**, and the quarter-second hold; wide enough to take the tremor of a
+   hand out, narrow enough to keep a deliberate turn.
+3. ◆ **The lock keeps the target in focus** only when the focus followed the
+   orbit distance (the usual camera); a focus set by hand, or on a point or an
+   object, stays as it was.
 
 ## X1 · Confirm the AI model — **Fable**, with Sonnet preparing
 
@@ -15882,7 +16065,7 @@ one*.
 | **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
-| **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
+| **N5** — done | Opus | Drawing and recording walk-throughs, target lock, motion blur |
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |
 | **S4a** — done | Opus | Ambient: stateless air particles (`rt-sim`, `FXAM`, spheres, discs and capsules, the *Ambient* section of *Scene*); preset values accepted; what follows, in S4b |
 | **S4b** — done | Opus | Particles: the cost at the presets' densities, measured (the screen grid for camera rays, because rain went over 1.3×); a forward lobe (Henyey–Greenstein) for dust, pollen and dust cloud; drops without caustics; the lobe's share and the rain's cost, for the verdict |
@@ -16013,7 +16196,8 @@ the whole S family:
 5. **What does not enter S4a.** Haze, light shafts, ground fog and the
    dust cloud as a volume (participating medium with delta tracking): S5,
    after E9b (scattering media), and in S4a's list they appear
-   as *coming soon*. Motion blur (N5). Collisions with
+   as *coming soon*. Motion blur: done by N5 for the parts and the camera (the
+   particles do not blur, see N5). Collisions with
    parts, cache and baking (S2). Reading `.vdb`: no.
 6. **Cost.** With 200 k particles, ≤ 1.3× the time per sample of the
    same scene without them; default cap 100 k in the browser and 1 M
@@ -21551,8 +21735,8 @@ captures; `npm run qa` and the engine's gates green.
        - **N3**: the camera walk.
        - **N4** (done): the panel that applies the moves, the handheld
          camera and the ramps.
-       - **N5**: walk-throughs, target lock and motion blur. It includes the
-         motion blur S4 deferred to it.
+       - **N5** (done): recorded walk-throughs, target lock and motion blur
+         (it closes the motion blur S4 deferred to it; the particles do not blur).
     6. **The leftovers of the interface:**
        - **U8**: backup and recovery, access letters, changing shortcuts.
        - **E5b-2**: the floor reflection in Fast, and the render region (done: E5b-2c).

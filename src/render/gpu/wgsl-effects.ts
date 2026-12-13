@@ -260,6 +260,8 @@ fn standIn(p: vec3f, n: vec3f, rec: u32, id: f32) -> Tri {
   return Tri(vec4f(p, f32(rec)), vec4f(p + e1, id), vec4f(p + e2, 1e30), vec4f(0.0), vec4f(0.0), vec4f(0.0));
 }
 fn hitTri(h: Hit, o: vec3f, d: vec3f) -> Tri {
+  // N5: a triangle of a part that moves, in the world at the path's time.
+  if (MOTION && h.tri >= u32(sc.mot.w) && h.tri < u32(sc.eyeC.w)) { return movedTri(h.tri); }
   if (!(SECTION || EFFECTS)) { return tris[h.tri]; }
   if (h.tri == CAP) {
     let pl = surfaces[u32(sc.fx2.y)];

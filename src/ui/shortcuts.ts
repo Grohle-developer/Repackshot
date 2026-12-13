@@ -18,6 +18,7 @@ import type { Tool } from './ui-state';
 import { toggleFocusStack } from './stack-commands';
 import { PRESENT_SHORTCUT, togglePresentation } from './presentation';
 import { togglePlacingTexture } from './texture-commands';
+import { toggleRecordingCamera } from './motion-commands';
 import { toggleTracingWalk, walkAroundSelection } from './walk-commands';
 
 export interface AppAction {
@@ -67,6 +68,8 @@ export const ACTIONS: readonly AppAction[] = [
   // N3: trace a camera walk on the floor (W for walk), and the one-click walk around the selection.
   { id: 'traceWalk', label: 'action.traceWalk', keys: 'w', run: (ctx) => void toggleTracingWalk(ctx) },
   { id: 'walkAround', label: 'action.walkAround', run: (ctx) => void walkAroundSelection(ctx) },
+  // N5: record what is done with the viewport's camera into a camera bar (press again to stop).
+  { id: 'recordCamera', label: 'action.recordCamera', run: (ctx) => toggleRecordingCamera(ctx) },
   { id: 'frame', label: 'action.frame', keys: 'f', run: (ctx) => cmd.frameSelection(ctx) },
   // L9: false colour by exposure zones, and the light meter.
   { id: 'falseColour', label: 'action.falseColour', keys: 'x', run: (ctx) => cmd.toggleFalseColour(ctx) },
@@ -182,7 +185,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['general', 'view', 'se
 export function shortcutGroup(id: string): ShortcutGroup {
   if (id.startsWith('level.') || ['hide', 'isolate', 'showAll', 'deselect', 'delete', 'selectAll'].includes(id)) return 'selection';
   if (id === 'tool.move' || id === 'tool.scale' || id === 'placeTexture' || id.startsWith('space.') || ['duplicate', 'duplicateLinked', 'group', 'ungroup', 'copyMaterial', 'pasteMaterial'].includes(id)) return 'edit';
-  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'present' || id === 'traceWalk' || id === 'walkAround' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
+  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'present' || id === 'traceWalk' || id === 'walkAround' || id === 'recordCamera' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
   return 'general';
 }
 

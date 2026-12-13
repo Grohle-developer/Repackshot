@@ -5,7 +5,7 @@ import { sequencePreset } from '../data/animation';
 import type { EasingKind, MoveKind, RGB } from '../data/types';
 import { ease, polar } from './light-math';
 import type { ActionBase, ProjectState } from './store';
-import { activeCamera, cameraBasis, type CameraId } from './camera';
+import { activeCamera, cameraBasis, focusFollowsOrbit, type CameraId } from './camera';
 import { bezierEase, DEFAULT_CURVE, normaliseCurve } from './curve';
 import { explodeMovers, explodeParts, moverPhase, resolveExplode, tiltAxis, EXPLODE_TILT_DEG, type ExplodeParams } from './explode';
 import { nextId, nextIds } from './ids';
@@ -20,6 +20,8 @@ import { clothFrameIndex, type ClothTrack } from './cloth';
 import { liquidFrameIndex, type LiquidTrack } from './liquid';
 import { isJointMove, jointLine, sanitizeJoint, type ClipJoint } from './joints';
 import { handheldAt, handheldEnvelope, sanitizeHandheld, type HandheldParams } from './handheld';
+import { aimAt, lockCentre, sanitizeLock } from './camera-lock';
+import { recordingAt, recordingDuration, sanitizeRecording, type CameraRecording } from './camera-record';
 import { editWalk, orbitOf, resolveWalk, walkFrame, type WalkParams } from './camera-walk';
 import { flickerFactor } from './light-links';
 
@@ -125,6 +127,8 @@ export interface MotionClip {
   walk?: WalkParams;
   /** N4, HANDHELD: the shake (core/handheld.ts). It shakes the camera from the clip's start to its end, on top of the other camera clips. */
   handheld?: HandheldParams;
+  /** N5, RECORD: the keyframes of a recorded viewport navigation (core/camera-record.ts). The clip's duration starts as the recording's; stretching the clip slows the recording down. */
+  record?: CameraRecording;
   /**
    * PHYSICS of the camera (S3b): the recorded front glass of a run fed by the scene's rain and dust (core/wet.ts), its
    * drops and motes per frame. The clip moves nothing; it says which frame of the glass the camera shows.
@@ -155,7 +159,7 @@ export interface ClipAnchor {
 
 /** Moves offered for each kind of target, in wizard order (N1 appended PAN, FADE, SUN_ARC and the materials). */
 export const TARGET_MOVES: Readonly<Record<ClipTargetKind, readonly MoveKind[]>> = {
-  CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN', 'WALK', 'HANDHELD'],
+  CAMERA: ['ORBIT', 'RISE', 'DOLLY', 'TRACK', 'ZOOM', 'FOCUS', 'PAN', 'WALK', 'HANDHELD', 'RECORD'],
   SUBJECT: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE'],
   // EXPLODE on a node: a model or a group (the interface offers it only for those). WS2 appended the joints.
   NODE: ['SPIN', 'TUMBLE', 'MOVE', 'SCALE', 'EXPLODE', 'VISIBILITY', 'FADE', 'HINGE', 'SLIDE', 'SCREW'],
@@ -225,6 +229,7 @@ export function defaultAmount(move: MoveKind): number {
     PATH: 0,
     WALK: 0,
     HANDHELD: 0,
+    RECORD: 0,
     // WS2: a lid opens a right angle, a drawer leaves 100 mm, a cap turns twice (the animator sizes them to the part).
     HINGE: 90,
     SLIDE: 100,
@@ -571,7 +576,7 @@ export function evaluate(state: ProjectState, t: number): Pose {
   const base = (shotCamId && state.camera.cameras[shotCamId]) || activeCamera(state);
   // S3b: a PHYSICS clip of the camera records its front glass and moves nothing (below).
   const camClips = anim.clips.filter((c) => c.target.kind === 'CAMERA' && c.move !== 'PHYSICS' && (c.shot === null || c.shot === shot));
-  if (base && (camClips.length > 0 || shotCamId)) {
+  if (base && (camClips.length > 0 || shotCamId || base.lock)) {
     const cp: CameraPose = {
       camera: base.id,
       azimuth: base.azimuth,
@@ -631,27 +636,24 @@ export function evaluate(state: ProjectState, t: number): Pose {
           walked = true;
           break;
         }
+        case 'RECORD': {
+          // N5: the camera is where the recording had it, `phase` of the way through (the orbit clips before it are overridden).
+          const rec = sanitizeRecording(c.record);
+          if (!rec) break;
+          const k = recordingAt(rec, clipPhase(c, t) * recordingDuration(rec));
+          cp.azimuth = k.azimuth;
+          cp.elevation = k.elevation;
+          cp.distance = k.distance;
+          cp.target = k.target;
+          cp.focalMm = k.focalMm;
+          walked = true;
+          break;
+        }
         default:
           break;
       }
     }
     if (!walked) cp.distance = base.distance * Math.max(0.05, dolly);
-    // N4: the handheld clips shake the camera as the other clips have left it: it turns where it stands (as a pan does)
-    // and moves a little along its own axes. The noise is a function of the time alone, so every frame agrees.
-    for (const c of camClips) {
-      if (c.move !== 'HANDHELD') continue;
-      const hp = sanitizeHandheld(c.handheld);
-      if (!hp) continue;
-      const env = handheldEnvelope(c.start, clipEnd(c), t);
-      if (env <= 0) continue;
-      const s = handheldAt(hp, t, env);
-      const at = add(cp.target, polar(cp.azimuth, cp.elevation, cp.distance));
-      cp.azimuth -= s.yawDeg;
-      cp.elevation = clamp(cp.elevation + s.pitchDeg, -89, 89);
-      const { right, up, forward } = cameraBasis(cp.azimuth, cp.elevation);
-      const off = add(add(scale(right, s.offset[0]), scale(forward, s.offset[1])), scale(up, s.offset[2]));
-      cp.target = add(sub(at, polar(cp.azimuth, cp.elevation, cp.distance)), scale(off, size));
-    }
     pose.camera = cp;
   }
 
@@ -753,6 +755,31 @@ export function evaluate(state: ProjectState, t: number): Pose {
         default:
           break;
       }
+    }
+  }
+
+  // N5: a camera locked onto a part or a point turns to keep it centred where the animation has put it (after the parts are
+  // posed), over the camera's clips, a walk's gaze included. The camera stays where its clips put it.
+  if (pose.camera && base) {
+    const cp = pose.camera;
+    const lock = sanitizeLock(base.lock);
+    const centre = lock ? lockCentre(state, pose.nodes, lock) : null;
+    if (centre) aimAt(cp, centre, focusFollowsOrbit(base));
+    // N4: the handheld clips shake the camera as the other clips have left it: it turns where it stands (as a pan does)
+    // and moves a little along its own axes. The noise is a function of the time alone, so every frame agrees.
+    for (const c of camClips) {
+      if (c.move !== 'HANDHELD') continue;
+      const hp = sanitizeHandheld(c.handheld);
+      if (!hp) continue;
+      const env = handheldEnvelope(c.start, clipEnd(c), t);
+      if (env <= 0) continue;
+      const s = handheldAt(hp, t, env);
+      const at = add(cp.target, polar(cp.azimuth, cp.elevation, cp.distance));
+      cp.azimuth -= s.yawDeg;
+      cp.elevation = clamp(cp.elevation + s.pitchDeg, -89, 89);
+      const { right, up, forward } = cameraBasis(cp.azimuth, cp.elevation);
+      const off = add(add(scale(right, s.offset[0]), scale(forward, s.offset[1])), scale(up, s.offset[2]));
+      cp.target = add(sub(at, polar(cp.azimuth, cp.elevation, cp.distance)), scale(off, size));
     }
   }
 
@@ -1182,6 +1209,8 @@ export function reduceAnimation(state: ProjectState, action: AnimationAction): P
                 ...('curve' in action.patch && action.patch.curve !== undefined ? { curve: [...normaliseCurve(action.patch.curve)] as [number, number, number, number] } : {}),
                 // N4: a shake stays within its limits.
                 ...('handheld' in action.patch && action.patch.handheld !== undefined ? { handheld: sanitizeHandheld(action.patch.handheld) ?? undefined } : {}),
+                // N5: a recording stays one a camera can play.
+                ...('record' in action.patch && action.patch.record !== undefined ? { record: sanitizeRecording(action.patch.record) ?? undefined } : {}),
               }
             : c,
         ),

@@ -121,9 +121,14 @@
 //!             `count`: f32 diffuse specular (0 to 1); u32 lit_mode shadow_mode (0 none, 1 only
 //!             these, 2 all but these); u32 lit_n shadow_n; u32 id[lit_n] then id[shadow_n] (an
 //!             instance's position, or `0xffffffff` for the studio floor)
+//! MOTN  8 B   the frame's motion (N5, new, at most one, written after LLNK, only when something
+//!             moves): u32 flags (bit 0: the camera moves) count; with bit 0: f32 position[3]
+//!             target[3] up[3] (the camera when the shutter closes); (u32 instance; f32
+//!             transform[12])[count] (an instance's object-to-world rows when it closes). The
+//!             `CAMR` and `INST` sections are the poses when the shutter opens ([`crate::shutter`])
 //! ```
 //!
-//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP` and `LLNK` may appear at most once (a missing one means
+//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK` and `MOTN` may appear at most once (a missing one means
 //! "defaults"; a missing `LENS` is the plain thin lens);
 //! `MESH`, `MATL`, `LGHT`, `INST`, `BMAP`, `PATN`, `FXAM`, `IESP`, `PROG`, `WETP` and `WTP2` repeat. A mesh refers to a material by its position
 //! among the `MATL` sections, an instance to a mesh by its position among the `MESH` sections, the
@@ -531,6 +536,8 @@ pub const TAG_MEDG: [u8; 4] = *b"MEDG";
 pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 /// The weights and links of the lights (L8).
 pub const TAG_LLNK: [u8; 4] = *b"LLNK";
+/// The frame's motion: the poses at the closing of the shutter (N5).
+pub const TAG_MOTN: [u8; 4] = *b"MOTN";
 /// `LLNK`: the id of the studio floor in a link's list.
 pub const LINK_FLOOR: u32 = u32::MAX;
 
@@ -1280,6 +1287,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut edge_tints: Option<Vec<(u32, Rgb)>> = None;
     let mut light_groups: Option<LightGroups> = None;
     let mut light_links: Option<Vec<LightLink>> = None;
+    let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
     let mut light_profiles: Vec<(usize, u32)> = Vec::new();
@@ -1471,6 +1479,41 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                     });
                 }
                 set_once(&mut light_links, tag, list)?;
+            }
+            TAG_MOTN => {
+                let flags = r.u32()?;
+                let count = r.u32()? as usize;
+                let camera_close = if flags & 1 != 0 {
+                    Some(crate::shutter::CameraPose {
+                        position: r.vec3()?,
+                        target: r.vec3()?,
+                        up: r.vec3()?,
+                    })
+                } else {
+                    None
+                };
+                if count > (payload.len() - r.pos) / 52 {
+                    return Err(RsbError::SectionTooShort { tag });
+                }
+                let mut moving = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let instance = r.u32()?;
+                    let mut rows = [[0.0f32; 4]; 3];
+                    for row in &mut rows {
+                        for value in row.iter_mut() {
+                            *value = r.f32()?;
+                        }
+                    }
+                    moving.push((instance, Transform::from_rows(rows)));
+                }
+                set_once(
+                    &mut frame_motion,
+                    tag,
+                    crate::shutter::FrameMotion {
+                        camera_close,
+                        instances: moving,
+                    },
+                )?;
             }
             _ => {} // Unknown section: skipped for forward compatibility.
         }
@@ -1702,6 +1745,17 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             });
         }
     }
+    // N5: the frame's motion names instances that are there.
+    if frame_motion.as_ref().is_some_and(|m| {
+        m.instances
+            .iter()
+            .any(|&(i, _)| i as usize >= instances.len())
+    }) {
+        return Err(RsbError::Invalid {
+            tag: TAG_MOTN,
+            reason: "a moving instance that is not there",
+        });
+    }
     // S3d: the drops in the air, each from an instance of the file (or none).
     let falling = falling.unwrap_or_default();
     crate::weather::check_falling(&falling, instances.len()).map_err(|reason| {
@@ -1794,6 +1848,9 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.wet_floor = wet_floor;
     scene.attach_caps();
     scene.apply_section();
+    // N5: the instances that move, but the emitters (the light sampled for a lamp is posed once).
+    scene.motion = frame_motion.filter(|m| !m.is_empty());
+    scene.apply_motion();
     Ok(scene)
 }
 
@@ -2139,6 +2196,26 @@ impl Scene {
                     w.u32(ids[1].len() as u32);
                     for &id in ids.iter().flatten() {
                         w.u32(id);
+                    }
+                }
+            });
+        }
+        // N5: the poses at the closing of the shutter, only when something moves.
+        if let Some(m) = self.motion.as_ref().filter(|m| !m.is_empty()) {
+            w.section(TAG_MOTN, |w| {
+                w.u32(u32::from(m.camera_close.is_some()));
+                w.u32(m.instances.len() as u32);
+                if let Some(c) = &m.camera_close {
+                    w.vec3(c.position);
+                    w.vec3(c.target);
+                    w.vec3(c.up);
+                }
+                for (i, t) in &m.instances {
+                    w.u32(*i);
+                    for row in &t.rows {
+                        for &v in row {
+                            w.f32(v);
+                        }
                     }
                 }
             });
