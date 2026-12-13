@@ -39,6 +39,7 @@ import { openScalePanel } from './scale-panel';
 import { cameraMenuEntries } from '../camera-menu';
 import { guidesMenuEntries } from './viewport-guides';
 import { meterButtons } from './viewport-meter';
+import { openUvEditor, toggleBrush } from '../paint-commands';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -77,6 +78,11 @@ function toolbar(ctx: Ctx, scope: Scope): HTMLElement {
   const glyphs = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('viewport.glyphs'), 'data-tip': `${t('viewport.glyphs')} · ${t('viewport.glyphsAux')}`, 'data-glyphs': '', onclick: () => cmd.toggleGlyphs(ctx) }, icon('glyphs', 20));
   scope.watch((_s, u) => u.showGlyphs, (on) => glyphs.setAttribute('aria-pressed', String(on)));
   buttons.splice(tools.findIndex((x) => x.id === 'pan'), 0, glyphs);
+  // E7c and Y10: the brush that paints on the selected part, and the editor of its UVs.
+  const brush = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('action.brush'), 'data-tip': t('action.brush'), 'data-kbd': kbdFor('brush'), 'data-brush': '', onclick: () => void toggleBrush(ctx) }, icon('brush', 20));
+  scope.watch((_s, u) => u.brushTool !== null, (on) => brush.setAttribute('aria-pressed', String(on)));
+  const uvs = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('action.uvEditor'), 'data-tip': t('action.uvEditor'), 'data-uv': '', onclick: () => void openUvEditor(ctx) }, icon('uv', 20));
+  buttons.push(brush, uvs);
   // Look through (L4): shown when a light or a saved camera is selected, or while looking through one.
   const look = h('button', { type: 'button', class: 'ov-text-btn', 'data-tip': t('viewport.lookThroughAux'), 'data-kbd': kbdFor('lookThrough'), 'data-look': '', onclick: () => cmd.toggleLookThrough(ctx) });
   scope.watch(

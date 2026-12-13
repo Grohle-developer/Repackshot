@@ -2538,6 +2538,7 @@
 .ov-text-btn[data-light-meter][aria-pressed='true'] {
   background: var(--inv-bg);
   color: var(--inv-ink);
+}
 
 /* N4: the camera moves library: its cards are the quick moves', three to a row so the names fit. */
 .moves-grid {
@@ -2547,4 +2548,149 @@
 .moves-grid .quick-move[aria-pressed='true']:hover:not(:disabled) {
   background: var(--inv-bg);
   border-color: var(--inv-bg);
+}
+
+/* E7c: the brush mode: the toolbar at the top of the viewport, and the circle under the pointer. */
+.vp[data-brush-tool] canvas {
+  cursor: crosshair;
+  touch-action: none;
+}
+.ov-brush {
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 8px 12px;
+}
+.ov-brush[hidden] {
+  display: none;
+}
+.ov-brush .brush-title {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+.ov-brush .brush-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+.ov-brush .brush-row[hidden] {
+  display: none;
+}
+.ov-brush .brush-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ov-brush .brush-field .slider {
+  width: 150px;
+  flex: none;
+}
+.ov-brush .brush-field > .aux {
+  white-space: nowrap;
+}
+.ov-brush .brush-hint {
+  font-weight: 400;
+}
+.brush-ring {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--ink-0);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--bg-0);
+}
+.brush-ring[hidden] {
+  display: none;
+}
+.brush-ring-in {
+  position: absolute;
+  border: 1px dashed var(--ink-0);
+  border-radius: 50%;
+  opacity: 0.7;
+}
+
+/* Y10: the UV editor's window: the layout on the left, its tools on the right. */
+.update-window.uv-window {
+  width: min(940px, calc((100vw - 40px) / var(--ui-zoom)));
+  max-height: calc((100vh - 40px) / var(--ui-zoom));
+}
+.uv-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.uv-head .update-window-title {
+  margin-right: 8px;
+}
+.uv-spacer {
+  flex: 1 1 auto;
+}
+.uv-body {
+  display: flex;
+  gap: 14px;
+  min-height: 0;
+}
+.uv-canvas-wrap {
+  flex: 0 1 560px;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--bg-1);
+}
+.uv-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  color: var(--ink-0);
+  touch-action: none;
+  cursor: default;
+}
+.uv-canvas[data-tool='edge'],
+.uv-canvas[data-tool='pin'] {
+  cursor: crosshair;
+}
+.uv-side {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 200px;
+}
+.uv-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.uv-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.uv-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.uv-legend[hidden] {
+  display: none;
+}
+.uv-ramp {
+  display: inline-block;
+  width: 90px;
+  height: 8px;
+  border: 1px solid var(--line);
+}
+.uv-empty[hidden] {
+  display: none;
 }

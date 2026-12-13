@@ -3394,6 +3394,25 @@ saves through the system's save dialog on the desktop or downloads in the browse
 and `Esc` close it, and neither works while it bakes. A project with nothing visible (or
 nothing selected) says so in a toast instead of opening it. Achromatic, both themes.
 
+### 2.15 · UV editor and brush (phases Y10 and E7c)
+
+**Brush mode.** The viewport's toolbar has a *Brush* button (`B`) and a *UV editor* button. With a part selected (and a
+material on it) the brush opens a bar at the top of the viewport, under the toolbar and over the picture, with two rows and a
+hint line: *Layer* (a list of the part's layers; *Effect* and *Material* menus that add one), opacity, an eye, *Fill*, *Clear*,
+*Delete layer*; then *Paint* / *Erase*, *Radius* (screen pixels), *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), the
+two pressure switches, undo, redo and *Done*. A part with no second set of UVs gets a line instead, with *Make UVs for painting*.
+Under the pointer a ring shows the radius and, dashed inside it, where the softness begins. Dragging on the selected part paints
+(the camera keeps the middle and right buttons and the wheel); a stroke is one undo step and shows while it is made. Keys: `[` and
+`]` the radius, `Shift+[` and `]` the strength, `E` erase, `X` swap, `P` paint, `Esc` leaves.
+
+**UV editor.** A window over the application, dimmed behind it: the layout on the left in the unit square (the wheel zooms, the right or
+middle button pans), the tools on the right. Title, *Its own UVs* / *Painting UVs* (the second set), undo, redo and *Close* on top.
+Tools: select and move islands, rotate, scale, choose edges, pin vertices, and (on the painting set) paint the mask. Then the paint
+layer, *Unwrap* with its mode (smart by angle, box), *Cut* and *Stitch* for the chosen edges, *Relax* and *Pack*, *Unpin all*, the
+*Checker* and *Stretch* switches (the stretch has a ramp as its legend), *Export SVG* and *Export PNG*, and a line with the number of
+islands and triangles, the mean stretch and what is selected. Every finished edit is one undo step. `Esc` closes it; while it is open no
+shortcut of the editor runs. Achromatic, both themes: the stretch heatmap and the masks are content.
+
 ---
 
 ## 3 · Command palette and keyboard
