@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Fixes
+
+- **Android: why the native engine is not there, readable on the tablet.** When the app's own engine does not answer, *Settings ▸ Render engine* now says why in a line of text under the engine choice; before, it was only the tip of a disabled option, which a touch screen never shows.
+- **The aintfilm film plugin downloads again.** Its package was missing from the release the plugin list points to; it is there now, the same file the list pins by size and `sha256`.
+
 ### Rendering
 
 - **Scatter (S1).** A part has a *Scatter* section: another part copied over its surface or through its volume, in its thousands, as settings and not as parts. Density and limit, a minimum distance between copies (Poisson-disc), a size range and stretch, how far the copies follow the surface, a random tilt and spin, a height and a shake, a seed, and five presets (*Scatter on surface*, *Scatter in volume*, *Pebbles*, *Sprinkles*, *Petals*). One undo step each; the project saves the numbers and makes the same copies again when it opens. *Fast* draws them as one instanced mesh; the engine and the graphics card keep the mesh once and a compact pose for each copy (a new optional `SCAT` section, 40 bytes a copy), so memory grows with the number of copies and not with their triangles. An engine without the section gets the same copies as ordinary instances.
