@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.2.8 — 2026-12-13
+
 ### Fixes
 
 - **Android: why the native engine is not there, readable on the tablet.** When the app's own engine does not answer, *Settings ▸ Render engine* now says why in a line of text under the engine choice; before, it was only the tip of a disabled option, which a touch screen never shows.
