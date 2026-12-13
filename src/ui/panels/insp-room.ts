@@ -100,17 +100,19 @@ function viewBlock(ctx: Ctx, scope: Scope, id: NodeId, spec: RoomSpec): HTMLElem
   const picture = h('div', { class: 'row' }, load, clear);
   const body = h('div', { class: 'stack' });
   const rebuild = (on: boolean) => {
-    body.replaceChildren(
-      field(t('room.view.parallax'), parallax.el),
-      field(t('room.view.distance'), distance.el),
-      picture,
-      h('p', { class: 'note', style: 'margin:0' }, t('room.view.note')),
-    );
+    body.replaceChildren(field(t('room.view.parallax'), parallax.el), field(t('room.view.distance'), distance.el), picture);
     body.style.display = on ? '' : 'none';
   };
   scope.watch((s) => read(s)?.on, (v) => rebuild(v === true));
   rebuild(spec.view.on);
-  return h('div', { class: 'stack', 'data-field': 'room-view' }, field(t('room.view.on'), on.el), body);
+  return h(
+    'div',
+    { class: 'stack', 'data-field': 'room-view' },
+    h('p', { class: 'note', style: 'margin:0', 'data-note': 'room-view-default' }, t('room.view.default')),
+    field(t('room.view.on'), on.el),
+    body,
+    h('p', { class: 'note', style: 'margin:0', 'data-note': 'room-view-image' }, t('room.view.note')),
+  );
 }
 
 function roomBody(ctx: Ctx, scope: Scope, id: NodeId): HTMLElement {

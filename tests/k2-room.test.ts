@@ -4,7 +4,10 @@
 // again, the RSB with its PORT section (and the bytes of every project without a room unchanged), the panes of an
 // imported room that are windows (and a drinking glass that is not), and the strings in both languages.
 
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { instanceFromPreset, type MaterialInstance } from '../src/core/materials';
+import { applyMaterial } from '../src/render/materials';
 import { cameraPosition, activeCamera } from '../src/core/camera';
 import { mat4Compose, type Vec3 } from '../src/core/math';
 import { getMesh, registerMesh } from '../src/core/meshes';
@@ -25,6 +28,8 @@ import { hiddenToCamera, productParts, worldMatrix, type NodeId } from '../src/c
 import { createInitialState, createStore, reduce, type ProjectState } from '../src/core/store';
 import { loadProject, serializeProject } from '../src/io/project';
 import { projectScene, writeRsb, PORT_BYTES } from '../src/io/rsb';
+import { lightPosition } from '../src/core/lighting';
+import { loadRt, renderWithPasses, resolveRgb, RT_WASM } from './wasm-engine';
 import { STRINGS } from '../src/ui/strings';
 import { apply, exampleState } from './helpers';
 import { readRsb, sections } from './rsb-reader';
@@ -590,6 +595,22 @@ describe('the RSB', () => {
 });
 
 describe('the exterior view', () => {
+  it('by default there is no plane: the window shows the environment; the image is an option that adds one, with its warning in both languages', () => {
+    expect(defaultRoom().view.on).toBe(false);
+    expect(piecesOf(defaultRoom())).not.toContain('VIEW');
+    const { state, id } = addRoom(createInitialState());
+    expect(roomParts(state, id).has('VIEW')).toBe(false);
+    const on = apply(state, { type: 'room/set', id, patch: { view: { on: true } } });
+    expect(roomParts(on, id).has('VIEW')).toBe(true);
+    expect(roomParts(apply(on, { type: 'room/set', id, patch: { view: { on: false } } }), id).has('VIEW')).toBe(false);
+    expect(STRINGS.en['room.view.on']).toBe('Exterior image (blocks direct light until K4)');
+    expect(STRINGS.es['room.view.on']).toMatch(/bloquea la luz directa/);
+    expect(STRINGS.en['room.view.note']).toMatch(/blocks the sun/);
+    expect(STRINGS.es['room.view.note']).toMatch(/oculta el sol/);
+    expect(STRINGS.en['room.view.default']).toMatch(/environment/);
+  });
+
+
   it('a plane behind each window (flush) or one per wall far behind (parallax), facing the room, with an emissive material', () => {
     const flat = room({ view: { on: true, parallax: false, distance: 6000 } });
     const g = generateRoom(flat).get('VIEW')!;
@@ -617,6 +638,66 @@ describe('the exterior view', () => {
     expect(state.materials[mat].textures.emission?.image.id).toBe('img-1');
     state = apply(state, { type: 'room/setViewImage', id, image: null });
     expect(state.materials[mat].textures.emission).toBeNull();
+  });
+});
+
+describe.skipIf(!RT_WASM)('the sun through a window, in the real rt.wasm', () => {
+  /** A room lit only by a sun that stands outside its back wall, seen from inside looking down at the floor. */
+  function sunnyRoom(openings: boolean): ProjectState {
+    const spec = openings ? defaultRoom() : { ...defaultRoom(), openings: [] };
+    let { state } = addRoom(createInitialState(), normalizeRoom(spec));
+    state = apply(state, { type: 'env/set', patch: { strength: 0 } }, { type: 'studio/addLight', kind: 'SUN' });
+    const sun = state.studio.lights.find((l) => l.type === 'SUN' && l.own)!;
+    const az = [0, 90, 180, 270].find((a) => lightPosition(state, { az: a, el: 40, dist: 4 })[1] > 0)!;
+    state = apply(state, { type: 'studio/setLight', id: sun.id, patch: { az, el: 40, dist: 4, power: 3 } });
+    const cam = activeCamera(state);
+    const cz = [0, 90, 180, 270].find((a) => cameraPosition({ azimuth: a, elevation: 55, distance: 2500, target: [0, 500, 0] })[1] < 0)!;
+    return apply(state, { type: 'camera/set', id: cam.id, patch: { azimuth: cz, elevation: 55, distance: 2500, target: [0, 500, 0], focalMm: 24 } });
+  }
+
+  it('a default window lets the sun through the thin glass: the floor gets a bright patch, and a room with no window stays dark', async () => {
+    const rt = await loadRt();
+    const mean = (state: ProjectState) => {
+      const w = 48;
+      const h = 32;
+      const scene = projectScene({ ...state, image: { ...state.image, viewTransform: 'STANDARD' } }, { width: w, height: h, maxSamples: 1, maxSeconds: 0, cameras: true }).scene;
+      const { image } = renderWithPasses(rt, writeRsb(scene), w, h, 16, 0);
+      const rgb = resolveRgb(image, 16);
+      let max = 0;
+      let sumL = 0;
+      for (let i = 0; i < w * h; i++) {
+        const l = (rgb[3 * i] + rgb[3 * i + 1] + rgb[3 * i + 2]) / 3;
+        max = Math.max(max, l);
+        sumL += l;
+      }
+      return { max, mean: sumL / (w * h) };
+    };
+    const open = mean(sunnyRoom(true));
+    const closed = mean(sunnyRoom(false));
+    expect(open.max, 'the sun patch').toBeGreaterThan(0.05);
+    expect(open.max).toBeGreaterThan(10 * Math.max(closed.max, 1e-6));
+    expect(open.mean).toBeGreaterThan(5 * Math.max(closed.mean, 1e-6));
+    // A patch, not a glow: the brightest pixels are well above the mean of the picture.
+    expect(open.max).toBeGreaterThan(4 * open.mean);
+  }, 300000);
+});
+
+describe('the window glass in Fast', () => {
+  it('a thin wall is a nearly clear sheet, not a transmission pass: nothing darkens what is behind it', () => {
+    const inst = (params: Record<string, unknown>) => ({ ...instanceFromPreset('m', 'GLASS_CLEAR', 200)!, params: { ...instanceFromPreset('m', 'GLASS_CLEAR', 200)!.params, ...params } }) as MaterialInstance;
+    const thin = new THREE.MeshPhysicalMaterial();
+    applyMaterial(thin, inst({ walls: 'THIN' }), 200);
+    expect(thin.transmission).toBe(0);
+    expect(thin.transparent).toBe(true);
+    expect(thin.opacity).toBeLessThan(0.1);
+    // Tinted glass is more opaque; solid glass still refracts through the transmission pass.
+    const tinted = new THREE.MeshPhysicalMaterial();
+    applyMaterial(tinted, inst({ walls: 'THIN', baseColor: [0.35, 0.45, 0.42, 1] }), 200);
+    expect(tinted.opacity).toBeGreaterThan(thin.opacity);
+    const solid = new THREE.MeshPhysicalMaterial();
+    applyMaterial(solid, inst({ walls: 'SOLID' }), 200);
+    expect(solid.transmission).toBe(1);
+    expect(solid.transparent).toBe(false);
   });
 });
 

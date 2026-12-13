@@ -13718,9 +13718,24 @@ glass*; it reaches the RSB as `MATL` flag bit 1. **Skirting** (height 0 to 500 m
 by doors and by windows whose sill is below its top. **Hide the wall on the camera side** (`room/hideWall`): the wall the active
 camera stands nearest to, in half-sizes of the room (`cameraSideWall`, in the room's own space, so a moved or turned room works),
 gets K3's *Visible to camera* off (`cameraHidden`: it still lights and casts its shadows); every other wall is shown; a second click
-shows all. **Exterior view**: *Image behind the windows* adds a plane outside each window (60 mm behind it, a flat picture) or, with
-*Parallax*, one large plane per wall at a chosen distance (the view shifts as the camera moves), facing the room, with an emissive
-material whose emission slot takes the image (*Choose image…*, M2a's file path; one undo step). Editing: the **Room section** of the
+shows all. **Exterior view**: **by default the exterior is the environment itself**, with no plane: the window shows the sky or the HDRI behind
+the glass and the sun and the sky light the room through it (checked in the real engine, below). *Exterior image (blocks direct
+light until K4)* is a deliberate option that adds a plane outside each window (60 mm behind it, a flat picture) or, with *Parallax*,
+one large plane per wall at a chosen distance (the view shifts as the camera moves), facing the room, with an emissive material whose
+emission slot takes the image (*Choose image…*, M2a's file path; one undo step); the inspector says in `en` and `es` that it blocks
+direct light, and the default sentence says what the windows show otherwise.
+
+*Sun through the window, in the engine.* `tests/k2-room.test.ts` (with `rt.wasm`, skipped without it) renders the default room lit
+only by a sun outside its back wall, seen from inside looking at the floor, at 16 samples: the brightest pixels are 0.195 against 0
+for the same room without a window (and well above the picture's mean, a patch, not a glow), so the thin-wall glass lets direct light
+through.
+
+*Window glass in Fast.* The cause was the three.js transmission pass: a thin-wall pane was a `transmission = 1` physical material,
+which samples a copy of the opaque scene and darkened what it showed (a pane over the preview's grey read 55 where the grey is 63),
+over a backdrop that is the studio dome, dark grey, because a room's exterior in Fast is whatever the environment is (the pane was
+clear all along; the outdoors behind it was dark). A thin wall now maps to a nearly clear sheet (`transmission 0`, transparent,
+opacity 0.06 plus the tint), as the engine lets everything straight through: the pane reads 72 over the same grey (its reflections
+added) and shows a Sky or HDRI environment as it is. `render/materials.ts`, unit-tested. Editing: the **Room section** of the
 inspector (kind, measures, the hide-wall button, a finish per surface, a block per opening with wall, position, width, height, sill and
 *Lets light in*, Add window and Add door, the exterior view, Convert to meshes) and, in the viewport, **handles on the openings of the
 selected room**: a round one at the middle moves the opening along its wall and up and down (position and sill), a square one at its
@@ -13752,7 +13767,7 @@ sections (`_ => {}`, forward compatibility), so no feature bit moved and `engine
 *What waits for K4* (it needs the engine): reading `PORT`, sampling the portals (summed-area table per portal, MIS) and the Doctor's
 "sun or sky and no samplable opening" on that basis; **making the exterior view invisible to shadow and indirect rays** (the plane is an
 opaque emitter outside the window: in a render it blocks the sun and the sky from the room, so for now it is for stills of the view,
-and the section says so; K4 needs a "seen only by the camera" instance flag, the counterpart of K3's bit 2, or to sample the image as
+and the option says so; K4 needs a "seen only by the camera" instance flag, the counterpart of K3's bit 2, or to sample the image as
 the environment behind the portal); the light of the sun and the sky *through* the thin glass without caustic noise; a `FEATURE_*` bit
 for the section if K4 wants one. Not tested: the engine with a `PORT` section in the file (no `cargo` run in this phase; the reader's
 skip is the `_ => {}` arm of `rt-core/src/scene/rsb.rs`, "Unknown section: skipped").
@@ -13764,7 +13779,7 @@ one flat quadrilateral part; a pane cut into several quads in one mesh, or one w
 the envelope test uses the part boxes of the rest of the scene (a turned room is judged conservatively). A surface's per-face
 materials are dropped when an edit changes its triangle count (the part's own material stays). Duplicating one surface alone leaves a
 copy that is still marked as a surface (the room's next edit leaves it alone). The handles need a perspective camera. In Fast the
-window glass reads dark grey (the preview does not do thin transmission). No first-use guide: the room has a section, not a mode or a
+window shows whatever the environment is, which with the studio dome is dark grey (see *Window glass in Fast*). No first-use guide: the room has a section, not a mode or a
 panel. The Interior Doctor is unchanged (its opening check already counts the room's glass). `tools/k2-check.mjs` is the browser
 check (it drives the real interface: Add ▸ Room, a drag of the move and resize handles, undo, Add door, hide wall, the example),
 run with `REPACKSHOT_CHROMIUM`; it records `docs/ui/room.png`.

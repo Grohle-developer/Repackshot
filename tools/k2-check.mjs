@@ -81,6 +81,8 @@ try {
   if (handles !== 2) fail(`expected 2 handles on the window, found ${handles}`);
   const names = await page.locator('[data-id]').allTextContents();
   for (const n of ['Floor', 'Ceiling', 'Back wall', 'Window glass']) if (!names.some((x) => x.includes(n))) fail(`no ${n} in the scene tree: ${names.join('|')}`);
+  const note = (await page.locator('[data-note="room-view-image"]').textContent()) ?? '';
+  if (!/blocks the sun/.test(note)) fail(`the exterior image note is missing: ${note}`);
   results.room = { handles, names: names.map((n) => n.trim().slice(0, 24)) };
 
   // drag
