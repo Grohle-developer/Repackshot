@@ -142,6 +142,26 @@ export type TextureTool = { material: string; slot: TextureSlotKey } | null;
  */
 export type WalkTool = { points: Vec3[] } | null;
 
+/**
+ * The brush mode (E7c): painting effects and materials over the selected part on its second UV set. `layer` is the layer
+ * being painted (null: the first press makes one); the rest are the brush's own settings, kept between uses.
+ */
+export interface BrushSettings {
+  mode: 'paint' | 'erase';
+  /** Radius in screen pixels. */
+  radiusPx: number;
+  /** 0 soft to 1 hard. */
+  hardness: number;
+  strength: number;
+  symmetry: 'none' | 'X' | 'Y' | 'Z';
+  pressureSize: boolean;
+  pressureStrength: boolean;
+}
+export type BrushTool = ({ part: string; layer: string | null } & BrushSettings) | null;
+
+/** The UV editor (Y10): the part and the UV set it shows (0 its own, 1 the one kept for the masks). */
+export type UvEditorState = { part: string; set: 0 | 1 } | null;
+
 export interface Toast {
   id: number;
   text: string;
@@ -520,6 +540,10 @@ export interface UiState {
   textureTool: TextureTool;
   /** N3: tracing a camera walk on the floor. */
   walkTool: WalkTool;
+  /** E7c: painting on the selected part. */
+  brushTool: BrushTool;
+  /** Y10: the UV editor's window. */
+  uvEditor: UvEditorState;
   doctorOpen: boolean;
   menuOpen: boolean;
   /** Collapsed inspector sections, by id. */
@@ -820,6 +844,8 @@ export function defaultUiState(): UiState {
     labelTool: null,
     textureTool: null,
     walkTool: null,
+    brushTool: null,
+    uvEditor: null,
     doctorOpen: false,
     menuOpen: false,
     sections: {},

@@ -41,6 +41,9 @@ export const SETTINGS_SCHEMA = 2;
 export type LengthUnit = ImportUnit;
 export const LENGTH_UNITS: readonly LengthUnit[] = IMPORT_UNITS;
 
+/** What a 3D mouse button does: an action of the shortcut map (ui/shortcuts.ts), whose own keys the person can remap (U8). */
+export type Mouse3dButtonAction = 'FRAME' | 'RESET_VIEW' | 'UNDO' | 'REDO' | 'NONE';
+
 export type SectionId = 'general' | 'preferences' | 'accessibility' | 'shortcuts' | 'engine' | 'ai' | 'automation' | 'plugins' | 'storage' | 'desktop' | 'updates' | 'about';
 export type SectionGroup = 'app' | 'render' | 'system';
 
@@ -91,6 +94,20 @@ export interface Settings {
   'viewport.floorGrid': boolean;
   /** Percent of the factory size. */
   'viewport.gizmoSize': number;
+  /** Y11: the 3D mouse (percent of the factory feel; the deadzone in percent of a full push). */
+  'input.mouse3d.enabled': boolean;
+  'input.mouse3d.orbit': number;
+  'input.mouse3d.pan': number;
+  'input.mouse3d.zoom': number;
+  'input.mouse3d.deadzone': number;
+  'input.mouse3d.invert.tx': boolean;
+  'input.mouse3d.invert.ty': boolean;
+  'input.mouse3d.invert.tz': boolean;
+  'input.mouse3d.invert.rx': boolean;
+  'input.mouse3d.invert.ry': boolean;
+  'input.mouse3d.invert.rz': boolean;
+  'input.mouse3d.button1': Mouse3dButtonAction;
+  'input.mouse3d.button2': Mouse3dButtonAction;
   'selection.defaultLevel': SelectionLevel;
   'selection.hoverOutline': boolean;
   'import.units': 'AUTO' | ImportUnit;
@@ -283,6 +300,19 @@ export function defaultSettings(): Settings {
     'viewport.gestureResolution': 'AUTO',
     'viewport.floorGrid': false,
     'viewport.gizmoSize': 100,
+    'input.mouse3d.enabled': true,
+    'input.mouse3d.orbit': 100,
+    'input.mouse3d.pan': 100,
+    'input.mouse3d.zoom': 100,
+    'input.mouse3d.deadzone': 6,
+    'input.mouse3d.invert.tx': false,
+    'input.mouse3d.invert.ty': false,
+    'input.mouse3d.invert.tz': false,
+    'input.mouse3d.invert.rx': false,
+    'input.mouse3d.invert.ry': false,
+    'input.mouse3d.invert.rz': false,
+    'input.mouse3d.button1': 'FRAME',
+    'input.mouse3d.button2': 'RESET_VIEW',
     'selection.defaultLevel': 'PART',
     'selection.hoverOutline': true,
     'import.units': 'AUTO',
@@ -476,6 +506,20 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('viewport.floorGrid', 'preferences', 'viewport', toggle, kw('grid, floor, ground', 'rejilla, suelo, cuadrícula'), { aux: true }),
   setting('viewport.gizmoSize', 'preferences', 'viewport', num(50, 200, 10, '%'), kw('gizmo, handles, move tool, size', 'gizmo, asas, mover, tamaño')),
   // Preferences ▸ Selection
+  setting('input.mouse3d.enabled', 'preferences', 'input', toggle, kw('3d mouse, spacemouse, 3dconnexion, puck, navigation', 'ratón 3d, spacemouse, 3dconnexion, navegación')),
+  row('input.mouse3d.connect', 'preferences', 'input', kw('connect, 3d mouse, spacemouse, 3dconnexion, hid, device', 'conectar, ratón 3d, spacemouse, 3dconnexion, hid, dispositivo')),
+  setting('input.mouse3d.orbit', 'preferences', 'input', num(25, 300, 5, '%'), kw('3d mouse, orbit, tilt, twist, sensitivity', 'ratón 3d, órbita, inclinar, girar, sensibilidad')),
+  setting('input.mouse3d.pan', 'preferences', 'input', num(25, 300, 5, '%'), kw('3d mouse, pan, slide, sensitivity', 'ratón 3d, desplazar, deslizar, sensibilidad')),
+  setting('input.mouse3d.zoom', 'preferences', 'input', num(25, 300, 5, '%'), kw('3d mouse, zoom, dolly, push, pull, sensitivity', 'ratón 3d, zoom, acercar, empujar, tirar, sensibilidad')),
+  setting('input.mouse3d.deadzone', 'preferences', 'input', num(0, 30, 1, '%'), kw('3d mouse, deadzone, dead zone, drift', 'ratón 3d, zona muerta, deriva')),
+  setting('input.mouse3d.invert.tx', 'preferences', 'input', toggle, kw('3d mouse, invert, axis, tx', 'ratón 3d, invertir, eje, tx')),
+  setting('input.mouse3d.invert.ty', 'preferences', 'input', toggle, kw('3d mouse, invert, axis, ty', 'ratón 3d, invertir, eje, ty')),
+  setting('input.mouse3d.invert.tz', 'preferences', 'input', toggle, kw('3d mouse, invert, axis, tz', 'ratón 3d, invertir, eje, tz')),
+  setting('input.mouse3d.invert.rx', 'preferences', 'input', toggle, kw('3d mouse, invert, axis, rx', 'ratón 3d, invertir, eje, rx')),
+  setting('input.mouse3d.invert.ry', 'preferences', 'input', toggle, kw('3d mouse, invert, axis, ry', 'ratón 3d, invertir, eje, ry')),
+  setting('input.mouse3d.invert.rz', 'preferences', 'input', toggle, kw('3d mouse, invert, axis, rz', 'ratón 3d, invertir, eje, rz')),
+  setting('input.mouse3d.button1', 'preferences', 'input', choice(['FRAME', 'RESET_VIEW', 'UNDO', 'REDO', 'NONE'], true), kw('3d mouse, button, first button, action', 'ratón 3d, botón, acción')),
+  setting('input.mouse3d.button2', 'preferences', 'input', choice(['FRAME', 'RESET_VIEW', 'UNDO', 'REDO', 'NONE'], true), kw('3d mouse, button, second button, action', 'ratón 3d, botón, acción')),
   setting('selection.defaultLevel', 'preferences', 'selection', choice(['MODEL', 'GROUP', 'PART', 'FACES']), kw('selection, level, model, group, part, faces', 'selección, nivel, modelo, grupo, pieza, caras'), { aux: true }),
   setting('selection.hoverOutline', 'preferences', 'selection', toggle, kw('hover, outline, highlight', 'pasar, contorno, resaltar')),
   // Preferences ▸ Import defaults

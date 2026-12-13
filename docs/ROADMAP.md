@@ -10422,8 +10422,8 @@ stands.
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
-| **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
-| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y10** — **done** | **UV editor.** Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
+| **Y11** — **done** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** — **done** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
@@ -11143,6 +11143,109 @@ the balls filling only 56% of their picture (a box fitted to a sphere); the
 framing now fits round shapes to a shrunk box, and the base of a ball on a base
 no longer sits cut at the foot of the picture.
 
+### Y10 · UV editor — done
+
+Built together with E7c (they share the unwrap and the canvas): the brush paints into the second UV set that the editor makes, and the editor is where that set is looked at and fixed.
+
+**Done.** A window, *UV editor* (the toolbar's UV button, the command palette), over the selected part. It shows the part's own UVs or the second set (the one the masks are painted in) as islands in the unit square, and edits them; every finished edit goes to the part as **one undo step** (a drag is one edit).
+- `core/uv-edit.ts`, pure. The surface is welded (`weldIds`) and a **UV vertex** is a welded vertex at one position in the layout, so a vertex where two islands meet has two and a vertex inside an island has one; an **island** is the triangles that share UV vertices. Everything below changes either the coordinates of UV vertices or which corners share one, never the triangles or their order, so face materials and CAD faces stay valid; `meshWithUvs` splits the mesh's vertices along the UV vertices and keeps every other attribute (the other set, normals, hard edges).
+- **Islands:** select (click, Shift adds, Ctrl+A), **move**, **rotate** (Shift snaps to 15°) and **scale** by dragging, about the selection's centre. **Cut** along chosen edges (a closed cut makes an island, an open one a slit; the cut-off side is moved apart 2% of its island so the cut shows and is still a cut after the mesh is written and read again, since UV vertices come from the positions in the UVs). **Stitch**: the smaller island is moved as one rigid piece (rotated and moved) so the edge lands on the other side's, and the two ends become one UV vertex at the average. **Pin** vertices (click). **Relax**: as rigid as possible (Liu, Zhang, Xu, Gotsman, Gortler 2008): each triangle is flattened by itself, the rotation that best takes it to its UVs is found, and the UVs that best follow the rotated triangles are solved for with cotangent weights by preconditioned conjugate gradients; pins stay, otherwise one vertex holds the island and it is brought back to its place and area. **Pack**: every island scaled by one factor (the texel density stays even), shelf-packed with a margin inside the square, optionally turned a quarter so a tall island lies down; none overlaps.
+- **Stretch** is Sander et al. 2001 (the singular values of the map from each triangle to its UVs, scale-free: a layout twice as big is not stretched), as `max(s1/g, g/s2) − 1` per triangle and an area-weighted mean that the panel prints; the **heatmap** paints the layout from blue (true) to red (pulled).
+- **Unwrap**, one click, two ways, **one unwrapper**: `core/uv-unwrap.ts`. *Smart, by angle* grows charts over neighbouring triangles while their normals stay within 66° of the chart's average and lays each on its plane; *Box* is Y4's rule, six charts by the dominant axis (`chartCoords` now lives there and `ar-bake.ts` imports it: the AR export keeps its own row layout for its bake with the same planar rule). E7b's automatic unwrap into a second UV set was never a separate piece of code (its plan only named it), so this is it, and **Make UVs for painting** in the brush is the same function.
+- **Export** the layout as **SVG** (the unit square, v up, one path per island, a title) or **PNG** (the checker and the heatmap if on) through the platform's save.
+- `tests/y10-uv-editor.test.ts` (27), no wasm and no DOM: islands (a grid, a cube by axis and by angle, a sphere, still islands after the mesh is written and read), move, rotate and scale keep triangles, corners and island numbering, cut and stitch (and a cut surviving write and read), nearest edge, the stretch measure, relax lowering it on a squeezed grid, with pins, on a sphere chart, and on a curved patch laid flat by a plane (a label on a bottle: it flips no triangle; this one failed with the first version's weights assigned to the wrong edges, and it still fails if that is put back), pack for a cube and a sphere (inside the square, no overlap, even density, a tall island turned), the unwrap's output accepted by the AR bake's `uvsUsable`, the SVG's well-formedness and the PNG's header, an edit as one undo step through the store, and the strings and the guide.
+
+**What did not fit the plan.**
+- **The checker is on the layout, not on the model.** It is drawn in the unit square of the editor and in the PNG; showing it on the part in the viewport would be a debug texture on the material, which the preview and the engine do not have a place for without a shader or a material change, and the brief was not to change the shader.
+- **No island select by box, no cut by loop or by seam angle, no live relax while dragging a pin.** One edge at a time (Shift-less clicks add and drop), then Cut or Stitch.
+- **Re-unwrapping the painting set moves the surface under the paint** (the masks are in texture space); the editor says so with a toast when there is paint. The masks are not remapped.
+- Pins live in the editor's session (kept with each version of the mesh it made), not in the project: they are not in the mesh.
+- The editor's canvas is 2D and redraws the whole layout on every move: comfortable to some tens of thousands of triangles.
+
+**Browser check.** `tools/uv-brush-check.mjs` (below, E7c) opens the editor on the example's label, on the painting set, packs, relaxes (the stretch goes from 0.27 to 0.01 there) and turns the heatmap on: `docs/ui/uv-editor.png`.
+
+### Y11 · 3D mouse — done
+
+**Done.** A SpaceMouse-style device moves the camera, or the selected parts,
+through WebHID in the browser.
+- `core/mouse3d.ts` is the part that needs no browser: the input reports' layouts
+  (report 1 with 6 bytes the translation, report 1 with 12 bytes the six axes in
+  one report on newer devices, report 2 the rotation, report 3 the buttons as a
+  little-endian bit mask; 16-bit little-endian axes, a full push about 350), the
+  filters of `requestDevice` (vendor `0x256f`, and Logitech's `0x046d` only with
+  the multi-axis usage, page 1 usage 8, so a keyboard is not taken for one), the
+  deadzone (cut out and the rest stretched back), the sensitivity (orbit, pan and
+  zoom, so each axis has its gain) and the inversion of each of the six axes, the
+  camera maths and the gizmo's, and the clock that makes a gesture of a motion.
+  Clean room: the layouts are the ones public documentation and open source
+  drivers describe; nothing comes from a vendor SDK.
+- Navigation has the object-mode feel (the puck moves the object, the camera goes
+  the other way). Twist and roll turn the camera about the vertical, tilt raises
+  or lowers it, slide pans, press down or lift pans up and down, push and pull
+  dolly (the width of an orthographic view). The whole camera rig turns about the
+  selection's centre (the camera's target when nothing is selected), so what is
+  selected keeps its place on the screen instead of jumping. The focus follows the
+  orbit distance as it does for the mouse. A locked camera, a camera looked
+  through (a light or a saved camera) and an open palette or Settings window are
+  left alone.
+- With the move tool active and something movable selected, the puck moves the
+  parts (slide in the screen's horizontal, pull toward the camera, press down) and
+  turns them (tilt about the screen's right, roll toward the camera, twist about
+  the vertical), in the global axes.
+- One undo entry per motion, as a mouse drag: the first motion starts a gesture
+  token, motion within 250 ms goes on with it, a pause starts the next. The
+  integration runs on animation frames while there is motion.
+- `ui/mouse3d.ts` is the controller over a `navigator.hid` port: *Connect 3D mouse*
+  (Settings ▸ Preferences ▸ Input, and the palette) calls `requestDevice` with the
+  filters; at start `getDevices` reconnects what was granted; a device plugged in
+  later that was granted connects, an unplugged one goes back to idle. The state is
+  shown on the Settings row (unsupported, idle, waiting, connected with the device's
+  name, no device chosen, failed with the reason).
+- Settings ▸ Input: use the 3D mouse, orbit, pan and zoom sensitivity (25 to 300 %),
+  deadzone (0 to 30 %), the six inversions, and what each of the two buttons does.
+  The buttons run actions of the shortcut map (first: *Frame selection or all*,
+  second: the new *Reset view*, the three-quarter view framed on the scene, or the
+  presentation mode's own reset while presenting; undo, redo or nothing are the other
+  choices), so the actions' own keys remain remappable through U8.
+- `tests/y11-3d-mouse.test.ts` (41): the report layouts from byte fixtures (all
+  three, a DataView, bad sizes, the combined one), the device filters, the buttons,
+  deadzone, sensitivity and inversion, the camera maths (orbit, pan, dolly, the
+  pivot keeping its place on the screen, orthographic, focus), the gizmo's, the
+  gesture clock, one undo per motion through the store, the gizmo mode, the
+  buttons, a fake `navigator.hid` (connect, cancel, failure, reconnect at start,
+  plug and unplug, close) and the strings.
+
+**What did not fit the plan.**
+- **No real device was tried.** There is none on the machine that built this: all
+  of it is checked with byte fixtures and a fake `navigator.hid`. The axis signs
+  (which way a tilt or a twist counts) and the full-scale value are the public
+  documentation's as the builder understood it; if a real puck disagrees, the
+  inversions in Settings are the first fix and a point of the Windows checklist
+  (282) asks for the check.
+- **The desktop window cannot do it yet.** The desktop window is a WebView2.
+  WebView2 is Chromium, so `navigator.hid` may exist in it, but WebView2 gives the
+  host no device chooser and no HID permission kind (`PermissionRequested` has
+  none: `platform/webview2.rs` lists the kinds, and `policy.rs` denies what it does
+  not know), so `requestDevice` has nothing to show and the person cannot grant a
+  device there. It was not possible to run it here to see exactly how it fails, so
+  this is a reading of the API, not a test. The row says WebHID is missing when
+  `navigator.hid` is absent and shows the failure when the call is refused. The
+  desktop needs a reader on the launcher's side (the launcher opens the HID device
+  itself and hands the reports to the page over the host channel the page already
+  has): **later work**, and nothing in the page changes then, because the reports
+  go into the same `Mouse3dController.report`. The Edge or Chromium app window
+  (`browser.rs`) is a real browser and does have WebHID. Firefox and Safari have none.
+- **The gizmo mode is the move tool with a selection**, not a "gizmo held" state:
+  the gizmo only exists while the move or scale tool is on, and holding a handle
+  with the mouse while pushing the puck is not combined. The scale tool is left to
+  the mouse. Lights and cameras selected as objects are not moved by the puck (the
+  parts are).
+- **Buttons beyond the first two** are not mapped; the layouts of the models with
+  many buttons (and the menu and view buttons' own meanings) are not read.
+- The speeds (90 degrees a second, 0.8 views a second to pan, 1.2 e-foldings a
+  second to dolly) are a first judgement for **Fable**. There is no response curve:
+  the push is linear after the deadzone.
+
 ### Y12 · Live links — done
 
 **Done.** A modelling program on the same computer sends its model to the open project and the project's model is
@@ -11829,7 +11932,7 @@ noises.
 at product scale (`tyre-materials.png`) and from close
 (`tyre-materials-close.png`); the numbers to change are in `TYRE_LOOKS`.
 
-## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — planned, not started
+## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — done
 
 **What** (the owner's request, 2026-12-04, with the tyres; written down and
 left for later by their order). A **brush mode** in the style of Blender's
@@ -11907,6 +12010,29 @@ are painted apart; the masks export as PNG with the part's textures; every
 string in English and Spanish, the chrome achromatic.
 
 **Depends on.** E7b (the wear's recipes), M2b (images in the engine).
+
+**Done.** (Built together with Y10.) A **brush mode** (`B`, the brush button of the viewport's toolbar) paints effects and materials over the selected part, on its second UV set.
+
+- **Where it is painted.** `core/paint.ts`: a part carries a stack of **layers** (`ProjectState.paint`, absent until something is painted: every older project opens as it was), each an *effect* (`data/paint-effects.ts`: wet, dust, snow, mud and earth, frost, scuffs, rust) or *another material* laid over the part's own, with an opacity and an eye, a colour or roughness of its own for an effect, and a **mask at 1K, 2K (the default) or 4K** in the part's second UV set (`uvs2`). The layers belong to the part: two parts with one material carry different paint. A mask is a grid of tiles of 256 × 256 bytes; the state keeps the id of each tile's content (a hash) and the bytes live in a registry beside the meshes and images, so **a stroke is one undo step** that changes a few ids, and an all-zero tile is not kept. Up to 8 layers a part.
+- **The brush.** `core/paint-brush.ts`: size, hardness (the toolbar's *softness*), strength, erase, fill, **symmetry** (mirror across X, Y or Z of the part) and **pen pressure** on size and strength (a mouse is a steady 1; Ctrl or the pen's eraser erases while held; middle and right buttons and the wheel still move the camera). A dab on the surface is a ball of the part's own space: every triangle it touches is rasterised through its UVs and each texel is weighted by the distance of the surface point it stands for, so the brush is round whatever the UV stretch and **a stroke crosses a UV seam with no mark**; a texel of margin outside each triangle is covered too, so the filter never reads an unpainted texel at a seam. Dabs are spaced a fraction of the radius along the path, so the stroke is even whatever the hand's speed. The UV canvas painting (a disc of texels) is in the core and tested; the interface paints in the viewport.
+- **How a layer is drawn: the existing path, no shader change.** `core/paint-graph.ts` lays each layer over the part's material **as nodes**, as the wear does: the mask is an image node (the mask in the alpha channel of an image of the registry) read through a mapping on the second UV set, and the layer moves the material's colour, roughness, metal, clear coat, relief (and, for another material, every output of its graph, copied in) by it. `paintedState(state)` gives every painted part a copy of its material (`<material>~p<part>`) with that graph, and `projectScene` (the engine, so Full, the renders, `rt` and the GPU's programs), the Fast preview's `sync` and the AR export read that state: they see an ordinary node material and an image texture. A project with no paint is returned as it is. The meter says nothing new: the GPU draws what its programs draw, and a painted part is a node material to it like any other.
+- **Saved.** The project file gets a `paintTiles` block, each tile **packed** (a delta against the texel to the left, then PackBits) and written once: a mask nobody painted costs nothing, and a 1K mask with one dab is a few hundred bytes. A tile damaged in the file leaves its layer unpainted there and the project opens; paint of a part or a material that is gone is not written.
+- **Parts without a second UV set** (most CAD imports): the bar says so and offers **Make UVs for painting**, the editor's smart unwrap into the second set (one undo step); the first set, and the textures on it, are not touched.
+- **The toolbar**: the layer (a list, with *Effect* and *Material* menus to add one), paint or erase, radius, softness, strength, symmetry, the two pressure switches, the layer's opacity and eye, fill, clear, delete, undo and redo, done; `[` `]` the radius, `Shift+[` `]` the strength, `E` erase, `X` swaps, `P` paint, `Esc` leaves. Strokes are committed as they go, with one gesture, so the viewport shows the stroke while it is made and it is still one undo step.
+- `tests/e7c-brush.test.ts` (29), no wasm: the falloff; strokes on the canvas at the mask's resolution (the disc, row 0 at the top, even spacing, build-up to 255, pressure, erase, mirror); strokes on the surface (round on the surface, **across the edge of a cube with no mark** and the margin there, equal on both sides of a seam, symmetry, fill and erase); the store (one undo per stroke, many commits and one gesture; erase leaving no tile; a tile the registry does not know refused; layers added, patched, moved and removed; a layer of a missing material refused); the file (packing, a round trip of masks, an old project, an orphan part, a damaged tile); and the path to the engine: the painted part draws through a copy of its material whose graph reads the mask on the second UV set, the scene's `IMGS` holds the mask with alpha equal to the paint at its resolution, **the program the engine runs** (the reference interpreter the preview and the GPU cross-checks use) gives the effect's colour and roughness where the mask is painted and the material's own where it is not, a layer of another material gives that material's values there, two parts with one material carry different paint, and the AR export bakes the painted state. The seam test fails without the margin, the scene test fails without `paintedState`, and both were checked.
+
+**What did not fit the plan.**
+- **No Smooth, no spray, no tip textures, no layer drag-reorder, no `F`-drag radius.** The proposal's *Smooth* (blur the mask), *Spray* (noise-broken stroke) and textured tips are not built; the layer order is changed through the store (`paint/moveLayer`) but the toolbar has no drag handle for it yet. ◆ for the lead.
+- **Radius is in screen pixels**, converted to the part's units at the pointer by a second pick a radius away (the proposal left px or mm open ◆).
+- **The numbers of each effect** (`data/paint-effects.ts`) are a first judgement, from the wear's recipes (dust, patina, dirt, edges), for **Fable** to look at; *snow* and *frost* have a little relief and a roughness, not a translucent look (no subsurface, as the wear has none).
+- **A layer lives on the part, not on the material** (the proposal's ◆ open question).
+- **Another material's image maps are not carried** into a material layer (its Textures section): its nodes and parameters are. The part's own image maps stay as they are.
+- **A painted part and the GPU:** it draws as a node material does (programs and images), which the GPU's phases G7 to G14 make; until a scene is on the GPU a painted part renders on the CPU like any node material, with the meter's usual note. Nothing was measured on the GPU here.
+- **The pen's tilt** is not read (pressure only).
+- The masks are saved in the project; **exporting them as PNG with the part's textures** is not built (the acceptance line asked for it).
+- Painting on the UV canvas (the core has it) is not wired in the editor's window.
+
+**Browser check.** `tools/uv-brush-check.mjs` opens the example, selects the label, `B`, *Make UVs for painting*, adds *Rust*, drags a stroke over the label (the history says *Paint on Label*, one undo takes it back) and screenshots the mode: `docs/ui/brush.png`; then the editor: `docs/ui/uv-editor.png`.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 

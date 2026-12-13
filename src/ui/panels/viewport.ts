@@ -14,6 +14,7 @@ import { resultsViewer } from './results-viewer';
 import { renderGuides } from './viewport-guides';
 import { viewportLabels } from './viewport-labels';
 import { viewportTexture } from './viewport-texture';
+import { viewportBrush } from './viewport-brush';
 import { viewportRoom } from './viewport-room';
 import { viewportWalk } from './viewport-walk';
 import { viewportOverlays } from './viewport-overlays';
@@ -133,6 +134,8 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
   if (port) el.append(viewportLabels(ctx, scope, el));
   // Y8: placing a texture by dragging takes the pointer in the same way.
   if (port) el.append(viewportTexture(ctx, scope, el));
+  // E7c: the brush mode paints on the surface and takes the pointer in the same way.
+  if (port) el.append(viewportBrush(ctx, scope, el));
   // N3: tracing a camera walk on the floor, and the handles of the points of a walk.
   if (port) el.append(viewportWalk(ctx, scope, el));
   // K2: the handles on the openings of the selected room.
