@@ -31,7 +31,7 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 #### M4 · The metals' edge tint
 
 <a id="c-m4-metals"></a><img src="ui/m4-metals.png" width="480" alt="A sheet of 24 balls in four rows of six, each with its name under it, on a grey floor under a soft box. Rows one and two are anodised, brushed and polished aluminium, stainless and brushed steel and chrome, first as the catalogue had them (mid greys) and then now (a blue-grey anodised ball as before, light neutral aluminium, warm grey steels, a darker neutral chrome). Rows three and four are brass, copper, gold, titanium, cast iron and zinc, before and after: the old brass, copper and gold are more saturated (copper orange), the new ones softer (brass pale yellow, copper a dusky rose-brown, gold yellow-orange), titanium a neutral grey, and cast iron and zinc plating almost as before."><br>
-`m4-metals.png` · `adc469a4` · The twelve metals of the catalogue before and after M4 (`tools/metal-sheet.mjs`, the engine at 1024 samples, 256 px balls, a stop down): the hand-set colours with Schlick to white against the reflectivity and edge tint fitted from public tables of n and k, with Gulbrandsen's conductor Fresnel. For the verdict on their look.
+`m4-metals.png` · `275c154b` · The twelve metals of the catalogue before and after M4 (`tools/metal-sheet.mjs`, the engine at 1024 samples, 256 px balls, a stop down): the hand-set colours with Schlick to white against the reflectivity and edge tint fitted from public tables of n and k, with Gulbrandsen's conductor Fresnel. For the verdict on their look.
 
 #### N3 · Camera walk
 
