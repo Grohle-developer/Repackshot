@@ -178,6 +178,7 @@ export function projectSceneOf(state: ProjectState, req: SceneRequest = {}): Pro
     motionBlur: true,
     scatter: true,
     volumes: true,
+    smoke: true,
   });
 }
 

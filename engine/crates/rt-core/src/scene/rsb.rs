@@ -135,6 +135,11 @@
 //!             (0); f32 min[3] max[3] (the box it fills, mm); f32 sigma_t (extinction per mm, at
 //!             `base_z` for ground fog) albedo[3] g (Henyey-Greenstein, -0.9 to 0.9) base_z height
 //!             (ground fog: the floor it lies on and the scale height, mm; 0 for a uniform one)
+//! SMOK var   baked smoke or steam (S6, new, any number (at most two are used), written after VOLM,
+//!             only when one is on): u32 flags (0); f32 min[3] max[3] (the box it fills, mm);
+//!             f32 sigma_max (extinction per mm of a density of 1) albedo[3] g (Henyey-Greenstein,
+//!             -0.9 to 0.9); then one packed frame of `rt_sim::gas` (`SMKF`, u32 nx ny nz, a bitmap
+//!             of the 8x8x8 bricks that are stored, the bricks; each voxel is round(255 sqrt(d)))
 //! ```
 //!
 //! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK` and `MOTN` may appear at most once (a missing one means
@@ -551,6 +556,8 @@ pub const TAG_MOTN: [u8; 4] = *b"MOTN";
 pub const TAG_SCAT: [u8; 4] = *b"SCAT";
 /// S5: an ambient volume (`VOLM`).
 pub const TAG_VOLM: [u8; 4] = *b"VOLM";
+/// S6: a baked smoke or steam grid (`SMOK`).
+pub const TAG_SMOK: [u8; 4] = *b"SMOK";
 /// `LLNK`: the id of the studio floor in a link's list.
 pub const LINK_FLOOR: u32 = u32::MAX;
 
@@ -637,6 +644,11 @@ impl<'a> Reader<'a> {
 
     fn remaining(&self) -> usize {
         self.data.len() - self.pos
+    }
+
+    /// Everything the payload has left.
+    fn rest(&self) -> &'a [u8] {
+        &self.data[self.pos..]
     }
 
     fn invalid(&self, reason: &'static str) -> RsbError {
@@ -906,6 +918,29 @@ fn parse_instance(r: &mut Reader) -> Result<Instance, RsbError> {
         transform: Transform::from_rows(rows),
         material_id: r.u32()?,
         flags: r.u32()?,
+    })
+}
+
+/// A `SMOK` section (S6): the box, the medium and one packed frame of the density.
+fn parse_smoke(r: &mut Reader) -> Result<crate::integrator::smoke::GridVolume, RsbError> {
+    let flags = r.u32()?;
+    let min = r.vec3()?;
+    let max = r.vec3()?;
+    let sigma_max = r.f32()?;
+    let albedo = Rgb::new(r.f32()?, r.f32()?, r.f32()?);
+    let g = r.f32()?;
+    let frame = r.rest();
+    if rt_sim::gas::unpack_frame(frame).is_none() {
+        return Err(r.invalid("the density frame does not decode"));
+    }
+    Ok(crate::integrator::smoke::GridVolume {
+        flags,
+        min,
+        max,
+        sigma_max,
+        albedo,
+        g,
+        frame: std::sync::Arc::new(frame.to_vec()),
     })
 }
 
@@ -1363,6 +1398,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut light_links: Option<Vec<LightLink>> = None;
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
     let mut volumes: Vec<crate::integrator::volume::Volume> = Vec::new();
+    let mut smoke: Vec<crate::integrator::smoke::GridVolume> = Vec::new();
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
     let mut light_profiles: Vec<(usize, u32)> = Vec::new();
@@ -1592,6 +1628,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                 )?;
             }
             TAG_VOLM => volumes.push(parse_volume(&mut r)?),
+            TAG_SMOK => smoke.push(parse_smoke(&mut r)?),
             _ => {} // Unknown section: skipped for forward compatibility.
         }
     }
@@ -1948,6 +1985,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.motion = frame_motion.filter(|m| !m.is_empty());
     scene.apply_motion();
     scene.volumes = volumes;
+    scene.smoke = smoke;
     Ok(scene)
 }
 
@@ -2331,6 +2369,20 @@ impl Scene {
                 w.f32(v.g);
                 w.f32(v.base_z);
                 w.f32(v.height);
+            });
+        }
+        // S6: the baked smoke and steam, only when there is any.
+        for v in &self.smoke {
+            w.section(TAG_SMOK, |w| {
+                w.u32(v.flags);
+                w.vec3(v.min);
+                w.vec3(v.max);
+                w.f32(v.sigma_max);
+                w.f32(v.albedo.r);
+                w.f32(v.albedo.g);
+                w.f32(v.albedo.b);
+                w.f32(v.g);
+                w.buf.extend_from_slice(&v.frame);
             });
         }
         if !self.images.is_empty() {

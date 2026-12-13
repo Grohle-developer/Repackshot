@@ -349,7 +349,9 @@ export function statusBar(ctx: Ctx, scope: Scope): HTMLElement {
       const partsApprox = wp ? ` · ${partsMeterText(wp, getLang())}` : '';
       // S5: and the volumes: haze and fog as a plain fog, no light shafts.
       const volumesApprox = port.kind !== 'pathtracer' && st.volumes ? ` · ${t('status.volumesApprox')}` : '';
-      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox;
+      // S6: and the baked smoke, drawn as soft points.
+      const smokeApprox = port.kind !== 'pathtracer' && st.smoke ? ` · ${t('status.smokeApprox')}` : '';
+      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox + smokeApprox;
       engine.textContent =
         port.kind !== 'pathtracer'
           ? t('status.engineFast', { device: st.device }) + approx

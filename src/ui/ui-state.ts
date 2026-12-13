@@ -409,6 +409,8 @@ export interface EngineInfo {
    * the ambient section says so. Absent: not known.
    */
   volumes?: boolean;
+  /** S6: the engine reads the baked smoke and steam (bit 23, render/engine.ts `readsSmoke`): without it the render draws clear air, and the ambient section says so. Absent: not known. */
+  smoke?: boolean;
   /**
    * K8: the engine renders the shadow and reflection passes (bit 17, render/engine.ts `readsPathPasses`): without it the
    * render window does not offer them, and a render that asks for them says so instead of starting. Absent: not known.
@@ -566,6 +568,8 @@ export interface UiState {
   effectSelected: string | null;
   /** S4a: the gallery of effect presets is open (Ambient ▸ Add). */
   effectGallery: boolean;
+  /** S6: the bake of a smoke effect in progress (frames done of total), or null. */
+  smokeBake: { effect: string; done: number; total: number } | null;
   /** Q1: the axis a click on the model cuts across (Section ▸ Cut across). */
   sectionAxis: SectionAxis;
   /**
@@ -862,6 +866,7 @@ export function defaultUiState(): UiState {
     selectedShot: null,
     effectSelected: null,
     effectGallery: false,
+    smokeBake: null,
     sectionAxis: 'Z',
     focusPlaneCamera: null,
     focusPlanePinned: false,

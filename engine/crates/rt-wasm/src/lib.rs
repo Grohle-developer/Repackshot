@@ -32,6 +32,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 pub mod cloth;
 pub mod ffi;
+pub mod gas;
 pub mod liquid;
 pub mod parts;
 pub mod phys;

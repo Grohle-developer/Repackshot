@@ -6,7 +6,8 @@ import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core
 import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
-import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScatter, type RsbScene, type RsbVolume, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
+import { densityByte, packFrame } from '../../src/core/smoke';
+import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScatter, type RsbScene, type RsbSmoke, type RsbVolume, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import { normalizeOptics, type CameraOptics } from '../../src/core/optics';
 import { newTracedLens } from '../../src/core/traced-lens';
 import { cameraGpuRsb, glassToRsb, lensToRsb } from '../../src/io/rsb';
@@ -464,6 +465,26 @@ function windowRoom(sun: number[], haze: Partial<RsbVolume>, wall: number[][] = 
   };
 }
 
+/**
+ * S6: a baked smoke (src/io/rsb.ts `RsbSmoke`) of `dims` voxels in a box, the density of each voxel from `f` over the box's own 0..1 coordinates, the grid
+ * the engine reads from a SMOK section. Not a simulation: the checks need a field the two engines read alike, with thick and thin parts and brick edges.
+ */
+function smokeGrid(dims: [number, number, number], min: [number, number, number], max: [number, number, number], f: (x: number, y: number, z: number) => number, rest: Partial<RsbSmoke> = {}): RsbSmoke {
+  const voxels = new Uint8Array(dims[0] * dims[1] * dims[2]);
+  for (let z = 0; z < dims[2]; z++) for (let y = 0; y < dims[1]; y++) for (let x = 0; x < dims[0]; x++) voxels[x + dims[0] * (y + dims[1] * z)] = densityByte(f((x + 0.5) / dims[0], (y + 0.5) / dims[1], (z + 0.5) / dims[2]));
+  return { min, max, sigmaMax: 0.03, albedo: [1, 1, 1], g: 0.4, frame: packFrame(dims, voxels), ...rest };
+}
+
+/** S6: a plume that leans, widens and breaks up as it climbs: a column of lumps about a bending axis, in a box 300 mm across and 400 high over the floor. */
+const plume = (x: number, y: number, z: number): number => {
+  const cx = 0.5 + 0.18 * Math.sin(z * 5) * z;
+  const cy = 0.5 + 0.1 * Math.cos(z * 4) * z;
+  const r2 = (x - cx) ** 2 + (y - cy) ** 2;
+  const width = 0.03 + 0.09 * z;
+  const lumps = 0.65 + 0.35 * Math.sin(z * 31 + x * 17) * Math.cos(y * 23 - z * 11);
+  return Math.exp(-r2 / (2 * width * width)) * lumps * (1 - 0.6 * z);
+};
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** S5: haze through the studio: the parts, the floor and the key light, a white medium of 1.2 per metre around them (aerial perspective and the glow round the light). */
   hazeStudio: () => ({ ...base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM }), volumes: [volume({ sigmaT: 0.0004, g: 0.5 })] }),
@@ -484,6 +505,28 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(mats, { lights: [{ ...KEY, power: 7 }], environment: DIM });
     const withGlass = { ...s, instances: s.instances!.map((i, k) => (k === 3 ? { ...i, materialId: 4 } : i)) };
     return { ...withGlass, volumes: [volume({ sigmaT: 0.0008 }), volume({ kind: 1, min: [-700, -800, 0], max: [700, 500, 400], sigmaT: 0.008, height: 60 })] };
+  },
+  /** S6: a soft blob of smoke through the studio (a grid with partial bricks: 36 x 40 x 44 voxels), the key light on it: the grid, the walk over its bricks, delta and ratio tracking. */
+  smokeBlob: () => ({
+    ...base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM }),
+    smoke: [smokeGrid([36, 40, 44], [-150, -150, 0], [150, 150, 300], (x, y, z) => Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2 + (z - 0.45) ** 2) * 18))],
+  }),
+  /** S6: the plume, grey, a little forward glow of its own, seen from the side among the parts. */
+  smokePlume: () => {
+    const s = base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM });
+    return { ...s, camera: { ...s.camera, position: [0, -520, 180], target: [0, 0, 160] }, smoke: [smokeGrid([48, 48, 64], [-150, -150, 0], [150, 150, 400], plume, { sigmaMax: 0.05, albedo: [0.82, 0.82, 0.86], g: 0.5 })] };
+  },
+  /** S6: a wall of smoke whose face is on a wall of bricks (a density of 0.8 from voxel 16 of 32, a brick edge) with the key light across it: a step of density a majorant that forgot its neighbours would cut. */
+  smokeSlab: () => {
+    const s = base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM });
+    return { ...s, camera: { ...s.camera, position: [-60, -420, 170], target: [60, 0, 120] }, smoke: [smokeGrid([32, 32, 32], [-160, -160, 0], [160, 160, 320], (x) => (x > 0.5 ? 0.8 : 0), { sigmaMax: 0.02 })] };
+  },
+  /** S6: smoke and haze together (the grid and a uniform volume in one free flight) round a glass ball. */
+  smokeHazeGlass: () => {
+    const mats = [...MIXED, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] } as Partial<RsbMaterial>];
+    const s = base(mats, { lights: [{ ...KEY, power: 7 }], environment: DIM });
+    const withGlass = { ...s, instances: s.instances!.map((i, k) => (k === 3 ? { ...i, materialId: 4 } : i)) };
+    return { ...withGlass, volumes: [volume({ sigmaT: 0.0003 })], smoke: [smokeGrid([40, 40, 40], [-200, -200, 0], [200, 200, 400], (x, y, z) => Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2 + (z - 0.4) ** 2) * 10), { albedo: [1, 0.9, 0.8], g: -0.3 })] };
   },
   /** S1: ten thousand pebbles lying on the floor around the parts (one mesh, ten thousand poses: the card keeps the mesh's BVH once and a BVH over the pebbles). */
   scatterPebbles: () => scattered({ ...base(MIXED), camera: { ...base(MIXED).camera, position: [0, -230, 150], target: [0, -10, 5] } }, blob(), 3, pebblePoses(10000, 7, [105, 85], 2.2)),

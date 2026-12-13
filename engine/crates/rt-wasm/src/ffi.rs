@@ -1352,3 +1352,81 @@ pub unsafe extern "C" fn liq_mesh_copy(out: *mut u8) -> u32 {
     unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
     STATUS_OK
 }
+
+// --- Smoke and steam (S6) ------------------------------------------------------------------------
+
+/// S6: builds a gas world from `GAS1` bytes (`rt_sim::gas`). Returns its handle, or 0 after
+/// recording the error (`rt_scene_error_len`, `rt_scene_error_copy`).
+///
+/// # Safety
+///
+/// `ptr` must be null or point to `len` readable bytes.
+#[no_mangle]
+pub unsafe extern "C" fn gas_new(ptr: *const u8, len: u32) -> u32 {
+    if ptr.is_null() {
+        crate::set_error("gas_new: null pointer");
+        return 0;
+    }
+    // SAFETY: non-null, and the caller promises `len` readable bytes; the slice does not outlive
+    // this call.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
+    crate::gas::new(bytes)
+}
+
+/// Forgets a gas world. Returns 0, or 1 for a bad handle.
+#[no_mangle]
+pub extern "C" fn gas_free(handle: u32) -> u32 {
+    if crate::gas::free(handle) {
+        STATUS_OK
+    } else {
+        crate::STATUS_BAD_HANDLE
+    }
+}
+
+/// Simulates `n` frames (at most 600 per call). Returns 0, or 1 for a bad handle.
+#[no_mangle]
+pub extern "C" fn gas_step(handle: u32, n: u32) -> u32 {
+    if crate::gas::step(handle, n) {
+        STATUS_OK
+    } else {
+        crate::STATUS_BAD_HANDLE
+    }
+}
+
+/// Frames simulated (0 for a bad handle).
+#[no_mangle]
+pub extern "C" fn gas_frames(handle: u32) -> u32 {
+    crate::gas::frames(handle).unwrap_or(0)
+}
+
+/// FNV-1a of the state (0 for a bad handle).
+#[no_mangle]
+pub extern "C" fn gas_hash(handle: u32) -> u32 {
+    crate::gas::hash(handle).unwrap_or(0)
+}
+
+/// Takes the packed frame (`SMKF`) of the world as it is now and returns its length in bytes,
+/// `u32::MAX` for a bad handle; copy it with [`gas_copy`].
+#[no_mangle]
+pub extern "C" fn gas_frame(handle: u32) -> u32 {
+    crate::gas::frame(handle).unwrap_or(u32::MAX)
+}
+
+/// Copies what [`gas_frame`] took last to `out`. Returns 0, 1 for a bad handle, 3 for a null `out`.
+///
+/// # Safety
+///
+/// `out` must be null or point to at least the length that call returned, writable.
+#[no_mangle]
+pub unsafe extern "C" fn gas_copy(handle: u32, out: *mut u8) -> u32 {
+    if out.is_null() {
+        return STATUS_NULL_POINTER;
+    }
+    let Some(bytes) = crate::gas::out_bytes(handle) else {
+        return crate::STATUS_BAD_HANDLE;
+    };
+    // SAFETY: the caller promises room for the length the call returned, which is `bytes.len()`;
+    // `bytes` is a fresh allocation.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len()) };
+    STATUS_OK
+}

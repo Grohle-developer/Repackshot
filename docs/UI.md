@@ -867,7 +867,16 @@ except the two that build things: *Create studio* and *Render*.
    per metre* instead of the particles; the viewport meter, in *Fast*, says *Haze and fog:
    approximation · light shafts: Full and Render only* (the preview draws a plain fog and no
    shafts); an engine that does not read volumes says so under the controls and renders clear air.
-   One undo entry per change (a drag is one). With an effect that leaves something on the parts (S3c:
+   One undo entry per change (a drag is one). **A gas** (S6: *Steam from a cup*, *Rising smoke*, *Soft mist plume*) has *Amount*
+   (live: it is how thick it renders), *Rise*, *Swirl* and *Fade* (percent; they need a new bake), *Starts on* (*A point*, with its
+   X, Y and Z, or one of the parts: the middle of its top), *Freeze at*, a **Bake** button (*Bake again* once there is a cache) with the
+   frame it is on and **Cancel bake** while it runs (nothing is kept of a cancelled bake), *Clear the bake*, and a line that
+   says whether it is baked (frames, fps, grid, size, how long it took), not baked, or *the numbers changed since the bake* (stale:
+   the old smoke shows until it is baked again). Under *Advanced*: the grid (48, 64 or 96 cubed), the box's size, the length in
+   seconds, the source's size, the thickness (extinction per metre), the scatter colour, the forward glow and the seed. Before the
+   first bake a note says what to do. The viewport meter, in *Fast*, says *Smoke: approximation (soft points) · lit and shadowed in
+   Full and Render*; an engine that does not read smoke says so under the controls and renders clear air. A bake is one undo
+   entry. With an effect that leaves something on the parts (S3c:
    *Rain* and *Water drops*, drops; *Dust motes*, *Pollen*, *Dust cloud* and
    *Ash*, dust; *Snow*, snow; the bubbles and the confetti, nothing), the switch
    **On the parts**, since U16 right after the *Shape* (and the weights of a
