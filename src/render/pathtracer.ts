@@ -72,7 +72,8 @@ import type { ViewportLimit } from '../core/settings';
 import { DisplayCurve } from './tonemap';
 import { makeCurve } from './false-colour';
 import { readArea, spotRect, type AreaReading, type PixelRect } from '../core/zones';
-import { finishOf } from '../core/image-finish';
+import { lensFxOfProject, finishOfProject } from '../core/finish-project';
+import { veilOfProject } from '../core/veiling-glare';
 import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
 import { ScanCache, scanFrame } from './frame-scan';
@@ -1459,7 +1460,7 @@ export class PathTracerEngine implements RenderEngine {
     if (!acc || !ctx || !this.canvas) return;
     const curve = this.displayCurve();
     // E5b-2a: the image adjustments; a change of them draws the view again.
-    if (this.finish.update(this.state!.image)) {
+    if (this.finish.update(this.state!.image, veilOfProject(this.state!), lensFxOfProject(this.state!))) {
       if (this.accScale === 1) for (const t of acc.tiles) if (acc.samples[t.index] > 0) this.dirty.add(t.index);
       this.presentAll = true;
     }
@@ -1724,7 +1725,7 @@ export class PathTracerEngine implements RenderEngine {
         // E10: an adaptive accumulation counts its samples per block.
         if (livePic?.k !== k || liveZones !== zones) {
           liveZones = zones;
-          livePic = new LivePicture(acc.width, acc.height, k, acc.adaptive ? BLOCK : TILE, zones ? null : finishOf(state.image));
+          livePic = new LivePicture(acc.width, acc.height, k, acc.adaptive ? BLOCK : TILE, zones ? null : finishOfProject(state));
         }
         livePic.update(acc.sum, acc.adaptive ? acc.blockSamples : acc.samples, liveCurve);
         const seconds = (performance.now() - t0) / 1000;

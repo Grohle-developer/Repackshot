@@ -8,7 +8,7 @@
 // The job is not a row of the render queue: the queue's jobs are renders of the project and have their own settings, files and
 // history. The sheet takes the engine as the queue does (it refuses while the queue is rendering) and reports its own progress.
 
-import { SHEET_BACKGROUND_RGB, SHEET_SAMPLES, sheetInk, sheetLayout, labelLines, type SheetEntry, type SheetLayout, type SheetOptions, type SheetTile } from '../core/material-sheet';
+import { SHEET_BACKGROUND_RGB, SHEET_SAMPLES, sheetInk, sheetLayout, labelLines, type SheetLabelled, type SheetLayout, type SheetOptions, type SheetTile } from '../core/material-sheet';
 import { writePdf, type PdfText } from '../core/pdf';
 import type { FrameRequest, FrameResult } from './ports';
 
@@ -46,7 +46,7 @@ export function fitText(text: string, maxWidth: number, measure: (s: string) => 
  * of `entries[i]`, or null for a ball that could not be rendered (its cell stays empty, its name still there). Returns the
  * text it drew.
  */
-export function composeSheet(surface: SheetSurface, layout: SheetLayout, entries: readonly SheetEntry[], images: readonly (SheetImage | null)[], o: Pick<SheetOptions, 'ballPx' | 'gap' | 'labels' | 'title' | 'background'>): SheetText[] {
+export function composeSheet(surface: SheetSurface, layout: SheetLayout, entries: readonly SheetLabelled[], images: readonly (SheetImage | null)[], o: Pick<SheetOptions, 'ballPx' | 'gap' | 'labels' | 'title' | 'background'>): SheetText[] {
   const ink = sheetInk(o.background);
   const runs: SheetText[] = [];
   surface.fill(SHEET_BACKGROUND_RGB[o.background], 0, 0, layout.width, layout.height);

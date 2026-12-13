@@ -630,6 +630,8 @@ export interface UiState {
   exportAr: ArFormat | null;
   /** Y9: the material sheet's dialog, open on a source of materials; null: closed. */
   materialSheet: { source: SheetSource } | null;
+  /** K6: the furniture deliverables' dialog (silhouette with dimensions, variant sheet, elevations, panorama by strips). */
+  deliverables: boolean;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -861,6 +863,7 @@ export function defaultUiState(): UiState {
     viewerDone: null,
     exportAr: null,
     materialSheet: null,
+    deliverables: false,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',

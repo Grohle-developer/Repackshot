@@ -25,6 +25,11 @@ export interface TracedLens {
   spherical: number;
   /** Artistic: focus breathing, −1 none … 1 twice the lens's own. */
   breathing: number;
+  /**
+   * O3: the veiling glare, 0 (off) to 2 (core/veiling-glare.ts); 1 is the lens's own, from its coatings and its number of
+   * surfaces. Absent: off, as in every project of before O3 (a new traced lens starts at 1).
+   */
+  glare?: number;
   /** An adapter (the anamorphic one): the LENS_PRESCRIPTIONS key of the lens behind it; null: DEFAULT_MASTER. */
   master: string | null;
   /**
@@ -64,7 +69,7 @@ export function masterLenses(): LensPrescription[] {
 
 /** A new traced lens of `key` with nothing overridden. */
 export function newTracedLens(key: string): TracedLens {
-  return { key, coating: null, variable: null, distortion: 0, vignetting: 0, spherical: 0, breathing: 0, master: null };
+  return { key, coating: null, variable: null, distortion: 0, vignetting: 0, spherical: 0, breathing: 0, master: null, glare: 1 };
 }
 
 const COATING_IDS: readonly CoatingId[] = ['none', 'single', 'multi'];
@@ -89,6 +94,7 @@ export function normalizeTracedLens(v: unknown): TracedLens | null {
     spherical: clamp(r.spherical, L.spherical.min, L.spherical.max),
     breathing: clamp(r.breathing, L.breathing.min, L.breathing.max),
     master: isAdapter(p) ? master : null,
+    ...(typeof r.glare === 'number' && Number.isFinite(r.glare) && r.glare > 0 ? { glare: Math.min(2, r.glare) } : {}),
     ...(edited ? { edited } : {}),
   };
 }

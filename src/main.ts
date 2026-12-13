@@ -115,7 +115,8 @@ import { ThumbnailRenderer } from './render/thumbs';
 import { exactBytes, exactWords16 as exactWords16Of, linearRgba, poolSize, rgbWords16, straightBytes, straightDisplay, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
 import { exposureGain } from './render/tonemap';
 import { fadeDisplay, fadeDisplayLight, fadeLinear } from './core/fade';
-import { finishLinear, finishOf } from './core/image-finish';
+import { finishLinear } from './core/image-finish';
+import { finishOfProject } from './core/finish-project';
 import { mountApp } from './ui/app';
 import { watchReset as watchPhysicsReset } from './ui/physics';
 import { cameraLabel, lightName } from './ui/names';
@@ -1194,7 +1195,7 @@ const services: AppServices = {
     const linear = needsLinearSums(req.format, req.bitDepth, space);
     // E5b-2a: the image adjustments (glow, sharpen, saturation, contrast, vignette) are made here, on the render's
     // linear image, for every format; with none on, nothing below changes.
-    const fin = finishOf(project.image);
+    const fin = finishOfProject(project);
     // The AI step of a Render on the desktop: the launcher keeps the image with the guard's passes (X3c).
     const kept = req.aiPasses === true && nativeOf(tracer) !== null;
     // N2: the pass files asked for. With the AI step beside them the launcher renders both sets (and keeps them for the

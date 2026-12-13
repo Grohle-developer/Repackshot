@@ -110,6 +110,7 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
           { label: t('menu.exportUsdz'), run: () => cmd.openExportAr(ctx, 'USDZ') },
           { label: t('menu.exportGlb'), run: () => cmd.openExportAr(ctx, 'GLB') },
           { label: t('menu.exportSheet'), run: () => openMaterialSheet(ctx) },
+          { label: t('menu.deliverables'), run: () => ctx.ui.set({ deliverables: true }) },
         ],
       },
       { label: t('menu.exportLibrary'), icon: 'download', run: () => cmd.exportLibraryFile(ctx) },
