@@ -172,7 +172,9 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
         rt_core::FEATURES & rt_core::FEATURE_CONDUCTOR_FRESNEL,
         262144
     );
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(524287.0));
+    // L8: and the weights and links of the lights (the `LLNK` section).
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_LIGHT_LINKS, 524288);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(1048575.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }

@@ -31,6 +31,7 @@ import { normalize } from '../components/palette';
 import { cameraFields } from './insp-scene';
 import { aimMenu } from './scene';
 import { texturesSection } from './insp-textures';
+import { lightFineControl } from './light-control';
 import { clothMaterialBlock } from './insp-cloth-material';
 import { physicsPointer, physicsSection } from './insp-physics';
 import { liquidSection } from './insp-liquid';
@@ -987,6 +988,7 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
     field(t('lightEdit.camera'), camera.el),
     bright,
     field(t('lightEdit.shadow'), shadow.el),
+    lightFineControl(ctx, scope, id),
     field(t('lightEdit.enabled'), enabled.el),
     h('div', { class: 'row', style: 'flex-wrap:wrap' }, place, surface, look),
     h('p', { class: 'note', style: 'margin:0' }, t('light.placeReflectAux')),

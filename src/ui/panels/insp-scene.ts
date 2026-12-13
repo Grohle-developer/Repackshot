@@ -28,6 +28,7 @@ import { section } from '../components/section';
 import { ambientSection } from './insp-ambient';
 import { sectionSection } from './insp-section';
 import { opticsFields } from './insp-lens';
+import { soloBar, soloToggle } from './light-control';
 import { confirmBox, showConfirmIn, thumb, type ConfirmSpec } from '../components/widgets';
 import { filterChipRows, type ChipRows } from '../components/filter-chips';
 import { h, icon } from '../dom';
@@ -212,11 +213,16 @@ function tuneLights(ctx: Ctx, scope: Scope): HTMLElement {
         return h(
           'div',
           { class: 'tune-light' },
-          h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', { class: 'field-label' }, name[getLang()]), temp ? h('div', { style: 'width:96px' }, temp.el) : color!.el),
+          h(
+            'div',
+            { class: 'row', style: 'justify-content:space-between' },
+            h('span', { class: 'field-label' }, name[getLang()]),
+            h('div', { class: 'row', style: 'gap:6px;align-items:center' }, soloToggle(ctx, sc, l.id), temp ? h('div', { style: 'width:96px' }, temp.el) : color!.el),
+          ),
           h('div', { class: 'field-row3', style: 'grid-template-columns:1fr 1fr' }, share.el, sizeF.el, az.el, el.el),
         );
       });
-      return h('div', { class: 'stack' }, ...blocks);
+      return h('div', { class: 'stack' }, ...blocks, soloBar(ctx, sc));
     },
   );
 }

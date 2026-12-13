@@ -3434,6 +3434,113 @@ remembered after reload, the question). `data.test.ts`, `sets.test.ts` and
 6. The three sizes (four, three and two columns; the small one without a label) and
    a single size for both groups.
 
+### L8 · Fine control of a light: diffuse and specular, light and shadow linking, solo, flicker — **Opus** — done
+
+**What.** Four controls on each light, in the engine, on the graphics card
+and in the interface (*Studio tools* table, row L8; `STUDIO-TOOLS.md` §3,
+*Fine control*).
+
+1. **Diffuse and specular weights** (0 to 1, 100 % by default). The diffuse
+   weight multiplies what the light gives the **diffuse lobe** of the
+   surface; the specular weight everything else the surface scatters: the
+   specular lobes, the coat, the multiple-scattering compensation and **what
+   goes through the surface** (a light reached through glass is specular). A
+   particle's forward lobe (rain, dust) counts as diffuse. The classification
+   is by lobe at the **last scattering vertex before the light**, for both
+   techniques: next-event estimation weighs `f = kd·f_diffuse +
+   ks·(f_all − f_diffuse)` at the vertex it shades; a BSDF-sampled ray that
+   finds the light afterwards weighs it by `kd·(1 − s) + ks·s`, `s` being the
+   share of that sample the specular lobes gave (`lobe_share`, per channel).
+   Both give the same product with `f·cos/pdf`, and the MIS weights keep the
+   probabilities of the full light, so the estimator stays unbiased and
+   consistent (a test renders with each technique alone: 1.5 %). The sum of a
+   render with (1, 0) and one with (0, 1) is the plain render pixel by pixel.
+2. **Light linking and shadow linking**: per light, the parts it lights, and
+   the parts that cast its shadow, each as *only these* or *all but these*,
+   with the studio floor as one more part. A part the light is not linked to
+   gets nothing from it by either technique and still casts its shadow
+   (unless the shadow link says otherwise). The selection of lights is not
+   touched: an unlinked sample is dropped after the choice, so the pmf the MIS
+   weights use is the same. Shadow rays of a linked light cross the parts that
+   are not in its set (`Prepared::shadow_linked`) and test the rest as always.
+3. **Solo**: a view state of the interface (`ui.solo`, not undoable, not in
+   the project): the soloed lights alone in *Fast* and in the *Full* view,
+   with the environment off unless *Keep the environment*. A render takes it
+   only with *Render with solo*.
+4. **Flicker**: `LightInstance.flicker` (amount, rate in Hz, seed): the power
+   is multiplied, in the pose of an animation at time `t`, by `1 + amount ×
+   noise(t·rate, seed)`, seeded value noise with a smoothstep between levels,
+   never below 0: a pure function of the light and of `t`, so a frame is the
+   same wherever it is drawn. Still renders are steady.
+
+**Done.**
+- Engine: `LightLink` and `PartSet` (a bitset over the instance ids and a
+  floor flag) in `scene/mod.rs`; the `LLNK` section after `LGRP`
+  (`scene/rsb.rs`, documented there; unlinked scenes write nothing and render
+  bit for bit as before); `FEATURE_LIGHT_LINKS` (bit 19; `rt-app/tests/server.rs`
+  pins 1048575). `light.rs`: a `link` on area, sun and sphere lights,
+  `Receiver` carried by `Scattered` (the part and the lobe share of the vertex a
+  ray left), `weigh`, `lights_part`, `shadow_set`. The integrator keeps the
+  receiver only when a light has links. A light with weights or links sends no
+  caustic photons (its caustics are the paths').
+- GPU: a `LINKS` feature of the shader (a scene without links compiles to the
+  same shader), a link block per light after the IES blocks in the surfaces
+  buffer (weights, modes, floor flags and two bitsets, 16 instances to a
+  float), NEE and BSDF-hit weighting, the shadow link in `walk`/`arrives`.
+- Interface: *Fine control* in the light inspector (weights, lights and shadows
+  by part with the floor, flicker, solo), a solo switch per light in *Tune
+  lights* with *Keep the environment*, *Render with solo* and *End solo*; strings
+  in `en` and `es`; every edit one undo step of `studio/setLight`.
+- Tests: `integrator/l8_tests.rs` (8), `tests/l8-light-linking.test.ts` (14), and
+  the seven `link*` scenes of `tools/gpu-check.mjs` (below).
+
+**Measured** (4096 samples, `node tools/gpu-check.mjs --only link…`, an NVIDIA
+Blackwell card against `rt`; means per channel, blocks RMS of 8 × 8 pixels):
+
+| Scene | What | Means (R G B) | Blocks RMS |
+| --- | --- | --- | --- |
+| `linkNone` | the key as it was | −0.01 −0.01 −0.01 % | 0.25 % |
+| `linkNoDiffuse` | diffuse 0 %: highlights only | +0.02 +0.02 +0.02 % | 0.86 % |
+| `linkNoSpecular` | specular 0 %: the matte body | 0.00 0.00 0.00 % | 0.09 % |
+| `linkHalves` | 40 % / 15 %, with a glass ball | −0.02 −0.02 −0.02 % | 0.25 % |
+| `linkPart` | the key lights the cylinder and a ball only | −0.02 −0.01 0.00 % | 1.55 % |
+| `linkExcept` | all but the cylinder and the floor | 0.00 −0.02 −0.02 % | 0.58 % |
+| `linkShadow` | the cylinder casts no shadow of the key | −0.01 −0.01 −0.01 % | 0.25 % |
+| `linkShadowOnly` | only a ball and the floor cast its shadow | −0.01 −0.01 −0.01 % | 0.24 % |
+
+The first `linkNoDiffuse` (a polished metal and a sharp coat under a small
+panel: nothing but highlights) was 2.1 % at 4096 and 1.1 % at 16384, which is
+noise (÷ √4), not bias; its panel and roughness were widened. The rest of the
+checks (128 scenes at 1024 samples) are as before; `ies` was 6 % at 1024 and
+1.7 % at 4096, as it is for the noise of that scene.
+
+**Breaks** (each applied to the shader and to the engine, checked failing and
+restored). GPU, seven scenes at 4096: (B1) the weights swapped in next-event
+estimation: `linkNoDiffuse`, `linkNoSpecular` and `linkHalves` fail by 465 %,
+−89 % and −48 %; (B2) the BSDF-found lights not weighed: those three,
+`linkPart` and `linkExcept` fail; (B3) the light link ignored in next-event
+estimation: `linkPart` and `linkExcept`; (B4) the shadow link ignored:
+`linkShadow` and `linkShadowOnly`; (B5) the lobe share of the sampled vertex
+lost: `linkNoDiffuse`, `linkNoSpecular` and `linkHalves`; (B6) the floor never a
+member: `linkExcept`; (B7) the part of the sampled vertex unknown: `linkPart` and
+`linkExcept`; and `--controls`: without `LINKS` the shader draws `linkPart` 5.7
+times too bright. Engine (`l8_tests`): the same swaps in `weighted_eval`, in
+`crossed_areas`, in the link filter, in `shadow_linked`, in the receiver's share
+and in its part, each failing at least one test (MIS consistency among them).
+
+**What did not fit the plan.** (1) The weights and links apply to the lights of
+`LGHT` (rect, disk, sun, point, spot, IES): **not to the environment, nor to
+emissive meshes**, which are not lights of that list. (2) The studio floor as a
+shadow catcher takes no link nor weights (its shadow is a ratio of one sample's
+light); an exit vertex of a scattering medium takes the weights as diffuse and
+no shadow link. (3) A part that casts the shadow through a cut-out or a thin wall
+is crossed as always; what lies behind a part that is not a caster is tested from
+there on, with the same tolerance of 1 µm as the rest. (4) Solo's *environment
+off* also dims the background where it is the environment's. (5) The flicker is
+evaluated in the page: a render of a still frame at a time `t` is the frame of the
+animation, but a still render with no time is steady. (6) The link is by part
+(a group stands for its parts); linking by material or by face is not offered.
+
 ## M2a · Textures: import, mapping, labels and preview — **Opus** — done
 
 **What.** The engine-free part of M2 (the model already has `textures`, the
@@ -15227,7 +15334,7 @@ one*.
 | **W2** | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power |
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
-| **L8** | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
+| **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
 | **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
@@ -20879,8 +20986,8 @@ captures; `npm run qa` and the engine's gates green.
        no phase delivered:
        - **W1**: pins on the environment, with their editor.
        - **W2**: the library of environments, and HDR and EXR out.
-       - **L8**: diffuse and specular per light, light and shadow linking,
-         solo.
+       - **L8** (done): diffuse and specular per light, light and shadow
+         linking, solo and flicker.
        - **L9**: false colour by zones, the light meter, and baking the
          lights to an environment.
        - The table's light-shaping rows, which the L6 and L7 of their own

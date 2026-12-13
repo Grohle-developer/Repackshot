@@ -116,9 +116,14 @@
 //!             them): u32 environment backdrop lights materials; u32 group[lights], of the first
 //!             `lights` LGHT sections; u32 group[materials], of the first `materials` MATL ones
 //!             (the others 0); every group below 8
+//! LLNK  4 B   the per-light fine control (L8, new, at most one, written after LGRP, only when a
+//!             light has weights or links): u32 count (at most the lights); per light of the first
+//!             `count`: f32 diffuse specular (0 to 1); u32 lit_mode shadow_mode (0 none, 1 only
+//!             these, 2 all but these); u32 lit_n shadow_n; u32 id[lit_n] then id[shadow_n] (an
+//!             instance's position, or `0xffffffff` for the studio floor)
 //! ```
 //!
-//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST` and `LGRP` may appear at most once (a missing one means
+//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP` and `LLNK` may appear at most once (a missing one means
 //! "defaults"; a missing `LENS` is the plain thin lens);
 //! `MESH`, `MATL`, `LGHT`, `INST`, `BMAP`, `PATN`, `FXAM`, `IESP`, `PROG`, `WETP` and `WTP2` repeat. A mesh refers to a material by its position
 //! among the `MATL` sections, an instance to a mesh by its position among the `MESH` sections, the
@@ -249,6 +254,15 @@
 //! environment and of the background colour or image goes to. It changes no pixel of the image. A
 //! file without it has everything in group 0; an update replaces it. A group of 8 or more, or more
 //! lights or materials than sections, make the file invalid.
+//!
+//! **Light weights and links** (L8). `LLNK` gives each light, in the order of the `LGHT`
+//! sections, a `diffuse` and a `specular` weight (0 to 1, default 1) for what it gives the diffuse
+//! lobes and every other lobe (the lobe classification is in [`crate::light`]), a **light link**
+//! (the parts it lights: only the listed ones, or all but them) and a **shadow link** (the parts
+//! that cast its shadow, likewise). A light past the end of the list has neither. A file without it
+//! renders bit for bit as before L8 ([`crate::FEATURE_LIGHT_LINKS`] says which engine reads it); an
+//! update replaces it. A weight outside 0 to 1, more lights than `LGHT` sections, a mode past 2, a
+//! list with a mode of 0, or an id that is neither the floor nor an instance make the file invalid.
 //!
 //! **Section view** (Q1). `SECT` is the plane `normal · p = distance` (millimetres, world
 //! coordinates, Z up) of a section: everything on the side the normal points to is removed, from
@@ -451,9 +465,10 @@
 
 use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, Environment, Floor, FloorMode, Geometry,
-    Instance, Lens, LensParams, Light, LightGroups, LightKind, Material, MaterialTextures, Mesh,
-    PixelFootprint, Projection, RenderSettings, Scene, SectionPlane, SkyModel, TextureImage,
-    Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT, NO_BITMAP,
+    Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
+    MaterialTextures, Mesh, PartSet, PixelFootprint, Projection, RenderSettings, Scene,
+    SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
+    NO_BITMAP,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;
@@ -514,6 +529,10 @@ pub const TAG_NEST: [u8; 4] = *b"NEST";
 pub const TAG_MEDG: [u8; 4] = *b"MEDG";
 /// The light groups (K8).
 pub const TAG_LGRP: [u8; 4] = *b"LGRP";
+/// The weights and links of the lights (L8).
+pub const TAG_LLNK: [u8; 4] = *b"LLNK";
+/// `LLNK`: the id of the studio floor in a link's list.
+pub const LINK_FLOOR: u32 = u32::MAX;
 
 /// Widest field of view of a panoramic camera, degrees (`CAMR.fov_x_deg`, `fov_y_deg`; K3).
 pub const MAX_FOV_DEG: f32 = 3600.0;
@@ -1260,6 +1279,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut priorities: Option<Vec<u32>> = None;
     let mut edge_tints: Option<Vec<(u32, Rgb)>> = None;
     let mut light_groups: Option<LightGroups> = None;
+    let mut light_links: Option<Vec<LightLink>> = None;
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
     let mut light_profiles: Vec<(usize, u32)> = Vec::new();
@@ -1406,6 +1426,51 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                     materials: list(materials)?,
                 };
                 set_once(&mut light_groups, tag, groups)?;
+            }
+            TAG_LLNK => {
+                let count = r.u32()? as usize;
+                if count > (payload.len() - 4) / 24 {
+                    return Err(RsbError::SectionTooShort { tag });
+                }
+                let mut list = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (diffuse, specular) = (r.f32()?, r.f32()?);
+                    let (lit_mode, shadow_mode) = (r.u32()?, r.u32()?);
+                    let (lit_n, shadow_n) = (r.u32()? as usize, r.u32()? as usize);
+                    let left = (payload.len() - r.pos) / 4;
+                    if lit_n > left || shadow_n > left - lit_n {
+                        return Err(RsbError::SectionTooShort { tag });
+                    }
+                    let mut part_set = |mode: u32, n: usize| -> Result<Option<PartSet>, RsbError> {
+                        let ids = (0..n).map(|_| r.u32()).collect::<Result<Vec<_>, _>>()?;
+                        match (mode, ids.is_empty()) {
+                            (0, true) => Ok(None),
+                            (1 | 2, _) => Ok(Some(PartSet::new(
+                                mode == 1,
+                                ids.into_iter().map(|i| (i != LINK_FLOOR).then_some(i)),
+                            ))),
+                            _ => Err(RsbError::Invalid {
+                                tag,
+                                reason: "a link mode that is not none, include or exclude",
+                            }),
+                        }
+                    };
+                    let lit = part_set(lit_mode, lit_n)?;
+                    let shadow = part_set(shadow_mode, shadow_n)?;
+                    if !((0.0..=1.0).contains(&diffuse) && (0.0..=1.0).contains(&specular)) {
+                        return Err(RsbError::Invalid {
+                            tag,
+                            reason: "a light weight outside 0 to 1",
+                        });
+                    }
+                    list.push(LightLink {
+                        diffuse,
+                        specular,
+                        lit,
+                        shadow,
+                    });
+                }
+                set_once(&mut light_links, tag, list)?;
             }
             _ => {} // Unknown section: skipped for forward compatibility.
         }
@@ -1616,6 +1681,27 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             });
         }
     }
+    // L8: a link for each light at most, and only to instances there are.
+    if let Some(list) = &light_links {
+        let reason = if list.len() > scene.lights.len() {
+            Some("more links of lights than LGHT sections")
+        } else if list
+            .iter()
+            .flat_map(|l| l.lit.iter().chain(l.shadow.iter()))
+            .flat_map(|s| s.members())
+            .any(|m| m.is_some_and(|i| i as usize >= instances.len()))
+        {
+            Some("a link to an instance that is not there")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(RsbError::Invalid {
+                tag: TAG_LLNK,
+                reason,
+            });
+        }
+    }
     // S3d: the drops in the air, each from an instance of the file (or none).
     let falling = falling.unwrap_or_default();
     crate::weather::check_falling(&falling, instances.len()).map_err(|reason| {
@@ -1701,6 +1787,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.section = section;
     scene.priorities = priorities;
     scene.light_groups = light_groups;
+    scene.light_links = light_links;
     // S3c: the weather of the instances, and the caps of their drops.
     scene.wet_parts = wet;
     scene.wet_falling = falling;
@@ -2019,6 +2106,40 @@ impl Scene {
                 w.u32(g.materials.len() as u32);
                 for &v in g.lights.iter().chain(&g.materials) {
                     w.u32(v);
+                }
+            });
+        }
+        // L8: the weights and links, only when a light has any.
+        if let Some(list) = self
+            .light_links
+            .as_ref()
+            .filter(|l| l.iter().any(|k| !k.is_plain()))
+        {
+            w.section(TAG_LLNK, |w| {
+                w.u32(list.len() as u32);
+                for link in list {
+                    w.f32(link.diffuse);
+                    w.f32(link.specular);
+                    let sets = [&link.lit, &link.shadow];
+                    for set in sets {
+                        w.u32(set.as_ref().map_or(0, |s| if s.include { 1 } else { 2 }));
+                    }
+                    let ids: Vec<Vec<u32>> = sets
+                        .iter()
+                        .map(|set| {
+                            set.as_ref().map_or_else(Vec::new, |s| {
+                                s.members()
+                                    .into_iter()
+                                    .map(|m| m.unwrap_or(LINK_FLOOR))
+                                    .collect()
+                            })
+                        })
+                        .collect();
+                    w.u32(ids[0].len() as u32);
+                    w.u32(ids[1].len() as u32);
+                    for &id in ids.iter().flatten() {
+                        w.u32(id);
+                    }
                 }
             });
         }

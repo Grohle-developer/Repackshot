@@ -283,7 +283,8 @@ impl CausticSetup {
         let mut sources = Vec::new();
         let mut weights = Vec::new();
         for (i, a) in lights.areas.iter().enumerate() {
-            if !a.glossy {
+            // L8: a light with weights or links sends no photons.
+            if !a.glossy || a.link != crate::light::NO_LINK {
                 continue;
             }
             let w =
@@ -294,7 +295,7 @@ impl CausticSetup {
             }
         }
         for (i, s) in lights.suns.iter().enumerate() {
-            if !s.glossy {
+            if !s.glossy || s.link != crate::light::NO_LINK {
                 continue;
             }
             let irradiance = if s.delta {
