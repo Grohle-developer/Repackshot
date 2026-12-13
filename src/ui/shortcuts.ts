@@ -19,6 +19,7 @@ import { toggleFocusStack } from './stack-commands';
 import { PRESENT_SHORTCUT, resetView, togglePresentation } from './presentation';
 import { connectMouse3d } from './mouse3d';
 import { togglePlacingTexture } from './texture-commands';
+import { toggleRecordingCamera } from './motion-commands';
 import { toggleTracingWalk, walkAroundSelection } from './walk-commands';
 
 export interface AppAction {
@@ -71,6 +72,8 @@ export const ACTIONS: readonly AppAction[] = [
   // Y11: the 3D mouse's buttons run these two (Settings ▸ Input), so their keys remap like any other.
   { id: 'resetView', label: 'action.resetView', run: (ctx) => (ctx.ui.get().presenting ? resetView(ctx) : cmd.resetCameraView(ctx)) },
   { id: 'connectMouse3d', label: 'action.connectMouse3d', run: () => connectMouse3d() },
+  // N5: record what is done with the viewport's camera into a camera bar (press again to stop).
+  { id: 'recordCamera', label: 'action.recordCamera', run: (ctx) => toggleRecordingCamera(ctx) },
   { id: 'frame', label: 'action.frame', keys: 'f', run: (ctx) => cmd.frameSelection(ctx) },
   // L9: false colour by exposure zones, and the light meter.
   { id: 'falseColour', label: 'action.falseColour', keys: 'x', run: (ctx) => cmd.toggleFalseColour(ctx) },
@@ -186,7 +189,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = ['general', 'view', 'se
 export function shortcutGroup(id: string): ShortcutGroup {
   if (id.startsWith('level.') || ['hide', 'isolate', 'showAll', 'deselect', 'delete', 'selectAll'].includes(id)) return 'selection';
   if (id === 'tool.move' || id === 'tool.scale' || id === 'placeTexture' || id.startsWith('space.') || ['duplicate', 'duplicateLinked', 'group', 'ungroup', 'copyMaterial', 'pasteMaterial'].includes(id)) return 'edit';
-  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'present' || id === 'traceWalk' || id === 'walkAround' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
+  if (id.startsWith('tool.') || id === 'frame' || id === 'panels' || id === 'viewportMode' || id === 'viewportDenoise' || id === 'lookThrough' || id === 'present' || id === 'traceWalk' || id === 'walkAround' || id === 'recordCamera' || id === 'glyphs' || id.startsWith('guides.')) return 'view';
   return 'general';
 }
 

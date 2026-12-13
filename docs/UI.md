@@ -1711,7 +1711,12 @@ so that a product animation takes a click and reads like one made by hand.
   section: a *Shake* preset (subtle, medium, strong), *Intensity*, *Frequency*
   and *Seed*, and *Add handheld* for a bar of its own; a camera clip's
   properties have *Add handheld* for a bar over it with the same span. The same
-  seed always gives the same shake.
+  seed always gives the same shake. **Record camera** (N5) is a card next to
+  *Trace walk*: press it, orbit, pan and dolly the viewport, press it again; a
+  smoothed *Recorded walk-through* bar appears at the playhead (one undo step,
+  and the camera is back where it was). The camera's own fields (*Camera*
+  section) have *Motion blur* (a switch and the *Shutter angle*) and *Target
+  lock* (*Lock onto the selection*, *Lock onto the target point*, *Unlock*).
 - The rest of the panel is the selected animation's properties, as below.
 
 ![the camera moves library: the cards, the chosen move's parameters and the handheld camera's](ui/camera-moves.png)

@@ -14,6 +14,7 @@ import { allItems } from '../../core/library';
 import { formatBytes } from '../../core/models';
 import type { RowMeta, SectionId, SettingMeta } from '../../core/settings';
 import { VERSION } from '../../core/version';
+import { allAssets, ASSETS } from '../../data/assets';
 import * as cmd from '../commands';
 import { showConfirmIn } from '../components/widgets';
 import { h, icon } from '../dom';
@@ -767,6 +768,10 @@ function aboutRows(): SettingsHooks['rows'] {
         ),
         h('h5', { class: 'sw-sc-title aux' }, t('set.ab.models')),
         models,
+        // K7: the sample furniture and textures that can be downloaded: never shipped, credited here all the same.
+        h('h5', { class: 'sw-sc-title aux' }, t('set.ab.assets')),
+        h('p', { class: 'note' }, t('set.ab.assetsNote')),
+        h('div', { class: 'sw-tp', 'data-tp': 'assets' }, ...allAssets().map((a) => h('p', { class: 'note' }, `${a.label[getLang()]} · ${a.authors.join(', ')} · ${ASSETS.sources[a.source].name} · `, link(a.sourceUrl, t('set.ab.source')), ' · ', link(a.licenceUrl, a.licence)))),
       );
       scope.watch(
         (_s, u) => u.models,

@@ -116,7 +116,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', LINKS: 'linkPart' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', LINKS: 'linkPart' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -356,7 +356,25 @@ const clearField = (materials: Partial<RsbMaterial>[], panel: Partial<RsbLight>,
 const keyed = (materials: Partial<RsbMaterial>[], link: NonNullable<RsbLight['link']>, patch: Partial<RsbScene> = {}): RsbScene =>
   base(materials, { lights: [{ ...KEY, power: 6, link }], environment: { ...defaultEnvironment(), strength: 0.15 }, ...patch });
 
+/** N5: a transform that turns about the vertical through (x, y) by `a` radians, then moves by (dx, dy), at height z (rows). */
+const turned = (a: number, x: number, y: number, z: number, dx = 0, dy = 0): number[] => {
+  const [c, k] = [Math.cos(a), Math.sin(a)];
+  return [c, -k, 0, x - c * x + k * y + dx, k, c, 0, y - k * x - c * y + dy, 0, 0, 1, z];
+};
+/** N5: the scene with some of its parts' poses when the shutter closes (`MOTN`), and the camera's. */
+const moving = (scene: RsbScene, close: (s: RsbScene) => NonNullable<RsbScene['motion']>): RsbScene => ({ ...scene, motion: close(scene) });
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** N5: both at once: the box turns while the camera moves (the clocks of the parts and of the camera must agree: a camera whose time ran the other way would give another picture). */
+  motionBoth: () => moving(base(MIXED), (s) => ({ cameraClose: { position: [s.camera.position[0] + 110, s.camera.position[1] + 20, s.camera.position[2]], target: [s.camera.target[0] + 30, s.camera.target[1], s.camera.target[2]], up: [0, 0, 1] }, instances: [{ instance: 0, transform: turned(0.9, 0, 0, 0.2) }, { instance: 2, transform: s.instances![2].transform.map((v, k) => (k === 3 ? v + 60 : v)) }] })),
+  /** N5: the same scene with nothing moving: the picture the blurred ones are shown against (tools/n5-sheet.mjs). */
+  motionSharp: () => base(MIXED),
+  /** N5: the box turns 52 degrees while the shutter is open (a spinning part: its corners blur into arcs). */
+  motionSpin: () => moving(base(MIXED), () => ({ instances: [{ instance: 0, transform: turned(0.9, 0, 0, 0.2) }] })),
+  /** N5: the large ball slides 90 mm to the right and 40 mm back while the shutter is open (a part translating: a streak). */
+  motionSlide: () => moving(base(MIXED), (s) => ({ instances: [{ instance: 2, transform: s.instances![2].transform.map((v, k) => (k === 3 ? v + 90 : k === 7 ? v + 40 : v)) }] })),
+  /** N5: the camera moves 90 mm to the right and turns to the right while the shutter is open (the background and the floor blur; the parts too). */
+  motionCamera: () => moving(base(MIXED), (s) => ({ cameraClose: { position: [s.camera.position[0] + 90, s.camera.position[1], s.camera.position[2]], target: [s.camera.target[0] + 30, s.camera.target[1], s.camera.target[2]], up: [0, 0, 1] }, instances: [] })),
   /** L8: the same scene with the key light as it was (no weights, no link): the picture the linked one is shown against (tools/l8-sheet.mjs). */
   linkNone: () => base(MIXED, { lights: [{ ...KEY, power: 6 }], environment: { ...defaultEnvironment(), strength: 0.15 } }),
   /** L8: the key light's diffuse weight at 0 (only its highlights stay), and its specular weight at 0 (only the matte body), on plastics, a coat and a metal. */

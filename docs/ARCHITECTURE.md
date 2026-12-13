@@ -87,6 +87,18 @@ previews are made from the HDR pixels. Sources and the licences ruled out:
 `docs/research/cc0-assets.md`. Every bundled file is one of the licences the
 table above admits.
 
+**Sample assets (K7), downloaded and never bundled.** Sixteen CC0 1.0 items
+(eight Poly Haven furniture models, eight ambientCG textures) are listed in
+`src/data/assets.json` with the pinned URL, size and sha256 of every file, the
+licence, the authors, the source page and the date they were checked
+(`tools/assets/interior-assets.mjs` writes it); `src/io/assets.ts` downloads
+them on demand, checks the sha256, and caches them by content (OPFS).
+`ALLOWED_ASSET_LICENCES` (`src/data/assets.ts`) is the allowlist the tests
+enforce, and `tests/k7-assets.test.ts` fails if any of those files is in
+`dist/`, `public/` or the repository. They are credited in Settings ▸ About ▸
+Third-party licences. Adding one means running the generator (it checks the
+download) and the licence on the source site, not editing the JSON.
+
 **Installed versions** in the initial scaffolding: three 0.186, Vite 8,
 TypeScript 7, vitest 5, playwright-core 1.64 (`package-lock.json` is
 the truth; this list is a guide). **rhino3dm 8.35.0** (openNURBS, MIT,
@@ -733,6 +745,19 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   float. Which lobe each weight is for, and what is not covered, in
   `rt_core::light` and ROADMAP L8. `rt_features` and `/api/info` raise bit 19 (value
   524288, `FEATURE_LIGHT_LINKS`).
+- **`MOTN`** (N5, at most one; an earlier engine skips it and draws the frame sharp,
+  at the pose when the shutter opens): the frame's motion, written after `LLNK` only
+  when something moves. `u32 flags` (bit 0: the camera moves), `u32 count`, with bit 0
+  `f32 position[3], target[3], up[3]` (the camera when the shutter closes), then `count`
+  times `u32 instance` and `f32 transform[12]` (the instance's object-to-world rows when
+  it closes). `CAMR` and `INST` are the poses when it opens. Each sample of a pixel
+  draws a time in the exposure (`rt_core::sampler::DIM_TIME`) and its whole path sees
+  the instances posed between the two (`rt_core::shutter`, `geometry/motion.rs`: a
+  normalised blend of the rotations' quaternions, the stretch and the translation
+  linearly) and the camera carried rigidly; lights, environment and particles are posed
+  once, in the middle of the exposure, by the page. The card poses the moving parts in
+  BVHs of their own (`render/gpu/motion.ts`). `rt_features` and `/api/info` raise bit 20
+  (value 1048576, `FEATURE_MOTION_BLUR`).
 - **`CAMR`** (K3; 60 B as always, 76 B with the K3 fields): after
   `ortho_width`, `u32 projection` (0 the usual one, pinhole, simple
   lens or orthographic according to `ortho`; 1 equirectangular; 2 equidistant

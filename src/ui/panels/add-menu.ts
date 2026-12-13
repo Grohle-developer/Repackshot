@@ -4,6 +4,7 @@
 
 import { PRIMITIVES, type PrimitiveKind } from '../../data/primitives';
 import { NEW_LIGHT_KINDS, type NewLightKind } from '../../core/lighting';
+import { openAssetsBrowser } from '../asset-commands';
 import * as cmd from '../commands';
 import type { MenuItems } from '../components/widgets';
 import type { IconName } from '../icons';
@@ -36,6 +37,9 @@ export function primitiveMenuItems(ctx: Ctx): MenuItems {
     { label: t('add.room.ROOM'), icon: 'room', note: t('add.room.tip.ROOM'), run: () => cmd.addRoom(ctx, 'ROOM') },
     { label: t('add.room.CYCLORAMA'), icon: 'primSweep', note: t('add.room.tip.CYCLORAMA'), run: () => cmd.addRoom(ctx, 'CYCLORAMA') },
     { label: t('add.room.example'), icon: 'room', note: t('add.room.tip.example'), run: () => cmd.addExampleRoom(ctx) },
+    // K7: free furniture, downloaded on demand (never in the package).
+    { heading: t('add.sample') },
+    { label: t('add.sample.browse'), icon: 'room', note: t('add.sample.tip'), run: () => openAssetsBrowser(ctx, 'models') },
   ];
 }
 
