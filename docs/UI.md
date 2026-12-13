@@ -569,6 +569,21 @@ view*); the active camera does not move. A locked camera does not move
 (*… locked: unlock it to move it*). `Esc`, the button or the link
 return to the active camera; deleting what is being looked through does too.
 
+**Zones and Meter** (phase L9, view bar, after the projection button; `X` and `E`): two toggles that read
+the *Full* view and change nothing in the project. *Zones* paints every pixel with its exposure
+zone (Ansel Adams' eleven, 0 to X, one stop apart, zone V at middle grey, 18 %), from the linear light after
+the exposure and before the view transform and the image adjustments; a legend at the right lists the colours
+(0 crushed, I to VII, VIII+ clipped) and says so, in the overlay's greys, with the palette as the only colour.
+It also paints the live view of a render in progress. *Meter*: a click reads a spot (5 × 5 pixels), a drag an
+area; a chip at the bottom gives, for a spot, *EV from middle grey · zone · L (linear luminance)*, and for
+an area the average, its zone, and the range in stops with the darkest and brightest points in EV; a dashed mark
+shows where, `Esc` or *Clear* takes it away, and it follows the image as it refines. In *Fast* there is no
+linear image to read, so the zones will not switch on and the chip says there is nothing to read.
+**Environment ▸ Bake the lights to an environment…** (a size and EXR or HDR) adds a job to the render queue
+that renders the lights and the set from the centre of the product, without it, as an equirectangular
+panorama; the environment then says *Baked from the lights: n on, size, format* and offers *Use it in place of
+the lights* (one undo step: the HDRI is set and the lights go off).
+
 **Scale tool** (phase U9, `S`): the same gizmo on the
 pivot, but **with only the scale handles**: a thin axis per direction with
 a larger cube at its end (scale on that axis; the whole axis can
