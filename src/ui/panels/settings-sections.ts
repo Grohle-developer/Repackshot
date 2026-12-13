@@ -827,6 +827,12 @@ export const SECTION_HOOKS: SettingsHooks = {
         const problem = ctx.ui.get().nativeProblem;
         return problem ? t('set.eng.nativeFailed', { reason: problem }) : t('set.eng.nativeOnly');
       },
+      // A tip is never seen on a touch screen (the Android tablet): there, why the app's engine did not answer is a line
+      // of text under the row, for the person to read and pass on.
+      aux: () => {
+        const u = ctx.ui.get();
+        return !u.nativeEngine && u.nativeProblem ? t('set.eng.nativeFailed', { reason: u.nativeProblem }) : null;
+      },
     }),
     'engine.device': (ctx) => ({
       aux: () => {

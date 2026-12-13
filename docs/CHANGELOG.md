@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Fixes
+
+- **Android: why the native engine is not there, readable on the tablet.** When the app's own engine does not answer, *Settings ▸ Render engine* now says why in a line of text under the engine choice; before, it was only the tip of a disabled option, which a touch screen never shows.
+- **The aintfilm film plugin downloads again.** Its package was missing from the release the plugin list points to; it is there now, the same file the list pins by size and `sha256`.
+
 ### Rendering
 
 - **Volumes: haze, light shafts and ground fog (S5).** The three *Ambient* effects that said *coming soon* are real: the air of the set, lit by every light, in the render engine and on the graphics card. *Haze* is a thin medium through the whole set, *Light shafts* a denser and more forward one (the beams appear where something blocks the light: behind a window, around the product), and *Ground fog* a layer whose density falls off with height over the floor. Density, scatter colour, forward glow, the fog's height and where it fills, one undo step each, saved with the project. They work with glass, with the solids' own media and with the shadow catcher; volume caustics (light that reaches the air after a glass) are not done. *Fast* draws haze and fog as a plain fog and no shafts, and the status bar says so. A new optional `VOLM` section (written only when a volume is on); a project without one renders bit for bit as before.
