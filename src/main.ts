@@ -1530,6 +1530,14 @@ const services: AppServices = {
       if (!entry) throw new Error(`no library HDRI called ${key}`);
       return loadHdri(entry.file, await fetchHdriBytes(entry));
     },
+    async loadRecipe(key) {
+      const { loadRecipeHdri } = await import('./io/env-export');
+      return loadRecipeHdri(key);
+    },
+    async environmentFile(env, width, format) {
+      const { environmentFile } = await import('./io/env-export');
+      return environmentFile(env, width, format);
+    },
     async toHdr(exr) {
       const { decodeExr, encodeHdr } = await import('./io/hdri');
       return encodeHdr(await decodeExr(exr));

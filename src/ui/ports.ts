@@ -33,7 +33,7 @@ import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
 import type { StackMergeKind, StackPlan } from '../core/focus-stack';
 import type { ViewObject } from '../core/view-objects';
-import type { ProjectState } from '../core/store';
+import type { EnvironmentState, ProjectState } from '../core/store';
 import type { GizmoDelta, GizmoHandle, Space } from '../core/transform';
 import type { HardwareInfo, ModelsService } from '../core/models';
 import type { ImageRef } from '../core/images';
@@ -743,6 +743,10 @@ export interface ImagesPort {
    * rejects like `loadHdri`. The bytes ship with the app, so this needs no picker and no network.
    */
   loadLibraryHdri(key: string): Promise<ImageRef>;
+  /** W2: a recipe of the environment library (src/data/environments.ts) built into the image registry as an HDRI; rejects for a key the library does not have. */
+  loadRecipe(key: string): Promise<ImageRef>;
+  /** W2: the current environment as the bytes of a `.hdr` or `.exr` file at a width, with the name it is saved under. */
+  environmentFile(env: EnvironmentState, width: number, format: 'HDR' | 'EXR'): Promise<{ bytes: Uint8Array; name: string }>;
   /** L9: an OpenEXR panorama (a bake's render) as a Radiance `.hdr` file's bytes, linear light unchanged. */
   toHdr(exr: Uint8Array): Promise<Uint8Array>;
 }

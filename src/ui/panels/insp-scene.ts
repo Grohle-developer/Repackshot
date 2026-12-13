@@ -2,7 +2,7 @@
 // Environment, Ambient (S4a, insp-ambient.ts), Section (Q1, insp-section.ts), Camera and Image sections.
 
 import { LENS_PRESETS } from '../../data/lenses';
-import { HDRI_LIBRARY } from '../../data/hdris';
+import { hdriLibrary } from '../../data/hdris';
 import { LIGHT_STYLES, lightSetup } from '../../data/light-setups';
 import { SCENE_TYPES } from '../../data/scene-types';
 import { STUDIO_PRESETS } from '../../data/studios';
@@ -30,11 +30,12 @@ import { sectionSection } from './insp-section';
 import { opticsFields } from './insp-lens';
 import { confirmBox, openMenu, showConfirmIn, thumb, type ConfirmSpec } from '../components/widgets';
 import { BAKE_FORMATS, BAKE_WIDTHS, bakeSize } from '../../core/env-bake';
+import { DEFAULT_EXPORT_WIDTH, ENV_EXPORT_FORMATS, ENV_WIDTHS, GALLERY_GROUPS, galleryItems, groupGallery, recipeOfFileName, searchGallery, type EnvExportFormat, type GalleryGroup } from '../../core/env-library';
 import { filterChipRows, type ChipRows } from '../components/filter-chips';
 import { h, icon } from '../dom';
 import { cameraName, dyn, lightName, setupLabel, setupTip, studioLabel } from '../names';
 import { dynamic, shallowEq, type Ctx, type Scope } from '../reactive';
-import { L, formatNumber, getLang, lbl, t, type StringKey } from '../strings';
+import { L, formatNumber, getLang, lbl, t, tIn, type StringKey } from '../strings';
 import { aspectRows } from './insp-aspect';
 import { focusRows } from './insp-focus';
 import { stackRows } from './insp-stack';
@@ -472,30 +473,68 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
   const rotation = slider({ value: e0.rotationDeg, min: -180, max: 180, step: 1, unit: '°', ariaLabel: t('env.rotation'), onChange: (v, g) => set({ rotationDeg: v }, 'env.rotation', g) });
   const rotationRow = field(t('env.rotation'), rotation.el);
 
-  // HDRI: the file, the library that ships (Poly Haven, CC0) and its button.
-  const libraryThumbs = HDRI_LIBRARY.map((entry) => ({
-    entry,
-    el: thumb({
-      src: `${import.meta.env.BASE_URL}hdris/${entry.thumb}`,
-      caption: lbl(entry.label),
-      active: false,
-      panorama: true,
-      title: `${lbl(entry.label)} · ${Object.keys(entry.authors).join(', ')} · ${entry.licence}`,
-      onClick: () => void cmd.loadLibraryHdri(ctx, entry.key),
-    }),
-  }));
-  const library = h(
+  // W2: the gallery of environments: the recipes of our own and the panoramas that ship (Poly Haven, CC0), by kind, with search.
+  const galleryAll = galleryItems();
+  const groupWords: Partial<Record<GalleryGroup, string>> = {};
+  for (const g of GALLERY_GROUPS) groupWords[g] = `${tIn('en', dyn(`env.group.${g}`))} ${tIn('es', dyn(`env.group.${g}`))}`;
+  const search = h('input', { type: 'search', class: 'text-input', placeholder: t('env.gallery.search'), 'aria-label': t('env.gallery.search'), spellcheck: 'false', autocomplete: 'off', 'data-env-search': '' }) as HTMLInputElement;
+  const galleryBody = h('div', { class: 'stack', 'data-env-gallery': '' });
+  const galleryThumbs = new Map<string, { key: string; kind: 'RECIPE' | 'PANORAMA'; file: string; el: HTMLButtonElement }>();
+  const renderGallery = () => {
+    galleryThumbs.clear();
+    const query = search.value.trim();
+    const groups = groupGallery(searchGallery(galleryAll, query, groupWords));
+    galleryBody.replaceChildren(
+      ...(groups.length === 0
+        ? [h('p', { class: 'note', style: 'margin:0' }, t('env.gallery.none'))]
+        : groups.map(({ group, items }) => {
+            const cells = items.map((it) => {
+              const panorama = it.kind === 'PANORAMA';
+              const el = thumb({
+                src: `${import.meta.env.BASE_URL}${it.thumb}`,
+                caption: lbl(it.label),
+                active: false,
+                panorama,
+                title: panorama ? `${lbl(it.label)} · ${lbl(it.purpose)}` : t('env.gallery.recipeTip', { name: lbl(it.label), purpose: lbl(it.purpose) }),
+                onClick: () => void (panorama ? cmd.loadLibraryHdri(ctx, it.key) : cmd.applyEnvironmentRecipe(ctx, it.key)),
+              });
+              el.dataset.envItem = it.id;
+              galleryThumbs.set(it.id, { key: it.key, kind: it.kind, file: panorama ? (hdriLibrary(it.key)?.file ?? '') : '', el });
+              return el;
+            });
+            return h('details', { class: 'env-group', 'data-env-group': group, ...(query || group === 'STUDIO' ? { open: '' } : {}) }, h('summary', { class: 'field-label' }, `${t(dyn(`env.group.${group}`))} · ${items.length}`), h('div', { class: 'thumbs cols-3', style: 'margin-top:4px' }, ...cells), ...(group === 'PANORAMA' ? [h('p', { class: 'note', style: 'margin:4px 0 0' }, t('env.libraryNote'))] : []));
+          })),
+    );
+    syncGallery(store.get().environment);
+  };
+  const syncGallery = (e: EnvironmentState) => {
+    for (const { key, kind: k, file, el } of galleryThumbs.values()) {
+      const on = e.kind === 'HDRI' && !!e.hdri && (k === 'RECIPE' ? recipeOfFileName(e.hdri.name) === key : e.hdri.name === file);
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-pressed', String(on));
+    }
+  };
+  search.addEventListener('input', renderGallery);
+  const gallery = h('div', { class: 'stack' }, h('div', { class: 'field-label' }, t('env.gallery')), search, galleryBody, h('p', { class: 'note', style: 'margin:0' }, t('env.gallery.note')));
+  renderGallery();
+  // W2: the current environment as a file.
+  let exportFormat: EnvExportFormat = ENV_EXPORT_FORMATS[0];
+  let exportWidth = DEFAULT_EXPORT_WIDTH;
+  const exportFormatSel = select(ENV_EXPORT_FORMATS.map((f) => ({ value: f, label: f })), exportFormat, (v) => (exportFormat = v as EnvExportFormat), t('env.export.format'));
+  const exportSizeSel = select(ENV_WIDTHS.map((w) => ({ value: String(w), label: t('env.export.size.option', { w, h: w / 2 }) })), String(exportWidth), (v) => (exportWidth = Number(v)), t('env.export.size'));
+  const exportBox = h(
     'div',
-    { class: 'stack' },
-    h('div', { class: 'field-label' }, t('env.library')),
-    h('div', { class: 'thumbs cols-3' }, ...libraryThumbs.map((x) => x.el)),
-    h('p', { class: 'note', style: 'margin:0' }, t('env.libraryNote')),
+    { class: 'stack', 'data-env-export': '' },
+    h('div', { class: 'field-label', 'data-tip': t('env.export.tip') }, t('env.export')),
+    field(t('env.export.format'), exportFormatSel.el),
+    field(t('env.export.size'), exportSizeSel.el),
+    h('button', { type: 'button', class: 'btn btn-block', 'data-tip': t('env.export.tip'), onclick: () => void cmd.exportEnvironment(ctx, { width: exportWidth, format: exportFormat }) }, t('env.export.button')),
   );
+  // HDRI: the file the person's own, and what is loaded.
   const hdriInfo = h('p', { class: 'note', style: 'margin:0;overflow-wrap:anywhere' });
   const hdriRow = h(
     'div',
     { class: 'stack' },
-    library,
     h('button', { type: 'button', class: 'btn btn-block', onclick: () => void cmd.loadEnvironmentHdri(ctx) }, icon('plus', 14), t('env.loadHdri')),
     hdriInfo,
   );
@@ -559,11 +598,7 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
       // The sky is placed by its sun, not turned.
       show(rotationRow, e.kind !== 'SKY');
       show(hdriRow, e.kind === 'HDRI');
-      for (const { entry, el } of libraryThumbs) {
-        const on = e.hdri?.name === entry.file;
-        el.classList.toggle('is-active', on);
-        el.setAttribute('aria-pressed', String(on));
-      }
+      syncGallery(e);
       hdriInfo.textContent = imageInfo(e.hdri, 'env.noHdri');
       hdriInfo.title = e.hdri?.name ?? '';
       show(skyBox, e.kind === 'SKY');
@@ -624,6 +659,7 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
   const body = h(
     'div',
     { class: 'stack' },
+    gallery,
     field(t('env.kind'), kind.el),
     hdriRow,
     skyBox,
@@ -638,6 +674,7 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
     field(t('env.groundReflection'), refl.el),
     h('div', { class: 'note' }, t('env.reflectionSoon')),
     bakeBox,
+    exportBox,
   );
   return section(ctx, 'environment', t('section.environment'), body);
 }

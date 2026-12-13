@@ -261,6 +261,7 @@ src/
     ai-runtime.ts           the launcher's AI execution engine (X3b); ai-post.ts, the desktop pipeline (`DesktopAiService`, X3c)
     hdri.ts                 own RGBE and OpenEXR readers, background image, copy for the preview (E5)
     hdri-worker.ts          the worker that reads an HDRI for the GPU tracer (G4)
+    env-export.ts           saving the current environment as .hdr or .exr at a chosen width (W2)
     gltf-materials.ts       a glTF's materials and images read from its JSON (M2a)
     mtl.ts  obj-materials.ts  an OBJ's .mtl libraries and their images (M2a)
     texture-notes.ts        what the sheet says about a file's textures (M2a)

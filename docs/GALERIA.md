@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 102 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 103 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2).
+
+#### W2 · The library of environments
+
+<a id="c-environments"></a><img src="ui/environments.png" width="480" alt="The whole window, dark theme, with the Environment section open in the inspector at the right. Under the heading Environments is a search field and the group Studio with 20 thumbnails in three columns, each a grey ball and a chrome ball on a floor lit by that environment, with its name under it (Single softbox, Softbox pair at 45 degrees, Three-point, Edge strips and so on); Three-point has a white frame as the one applied. Below, the closed groups Outdoor 11, Indoor 8 and Panoramas 8. In the viewport the example bottle is lit by the three-point environment."><br>
+`environments.png` · `6ddab119` · *Environment ▸ Environments* (`tools/w2-check.mjs`): the 39 recipes of our own and the eight preloaded panoramas by kind, with search, each recipe's thumbnail rendered by the engine on a chrome ball and a grey ball, and the recipe *Three-point* applied. Under the groups, *Save the environment as a file* (HDR or EXR, 512 to 4096 wide).
 
 #### K2 · Room, portals and exterior view
 
@@ -1270,6 +1275,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`environments.png`](#c-environments) · Unreleased · W2
 - [`light-mix.png`](#c-light-mix) · v0.2.0 · K8
 - [`light-mix-evening.png`](#c-light-mix-evening) · v0.2.0 · K8
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7

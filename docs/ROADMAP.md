@@ -8638,7 +8638,92 @@ reading, a bake that runs in the queue and records its setup, and *Use it in pla
 - **The baked panorama is rendered at the window's samples and quality** (it is a render job), not evaluated analytically as
   STUDIO-TOOLS §3 imagines: noise-free emitters would need an evaluator in the engine. A small bright light shows in the panorama
   as fireflies at low samples; the render window's quality applies.
-- **W2's library of environments does not exist yet**, so the bake is saved in the project and as a file, not in a library.
+- **W2's library of environments did not exist yet**, so the bake is saved in the project and as a file, not in a library (W2 has since added the library, but a bake is still not put in it).
+
+### W2 · The library of environments — **Sonnet** — done
+
+**What.** The 39 recipes of `docs/research/hdri-library.md` §7 (STUDIO-TOOLS §2) as an environment library of our own: data, a builder
+that turns each into a panorama at any width, thumbnails rendered by the engine with their hashes pinned by the suite, a gallery
+in the Environment section next to the preloaded panoramas, and saving any environment as `.hdr` or `.exr`. No third-party HDRI
+(K7 and STUDIO-TOOLS §2): the library is our own recipes, the eight CC0 panoramas that already ship, and the person's own files.
+
+**Done.**
+
+- **The recipes** (`src/data/environments.ts`, 39, stable keys: 20 studio, 11 outdoor, 8 indoor). A recipe is data in three
+  shapes. *Studio*: fields (a uniform dome, a floor, a gradient, a cyclorama) and pins (rectangle, strip, disc, ring; a window's
+  panes and an umbrella's ribs), each pin given by the illuminance it makes on a card facing it in stops of E_ref = 20 000 lx and its
+  colour temperature, as in the research. *Outdoor*: a sky (clear, CIE overcast, twilight, night) with its sun, clouds, moon and
+  stars. *Indoor*: a room (a box with an albedo per face, emitters, windows that look at an outdoor recipe).
+- **The builder** (`core/env-recipes.ts`, `env-sky.ts`, `env-rooms.ts`), pure and deterministic, equirectangular in the engine's
+  convention, linear, in paper whites (1.0 = a perfect white card at E_ref, 6 366 cd/m^2). A pin is painted and then scaled so that a
+  card facing it gets exactly its illuminance whatever the feather and the width (research §4.1: `L = E / E_unit`); a test pins
+  it to 1.5 %. The sun, the moon and every disc are painted with their flux conserved, so a 256-wide map and a 4096-wide one carry
+  the same light. The clear sky is the physical sky of E5c scaled to a sky illuminance, plus a sun of Meinel's direct illuminance with
+  Preetham's transmittance for its colour; clouds are a fractal shell; the twilight and the night are builders of our own. A room is
+  baked by direct irradiance on a grid of cells (windows seen as the sky through the opening, emitters sampled, spheres in closed
+  form), the sun's patch per pixel, and the average interreflection of the closed room; the office is tuned to 500 lx at the working
+  plane. A 4096-wide map takes a few seconds.
+- **Hashes and thumbnails** (`tools/env-thumbs.mjs`, `tests/env-thumb-scene.ts`, `public/thumbs/environments/`). One 256 x 256
+  thumbnail per recipe: a chrome ball and an 18 % grey ball on the floor, no lights, only the recipe's panorama, rendered by the native
+  `rt` (128 samples, denoised, seed 1), exposed by an incident-meter reading of the map so a dusk room and a studio read alike. The
+  manifest pins, per recipe, the sha-256 of its data, of its map at 256 wide (each value quantised to 1/64 of a stop), of the RSB
+  and of the PNG. `tests/w2-environments.test.ts` recomputes the first three from the code and the PNG's from the file: a recipe, a
+  builder or the thumbnail scene that changes without the tool run again fails it (checked by changing a stop of one recipe).
+  The tool's PNG reader and writer moved to `tools/png-util.mjs`, shared with `setup-thumbs.mjs`.
+- **The gallery** (`core/env-library.ts`, the Environment section of `ui/panels/insp-scene.ts`). Recipes and the eight panoramas, in
+  four groups with a search that reads the names in both languages, the purpose, the key and the group's word. A click applies the
+  recipe (`applyEnvironmentRecipe`): it is built at 1024 wide, registered as an HDRI under `repackshot-env-<key>.hdr` (which is how
+  the frame and the export know it) and set as the environment in one undo step with a name in each language. The old *Library*
+  strip is now the *Panoramas* group, with its licence note.
+- **Save the environment as a file** (`io/env-export.ts`, `exportEnvironment`). *HDR* (L9's `encodeHdr`) or *EXR* (the application's 32-bit
+  float `encodeExr`), 512, 1024, 2048 or 4096 wide, for any environment: a recipe (built again at that width), a panorama or an HDRI of
+  the person's own (resampled: averaged down, bilinear up), an L9 bake, the studio dome, the sky or the flat colour. Strength and
+  rotation are scene settings and not in the file, except for the dome, the sky and the flat colour, which have no file.
+- **Baked interiors.** The eight indoor recipes, built by the application's own code from a room, with no path tracer: see below.
+
+**Tests.** `tests/w2-environments.test.ts` (30): keys and groups, finite non-negative maps of the right size for all 39 at two widths, the
+pin's illuminance, the sky's horizontal illuminance, the overcast, the office's lux, determinism, the pinned hashes, the thumbnail
+files and their scenes, a changed recipe changing its hash, the gallery's search and grouping, applying and undoing, saving HDR and EXR
+(Radiance header and pixel count, OpenEXR magic and a bit-exact round trip), resampling, a failed save, the strings.
+`tools/w2-check.mjs` in the built app (Chromium; serves `dist/` itself): four groups of 20, 11, 8 and 8, every thumbnail loaded, search in
+both languages, apply, undo and redo, the two downloads. Captures `docs/ui/environments.png`.
+
+**◆ For Fable** (rule 11). Every recipe's look is the research's numbers, not a judgement made here:
+
+- The stops, feathers, sizes and kelvins of the 20 studio recipes are §7's. Two readings were mine: the umbrella's *8 spokes* (the
+  research's feather slot) is eight ribs with an 8 % feather, and the cyclorama's front hemisphere (0.03) fades into the back wall
+  over 20 degrees of azimuth.
+- The outdoor recipes' numbers: the sky's illuminance (3 klx + 17 klx * sin(el)^1.2, a little more with haze), the sun's (Meinel's
+  126 klx * 0.7^(m^0.678), with the exponent times (T / 2.5)^0.5), the clouds' coverage, threshold and lighting, the blue hour's
+  30 lx and its warm glow, the night's sky luminance, stars and tint. They are recipe parameters chosen to land on the research's
+  figures (ground 8.4e3 cd/m^2 at 65 degrees, 12 klx overcast), not measurements.
+- The rooms: emitter luminances where the research gives none (the showroom's spots at 3e4 cd/m^2 so the room reads about 500 lx, the
+  dusk room's lamps), the windows' positions, and the probe's height.
+- The thumbnail: the two balls, the framing, the dark floor, the incident-meter exposure (clamped to -8..+18 stops, a moonlit night is
+  +17).
+
+**What did not fit the plan.**
+
+- **Nothing is evaluated by the engine.** STUDIO-TOOLS §2 imagines pins evaluated analytically by the engine with an importance
+  table, and an editor (W1). W2 builds the map in TypeScript and applies it as an ordinary HDRI at 1024 wide; the engine sees a bitmap.
+  A recipe is not editable once applied. W1 can reuse the pin data (`EnvPin`) and the calibration.
+- **The interiors are not path-traced.** The research bakes them offline with our tracer from an equirectangular camera (K3 has it, but
+  W2 was to do what fits without K4). The rooms are a closed box with no furniture: direct light plus one average interreflection,
+  so no colour bleeding between walls, no shadows of objects and no parallax (the probe is right where the room says it is). The
+  baked file is deterministic and has its hash, but it is built when needed, not published as an artefact.
+- **Absolute photometry is not reconciled with `photometry.ts`** (research §2: the engine's radiometry is not cd/m^2). The maps are in
+  paper whites and enter the engine at strength 1; a dim room is dim, and the product's auto exposure (the default) compensates. Applying a
+  recipe does not touch the exposure.
+- **Clouds and the twilight are tabulated at 256 x 128** and interpolated, so a 4096-wide partly cloudy sky has soft cloud edges; the
+  clouds are lit by a rule of thumb, not by the volume's scattering. A heavy overcast and a starry no-moon variant (parameter changes
+  of #27 and #31) are not in the library.
+- **The EXR and the HDR carry no photometric metadata.** No `whiteLuminance`, `chromaticities` or `envmap` attribute in the EXR and no `EXPOSURE` or
+  `PRIMARIES` in the HDR: the writers are the application's. The EXR is uncompressed (about 6 MB at 1024 wide).
+- **8k is not offered** (the engine keeps 4096), and the exports are of the panorama, not of the scene's rotation and strength.
+- **The recipe is known by its file name**, not by a field of the project: a project saved with a recipe applied keeps the HDRI and
+  the frame and the export still know it, but a person's file named like ours would be taken for it. A bake (L9) is still not saved into
+  the library.
+- **The old *HDRI library* check** (`tools/hdri-library-check.mjs`) opens the *Panoramas* group before it clicks.
 
 ### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
 
@@ -15404,7 +15489,7 @@ one*.
 | **O6** | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
-| **W2** | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
+| **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power |
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
 | **L8** | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
@@ -21058,7 +21143,7 @@ captures; `npm run qa` and the engine's gates green.
     5. **Studio and camera tools**, the rows of the *Studio tools* table that
        no phase delivered:
        - **W1**: pins on the environment, with their editor.
-       - **W2**: the library of environments, and HDR and EXR out.
+       - **W2** (done): the library of environments, and HDR and EXR out.
        - **L8**: diffuse and specular per light, light and shadow linking,
          solo.
        - **L9**: false colour by zones, the light meter, and baking the
