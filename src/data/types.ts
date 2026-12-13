@@ -579,6 +579,8 @@ export type MoveKind =
   | 'PATH'
   /** N3: the camera walks a path at eye height (core/camera-walk.ts), made by the Trace walk tool and Walk around the selection. */
   | 'WALK'
+  /** N4: the camera shakes as if held (core/handheld.ts): a seeded smooth noise on its turn and position, over the clip's time. */
+  | 'HANDHELD'
   /** WS2: a part or a group turns about a hinge line (the clip's `joint`), degrees. */
   | 'HINGE'
   /** WS2: a part or a group slides along its joint's line, millimetres. */

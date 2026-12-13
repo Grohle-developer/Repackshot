@@ -134,6 +134,9 @@ function verb(clip: MotionClip, lang: Lang): string {
       if (!w) return tIn(lang, 'say.WALK.empty');
       return tIn(lang, w.steps ? 'say.WALK.steps' : 'say.WALK', { m: formatNumber(Math.round(walkedLength(w) / 100) / 10, lang), v: formatNumber(Math.round(walkCruise(w, clip.duration) / 100) / 10, lang) });
     }
+    // N4: the shake's strength.
+    case 'HANDHELD':
+      return tIn(lang, 'say.HANDHELD', { n: formatNumber(Math.round((clip.handheld?.intensity ?? 1) * 100), lang) });
     case 'SUN_ARC':
       return tIn(lang, 'say.SUN_ARC', { amount: amount(clip.amount), h: formatNumber(Math.abs(clip.amount) / 15, lang) });
     default: {
@@ -153,7 +156,7 @@ function easingText(clip: MotionClip, lang: Lang): string {
 /** "The camera orbits 90° over 4 s, smooth" / "La cámara orbita 90° durante 4 s, suave". */
 export function clipSentence(state: ProjectState, clip: MotionClip, lang: Lang): string {
   // A recorded simulation (S2) has no amount and no easing: it plays what was simulated.
-  if (clip.move === 'PHYSICS' || clip.move === 'WALK') {
+  if (clip.move === 'PHYSICS' || clip.move === 'WALK' || clip.move === 'HANDHELD') {
     let p = `${subject(state, clip, lang)} ${verb(clip, lang)} ${tIn(lang, 'say.over', { d: formatNumber(clip.duration, lang) })}`;
     const m = clipRepeat(clip);
     if (m > 1) p += ` ${tIn(lang, 'say.repeat', { n: m })}`;
@@ -175,7 +178,7 @@ export function clipShort(clip: MotionClip, lang: Lang): string {
   const n = clipRepeat(clip);
   const parts = [verb(clip, lang), `${formatNumber(clip.duration, lang)} s${n > 1 ? ` ${tIn(lang, 'say.repeat', { n })}` : ''}`];
   // A recorded simulation (S2) has no curve.
-  if (clip.move !== 'PHYSICS' && clip.move !== 'WALK') parts.push(easingText(clip, lang));
+  if (clip.move !== 'PHYSICS' && clip.move !== 'WALK' && clip.move !== 'HANDHELD') parts.push(easingText(clip, lang));
   if (clip.reverse) parts.push(tIn(lang, 'say.reversed'));
   if (clip.bounce) parts.push(tIn(lang, 'say.bounce'));
   return parts.join(' · ');

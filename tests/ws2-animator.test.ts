@@ -58,14 +58,14 @@ function ctxOf(state: ProjectState): Ctx {
 
 describe('the catalogue', () => {
   it('has the three joints, appended (rule 7), offered to a part or a group only', () => {
-    expect(MOVE_KINDS.slice(-4, -1).map((m) => m.key)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
+    expect(MOVE_KINDS.slice(-5, -2).map((m) => m.key)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
     expect([...JOINT_MOVES]).toEqual(['HINGE', 'SLIDE', 'SCREW']);
     expect(TARGET_MOVES.NODE.slice(-3)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
     for (const k of ['CAMERA', 'SUBJECT', 'LIGHT', 'SCENE', 'MATERIAL'] as const) for (const m of TARGET_MOVES[k]) expect(isJointMove(m), `${k} ${m}`).toBe(false);
     expect(MOVE_GROUPS.find((g) => g.key === 'PARTS')!.moves.slice(0, 3)).toEqual(['HINGE', 'SLIDE', 'SCREW']);
     const { state, lid } = boxWithLid();
     expect(wizardMoves(state, { kind: 'NODE', id: lid })).toEqual(expect.arrayContaining(['HINGE', 'SLIDE', 'SCREW']));
-    for (const m of MOVE_KINDS.slice(-4, -1)) for (const text of [m.label.en, m.label.es, m.description.en, m.description.es, m.amountLabel?.en, m.amountLabel?.es]) expect((text ?? '').length, m.key).toBeGreaterThan(0);
+    for (const m of MOVE_KINDS.slice(-5, -2)) for (const text of [m.label.en, m.label.es, m.description.en, m.description.es, m.amountLabel?.en, m.amountLabel?.es]) expect((text ?? '').length, m.key).toBeGreaterThan(0);
   });
 });
 
