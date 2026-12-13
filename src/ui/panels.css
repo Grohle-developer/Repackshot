@@ -2446,6 +2446,99 @@
   gap: 8px;
   width: 100%;
 }
+
+/* L9: the legend of the exposure zones and the light meter, over the viewport. The frames are the overlay's (achromatic);
+   the swatches are the palette itself, content shown over the render. */
+.lm-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.zl {
+  right: 10px;
+  top: 56px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 8px;
+  min-width: 150px;
+  max-width: 190px;
+  font-size: var(--fs-aux);
+  pointer-events: auto;
+}
+.zl-title {
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.zl-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.zl-swatch {
+  width: 18px;
+  height: 10px;
+  border-radius: 2px;
+  border: 1px solid var(--overlay-line);
+  flex: none;
+}
+.zl-label {
+  min-width: 34px;
+  color: var(--ink-0);
+}
+.zl-flag {
+  color: var(--ink-2);
+}
+.zl-note {
+  margin-top: 4px;
+  color: var(--ink-2);
+  line-height: 1.3;
+}
+.lm-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.lm-layer.is-on {
+  cursor: crosshair;
+}
+.lm-mark {
+  position: absolute;
+  pointer-events: none;
+  box-sizing: border-box;
+  /* A white line with a black one beside it reads on any picture, and stays achromatic. */
+  border: 1px solid #fff;
+  box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000;
+}
+.lm-mark.is-spot {
+  border-radius: 50%;
+}
+.lm-mark.is-area {
+  border-style: dashed;
+}
+.lm-chip {
+  left: 50%;
+  bottom: 56px;
+  transform: translateX(-50%);
+  gap: 12px;
+  padding: 4px 10px;
+  max-width: calc(100% - 40px);
+  white-space: nowrap;
+  font-size: var(--fs-aux);
+  pointer-events: auto;
+}
+.lm-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ov-text-btn[data-zones][aria-pressed='true'],
+.ov-text-btn[data-light-meter][aria-pressed='true'] {
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+
 /* N4: the camera moves library: its cards are the quick moves', three to a row so the names fit. */
 .moves-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));

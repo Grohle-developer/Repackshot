@@ -28,7 +28,8 @@ import { section } from '../components/section';
 import { ambientSection } from './insp-ambient';
 import { sectionSection } from './insp-section';
 import { opticsFields } from './insp-lens';
-import { confirmBox, showConfirmIn, thumb, type ConfirmSpec } from '../components/widgets';
+import { confirmBox, openMenu, showConfirmIn, thumb, type ConfirmSpec } from '../components/widgets';
+import { BAKE_FORMATS, BAKE_WIDTHS, bakeSize } from '../../core/env-bake';
 import { filterChipRows, type ChipRows } from '../components/filter-chips';
 import { h, icon } from '../dom';
 import { cameraName, dyn, lightName, setupLabel, setupTip, studioLabel } from '../names';
@@ -591,6 +592,35 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
       show(sunNote, fromLight);
     },
   );
+  // L9: bake the lights and the set to an HDR panorama from the product's centre (a job in the render queue), and
+  // offer the baked one in place of the lights.
+  const bakeBtn = h('button', { type: 'button', class: 'btn btn-block', 'data-bake': '', 'aria-haspopup': 'menu' }, icon('plus', 14), t('bake.button'));
+  bakeBtn.addEventListener('click', () =>
+    openMenu(
+      bakeBtn,
+      BAKE_FORMATS.flatMap((format) =>
+        BAKE_WIDTHS.map((width) => {
+          const size = bakeSize(width);
+          return { label: t('bake.size', { w: size.width, h: size.height, format }), run: () => void cmd.bakeLights(ctx, { width, format }) };
+        }),
+      ),
+    ),
+  );
+  const bakeInfo = h('p', { class: 'note', style: 'margin:0', 'data-bake-info': '' });
+  const bakeUse = h('button', { type: 'button', class: 'btn btn-block', 'data-bake-use': '', 'data-tip': t('bake.useAux'), onclick: () => void cmd.useBakedEnvironment(ctx) }, t('bake.use'));
+  const bakeBox = h('div', { class: 'stack' }, bakeBtn, h('p', { class: 'note', style: 'margin:0' }, t('bake.note')), bakeInfo, bakeUse);
+  scope.watch(
+    (s, u) => [s.environment.bakedFrom, s.environment.hdri, s.environment.kind, u.bakedEnvironment] as const,
+    ([from, hdri, kindNow, session]) => {
+      const baked = session?.from ?? (hdri ? from : undefined);
+      show(bakeInfo, !!baked);
+      if (baked) bakeInfo.textContent = t('bake.from', { n: baked.lights, w: baked.width, h: baked.height, format: baked.format });
+      // Offered while the environment is not the baked panorama already.
+      const using = kindNow === 'HDRI' && !!hdri && !!baked && (session ? session.ref.id === hdri.id : true);
+      show(bakeUse, !!baked && !using);
+    },
+    shallowEq,
+  );
   const body = h(
     'div',
     { class: 'stack' },
@@ -607,6 +637,7 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
     field(t('env.groundShadow'), shadow.el),
     field(t('env.groundReflection'), refl.el),
     h('div', { class: 'note' }, t('env.reflectionSoon')),
+    bakeBox,
   );
   return section(ctx, 'environment', t('section.environment'), body);
 }

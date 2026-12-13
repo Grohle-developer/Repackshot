@@ -26,12 +26,20 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); the parametric room with its window handles (K2).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2).
 
 #### K2 · Room, portals and exterior view
 
 <a id="c-room"></a><img src="ui/room.png" width="480" alt="The Fast viewport with a room seen from outside: a wooden floor, the back wall and the left wall in white with a square window in the back wall, the front wall and the ceiling not drawn because they face away from the camera. A round handle sits at the middle of the window and a square one at its upper right corner. The left panel lists the Room group with its floor, ceiling, four walls, skirting and window glass; the right panel is the Room section: kind, width, depth, height, skirting, the hide-wall button, a finish for each surface and the Window 1 block."><br>
 `room.png` · `e3bc4dcd` · A room with a window in Fast (`tools/k2-check.mjs`): the room's surfaces in the Scene panel, the Room section in the inspector, and the handles on the window (round to move, square to resize). The walls between the camera and the room are not drawn from outside.
+
+#### L9 · False colour by zones and the light meter
+
+<a id="c-false-colour"></a><img src="ui/false-colour.png" width="480" alt="The example bottle in the Full view painted in flat colours: purple, blue, teal, green, yellow-green, amber and red. The backdrop is mostly green and amber, the bottle's body teal and green with an amber band, a small red patch of clipped highlight on its cap. At the right a legend lists the exposure zones from VIII+ (clipped, red) down to 0 (crushed, purple), with V marked middle grey, and a note that the values are linear light after the exposure, before the view transform."><br>
+`false-colour.png` · `457a2dd7` · The bottle in the Full view with *Zones* on (`tools/l9-check.mjs`): each pixel painted with its exposure zone, zone V (middle grey) green, the clipped highlights red, and the legend with what the values are. The legend's frame is the interface's greys; the swatches are the palette.
+
+<a id="c-light-meter"></a><img src="ui/light-meter.png" width="480" alt="The example bottle in the Full view with a dashed white and black rectangle over its body. A chip at the bottom reads Area 160 by 140, average plus 0.7 EV, zone VI, L 0.293, and a second line range 6.3 stops, minus 4.0 to plus 2.3 EV, with a Clear link."><br>
+`light-meter.png` · `457a2dd7` · The light meter after dragging out an area over the bottle (`tools/l9-check.mjs`): the average in EV from middle grey and its zone, the luminance, and the range of the darkest and brightest points in stops.
 
 #### L1 · The clear field
 

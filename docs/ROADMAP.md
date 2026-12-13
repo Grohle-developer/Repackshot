@@ -8559,6 +8559,87 @@ only* and 400 × 225 with an alpha channel as *Whole frame*. Captures
   checked on the CPU engine only). A Fast capture and the thumbnails have no
   reflection.
 
+### L9 · False colour by zones, the light meter and baking the lights to an environment — **Sonnet** — done
+
+**What.** Three tools that measure the light instead of making it (STUDIO-TOOLS §3, *Measuring*): the Full view painted with the
+exposure zones, a meter that reads a spot or an area of that image in stops and zones, and the lights and the set baked to an HDR
+panorama from the product's centre, to export or to use in place of the lights.
+
+**Done.**
+
+- **False colour** (`core/zones.ts`, `render/false-colour.ts`). Eleven Ansel Adams zones, 0 to X, one stop apart, anchored on
+  middle grey: zone V is a scene luminance of 0.18 **after the exposure and before the view transform** (and before the image
+  adjustments, which the view skips while it is on), so a zone reads the same under Standard, Filmic and AgX. Zone *n* is centred
+  on 0.18 * 2^(n - 5) and covers half a stop either side. Display white, 1.0, is the clip: zones VIII to X are clipped; zone 0
+  (4.5 stops or more under grey) is crushed. The overlay is a `DisplayCurve` that paints the zone's colour where the view would
+  convert linear light to bytes (`FalseColourCurve`), so the CPU pool, the launcher's engine and the graphics card, the tiles, the
+  whole-image drawing and the live view of a job in the queue all show it with no other change (the engines carry a
+  `setFalseColour` and rebuild their curve when it flips). The legend (`panels/viewport-meter.ts`) lists the eight colours (0, I to
+  VII, VIII+) with *middle grey*, *crushed* and *clipped*, and says in its note what the values are: *linear light after the exposure,
+  before the view transform and the image adjustments*. Its frame is the overlay's, achromatic; the swatches are the palette.
+  Toggle: the view bar's *Zones* button and `X`.
+- **Light meter.** The view bar's *Meter* button and `E`: a click reads a spot (the mean of a 5 x 5 pixel square), a drag reads an
+  area. The chip shows, for a spot, EV from middle grey at the current exposure, the zone and the linear luminance; for an area, the
+  average (of the light, not of the stops), its zone, the darkest and brightest pixel in EV and the range in stops. It reads
+  the full-resolution accumulation the Full view holds (`Accumulator.luminanceAt`, the denoised image while one is shown), follows
+  it while it refines (four times a second at most) and the exposure when it moves, and never touches the project (no undo entry,
+  `Esc` clears it). In Fast there is no linear image: the chip says so, and false colour will not switch on there (a toast).
+- **Baking the lights** (`core/env-bake.ts`). *Environment ▸ Bake the lights to an environment…* (a size, 1024, 2048 or 4096 wide, and
+  EXR or HDR) adds a **bake job** to the render queue (`render/enqueueBake`, `RenderJob.bake`) and starts the queue. It renders a
+  copy of the project: the engine's equirectangular camera (K3) at the centre of the product's bounds, level, looking along +X,
+  which is where the engine's HDRI convention puts the middle of an image, so the panorama is used with a rotation of 0; the
+  product hidden (`productParts`) and the set's cards, backdrop and floor kept; every enabled light visible to the camera (a panel
+  the setup hides from the lens would otherwise be missing from the panorama); the contact shadow and floor reflection off; the
+  background the environment; exposure 0 and no image adjustments. It runs like any render, on the processor or the card, with its
+  progress in the queue and the Stop and Pause of any job (a stopped bake writes nothing). The result is a linear 32-bit OpenEXR
+  from the engine, or a Radiance `.hdr` written by the new `encodeHdr` (`io/hdri.ts`) from it, saved where the job's destination
+  says, and registered as an image. **It is kept as an environment in the project** (`environment.hdri` and the new
+  `environment.bakedFrom`: the product type and light setup keys, how many lights were on, the centre, the size, the format, the
+  time) unless the environment is an HDRI of the person's own, which is never replaced behind their back (then the bake lives in
+  the session, `ui.bakedEnvironment`). *Use it in place of the lights* sets the environment to that HDRI (rotation 0, strength 1)
+  and switches the lights off, in one undo step. **It also hides the set's cards and backdrop** (`isSetPiece` parts), which the
+  panorama already holds, so they do not show twice (as geometry and in the light) with doubled shadows and reflections; the toast
+  says how many. **The floor stays**: a set's floor sheet receives the product's shadow and reflection, which a panorama made
+  without the product cannot hold, and the engine's shadow catcher (`studio.floor` with `studio.shadow`, a plane of the engine, not
+  a node) is independent of the HDRI and untouched. One undo brings back the lights, the pieces and the environment.
+
+**Tests.** `tests/l9-meter.test.ts` (46): the zones (middle grey is V, +-1 stop the adjacent zones, the half-stop edges, clipped and
+crushed, black and NaN), the palette and the legend, the curve that paints them (same zone under any view transform), the meter's
+EV maths on known buffers (a spot, an area's mean of light and its range, pixels without samples, the exposure moving the zones),
+the accumulation as a source, the bake's plan (centre, equirectangular camera looking along +X, product hidden, lights in view,
+the size, the open project untouched), the environment record and its sanitising, the job in the queue (settings, undo, a project
+file round trip), a real `runJob` of a bake with a fake engine (file, environment, record, HDR format, a user's HDRI kept, stopped
+writes nothing, use-in-place-of-the-lights is one undo), the HDR writer, and the strings in both languages.
+`tools/l9-check.mjs` in the built app with the real engine (Chromium, serves `dist/` itself; needs `npm run engine:build`): the
+Zones button and `X` paint the view with the palette (every sampled pixel) and put the picture back, the legend, a spot and an area
+reading, a bake that runs in the queue and records its setup, and *Use it in place of the lights*. Captures
+`docs/ui/false-colour.png` and `docs/ui/light-meter.png`.
+
+**◆ For Fable** (rule 11):
+
+- **The palette** (`ZONE_PALETTE`, `CLIPPED_COLOUR`): purple for crushed, blues for the shadows, teal, green for middle grey,
+  yellow-green and amber for the highlights, red for clipped. Cold to warm with the exposure, close to what video monitors do. The
+  choice of colours and of one colour for all of VIII to X (instead of one each) is the judgement.
+- **The anchoring**: V = 0.18 after the exposure, display white = 1.0 = the clip (half a stop above the centre of VII), crush at 4.5
+  stops under grey (the lower edge of zone I). Whether the clip should instead follow the view transform's own shoulder (Filmic
+  and AgX reach white above 1.0) is open: it was kept before the transform so a zone does not depend on the curve.
+
+**What did not fit the plan.**
+
+- **False colour and the meter read the path-traced view and the live view of a job, not a finished result.** A result in the
+  results viewer is a display file (8-bit, or a linear EXR the page does not decode there), so it has no scene-referred buffer to
+  read; the finished render's numbers are in its EXR. Not done: reading a finished result.
+- **The Fast preview does not paint zones nor meter.** It draws through three.js's own tone mapping, with no linear luminance image
+  to read; the buttons say so rather than invent a number (rule 10).
+- **No incident reading for the selected part's surface.** The passes the engine gives (depth, normals, part id, albedo) do not
+  include the light arriving on a surface; getting it cheaply needs an irradiance pass in the engine. Left out.
+- **No first-use guide**: false colour and the meter are two buttons of the view bar, not a mode of their own.
+- **The baked panorama is from the product's centre only**: it holds no shadows of the product, no parallax and no near-field of lights close to the product.
+- **The baked panorama is rendered at the window's samples and quality** (it is a render job), not evaluated analytically as
+  STUDIO-TOOLS §3 imagines: noise-free emitters would need an evaluator in the engine. A small bright light shows in the panorama
+  as fireflies at low samples; the render window's quality applies.
+- **W2's library of environments does not exist yet**, so the bake is saved in the project and as a file, not in a library.
+
 ### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
 
 **What.** What V1 left out (owner's request, 2026-12-03: finish it for the
@@ -15312,7 +15393,7 @@ one*.
 | **L6** | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power |
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
 | **L8** | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
-| **L9** | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
+| **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
 | **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |

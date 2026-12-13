@@ -10,6 +10,7 @@
 // times the f32 reciprocal of the sample count, which is what
 // `Film::resolve` computes. So the pool's image equals `rt`'s bit for bit.
 
+import { luminance } from '../core/zones';
 import { applyCurve, exactPixel, exposureGain, srgbEncode, toneCurve, type DisplayCurve } from './tonemap';
 import { BLOCK } from './adaptive';
 
@@ -422,6 +423,23 @@ export class Accumulator {
       }
     }
     return out;
+  }
+
+  /**
+   * L9, the light meter: the Rec. 709 luminance (linear, before the exposure) of the pixel at (x, y) as the image on
+   * screen shows it (the denoised sums while a denoised image is shown), or null where it has no samples yet.
+   */
+  luminanceAt(x: number, y: number): number | null {
+    if (x < 0 || y < 0 || x >= this.width || y >= this.height) return null;
+    const shown = this.shownSums;
+    const perBlock = !shown && this.blockSamples.length > 0;
+    const tile = this.tiles[Math.floor(y / TILE) * Math.ceil(this.width / TILE) + Math.floor(x / TILE)];
+    if (!tile) return null;
+    const n = shown ? this.shownCount : perBlock ? this.blockSamples[Math.floor(y / BLOCK) * this.blockCols + Math.floor(x / BLOCK)] : this.samples[tile.index];
+    if (!(n > 0)) return null;
+    const px = [0, 0, 0, 0];
+    this.meanAt(y * this.width + x, n, px, shown ?? this.sum);
+    return luminance(px[0], px[1], px[2]);
   }
 
   /** The whole image as 8-bit RGBA with a display curve (tiles without samples are transparent). */

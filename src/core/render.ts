@@ -9,6 +9,7 @@
 // undo carries them over (`carryRuntime`), so progress never floods the
 // history and undo never resurrects a stale "running" job.
 
+import { sanitizeEnvBake, type EnvBake } from './env-bake';
 import { QUALITY_PRESETS, RESOLUTION_PRESETS } from '../data/quality';
 import type { OutputSpec } from '../data/output-templates';
 import type { QualityKey, ResolutionKey } from '../data/types';
@@ -341,6 +342,12 @@ export interface RenderJob {
    * file are also in `settings`. Absent: the settings' own output (every job of before).
    */
   output?: OutputTemplate;
+  /**
+   * L9: this job bakes the light setup to an environment (core/env-bake.ts): an equirectangular render of the lights and
+   * the set, without the product, from the product's centre. Its other settings are an image's (the format, the
+   * destination, the samples); the camera and the size are the bake's.
+   */
+  bake?: EnvBake;
   /** Results this job wrote to the history (the results store), oldest first. */
   resultIds: string[];
   error: string | null;
@@ -858,6 +865,37 @@ export function camerasOf(state: ProjectState, choice: CameraChoice): CameraId[]
   return [state.camera.active];
 }
 
+/**
+ * L9: the settings of a bake job: an image of the active camera in the window's quality (samples, finish, advanced),
+ * written as a 32-bit linear OpenEXR at the bake's size, without alpha, passes, outputs, region, AI or ZIP. Its name is
+ * `<project>_environment_<n>` (a bake saved as HDR changes the extension when it is written).
+ */
+export function bakeSettings(r: RenderSettings, bake: Pick<EnvBake, 'width' | 'height'>): RenderSettings {
+  return {
+    ...r,
+    mode: 'IMAGE',
+    name: '{project}_environment_{n}',
+    showWhenDone: false,
+    format: 'EXR',
+    bitDepth: 32,
+    colourSpace: 'SRGB',
+    transparent: false,
+    camera: { kind: 'ACTIVE' },
+    studio: DEFAULT_STUDIO,
+    variant: DEFAULT_VARIANT,
+    passes: NO_PASSES,
+    outputs: NO_OUTPUTS,
+    region: noRegion(r.region),
+    zip: false,
+    width: bake.width,
+    height: bake.height,
+    aspectLock: false,
+    aspect: bake.width / bake.height,
+    advanced: r.advanced.saveNoisy ? { ...r.advanced, saveNoisy: false } : r.advanced,
+    ai: r.ai.enabled ? { ...r.ai, enabled: false } : r.ai,
+  };
+}
+
 function freshRuntime(): JobRuntime {
   return { status: 'QUEUED', progress: 0, startedAt: null, finishedAt: null, resultIds: [], error: null, frame: 0, frames: 0 };
 }
@@ -926,6 +964,8 @@ export type RenderAction =
    * "All studios" stands for, as the interface lists them (the library's, then the project's).
    */
   | ({ type: 'render/enqueue'; at: number; position: 'FIRST' | 'LAST'; settings?: RenderSettings; studios?: readonly StudioRef[] } & ActionBase)
+  /** L9: a job that bakes the light setup to an environment (core/env-bake.ts `planBake`), last in the queue. */
+  | ({ type: 'render/enqueueBake'; at: number; bake: EnvBake } & ActionBase)
   /**
    * Edit: new settings for a job that is not running; it waits in the queue again. `studios` (N2b): the saved studios
    * the window lists, with each studio itself, for a job moved to another studio (its copy goes into the project).
@@ -1020,6 +1060,11 @@ export function reduceRender(state: ProjectState, action: RenderAction): Project
       const queue = action.position === 'FIRST' ? [...jobs, ...r.queue] : [...r.queue, ...jobs];
       // N2b: the studios of the new jobs go into the project with them (one undo entry takes both away).
       return withQueue(queue, { seq: r.seq + jobs.length, studios: withCopies(r.studios ?? [], jobs, looks) });
+    }
+    case 'render/enqueueBake': {
+      const id = nextId('j', r.queue.map((j) => j.id));
+      const job: RenderJob = { id, seq: r.seq + 1, settings: bakeSettings(r, action.bake), createdAt: action.at, ...freshRuntime(), zip: null, bake: action.bake };
+      return withQueue([...r.queue, job], { seq: r.seq + 1 });
     }
     case 'render/updateJob': {
       const job = r.queue.find((j) => j.id === action.id);
@@ -1319,6 +1364,8 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
   if (status === 'RUNNING') status = 'QUEUED';
   // R1: the template the job was made for; a damaged one leaves the job with its settings' own size and file.
   const output = settings.mode === 'ANIMATION' ? undefined : sanitizeJobOutput(raw.output);
+  // L9: a bake keeps its own record (and its settings as they are: a bake is an image of its own size).
+  const bake = sanitizeEnvBake(raw.bake);
   const resultIds = Array.isArray(raw.resultIds) ? raw.resultIds.filter((x): x is string => typeof x === 'string') : [];
   return {
     id: raw.id,
@@ -1328,6 +1375,7 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
     // N2b: the hash of its studio's copy (a job of before N2b, or of the scene as it is, has none).
     ...(settings.mode !== 'ANIMATION' && settings.studio.kind === 'ONE' && typeof raw.studioCopy === 'string' && HASH_RE.test(raw.studioCopy) ? { studioCopy: raw.studioCopy } : {}),
     ...(output ? { output } : {}),
+    ...(bake ? { bake } : {}),
     status,
     progress: status === 'DONE' ? 1 : status === 'QUEUED' ? 0 : Math.max(0, Math.min(1, num(raw.progress) ?? 0)),
     createdAt: num(raw.createdAt) ?? 0,
