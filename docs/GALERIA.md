@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 231 files: 229 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 233 files: 231 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,16 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); the lens's veiling glare (O3); the lens effects, ghosts, star, bloom, halation, dust and scratches (O6).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); the lens's veiling glare (O3); the lens effects, ghosts, star, bloom, halation, dust and scratches (O6); the furniture deliverables (K6).
+
+#### K6 · Furniture deliverables
+
+<a id="c-k6-dimensions"></a><img src="ui/k6-dimensions.png" width="480" alt="The example bottle seen at three quarters on a pure white ground, with three black dimension lines drawn over it: a vertical one to the left of the bottle labelled 121 mm with an arrowhead at each end, and two along the base edges labelled 63 mm each, with extension lines."><br>
+`k6-dimensions.png` · `81bc91e5` · File ▸ Export ▸ Furniture deliverables…, *Silhouette with dimensions* (`tools/k6-check.mjs`, engine at the Fast quality, 1600 × 1200 shown at 480 px wide): the product rendered with its background hidden and put over white, with the dimension layer drawn from the model's own bounds (width, depth and height in millimetres) as an SVG that is also written apart and as a transparent PNG.
+
+<a id="c-k6-variant-sheet"></a><img src="ui/k6-variant-sheet.png" width="480" alt="A white sheet with three square renders in a row of the example bottle in a studio, each in a different material (dark grey gloss, blue-grey metallic paint, white paper), with its name in bold under it: Gloss ABS, Metallic paint and Paper, each followed by All parts."><br>
+`k6-variant-sheet.png` · `81bc91e5` · *Variant sheet* with three colourways (a material on all the parts), made by `tools/k6-check.mjs` with the engine: one square tile per variant, all lit and framed alike, labelled; it reuses the material sheet's layout and compositor.
+
 #### O6 · Lens effects
 
 <a id="c-o6-lens-effects"></a><img src="ui/o6-lens-effects.png" width="480" alt="A grid of twelve panels, four across and three down, of one scene: a dark product in front of a bright window on a dark floor, with a small very bright light at the window's upper right. Row one: the render as it is; with ghost flare only, soft-edged grey hexagons, a large faint one over the product and a smaller pair at the lower left with a faint coloured fringe, and a small one beside the light; with the diffraction star only, six thin spikes with coloured tips; with bloom only, a wide soft glow at the upper right. Row two: halation only, an orange glow around the light; dust only, faint grey specks on the window; scratches only, almost nothing visible; all effects together. Row three, with a sun for the light: the render; ghosts through a single-layer coated lens, soft lavender hexagons; ghosts through a multi-layer coated lens, a dim blue disc and a blue dot; and a four times crop of the window where the scratches fall, two faint diagonal lines.">
@@ -1353,6 +1362,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`k6-dimensions.png`](#c-k6-dimensions) · Unreleased · K6
+- [`k6-variant-sheet.png`](#c-k6-variant-sheet) · Unreleased · K6
 - [`render-region.png`](#c-render-region) · Unreleased · E5b-2
 - [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6

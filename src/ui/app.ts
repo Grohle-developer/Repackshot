@@ -11,6 +11,7 @@ import { h, isTyping } from './dom';
 import { header } from './panels/header';
 import { inspectorPanel } from './panels/inspector';
 import { exportArSheet } from './panels/export-ar';
+import { deliverablesDialog } from './panels/deliverables';
 import { materialSheetDialog } from './panels/material-sheet';
 import { lightMixWindow } from './panels/light-mix';
 import { renderWindow } from './panels/render-window';
@@ -196,7 +197,9 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const sheetHost = dynamic(sc, (_s, u) => (u.materialSheet ? 'open' : null), (ssc, key) => (key ? materialSheetDialog(ctx, ssc) : null), undefined, 'div', 'ar-mount');
     // Y3: the presentation mode's layer (the strips and the way out) over the viewport, which fills the screen.
     const presentHost = dynamic(sc, (_s, u) => (u.presenting ? 'on' : null), (psc, key) => (key ? presentationLayer(ctx, psc) : null), undefined, 'div', 'pres-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, exportArHost, sheetHost, presentHost, tourHost, guideHost, updateHost);
+    // K6: the furniture deliverables' dialog.
+    const deliverHost = dynamic(sc, (_s, u) => (u.deliverables ? 'open' : null), (dsc, key) => (key ? deliverablesDialog(ctx, dsc) : null), undefined, 'div', 'ar-mount');
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, exportArHost, sheetHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
     sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null] as const,
       ([lc, rc, lw, rw, narrow, workspace, presenting]) => {
