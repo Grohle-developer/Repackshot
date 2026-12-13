@@ -38,6 +38,7 @@ import { cameraName } from './names';
 import { t } from './strings';
 import { cssZoom } from './dom';
 import { installSettingsEffects } from './settings-effects';
+import { installMouse3d } from './mouse3d';
 import { setLang } from './strings';
 import { PANEL_MAX, PANEL_MIN, type UiStore } from './ui-state';
 import { installCloseGuard, installWindowHost } from './window-host';
@@ -240,6 +241,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     }
   });
   installSettingsEffects(ctx);
+  // Y11: a 3D mouse, when the browser has WebHID; its buttons run actions of the shortcut map.
+  installMouse3d(ctx, { run: (id) => void ACTIONS.find((a) => a.id === id)?.run(ctx) });
 
   // Theme, live.
   let theme = store.get().meta.theme;

@@ -10423,7 +10423,7 @@ stands.
 | **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
-| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y11** — **done** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
@@ -11142,6 +11142,88 @@ material on purpose makes *balls differ* fail. Looking at the first sheet showed
 the balls filling only 56% of their picture (a box fitted to a sphere); the
 framing now fits round shapes to a shrunk box, and the base of a ball on a base
 no longer sits cut at the foot of the picture.
+
+### Y11 · 3D mouse — done
+
+**Done.** A SpaceMouse-style device moves the camera, or the selected parts,
+through WebHID in the browser.
+- `core/mouse3d.ts` is the part that needs no browser: the input reports' layouts
+  (report 1 with 6 bytes the translation, report 1 with 12 bytes the six axes in
+  one report on newer devices, report 2 the rotation, report 3 the buttons as a
+  little-endian bit mask; 16-bit little-endian axes, a full push about 350), the
+  filters of `requestDevice` (vendor `0x256f`, and Logitech's `0x046d` only with
+  the multi-axis usage, page 1 usage 8, so a keyboard is not taken for one), the
+  deadzone (cut out and the rest stretched back), the sensitivity (orbit, pan and
+  zoom, so each axis has its gain) and the inversion of each of the six axes, the
+  camera maths and the gizmo's, and the clock that makes a gesture of a motion.
+  Clean room: the layouts are the ones public documentation and open source
+  drivers describe; nothing comes from a vendor SDK.
+- Navigation has the object-mode feel (the puck moves the object, the camera goes
+  the other way). Twist and roll turn the camera about the vertical, tilt raises
+  or lowers it, slide pans, press down or lift pans up and down, push and pull
+  dolly (the width of an orthographic view). The whole camera rig turns about the
+  selection's centre (the camera's target when nothing is selected), so what is
+  selected keeps its place on the screen instead of jumping. The focus follows the
+  orbit distance as it does for the mouse. A locked camera, a camera looked
+  through (a light or a saved camera) and an open palette or Settings window are
+  left alone.
+- With the move tool active and something movable selected, the puck moves the
+  parts (slide in the screen's horizontal, pull toward the camera, press down) and
+  turns them (tilt about the screen's right, roll toward the camera, twist about
+  the vertical), in the global axes.
+- One undo entry per motion, as a mouse drag: the first motion starts a gesture
+  token, motion within 250 ms goes on with it, a pause starts the next. The
+  integration runs on animation frames while there is motion.
+- `ui/mouse3d.ts` is the controller over a `navigator.hid` port: *Connect 3D mouse*
+  (Settings ▸ Preferences ▸ Input, and the palette) calls `requestDevice` with the
+  filters; at start `getDevices` reconnects what was granted; a device plugged in
+  later that was granted connects, an unplugged one goes back to idle. The state is
+  shown on the Settings row (unsupported, idle, waiting, connected with the device's
+  name, no device chosen, failed with the reason).
+- Settings ▸ Input: use the 3D mouse, orbit, pan and zoom sensitivity (25 to 300 %),
+  deadzone (0 to 30 %), the six inversions, and what each of the two buttons does.
+  The buttons run actions of the shortcut map (first: *Frame selection or all*,
+  second: the new *Reset view*, the three-quarter view framed on the scene, or the
+  presentation mode's own reset while presenting; undo, redo or nothing are the other
+  choices), so the actions' own keys remain remappable through U8.
+- `tests/y11-3d-mouse.test.ts` (41): the report layouts from byte fixtures (all
+  three, a DataView, bad sizes, the combined one), the device filters, the buttons,
+  deadzone, sensitivity and inversion, the camera maths (orbit, pan, dolly, the
+  pivot keeping its place on the screen, orthographic, focus), the gizmo's, the
+  gesture clock, one undo per motion through the store, the gizmo mode, the
+  buttons, a fake `navigator.hid` (connect, cancel, failure, reconnect at start,
+  plug and unplug, close) and the strings.
+
+**What did not fit the plan.**
+- **No real device was tried.** There is none on the machine that built this: all
+  of it is checked with byte fixtures and a fake `navigator.hid`. The axis signs
+  (which way a tilt or a twist counts) and the full-scale value are the public
+  documentation's as the builder understood it; if a real puck disagrees, the
+  inversions in Settings are the first fix and a point of the Windows checklist
+  (282) asks for the check.
+- **The desktop window cannot do it yet.** The desktop window is a WebView2.
+  WebView2 is Chromium, so `navigator.hid` may exist in it, but WebView2 gives the
+  host no device chooser and no HID permission kind (`PermissionRequested` has
+  none: `platform/webview2.rs` lists the kinds, and `policy.rs` denies what it does
+  not know), so `requestDevice` has nothing to show and the person cannot grant a
+  device there. It was not possible to run it here to see exactly how it fails, so
+  this is a reading of the API, not a test. The row says WebHID is missing when
+  `navigator.hid` is absent and shows the failure when the call is refused. The
+  desktop needs a reader on the launcher's side (the launcher opens the HID device
+  itself and hands the reports to the page over the host channel the page already
+  has): **later work**, and nothing in the page changes then, because the reports
+  go into the same `Mouse3dController.report`. The Edge or Chromium app window
+  (`browser.rs`) is a real browser and does have WebHID. Firefox and Safari have none.
+- **The gizmo mode is the move tool with a selection**, not a "gizmo held" state:
+  the gizmo only exists while the move or scale tool is on, and holding a handle
+  with the mouse while pushing the puck is not combined. The scale tool is left to
+  the mouse. Lights and cameras selected as objects are not moved by the puck (the
+  parts are).
+- **Buttons beyond the first two** are not mapped; the layouts of the models with
+  many buttons (and the menu and view buttons' own meanings) are not read.
+- The speeds (90 degrees a second, 0.8 views a second to pan, 1.2 e-foldings a
+  second to dolly) are a first judgement for **Fable**. There is no response curve:
+  the push is linear after the deadzone.
 
 ## O5 · Focus stacking — **Opus** — done
 
