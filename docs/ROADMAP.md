@@ -6057,6 +6057,73 @@ viewer draws the glimmer cloud as the Gaussian it comes from
 (its average); the grain belongs to the engine. (13) O3a's *hash* moved with
 the verdict (`0x715dc88e` → `0x625d565d`); the others did not. The merge with the session branch (E11, E12) moved it again, to `0x49938f3b`, and `o3a.rsb` grew to 9352 bytes with the 64 B `RNDR`.
 
+## O3 · Veiling glare — **Opus** — done
+
+What was left of O3 (the table's row *Three-band CA, coatings (transmission, tint, T-stop), veiling glare*): the CA and the
+coatings came with O2, and the ghosts and the diffraction star are O6. This phase is the veiling glare: the low-frequency
+haze that stray light adds inside a lens (scatter at the glass surfaces, the coatings and the barrel), which lifts the blacks
+and lowers the contrast, more with bright sources in or near the frame and more with uncoated or poorly coated lenses.
+
+**Decision: where it is computed.** In **image space** (option b), on the render's linear image, by the image adjustments
+of E5b-2a/2b, not in the tracer (option a).
+- The veil is a convolution with a PSF as wide as the picture whose weight is a few per cent. Tracing it would spend camera
+  paths on a smooth, deterministic term, and every sample redistributed to a wide lobe adds noise that no number of samples
+  removes cheaply; the convolution costs one blurred copy (45 ms at 1000 × 932, 176 ms at 4K), is exact and noiseless.
+- It is **the same everywhere** with no change to the engine, the shader or the scene file: the Full view of the CPU
+  (wasm) engine, of the native one and of the GPU path, every render and every file format already pass through
+  `finishLinear`, so the veil is part of that pipeline. The Rust `--finish` of `rt` does not carry it (see below).
+- What it gives up: light from **outside the frame**. The engine has no radiance for rays that miss the sensor, so the veil is
+  made from what the picture shows; past its edge the light is taken to continue with the average of its neighbourhood. A
+  window just out of frame does not veil. Doing it needs a guard band (a wider render) or the environment's luminance; see below.
+
+**Done.**
+- **Model** (`src/core/veiling-glare.ts`, `veil` in `src/core/image-finish.ts`). `I' = (1 − f) I + f (I ⊗ K)`, with `K`
+  normalised, and the result scaled so that the veil's total equals the image's total in every channel: the light is moved,
+  never added; a black frame stays black. `K` is three Gaussians whose standard deviations are 4 %, 12 % and 35 % of the
+  picture's height (shares 0.40, 0.35, 0.25): a core and a long tail, wide and smooth, made on a smaller copy and laid back
+  bilinearly as the glow is. The veil is made first, before the glow, since it happens inside the lens.
+- **Strength.** `f = control · 0.15 · Σ R_i` over the air–glass surfaces of the lens as the engine traces it (`composeLens`: the
+  person's coating, an edited lens's elements, an adapter and its master): `R_i` is the surface's reflectance at normal
+  incidence in the green band, the engine's own formulas (uncoated `((n−1)/(n+1))²`, a quarter-wave MgF₂ layer, multi-layer
+  0.0009: rt-core `optics::traced::reflectance`, with the glass's d-line index standing for the green band), i.e. the light each
+  surface does not transmit, the same per-surface data that makes the T-stop. So more surfaces and a poorer coating give more.
+  Capped at 0.5. A traced double Gauss: 7.65 % uncoated, 0.51 % single-layer, 0.11 % multi-layer (the catalogue's own).
+- **Control.** `TracedLens.glare` (0 to 2), *Camera ▸ Lens ▸ Veiling glare*, with a line that says the share of the light it
+  spreads (the model's own number). **Off for every project that exists**: the field is absent in their files, which means 0,
+  and the lens renders as before; a **new** traced lens starts at 1. The simple lens has no surfaces and no veil.
+- **Wiring.** `finishOf(image, veil)` takes the veil of the active camera (`veilOfProject`); `FinishView`, the live pictures
+  of both engines and `renderFrame` pass it, so the Full view, a render's every format, an animation's frames and the AI image
+  carry it. Fast does not draw it, as with the other adjustments.
+
+**Tests.** `tests/o3-veiling-glare.test.ts` (20): the reflectance formulas against their closed forms, the surfaces counted (cemented ones not), the
+strength ordered by coating and by surface count and equal to the model's formula, the knob's scale and cap, a lens saved before
+O3 and the simple lens at 0, the knob's range; **energy conserved** per channel (a bright window behind a dark product, and a
+coloured light that stays its colour), a black frame black, strength 0 untouched, the lift growing with the strength, the veil
+smooth and steady, the same spread at another picture size, deterministic bits, and the veil through `finishLinear`; the
+strings in both languages. Mutation checked: the veil without its energy normalisation fails three tests, a strength that
+ignores the coating fails three. `npm run engine:test` and the GPU parity check are not affected: nothing in `engine/`, the
+shader or the scene file changed (no new pinned feature). `tools/o3-sheet.mjs` makes `docs/ui/o3-veiling-glare.png`.
+
+**◆ For Fable** (rule 11; the data is prepared, not decided):
+1. The **default strength**: `scatter` 0.15 of the light each surface does not transmit, so an uncoated double Gauss veils 7.7 %,
+   a single-layer coated one 0.5 % and a modern multi-layer one 0.1 %; and the new traced lens starting at the knob's 1. With
+   the catalogue's own coatings most lenses veil under 0.3 %, so the haze shows with *Coating ▸ Uncoated* or a vintage lens
+   (the triplet, the rear-split, the fast asymmetric: 4 % to 5 % own).
+2. The **kernel shape**: three Gaussians of 4 %, 12 % and 35 % of the height. With a window filling a third of the frame the
+   product's face rises from 0.010 to 0.030 (three times) and a halo reaches about a window's width beyond its edge (the
+   sheet). A real glare PSF has a power-law tail; a wider or a narrower core is one line in `GLARE`.
+3. Whether the **knob** should be at 1 for new lenses at all, or the veil a separate switch that the person makes.
+
+**What did not fit the plan.**
+- **Light from outside the frame** (above): needs a guard band or the environment's luminance. Not done.
+- **`rt` and the MCP server do not apply it**, as they do not apply the other adjustments (`--finish` has five values and
+  the lens is in the scene file, not in the finish): bringing it into Rust means the same arithmetic in `rt-cli`'s
+  `finish.rs` with its twin hash. The command line's warning for a project with adjustments does not mention the veil.
+- **Fast does not draw it** (no traced lens there).
+- **The coating's tint** (the three bands differ in the engine) does not colour the veil: it is neutral, from the green band.
+- **No cost measurement inside a full render** beyond the function's: 45 ms at 1000 × 932, 52 ms at 1920 × 1080, 176 ms at 3840 × 2160
+  (Node, one thread), once per image.
+
 ## O4 · Simple and traced lens: options for each — **Opus** — done
 
 **Request from the owner** (two messages, verbatim; translated from the Spanish original):
@@ -15633,7 +15700,7 @@ one*.
 | **A6** — done | Sonnet | Assets without a new engine: `lenses.json` (16 prescriptions with a paraxial test), `bokeh.json` (20 types), generated aperture masks and gobos, `camera-moves.json` |
 | **O1** | Opus | Improved thin lens: polygonal and mask aperture, pupil profiles, obstruction, approximate cat's eye, anamorphic, *tilt-shift*, *split diopter*, per-channel CA; bokeh selector |
 | **O2** | Opus | Traced lens: prescriptions, stable intersection, pupil limits, autofocus, breathing; the 16 lenses |
-| **O3** | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
+| **O3** — done (CA and coatings in O2, the veiling glare here) | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
 | **O6** | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
@@ -21306,7 +21373,7 @@ captures; `npm run qa` and the engine's gates green.
          sections did not cover, now numbered **L10** (*Direct* and *Orbit*
          placement, obstacles, automatic power) and **L11** (emitters with a
          profile, gobos, flags and reflectors).
-       - **O3**: the veiling glare.
+       - **O3** (done): the veiling glare.
        - **O6**: ghosts, the diffraction star, bloom and halation, dust and
          scratches.
        - **N3**: the camera walk.

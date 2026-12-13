@@ -8,6 +8,8 @@
 // their coverage, without the exposure; `gain` is the exposure as a factor, because what glows and where contrast
 // pivots are said of the exposed image. Alpha is never changed.
 //
+//   veil      O3: a lens's veiling glare (core/veiling-glare.ts): a part f of the light is taken from where it is and
+//             spread over the whole picture by a wide kernel, with the energy kept. It comes first, since it happens inside the lens.
 //   glow      what is brighter than white bleeds around it: the part of each pixel over the threshold (with a soft
 //             knee) is blurred at two sizes, a narrow one and a wide one, relative to the picture's height, and added.
 //   sharpen   an unsharp mask of one pixel, taken on compressed values (x / (1 + x)) so a light against black gets an
@@ -24,6 +26,7 @@
 
 import { powf } from './f32math';
 import type { ImageState } from './store';
+import { GLARE } from './veiling-glare';
 
 export interface FinishSettings {
   bloom: number;
@@ -31,6 +34,8 @@ export interface FinishSettings {
   saturation: number;
   contrast: number;
   vignette: number;
+  /** O3: the part of the light the lens's veiling glare spreads, 0 to GLARE.maxFraction (absent: none). */
+  glare?: number;
 }
 
 /** Where the picture is inside the image given, in its pixels (not necessarily whole). Absent: the image is the picture. */
@@ -64,7 +69,7 @@ const clamp01 = (v: number) => (v > 1 ? 1 : v > 0 ? v : 0);
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 /** The adjustments of an image state within their ranges, or null when none does anything. */
-export function finishOf(img: Pick<ImageState, 'bloom' | 'sharpen' | 'saturation' | 'contrast' | 'vignette'>): FinishSettings | null {
+export function finishOf(img: Pick<ImageState, 'bloom' | 'sharpen' | 'saturation' | 'contrast' | 'vignette'>, veilFraction = 0): FinishSettings | null {
   const s: FinishSettings = {
     bloom: clamp01(num(img.bloom)),
     sharpen: clamp01(num(img.sharpen)),
@@ -72,12 +77,14 @@ export function finishOf(img: Pick<ImageState, 'bloom' | 'sharpen' | 'saturation
     contrast: Math.max(-1, Math.min(1, num(img.contrast))),
     vignette: clamp01(num(img.vignette)),
   };
-  return s.bloom === 0 && s.sharpen === 0 && s.saturation === 0 && s.contrast === 0 && s.vignette === 0 ? null : s;
+  const glare = Math.min(GLARE.maxFraction, Math.max(0, num(veilFraction)));
+  if (glare > 0) s.glare = glare;
+  return s.bloom === 0 && s.sharpen === 0 && s.saturation === 0 && s.contrast === 0 && s.vignette === 0 && glare === 0 ? null : s;
 }
 
 /** A key of the adjustments: two states with the same key give the same picture. */
 export function finishKey(s: FinishSettings | null): string {
-  return s ? `${s.bloom}|${s.sharpen}|${s.saturation}|${s.contrast}|${s.vignette}` : '';
+  return s ? `${s.bloom}|${s.sharpen}|${s.saturation}|${s.contrast}|${s.vignette}|${s.glare ?? 0}` : '';
 }
 
 /** The radius of a box blur that, run three times, is a Gaussian of standard deviation `sigma` (in pixels). */
@@ -219,6 +226,76 @@ function glow(e: Float32Array, w: number, h: number, amount: number, lines: numb
   }
 }
 
+/**
+ * O3: the veiling glare of an exposed image (`e`: w × h × 3), in place: `(1 − f) e + f V`, where `V` is `e` spread by
+ * the kernel (GLARE.sigma, a fraction of the picture's height `lines`) and scaled so that its total is `e`'s per channel:
+ * the veil moves light, it does not add any. A black image stays black. The kernel is wide and smooth, so it is made on a
+ * smaller copy (blocks of d × d) and laid back bilinearly, as the glow is.
+ */
+export function veil(e: Float32Array, w: number, h: number, f: number, lines: number): void {
+  if (!(f > 0)) return;
+  const d = Math.max(1, Math.round(lines / 180));
+  const sw = Math.ceil(w / d);
+  const sh = Math.ceil(h / d);
+  const small = new Float32Array(sw * sh * 3);
+  const counts = new Float32Array(sw * sh);
+  const total = [0, 0, 0];
+  for (let y = 0; y < h; y++) {
+    const sy = Math.floor(y / d);
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 3;
+      const q = sy * sw + Math.floor(x / d);
+      counts[q]++;
+      for (let c = 0; c < 3; c++) {
+        small[q * 3 + c] += e[p + c];
+        total[c] += e[p + c];
+      }
+    }
+  }
+  if (!(total[0] > 0 || total[1] > 0 || total[2] > 0)) return;
+  for (let q = 0; q < sw * sh; q++) {
+    const n = counts[q] || 1;
+    small[q * 3] /= n;
+    small[q * 3 + 1] /= n;
+    small[q * 3 + 2] /= n;
+  }
+  const scratch = new Float32Array(small.length);
+  const mixed = new Float32Array(small.length);
+  for (let k = 0; k < GLARE.sigma.length; k++) {
+    const blur = small.slice();
+    gaussian(blur, scratch, sw, sh, (GLARE.sigma[k] * lines) / d);
+    const share = GLARE.shares[k];
+    for (let q = 0; q < blur.length; q++) mixed[q] += blur[q] * share;
+  }
+  // Back at the picture's size (bilinear between the centres of the blocks), then its total set to the image's.
+  const v = new Float32Array(e.length);
+  const got = [0, 0, 0];
+  for (let y = 0; y < h; y++) {
+    const fy = Math.max(0, Math.min(sh - 1, (y + 0.5) / d - 0.5));
+    const y0 = Math.floor(fy);
+    const y1 = Math.min(sh - 1, y0 + 1);
+    const ty = fy - y0;
+    for (let x = 0; x < w; x++) {
+      const fx = Math.max(0, Math.min(sw - 1, (x + 0.5) / d - 0.5));
+      const x0 = Math.floor(fx);
+      const x1 = Math.min(sw - 1, x0 + 1);
+      const tx = fx - x0;
+      const p = (y * w + x) * 3;
+      for (let c = 0; c < 3; c++) {
+        const top = mixed[(y0 * sw + x0) * 3 + c] * (1 - tx) + mixed[(y0 * sw + x1) * 3 + c] * tx;
+        const bottom = mixed[(y1 * sw + x0) * 3 + c] * (1 - tx) + mixed[(y1 * sw + x1) * 3 + c] * tx;
+        const val = top * (1 - ty) + bottom * ty;
+        v[p + c] = val;
+        got[c] += val;
+      }
+    }
+  }
+  const scale = [0, 1, 2].map((c) => (got[c] > 0 ? total[c] / got[c] : 0));
+  for (let p = 0; p < e.length; p += 3) {
+    for (let c = 0; c < 3; c++) e[p + c] = e[p + c] * (1 - f) + v[p + c] * scale[c] * f;
+  }
+}
+
 const SHARPEN_TOP = 0.9999;
 
 /** The unsharp mask, in place: every channel on its compressed value, against the 3 × 3 blur of its neighbours. */
@@ -342,6 +419,7 @@ export function finishLinear(rgba: Float32Array, width: number, height: number, 
       e[p * 3 + c] = v > 0 && Number.isFinite(v) ? v : 0;
     }
   }
+  if (s.glare && s.glare > 0) veil(e, width, height, s.glare, pic.height);
   if (s.bloom > 0) glow(e, width, height, s.bloom, pic.height);
   if (s.sharpen > 0) sharpen(e, width, height, s.sharpen);
   if (s.saturation !== 0 || s.contrast !== 0) colour(e, s.saturation, s.contrast);

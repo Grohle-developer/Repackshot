@@ -22,11 +22,15 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 103 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); the lens's veiling glare (O3).
+#### O3 · Veiling glare
+
+<a id="c-o3-veiling-glare"></a><img src="ui/o3-veiling-glare.png" width="480" alt="Two renders of the same scene side by side. A tall, dark rectangular product stands on a dark floor in front of a bright rectangular window that fills the middle of the frame, on a black wall. On the left, without the veil: the product is near black, the wall around the window is black and the floor is dark grey. On the right, with the veil of an uncoated lens: a soft halo of light spreads from the window's edges over the wall, the product's face is lifted to a dark grey and the wall and floor are grey, so the blacks are raised and the contrast between window and product is lower.">
+`o3-veiling-glare.png` · `170911a8` · A dark product in front of a bright window through a traced double Gauss with uncoated glass, before and after the veiling glare (`tools/o3-sheet.mjs`, the engine at 1024 samples, 640 × 360 each, the veil made by the application on the linear image, 7.7 % of the light with the lens's own knob at 1): the halo around the window, the product's face lifted about three times and the black wall raised. For the verdict on the strength and the kernel.
 
 #### H1 · The tertiary greys, before and after
 
@@ -1308,6 +1312,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o3-veiling-glare.png`](#c-o3-veiling-glare) · Unreleased · O3
 - [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
