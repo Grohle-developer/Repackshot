@@ -26,12 +26,17 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); the fine control of a light (L8).
 
 #### L1 · The clear field
 
 <a id="c-l1-clear-field"></a><img src="ui/l1-clear-field.png" width="480" alt="A sheet with three rows, BACKLIT, SILHOUETTE and ECLIPSE, each with two pictures. Before: in BACKLIT and SILHOUETTE a pale grey panel with straight sides and sharp corners fills the top of the frame over a dark floor, with three spheres or a perfume bottle standing in front of it; in ECLIPSE a white disc with a sharp edge sits behind the top of the bottle. After: the panels are soft pale ovals fading into the dark all round their sides and top, with no corners, cut only by the straight line of the floor's horizon at the bottom; the eclipse disc has a soft rim. The objects and their reflections are the same in both columns."><br>
 `l1-clear-field.png` · `96a77f0a` · BACKLIT, SILHOUETTE and ECLIPSE before and after the clear field (`tools/clear-field-sheet.mjs`, the engine at 256 samples, 640 × 480 shown at half size, from a low, wide camera that has the panel in frame). The straight lower edge of the panel in the first two is the floor's horizon, not the light. For the verdict on the softness of the rim.
+
+#### L8 · Fine control of a light
+
+<a id="c-l8-light-linking"></a><img src="ui/l8-light-linking.png" width="480" alt="A sheet of four renders of the same still life, a gold cylinder on a red box with a white ball and a blue ball in front, under a dim grey world. Top left, before: the key light from the left lights everything, with soft shadows on a pale floor. Top right, after the key is linked to the cylinder and the white ball: the floor, the red box and the blue ball are dark, lit only by the dim world, while the cylinder and the white ball keep the warm key light and their shadows. Bottom left, diffuse 0 per cent: everything is dark except the highlights, a small bright reflection on the blue ball and a faint sheen on the cylinder. Bottom right, specular 0 per cent: the same bright floor and matte bodies as the first picture, with no highlight on the blue ball."><br>
+`l8-light-linking.png` · `4297a472` · The key light of the GPU check's scenes (`linkNone`, `linkPart`, `linkNoDiffuse`, `linkNoSpecular`) as the engine renders it at 512 samples, denoised, 640 × 480 shown at half size (`tools/l8-sheet.mjs`): before and after linking the key to two parts, and its diffuse and specular weights at 0. For the verdict on how the linked light's bounce off the lit parts reads onto the dark ones.
 
 #### E5b-2 · The floor's reflection in Fast, and the render region
 
@@ -1317,6 +1322,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
 - [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
+- [`l8-light-linking.png`](#c-l8-light-linking) · Unreleased · L8
 - [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
 - [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
