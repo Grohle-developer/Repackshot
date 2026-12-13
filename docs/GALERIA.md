@@ -31,7 +31,7 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 #### L1 · The clear field
 
 <a id="c-l1-clear-field"></a><img src="ui/l1-clear-field.png" width="480" alt="A sheet with three rows, BACKLIT, SILHOUETTE and ECLIPSE, each with two pictures. Before: in BACKLIT and SILHOUETTE a pale grey panel with straight sides and sharp corners fills the top of the frame over a dark floor, with three spheres or a perfume bottle standing in front of it; in ECLIPSE a white disc with a sharp edge sits behind the top of the bottle. After: the panels are soft pale ovals fading into the dark all round their sides and top, with no corners, cut only by the straight line of the floor's horizon at the bottom; the eclipse disc has a soft rim. The objects and their reflections are the same in both columns."><br>
-`l1-clear-field.png` · `COMMIT` · BACKLIT, SILHOUETTE and ECLIPSE before and after the clear field (`tools/clear-field-sheet.mjs`, the engine at 256 samples, 640 × 480 shown at half size, from a low, wide camera that has the panel in frame). The straight lower edge of the panel in the first two is the floor's horizon, not the light. For the verdict on the softness of the rim.
+`l1-clear-field.png` · `96a77f0a` · BACKLIT, SILHOUETTE and ECLIPSE before and after the clear field (`tools/clear-field-sheet.mjs`, the engine at 256 samples, 640 × 480 shown at half size, from a low, wide camera that has the panel in frame). The straight lower edge of the panel in the first two is the floor's horizon, not the light. For the verdict on the softness of the rim.
 
 #### M4 · The metals' edge tint
 
