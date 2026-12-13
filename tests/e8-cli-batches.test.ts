@@ -19,6 +19,8 @@ import { projectScene, writeRsb } from '../src/io/rsb';
 import { parseFrames, planBatch, projectStudios } from '../src/cli/batch';
 import { exrOfLinear, isExrPath } from '../src/cli/exr-output';
 import { enginePassKeys, parsePassList, passFilesOf, passNamesOf } from '../src/cli/passes-out';
+import { jobWords, type JobWord } from '../src/core/render-jobs';
+import { tIn } from '../src/ui/strings';
 import { openProject, sceneBytes } from '../src/cli/project-job';
 
 /** Bytes as a string, to compare and to count scenes. */
@@ -224,4 +226,11 @@ describe.skipIf(!rt)('the command line with the engine', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
+});
+
+describe('the words of the command line', () => {
+  it('are the interface’s own sentences, in both languages (a project in Spanish names its files in Spanish)', () => {
+    const keys: JobWord[] = ['app.untitled', 'cameras.default', 'variants.allLooks', 'variants.currentLook', 'product.standard', 'render.studioMissing', 'render.variantMissing'];
+    for (const lang of ['en', 'es'] as const) for (const key of keys) expect(jobWords(lang, key, { n: 3, name: 'X' }), `${lang} ${key}`).toBe(tIn(lang, key, { n: 3, name: 'X' }));
+  });
 });

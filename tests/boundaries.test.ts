@@ -20,10 +20,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
   ui: ['core', 'data'],
   // P8: the command line (repackshot-cli, MCP) is a composition root of its own, built apart for Node
   // (vite.cli.config.ts): it opens projects with io and writes the engine's scene; nothing imports it.
-  // E8: it also reuses the application's pure functions of the queue (ui/render-queue.ts), of the passes and the EXR
-  // (render/tiles.ts, render/pass-planes.ts) and of the part legend (ai/prompt.ts), so a batch is the application's own
-  // (the lead's ruling of 2026-12-13: one source of truth for the project-to-scene logic).
-  cli: ['core', 'data', 'io', 'ui', 'render', 'ai'],
+  cli: ['core', 'data', 'io'],
 };
 
 /** Layers whose code is plain TypeScript: no package may be imported (no three.js, no DOM-bound libraries). */

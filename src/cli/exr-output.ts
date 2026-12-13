@@ -8,8 +8,8 @@ import { finishLinear, finishOf } from '../core/image-finish';
 import type { ProjectState } from '../core/store';
 import { decodeLinearImage } from '../io/ai-post';
 import { encodeExr } from '../io/image';
-import { straightExr } from '../render/tiles';
-import { exposureGain } from '../render/tonemap';
+import { straightExr } from '../core/linear-image';
+import { exposureGain } from '../core/tonemap';
 
 /** Whether an output path asks for an EXR. */
 export const isExrPath = (path: string): boolean => /\.exr$/i.test(path);

@@ -6801,7 +6801,7 @@ rays/s per thread (documented in `docs/CLI.md`). Left out: AI post-processing, w
 application's queue makes for those frames, byte for byte; no determinism regression.
 
 **Done.** `src/cli/batch.ts` plans a batch with the application's own functions (`expandJobs`, `jobFrames`, `jobFileNames`
-and a new `jobProjectOf` that `jobProject` now calls): the same jobs, studios, variants, frame instants and names as the
+and `jobProjectOf`, which now live in `core/render-jobs.ts` with the interface's words handed in, so the CLI stays within `core, data, io`; `ui/render-queue.ts` keeps thin wrappers): the same jobs, studios, variants, frame instants and names as the
 queue (`tests/e8-cli-batches.test.ts` compares the jobs with those the `render/enqueue` reducer makes). `src/cli/project-job.ts`
 writes the scene of a frame with `pose: evaluate(state, time)`, as the scene source of `main.ts` does, so camera walks,
 camera moves, handheld, physics recordings and effects evaluate as in the application. `src/cli/passes-out.ts` writes the pass

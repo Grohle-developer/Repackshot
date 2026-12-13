@@ -11,7 +11,7 @@ import { NO_OUTPUTS } from '../core/outputs';
 import { NO_PASSES } from '../core/pass-files';
 import { expandJobs, jobCamera, timelineFrames, settingsOf, type RenderJob, type RenderSettings, type StudioChoice, type StudioRef } from '../core/render';
 import type { ProjectState } from '../core/store';
-import { jobFileNames, jobFrames, jobProjectOf } from '../ui/render-queue';
+import { coreJobFileNames, jobFrames, jobProjectOf, jobWords } from '../core/render-jobs';
 import { resolveCameras } from './project-job';
 
 /** `--frames`: `a-b`, `a` (that one frame) or `a-` (to the last), 1-based and inclusive, as the render window's range. */
@@ -151,8 +151,8 @@ export function planBatch(project: ProjectState, req: BatchRequest = {}): BatchP
   const jobs = expandJobs(state, settings, date.getTime(), refs);
   const images: BatchImage[] = [];
   for (const job of jobs) {
-    const dressed = jobProjectOf(state, emptyLibrary(), job);
-    const names = jobFileNames(state, job, date);
+    const dressed = jobProjectOf(state, emptyLibrary(), job, jobWords);
+    const names = coreJobFileNames(state, job, date, jobWords);
     const frames = jobFrames(state, job.settings);
     frames.forEach((f, k) => images.push({ job, project: dressed, camera: jobCamera(job, dressed), frame: f.n, time: f.time, name: names[k] }));
   }

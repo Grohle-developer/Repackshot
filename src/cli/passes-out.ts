@@ -5,14 +5,14 @@
 
 import { encodeExrPlanes } from '../io/image';
 import { encodePassFiles } from '../io/passes';
-import { exposureGain } from '../render/tonemap';
-import { rgbWords16 } from '../render/tiles';
-import { parsePasses } from '../render/pass-planes';
+import { exposureGain } from '../core/tonemap';
+import { rgbWords16 } from '../core/linear-image';
+import { parsePasses } from '../core/passes-file';
 import { lightGroupsOf, lightPassKeys } from '../core/light-mix';
 import { PASS_OUTPUT_KEYS, enginePasses, passFileNames, type LegendPart, type PassFormat, type PassOutputKey } from '../core/pass-files';
 import { type LightPassKey, type PassKey } from '../core/passes';
 import type { ProjectState } from '../core/store';
-import { materialName } from '../ai/prompt';
+import { materialName } from '../core/material-name';
 import { projectSceneOf } from './project-job';
 
 /** What `--passes` asks for. */
