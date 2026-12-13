@@ -252,8 +252,15 @@ fn a_computer_that_does_not_know_the_code_cannot_pass_for_the_helper() {
     let handle = std::thread::spawn(move || {
         use std::io::{Read, Write};
         let (mut s, _) = fake.accept().unwrap();
+        // The whole request is read first: closing with bytes unread resets the connection.
+        let mut seen = Vec::new();
         let mut buf = [0u8; 4096];
-        let _ = s.read(&mut buf);
+        while !(seen.windows(4).any(|w| w == [13u8, 10, 13, 10]) && seen.ends_with(b"}")) {
+            match s.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => seen.extend_from_slice(&buf[..n]),
+            }
+        }
         let body = json::Object::new()
             .str("id", "0011223344556677")
             .str("name", "fake")
