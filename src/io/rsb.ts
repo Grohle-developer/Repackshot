@@ -15,7 +15,8 @@ import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe } from '../core/pattern-r
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
 import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
-import { activeVolumes, effectFxam, engineParticleCap, fxamPayload, isVolumeEffect, type AmbientEffect, type FxamFields } from '../core/effects';
+import { activeVolumes, effectFxam, engineParticleCap, fxamPayload, isAirEffect, type AmbientEffect, type FxamFields } from '../core/effects';
+import { activeSmoke } from '../core/smoke';
 import { instanceFromPreset } from '../core/materials';
 import type { EffectMaterial } from '../data/effects';
 import { flattenGraph } from '../core/material-preview';
@@ -120,6 +121,10 @@ export const TAG_MOTN = 'MOTN';
 export const TAG_VOLM = 'VOLM';
 /** Bytes of a `VOLM` payload. */
 export const VOLM_BYTES = 60;
+/** S6: a baked smoke or steam grid (`SMOK`; rt-core `integrator::smoke`). */
+export const TAG_SMOK = 'SMOK';
+/** Bytes of the head of a `SMOK` payload, before its packed frame. */
+export const SMOK_HEAD_BYTES = 48;
 /** Bytes of an instance of a `MOTN` section. */
 export const MOTN_INSTANCE_BYTES = 52;
 /** `LLNK`: the id of the studio floor in a link's list (rt-core `LINK_FLOOR`). */
@@ -561,6 +566,20 @@ export interface RsbVolume {
   height: number;
 }
 
+/**
+ * S6: a baked smoke or steam (`SMOK`): a density grid in a box. `frame` is the packed grid (`SMKF`: the bricks of 8 x 8 x 8 voxels that
+ * are not empty, each voxel `round(255 sqrt(d))`); the extinction at a point is `sigmaMax` times its density, trilinear.
+ * Units: mm, extinction per mm.
+ */
+export interface RsbSmoke {
+  min: RsbVec;
+  max: RsbVec;
+  sigmaMax: number;
+  albedo: RsbVec;
+  g: number;
+  frame: Uint8Array;
+}
+
 /** N5: the number of bytes of a `MOTN` payload. */
 export function motnBytes(m: RsbMotion): number {
   return 8 + (m.cameraClose ? 36 : 0) + MOTN_INSTANCE_BYTES * m.instances.length;
@@ -750,6 +769,8 @@ export interface RsbScene {
   scatter?: RsbScatter[];
   /** S5: the ambient volumes (VOLM, after MOTN), for an engine with bit 22; absent or empty: clear air, the bytes of before. */
   volumes?: RsbVolume[];
+  /** S6: the baked smoke and steam (SMOK, after VOLM), for an engine with bit 23; absent or empty: none, the bytes of before. */
+  smoke?: RsbSmoke[];
 }
 
 /** K2: a portal, a rectangle in world space (mm): its corner, its two sides; `u × v` faces into the room. */
@@ -1202,6 +1223,8 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   if (motion) size += 8 + motnBytes(motion);
   const volumes = (scene.volumes ?? []).filter((v) => v.sigmaT > 0);
   size += volumes.length * (8 + VOLM_BYTES);
+  const smoke = (scene.smoke ?? []).filter((g) => g.sigmaMax > 0 && g.frame.length > 16);
+  for (const g of smoke) size += 8 + SMOK_HEAD_BYTES + g.frame.length;
 
   const w = new ByteWriter(size);
   w.tag(RSB_MAGIC);
@@ -1515,6 +1538,18 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       w.f32(v.height);
     });
   }
+  // S6: the baked smoke and steam, only when there is any.
+  for (const g of smoke) {
+    w.section(TAG_SMOK, SMOK_HEAD_BYTES + g.frame.length, () => {
+      w.u32(0);
+      w.vec(g.min);
+      w.vec(g.max);
+      w.f32(g.sigmaMax);
+      w.vec(g.albedo);
+      w.f32(g.g);
+      w.raw(g.frame);
+    });
+  }
   if (portals.length > 0) {
     w.section(TAG_PORT, 4 + PORT_BYTES * portals.length, () => {
       w.u32(portals.length);
@@ -1772,6 +1807,11 @@ export interface SceneView {
    * (render/engine.ts `readsVolumes`). Off by default: an engine of before skips them and renders clear air.
    */
   volumes?: boolean;
+  /**
+   * S6: write the baked smoke and steam (the SMOK sections) for an engine with bit 23 (render/engine.ts `readsSmoke`). Off by default:
+   * an engine of before skips them and renders clear air.
+   */
+  smoke?: boolean;
 }
 
 /** A scene and the identity of its geometry: an equal `meshKey` means the same MESH sections. */
@@ -2878,13 +2918,16 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const effects: RsbEffect[] = [];
   for (const e of state.effects) {
     // S5: a volume is air, not particles: no material, no FXAM (it has its own section below).
-    if (!e.enabled || isVolumeEffect(e)) continue;
+    if (!e.enabled || isAirEffect(e)) continue;
     const materialId = materials.push(effectMaterial(state, e)) - 1;
     materialOrder.push(null);
     effects.push(effectFxam(state, e, materialId, cap, view.drops === true));
   }
   // S5: the ambient volumes (haze, light shafts, ground fog), for an engine that reads them: the box around the scene and the camera.
   const volumes: RsbVolume[] = view.volumes ? activeVolumes(state, [camera.position[0], camera.position[1], camera.position[2]]).map((v) => ({ kind: v.kind, min: [v.min[0], v.min[1], v.min[2]], max: [v.max[0], v.max[1], v.max[2]], sigmaT: v.sigmaT, albedo: [v.albedo[0], v.albedo[1], v.albedo[2]], g: v.g, baseZ: v.baseZ, height: v.height })) : [];
+
+  // S6: the baked smoke and steam at the frame the playhead shows, for an engine that reads them.
+  const smoke: RsbSmoke[] = view.smoke ? activeSmoke(state).map((g) => ({ min: [g.min[0], g.min[1], g.min[2]], max: [g.max[0], g.max[1], g.max[2]], sigmaMax: g.sigmaMax, albedo: [g.albedo[0], g.albedo[1], g.albedo[2]], g: g.g, frame: g.frame })) : [];
 
   // Q1: the cutting plane, as it goes to the engine (`cutting`, resolved before the instances).
   const section: RsbSection | null = cutting ? { normal: [cutting.normal[0], cutting.normal[1], cutting.normal[2]], distance: cutting.distance, cap: cutting.cap } : null;
@@ -3041,7 +3084,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
 
   return {
-    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(volumes.length > 0 ? { volumes } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(volumes.length > 0 ? { volumes } : {}), ...(smoke.length > 0 ? { smoke } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
     meshKey: meshKeys.join(';') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),

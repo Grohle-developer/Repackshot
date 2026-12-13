@@ -59,7 +59,7 @@ import type { PassKey, RenderPasses } from '../core/passes';
 import type { FinishBy, RenderProgress } from '../core/render';
 import type { ProjectState } from '../core/store';
 import type { ViewportLimit } from '../core/settings';
-import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsVolumes, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderOptions } from './engine';
+import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsSmoke, readsVolumes, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderOptions } from './engine';
 import { adaptiveKey, QUIET_MS, viewAdaptive, type RenderedPixels, type SceneSource, type TracerView } from './pathtracer';
 import { CAUSTICS_PRESETS, DENOISE_IMAGE, denoiseIn } from '../core/caustics';
 import { advancedTouchesView, engineFieldsOf } from '../core/render';
@@ -226,7 +226,9 @@ export function touchesImage(s: ProjectState, p: ProjectState): boolean {
     s.render.quality !== p.render.quality ||
     s.animation.clips !== p.animation.clips ||
     s.animation.shots !== p.animation.shots ||
-    (s.animation.clips.length > 0 && (s.animation.playhead !== p.animation.playhead || s.animation.playing !== p.animation.playing))
+    (s.animation.clips.length > 0 && (s.animation.playhead !== p.animation.playhead || s.animation.playing !== p.animation.playing)) ||
+    // S6: a baked smoke plays with the playhead (the frame of its cache the playhead shows travels as SMOK).
+    (s.animation.playhead !== p.animation.playhead && s.effects.some((e) => e.smoke?.cache !== undefined))
   );
 }
 
@@ -666,6 +668,8 @@ export class NativeEngine {
         ...(readsScatter(this.info.features) ? { scatter: true } : {}),
         // S5: and the ambient volumes, when it reads them.
         ...(readsVolumes(this.info.features) ? { volumes: true } : {}),
+        // S6: and the baked smoke and steam, when it reads them.
+        ...(readsSmoke(this.info.features) ? { smoke: true } : {}),
       },
     };
   }
@@ -1168,6 +1172,8 @@ export class NativeEngine {
         ...(readsScatter(this.info.features) ? { scatter: true } : {}),
         // S5: and the ambient volumes, when it reads them.
         ...(readsVolumes(this.info.features) ? { volumes: true } : {}),
+        // S6: and the baked smoke and steam, when it reads them.
+        ...(readsSmoke(this.info.features) ? { smoke: true } : {}),
       };
       const built = this.source.build(state, view);
       // Without a finish-by (older callers): the samples or the time, whichever first; 0 s is no limit.

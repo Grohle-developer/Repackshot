@@ -137,26 +137,7 @@ impl Volume {
 
     /// The parameters of `ray` inside the box, within `[lo, hi]`.
     fn clip(&self, ray: &Ray, lo: f32, hi: f32) -> Option<(f32, f32)> {
-        let (mut a, mut b) = (lo, hi);
-        let o = [ray.origin.x, ray.origin.y, ray.origin.z];
-        let d = [ray.dir.x, ray.dir.y, ray.dir.z];
-        let (mn, mx) = (
-            [self.min.x, self.min.y, self.min.z],
-            [self.max.x, self.max.y, self.max.z],
-        );
-        for k in 0..3 {
-            if d[k].abs() < 1.0e-12 {
-                if o[k] < mn[k] || o[k] > mx[k] {
-                    return None;
-                }
-            } else {
-                let inv = 1.0 / d[k];
-                let (t0, t1) = ((mn[k] - o[k]) * inv, (mx[k] - o[k]) * inv);
-                a = a.max(t0.min(t1));
-                b = b.min(t0.max(t1));
-            }
-        }
-        (b > a).then_some((a, b))
+        clip_box(self.min, self.max, ray, lo, hi)
     }
 
     /// The end of the chunk that starts at `t` (the density changes by at most a factor `e` in a
@@ -246,6 +227,27 @@ impl Volume {
     }
 }
 
+/// The parameters of `ray` inside the box `min..max`, within `[lo, hi]` (the slab test).
+pub(super) fn clip_box(min: Vec3, max: Vec3, ray: &Ray, lo: f32, hi: f32) -> Option<(f32, f32)> {
+    let (mut a, mut b) = (lo, hi);
+    let o = [ray.origin.x, ray.origin.y, ray.origin.z];
+    let d = [ray.dir.x, ray.dir.y, ray.dir.z];
+    let (mn, mx) = ([min.x, min.y, min.z], [max.x, max.y, max.z]);
+    for k in 0..3 {
+        if d[k].abs() < 1.0e-12 {
+            if o[k] < mn[k] || o[k] > mx[k] {
+                return None;
+            }
+        } else {
+            let inv = 1.0 / d[k];
+            let (t0, t1) = ((mn[k] - o[k]) * inv, (mx[k] - o[k]) * inv);
+            a = a.max(t0.min(t1));
+            b = b.min(t0.max(t1));
+        }
+    }
+    (b > a).then_some((a, b))
+}
+
 /// The numbers of one path vertex's volume work, drawn in order from hashed dimensions.
 pub struct Draws<'a> {
     sampler: &'a PixelSampler,
@@ -265,7 +267,7 @@ impl<'a> Draws<'a> {
     }
 
     #[inline]
-    fn next(&mut self) -> f32 {
+    pub(super) fn next(&mut self) -> f32 {
         let u = self.sampler.get1(volume_dim(self.bounce, self.next));
         self.next += 1;
         u
@@ -287,6 +289,8 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq)]
 pub struct VolumeSet {
     volumes: Vec<Volume>,
+    /// S6: the baked smoke and steam, heterogeneous grids ([`super::smoke`]).
+    grids: Vec<super::smoke::Grid>,
 }
 
 impl VolumeSet {
@@ -303,7 +307,30 @@ impl VolumeSet {
                 ..*v
             })
             .collect();
-        (!volumes.is_empty()).then_some(VolumeSet { volumes })
+        (!volumes.is_empty()).then_some(VolumeSet {
+            volumes,
+            grids: Vec::new(),
+        })
+    }
+
+    /// The air of a scene: its active volumes and the active smoke grids (S6), or `None` when
+    /// there is neither: then no path looks at them.
+    pub fn build(volumes: &[Volume], smoke: &[super::smoke::GridVolume]) -> Option<VolumeSet> {
+        let mut set = VolumeSet::new(volumes).unwrap_or(VolumeSet {
+            volumes: Vec::new(),
+            grids: Vec::new(),
+        });
+        set.grids = smoke
+            .iter()
+            .filter_map(super::smoke::Grid::new)
+            .take(super::smoke::MAX_GRIDS)
+            .collect();
+        (!set.volumes.is_empty() || !set.grids.is_empty()).then_some(set)
+    }
+
+    /// The smoke grids.
+    pub fn grids(&self) -> &[super::smoke::Grid] {
+        &self.grids
     }
 
     /// The volumes.
@@ -325,6 +352,16 @@ impl VolumeSet {
                 });
             }
         }
+        for grid in &self.grids {
+            let hi = best.map_or(t_max, |e| e.t.min(t_max));
+            if let Some(t) = grid.collide(ray, 0.0, hi, draws) {
+                best = Some(Event {
+                    t,
+                    albedo: grid.albedo(),
+                    g: grid.g(),
+                });
+            }
+        }
         best
     }
 
@@ -333,6 +370,12 @@ impl VolumeSet {
         let mut t = 1.0;
         for v in &self.volumes {
             t *= v.transmittance(ray, 0.0, distance, draws);
+            if t <= 0.0 {
+                return 0.0;
+            }
+        }
+        for grid in &self.grids {
+            t *= grid.transmittance(ray, 0.0, distance, draws);
             if t <= 0.0 {
                 return 0.0;
             }

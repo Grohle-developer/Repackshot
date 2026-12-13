@@ -1980,6 +1980,26 @@ event gives. Fast draws haze and ground fog as a plain fog and no light shafts, 
 says so; Full and Render draw all three. The effect is saved with the project (`volume` in the
 effect) and costs nothing when no volume is on: a project without one renders bit for bit as before.
 
+**Smoke and steam (S6).** `STEAM_CUP` *Steam from a cup*, `RISING_SMOKE` *Rising smoke* and `MIST_PLUME`
+*Soft mist plume* are ambient effects that are not particles either: a gas simulated once (**baked**) into a cache of
+density grids and rendered as a medium. An effect of one of these presets has a `smoke`: `res` (the grid, 48, 64 or 96 cells along
+an edge), `sizeMm` (the edge of the cube it lives in, standing on the source), `seconds` (the length of the bake), the photographer's
+knobs `rise`, `swirl` and `fade` (0 to 1; they set the solver's lift, vorticity confinement and dissipation) and `amount` (how thick it
+renders, from the extinction `extinction` per metre of a density of 1; it does not need a new bake), the source's `radiusMm`, the
+medium's `albedo` and `anisotropy` (as a volume's), where the source stands (`part`, the middle of the top of a part, or a
+`point` in mm) and the `cache`. The cache is derived data that lives in the project: the packed frames one after another
+(`key`, `res`, `fps`, `frames`, `offsets`, `data` in base64, `bakeMs`); its `key` is the hash of every number the simulation reads
+(the solver's version, the grid, the box's size, the length, the project's fps, the effect's seed, the knobs and the source's
+radius; **not** `amount`, the colour, the anisotropy or where the source stands), so a cache whose key is no longer the effect's is
+*stale*: it still plays and the interface says it needs a new bake. Setting or clearing a cache is one undo step. Which frame the
+render shows is the effect's instant (*Freeze at*) plus the animation's playhead, at the cache's fps, clamped to its last frame:
+a still uses *Freeze at*, an animation plays the bake from there. The solver is Stam's stable fluids (`rt-sim`'s `gas`): see
+ARCHITECTURE. **Not done:** fire and glowing smoke (no emission, no blackbody), smoke that collides with the parts (they are
+not boundaries; the source stands on a part and that is all), an obstacle or a wind field from the scene, a `.vdb` or any other grid read from a
+file, a grid that changes size with the plume, and caustics of the air (as in S5). Fast draws the baked frame as soft points
+(an approximation: no light in it, no shadow) and the meter says so; Full and Render trace it. A project without a gas
+renders bit for bit as before.
+
 **Explode (`EXPLODE`)**, configurable (N6). CAD tools
 with an exploded view agree on three geometries and on hierarchical order
 (public documentation of Onshape, Fusion 360, SolidWorks

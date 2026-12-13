@@ -190,6 +190,10 @@ pub const FEATURE_SCATTER: u32 = 2097152;
 /// [`integrator::volume`]): haze, light shafts and ground fog. An engine without it skips the
 /// section and renders clear air.
 pub const FEATURE_VOLUMES: u32 = 4194304;
+/// Bit 23 of [`FEATURES`] (S6): the engine reads the baked smoke and steam (`SMOK`,
+/// [`integrator::smoke`]): a density grid as a heterogeneous medium. An engine without it skips the
+/// section and renders clear air.
+pub const FEATURE_SMOKE: u32 = 8388608;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -216,7 +220,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_LIGHT_LINKS
     | FEATURE_MOTION_BLUR
     | FEATURE_SCATTER
-    | FEATURE_VOLUMES;
+    | FEATURE_VOLUMES
+    | FEATURE_SMOKE;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

@@ -4,17 +4,20 @@
 // the fog's height and where it fills): its preset, the eight photographer's knobs and its shape (S3b: out
 // of Advanced, decision S3 ◆5) and, folded, Advanced with every other parameter. Every change is an action of the store, one undo entry per drag.
 
-import { DEFAULT_MIX, EFFECT_PRESETS, EFFECT_SHAPES, VOLUME_ANISOTROPY_MAX, VOLUME_DENSITY_MAX, VOLUME_HEIGHT_RANGE, effectPreset, type EffectKind, type EffectShape } from '../../data/effects';
+import { DEFAULT_MIX, EFFECT_PRESETS, EFFECT_SHAPES, SMOKE_LEVELS, SMOKE_RANGES, VOLUME_ANISOTROPY_MAX, VOLUME_DENSITY_MAX, VOLUME_HEIGHT_RANGE, effectPreset, type EffectKind, type EffectShape } from '../../data/effects';
 import { MATERIAL_PRESETS } from '../../data/materials';
 import { PARTS_FEED } from '../../data/wet-parts';
 import { partsRenderDry, partsRenderNoFlight, partsRenderNoFloor, partsRenderNoMotes, partsRenderRound } from '../../core/wet-parts';
-import { effectCap, effectHasShape, engineParticleCap, isVolumeEffect, MAX_PALETTE, mixWeights, requestedParticles, windPolar, windVector, type AmbientEffect, type EffectPatch } from '../../core/effects';
+import { allParts } from '../../core/scene';
+import { cacheIsFresh } from '../../core/smoke';
+import { effectCap, effectHasShape, engineParticleCap, isSmokeEffect, isVolumeEffect, MAX_PALETTE, mixWeights, requestedParticles, windPolar, windVector, type AmbientEffect, type EffectPatch } from '../../core/effects';
 import type { Vec3 } from '../../core/math';
 import type { ProjectState } from '../../core/store';
 import { colorField, field, numberField, segmented, select, slider, textField, toggle, type Control } from '../components/controls';
 import { section } from '../components/section';
 import { h, icon } from '../dom';
 import { dynamic, type Ctx, type Scope } from '../reactive';
+import { bakeSmoke, cancelBake, clearBake } from '../smoke';
 import { L, formatNumber, getLang, lbl, t, type StringKey } from '../strings';
 
 /** The name an effect shows: its own, or its preset's. */
@@ -31,6 +34,11 @@ function editedId(s: ProjectState, chosen: string | null): string | null {
 const count = (n: number) => formatNumber(n, getLang(), 0);
 
 function particlesLine(s: ProjectState, e: AmbientEffect): string {
+  if (e.smoke && isSmokeEffect(e)) {
+    const c = e.smoke.cache;
+    const state = !c ? t('ambient.smoke.lineNone') : cacheIsFresh(s, e.seed, e.smoke, c) ? t('ambient.smoke.lineFresh', { frames: String(c.frames) }) : t('ambient.smoke.lineStale');
+    return t('ambient.smoke.line', { state });
+  }
   if (e.volume && isVolumeEffect(e)) return t('ambient.volumeLine', { density: formatNumber(e.volume.density, getLang(), 2) });
   const asked = requestedParticles(s, e);
   const cap = effectCap(e, engineParticleCap());
@@ -215,6 +223,132 @@ function editor(ctx: Ctx, scope: Scope, id: string): HTMLElement {
       if (e) line.textContent = particlesLine(store.get(), e);
     },
   );
+
+  // --- S6: a gas (steam, smoke, mist) has its own few knobs, where it starts, and the bake.
+  if (e0.smoke && isSmokeEffect(e0)) {
+    const sm = (patch: Partial<NonNullable<AmbientEffect['smoke']>>): EffectPatch => ({ smoke: { ...get()!.smoke!, ...patch } });
+    const smoke0 = e0.smoke;
+    const pct = (v: number) => `${formatNumber(v * 100, getLang(), 0)} %`;
+    const levelSeg = segmented<string>(
+      SMOKE_LEVELS.map((l) => ({ value: String(l), label: `${l}³` })),
+      String(smoke0.res),
+      (v) => set(sm({ res: Number(v) }), 'ambient.smoke.level'),
+      { full: true, ariaLabel: t('ambient.smoke.level') },
+    );
+    const levelRow = field(t('ambient.smoke.level'), watch(levelSeg, (e) => String(e.smoke?.res ?? smoke0.res)));
+    levelRow.setAttribute('data-tip', t('ambient.smoke.levelTip'));
+    // The part the source stands on: a list of the scene's parts, kept up to date as they come and go.
+    const partOptions = (): { value: string; label: string }[] => {
+      const s = store.get();
+      return [{ value: '', label: t('ambient.smoke.sourcePoint') }, ...allParts(s).filter((p) => s.scene.nodes[p]?.mesh).map((p) => ({ value: p, label: s.scene.nodes[p].name }))];
+    };
+    const partSel = select(partOptions(), smoke0.part, (v) => set(sm({ part: v }), 'ambient.smoke.source'), t('ambient.smoke.source'));
+    let listed = JSON.stringify(partOptions());
+    scope.watch(
+      (s) => [s.scene.nodes, s.scene.roots] as const,
+      () => {
+        const options = partOptions();
+        const now = JSON.stringify(options);
+        if (now === listed) return;
+        listed = now;
+        const el = partSel.el as HTMLSelectElement;
+        el.replaceChildren(...options.map((o) => h('option', { value: o.value }, o.label)));
+        el.value = get()?.smoke?.part ?? '';
+      },
+    );
+    const sourceRow = field(t('ambient.smoke.source'), watch(partSel, (e) => e.smoke?.part ?? ''));
+    sourceRow.setAttribute('data-tip', t('ambient.smoke.sourceTip'));
+    sourceRow.setAttribute('data-knob', 'ambient.smoke.source');
+    const pointRow = vec('ambient.smoke.point', (e) => (e.smoke?.point ?? smoke0.point) as Vec3, (v) => sm({ point: [v[0], v[1], v[2]] }));
+    const smokeAlbedo = colorField(smoke0.albedo, (rgb, g) => set(sm({ albedo: rgb }), 'ambient.volume.albedo', g), t('ambient.volume.albedo'));
+    const smokeAlbedoRow = field(t('ambient.volume.albedo'), watch(smokeAlbedo, (e) => e.smoke?.albedo ?? smoke0.albedo));
+    smokeAlbedoRow.setAttribute('data-knob', 'ambient.volume.albedo');
+    smokeAlbedoRow.setAttribute('data-tip', t('ambient.volume.albedoTip'));
+    // The bake: its state, a button, the progress and the way to stop.
+    const status = h('div', { class: 'note', 'data-smoke': 'status' });
+    const bakeBtn = h('button', { type: 'button', class: 'btn', 'data-smoke': 'bake', onclick: () => bakeSmoke(ctx, id) }, t('ambient.smoke.bake'));
+    const cancelBtn = h('button', { type: 'button', class: 'btn', 'data-smoke': 'cancel', onclick: () => cancelBake(ctx) }, t('ambient.smoke.cancel'));
+    const clearBtn = h('button', { type: 'button', class: 'btn', 'data-smoke': 'clear', onclick: () => clearBake(ctx, id) }, t('ambient.smoke.clear'));
+    const firstUse = h('div', { class: 'note', 'data-smoke': 'first-use' }, t('ambient.smoke.firstUse'));
+    const oldEngine = h('div', { class: 'note', 'data-ambient': 'smoke-old-engine' }, t('ambient.smoke.oldEngine'));
+    scope.watch(
+      (_s, u) => u.engineInfo?.smoke,
+      (reads) => {
+        oldEngine.style.display = reads === false ? '' : 'none';
+      },
+    );
+    scope.watch(
+      (s, u) => {
+        const e = s.effects.find((x) => x.id === id);
+        const c = e?.smoke?.cache;
+        const b = u.smokeBake;
+        return `${c ? c.frames + ':' + c.res + ':' + c.fps + ':' + c.data.length + ':' + c.bakeMs : '-'}|${e?.smoke && cacheIsFresh(s, e.seed, e.smoke, c) ? 1 : 0}|${b ? b.effect + ':' + b.done + ':' + b.total : '-'}`;
+      },
+      () => {
+        const s = store.get();
+        const e = get();
+        const c = e?.smoke?.cache;
+        const b = ctx.ui.get().smokeBake;
+        const busy = !!b && b.effect === id;
+        const fresh = !!e?.smoke && cacheIsFresh(s, e.seed, e.smoke, c);
+        status.textContent = busy
+          ? t('ambient.smoke.baking', { done: String(b.done), total: String(b.total) })
+          : !c
+            ? t('ambient.smoke.statusNone')
+            : fresh
+              ? t('ambient.smoke.statusFresh', { frames: String(c.frames), fps: String(c.fps), res: String(c.res), kb: formatNumber(Math.round((c.data.length * 3) / 4 / 1024), getLang(), 0), seconds: formatNumber(c.bakeMs / 1000, getLang(), 1) })
+              : t('ambient.smoke.statusStale');
+        status.setAttribute('data-state', busy ? 'baking' : !c ? 'none' : fresh ? 'fresh' : 'stale');
+        bakeBtn.textContent = c ? t('ambient.smoke.bakeAgain') : t('ambient.smoke.bake');
+        bakeBtn.toggleAttribute('disabled', busy);
+        cancelBtn.style.display = busy ? '' : 'none';
+        clearBtn.style.display = c && !busy ? '' : 'none';
+        firstUse.style.display = c || busy ? 'none' : '';
+      },
+    );
+    return h(
+      'div',
+      { class: 'stack', 'data-guide': 'ambient-editor', 'data-ambient': 'editor', 'data-effect': id },
+      field(t('ambient.preset'), watch(presetSel, (e) => e.preset)),
+      field(t('ambient.name'), nameField.el),
+      line,
+      h(
+        'div',
+        { class: 'stack', 'data-guide': 'ambient-knobs', 'data-ambient': 'knobs' },
+        num('ambient.smoke.amount', (e) => e.smoke?.amount ?? 0, (v) => sm({ amount: v }), { min: 0, max: SMOKE_RANGES.amount[1], step: 0.05, slider: true, tip: 'ambient.smoke.amountTip', format: pct }),
+        num('ambient.smoke.rise', (e) => e.smoke?.rise ?? 0, (v) => sm({ rise: v }), { min: 0, max: 1, step: 0.01, slider: true, tip: 'ambient.smoke.riseTip', format: pct }),
+        num('ambient.smoke.swirl', (e) => e.smoke?.swirl ?? 0, (v) => sm({ swirl: v }), { min: 0, max: 1, step: 0.01, slider: true, tip: 'ambient.smoke.swirlTip', format: pct }),
+        num('ambient.smoke.fade', (e) => e.smoke?.fade ?? 0, (v) => sm({ fade: v }), { min: 0, max: 1, step: 0.01, slider: true, tip: 'ambient.smoke.fadeTip', format: pct }),
+        sourceRow,
+        smoke0.part === '' ? pointRow : null,
+        num('ambient.time', (e) => e.time, (v) => ({ time: v }), { min: 0, step: 0.05, unit: 's', digits: 2, tip: 'ambient.timeTip' }),
+        h('div', { class: 'row', style: 'gap:6px', 'data-smoke': 'bake-row' }, bakeBtn, cancelBtn, clearBtn),
+        status,
+        firstUse,
+      ),
+      section(
+        ctx,
+        'ambient-advanced',
+        t('ambient.advanced'),
+        h(
+          'div',
+          { class: 'stack' },
+          levelRow,
+          num('ambient.smoke.size', (e) => e.smoke?.sizeMm ?? 0, (v) => sm({ sizeMm: v }), { min: SMOKE_RANGES.sizeMm[0], max: SMOKE_RANGES.sizeMm[1], step: 10, unit: 'mm', digits: 0, tip: 'ambient.smoke.sizeTip' }),
+          num('ambient.smoke.seconds', (e) => e.smoke?.seconds ?? 0, (v) => sm({ seconds: v }), { min: SMOKE_RANGES.seconds[0], max: SMOKE_RANGES.seconds[1], step: 0.5, unit: 's', digits: 1, tip: 'ambient.smoke.secondsTip' }),
+          num('ambient.smoke.radius', (e) => e.smoke?.radiusMm ?? 0, (v) => sm({ radiusMm: v }), { min: SMOKE_RANGES.radiusMm[0], max: SMOKE_RANGES.radiusMm[1], step: 1, unit: 'mm', digits: 0, tip: 'ambient.smoke.radiusTip' }),
+          num('ambient.smoke.extinction', (e) => e.smoke?.extinction ?? 0, (v) => sm({ extinction: v }), { min: SMOKE_RANGES.extinction[0], max: SMOKE_RANGES.extinction[1], step: 0.5, unit: '/m', digits: 1, tip: 'ambient.smoke.extinctionTip' }),
+          smokeAlbedoRow,
+          num('ambient.volume.anisotropy', (e) => e.smoke?.anisotropy ?? 0, (v) => sm({ anisotropy: v }), { min: -VOLUME_ANISOTROPY_MAX, max: VOLUME_ANISOTROPY_MAX, step: 0.01, slider: true, tip: 'ambient.volume.anisotropyTip' }),
+          field(t('ambient.seed'), watch(numberField({ value: e0.seed, min: 0, max: 0xffffffff, step: 1, digits: 0, ariaLabel: t('ambient.seed'), onChange: (v, g) => set({ seed: Math.round(v) }, 'ambient.seed', g) }), (e) => e.seed)),
+        ),
+        null,
+        true,
+      ),
+      oldEngine,
+      h('div', { class: 'note' }, t('ambient.smoke.note')),
+    );
+  }
 
   // --- S5: a volume (haze, light shafts, ground fog) has its own few knobs, and the region it fills.
   if (e0.volume && isVolumeEffect(e0)) {
@@ -593,7 +727,7 @@ export function ambientSection(ctx: Ctx, scope: Scope): HTMLElement {
       const e = s.effects.find((x) => x.id === id);
       // S3: the mix and which of its shapes have a weight (the rows of the drop, the streak and the spin follow them).
       const mix = e?.shapeMix?.on ? EFFECT_SHAPES.map((k) => (e.shapeMix[k] > 0 ? 1 : 0)).join('') : '-';
-      return e ? `${e.id}|${e.preset}|${e.shape}|${mix}|${e.amountMode}|${e.region.mode}|${e.band.on}|${e.cloud.on}|${e.palette.length}` : '';
+      return e ? `${e.id}|${e.preset}|${e.shape}|${mix}|${e.amountMode}|${e.region.mode}|${e.band.on}|${e.cloud.on}|${e.palette.length}|${e.smoke ? (e.smoke.part ? 'p' : 'o') : ''}` : '';
     },
     (sc, key) => (key ? editor(ctx, sc, key.split('|')[0]) : null),
   );

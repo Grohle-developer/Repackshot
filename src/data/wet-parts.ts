@@ -21,6 +21,9 @@ export const PARTS_FEED: Readonly<Record<EffectKind, 'DROPS' | 'DUST' | 'SNOW' |
   HAZE: null,
   LIGHT_SHAFTS: null,
   GROUND_FOG: null,
+  STEAM_CUP: null,
+  RISING_SMOKE: null,
+  MIST_PLUME: null,
   WATER_DROPS: 'DROPS',
 };
 

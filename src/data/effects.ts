@@ -26,7 +26,10 @@ export type EffectKind =
   | 'HAZE'
   | 'LIGHT_SHAFTS'
   | 'GROUND_FOG'
-  | 'WATER_DROPS';
+  | 'WATER_DROPS'
+  | 'STEAM_CUP'
+  | 'RISING_SMOKE'
+  | 'MIST_PLUME';
 
 /** S3 adds DROP: the convex hull of a round body and a smaller tip that trails it (rt_sim::Shape::Drop). */
 export type EffectShape = 'SPHERE' | 'DISC' | 'CAPSULE' | 'DROP';
@@ -66,6 +69,57 @@ export interface EffectVolume {
 export const VOLUME_DENSITY_MAX = 20;
 export const VOLUME_ANISOTROPY_MAX = 0.9;
 export const VOLUME_HEIGHT_RANGE: readonly [number, number] = [10, 5_000];
+
+/**
+ * S6: what a smoke or steam effect is: a gas simulated once (baked) into a cache of density grids that the engine renders as a
+ * heterogeneous medium. The numbers the person moves are in the photographer's terms: `rise` (how hard the heat lifts it, 0..1),
+ * `swirl` (how much it curls, 0..1), `fade` (how fast it thins out, 0..1), `amount` (how much of it there is: the extinction of
+ * the render, so it is live and needs no new bake), the grid's `res` (cells along an edge) and the box's `sizeMm` and length in
+ * `seconds`, the source's `radiusMm`, and where it stands (`part`: the top of a part; or a `point` in mm).
+ */
+export interface EffectSmoke {
+  res: number;
+  sizeMm: number;
+  seconds: number;
+  amount: number;
+  rise: number;
+  swirl: number;
+  fade: number;
+  radiusMm: number;
+  /** Extinction per metre of a density of 1 (before `amount`), and the medium's colour and forward glow. */
+  extinction: number;
+  albedo: RGB;
+  anisotropy: number;
+  /** The part the source stands on top of ('' when it stands on `point`), and that point, mm. */
+  part: string;
+  point: [number, number, number];
+  /** The baked frames (core/smoke.ts); absent until it is baked. */
+  cache?: SmokeCache;
+}
+
+/** S6: a baked smoke: the packed frames one after another, `offsets[i]..offsets[i + 1]` being frame `i` (core/smoke.ts). */
+export interface SmokeCache {
+  /** The key of the numbers it was baked from (core/smoke.ts `smokeKey`). */
+  key: string;
+  res: number;
+  fps: number;
+  frames: number;
+  offsets: number[];
+  /** The frames' bytes, base64. */
+  data: string;
+  /** How long the bake took, ms (the meter says so; never invented). */
+  bakeMs: number;
+}
+
+/** S6: the grid levels a bake offers (cells along an edge) and the ranges the interface accepts. */
+export const SMOKE_LEVELS: readonly number[] = [48, 64, 96];
+export const SMOKE_RANGES = {
+  sizeMm: [50, 3000],
+  seconds: [0.5, 12],
+  amount: [0, 4],
+  radiusMm: [2, 600],
+  extinction: [0.5, 80],
+} as const;
 
 /**
  * The engine's material of an effect (the RSB `MATL` fields it uses): `GLASS` is a clear dielectric (`ior`,
@@ -143,6 +197,8 @@ export interface EffectPreset {
   material?: EffectMaterial;
   /** S5: a volume preset: its medium. Absent on the particle presets. */
   volume?: EffectVolume;
+  /** S6: a smoke or steam preset: its gas and its medium. Absent on the others. */
+  smoke?: EffectSmoke;
 }
 
 const surface = (baseColor: RGB, roughness: number, extra: Partial<EffectMaterial> = {}): EffectMaterial => ({
@@ -328,11 +384,44 @@ export const EFFECT_PRESETS: readonly EffectPreset[] = [
     // ◆ proposal: thick at the floor, gone by a few hands' height.
     volume: { density: 2.2, albedo: [1, 1, 1], anisotropy: 0.2, heightMm: 250 },
   },
+  {
+    // S6: the gas presets. Every number is a first look for the lead's verdict (rule 11, ◆ in the ROADMAP's S6).
+    key: 'STEAM_CUP',
+    code: 13,
+    label: { en: 'Steam from a cup', es: 'Vapor de una taza' },
+    intent: { en: 'A soft wisp of steam that curls up from a rim or a pot and thins out as it rises.', es: 'Un hilo suave de vapor que se enrosca desde un borde o una olla y se aclara al subir.' },
+    values: VOLUME_VALUES,
+    material: VOLUME_MATERIAL,
+    smoke: { res: 64, sizeMm: 260, seconds: 4, amount: 1, rise: 0.55, swirl: 0.5, fade: 0.65, radiusMm: 28, extinction: 7, albedo: [1, 1, 1], anisotropy: 0.3, part: '', point: [0, 0, 0] },
+  },
+  {
+    key: 'RISING_SMOKE',
+    code: 14,
+    label: { en: 'Rising smoke', es: 'Humo que sube' },
+    intent: { en: 'A thin column of grey smoke that climbs, bends and curls from a point or a small opening.', es: 'Una columna fina de humo gris que sube, se curva y se enrosca desde un punto o una abertura pequeña.' },
+    values: VOLUME_VALUES,
+    material: VOLUME_MATERIAL,
+    smoke: { res: 64, sizeMm: 400, seconds: 5, amount: 1, rise: 0.85, swirl: 0.7, fade: 0.12, radiusMm: 16, extinction: 22, albedo: [0.82, 0.82, 0.84], anisotropy: 0.45, part: '', point: [0, 0, 0] },
+  },
+  {
+    key: 'MIST_PLUME',
+    code: 15,
+    label: { en: 'Soft mist plume', es: 'Penacho de bruma suave' },
+    intent: { en: 'A wide, slow, pale plume of mist for dry ice, cold drinks and atmosphere.', es: 'Un penacho ancho, lento y pálido de bruma para hielo seco, bebidas frías y ambiente.' },
+    values: VOLUME_VALUES,
+    material: VOLUME_MATERIAL,
+    smoke: { res: 48, sizeMm: 500, seconds: 6, amount: 1, rise: 0.2, swirl: 0.35, fade: 0.2, radiusMm: 90, extinction: 3, albedo: [1, 1, 1], anisotropy: 0.15, part: '', point: [0, 0, 0] },
+  },
 ];
 
 /** True when the preset is a volume (S5: haze, light shafts, ground fog), not particles. */
 export function isVolumeKind(key: unknown): boolean {
   return typeof key === 'string' && EFFECT_PRESETS.some((p) => p.key === key && p.volume !== undefined);
+}
+
+/** True when the preset is a gas (S6: steam, smoke, mist), baked and rendered as a density grid. */
+export function isSmokeKind(key: unknown): boolean {
+  return typeof key === 'string' && EFFECT_PRESETS.some((p) => p.key === key && p.smoke !== undefined);
 }
 
 /** The presets that can be added now. */

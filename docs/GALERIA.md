@@ -26,7 +26,12 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Scatter and instances (S1); volumes (S5); rendering across computers (Y13, no screenshot yet).
+Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across computers (Y13, no screenshot yet).
+
+#### S6 · Smoke and steam
+
+<a id="c-s6-smoke"></a><img src="ui/s6-smoke.png" width="480" alt="Three renders side by side of the example bottle (a dark blue glass bottle with a white label and a gold cap) on a dark grey floor, with a gas rising from the cap. Left: a soft, thin wisp of white steam that curls as it climbs and thins out. Centre: a slightly denser, greyer column of smoke that bends as it rises and breaks up at the top. Right: a wide, pale mist that spreads around the cap and up, much broader than the other two."><br>
+`s6-smoke.png` · `1e373918` · the three gas presets baked by the engine's own solver (rt.wasm, 64 cubed; 48 for the mist) and rendered by the engine at an instant of each (`node tools/s6-sheet.mjs`, 640 x 480 at 192 samples, denoised): *Steam from a cup*, *Rising smoke* and *Soft mist plume* over the example bottle, the source on top of its cap and *Amount* at 2 for the small picture. The looks (the densities, the colours, the forward glow, the rise, swirl and fade each knob stands for) are a first look (◆: the lead's call, rule 11). Not the interface: the controls of the new effect are in *Scene ▸ Ambient*, and no capture of them was taken in this phase.
 
 #### S5 · Volumes: haze, light shafts and ground fog
 
@@ -1289,6 +1294,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
 - [`s5-volumes.png`](#c-s5-volumes) · Unreleased · S5
+- [`s6-smoke.png`](#c-s6-smoke) · Unreleased · S6
 - [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1
 - [`presentation-mode.png`](#c-presentation-mode) · v0.2.7 · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
