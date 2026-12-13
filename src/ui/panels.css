@@ -150,6 +150,10 @@
   min-width: 0;
   font-size: var(--fs-title);
 }
+.crumbs > .crumb,
+.crumbs > .crumb-sep {
+  flex: none;
+}
 .crumb {
   border: 0;
   background: none;
@@ -382,28 +386,132 @@
   margin: 0 3px;
   background: var(--line);
 }
-.ov-tl {
-  top: 10px;
+/* The four corner cards live in two rows (flex), never placed one by one: the top row holds the toolbar and the camera
+   chip, the bottom row the meter and the axes. The toolbar is the one that gives way: it scrolls sideways (no visible
+   bar, a wheel or a finger moves it) and the chip keeps its place at the right; the cards in the bottom row shrink and
+   then drop their details when there is no room (see the data-vpw / data-vph rules below). */
+.ov-top,
+.ov-bottom {
+  position: absolute;
   left: 10px;
-}
-.ov-tr {
-  top: 10px;
   right: 10px;
+  display: flex;
+  gap: 8px;
+  z-index: 10;
+  pointer-events: none;
+  zoom: var(--ui-zoom);
+}
+.ov-top {
+  top: 10px;
+  align-items: flex-start;
+}
+.ov-bottom {
+  bottom: 10px;
+  align-items: flex-end;
+  justify-content: space-between;
+}
+.ov-top > .ov,
+.ov-bottom > .ov {
+  position: static;
+  pointer-events: auto;
+  zoom: 1;
+}
+.ov-tl {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.ov-tl::-webkit-scrollbar {
+  display: none;
+}
+.ov-tl > * {
+  flex: none;
+}
+/* The chip keeps its size (the toolbar is what scrolls); only a long camera name is shortened, with its tooltip. */
+.ov-tr {
+  flex: none;
+  margin-left: auto;
+}
+.ov-tr .ov-text-btn:first-child span {
+  display: inline-block;
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+.vp[data-vpw='xs'] .ov-tr .ov-text-btn:first-child span {
+  max-width: 9ch;
+}
+.ov-tr .ov-sep {
+  flex: none;
+}
+.ov-tr .ov-text-btn:last-child {
+  flex: none;
 }
 .ov-bl {
-  bottom: 10px;
-  left: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
   flex-direction: column;
   align-items: stretch;
   gap: 3px;
   padding: 6px 10px;
-  min-width: 170px;
+  width: 190px;
+  max-width: 100%;
+}
+.ov-bl > * {
+  min-width: 0;
 }
 .ov-br {
-  bottom: 10px;
-  right: 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-left: auto;
   gap: 8px;
   padding: 4px 10px 4px 6px;
+}
+.ov-br > .aux {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ov-br > .axes {
+  flex: none;
+}
+/* The row's height, for what hangs under it (the banners below): a 30 px button with its padding and border; 40 px
+   buttons on a touch screen. */
+.vp {
+  --ov-row: 38px;
+}
+@media (pointer: coarse) {
+  .vp {
+    --ov-row: 48px;
+  }
+}
+/* Little room across: the chip is the camera's name alone (the output size is in the render window, one tap on the
+   name opens the menu), the meter card gives way to the axes only when the two do not fit. */
+.vp[data-vpw='s'] .ov-tr .ov-sep,
+.vp[data-vpw='s'] .ov-tr .ov-text-btn:last-child,
+.vp[data-vpw='xs'] .ov-tr .ov-sep,
+.vp[data-vpw='xs'] .ov-tr .ov-text-btn:last-child {
+  display: none;
+}
+.vp[data-vpw='xs'] .ov-br > .aux {
+  display: none;
+}
+.vp[data-vpw='xs'] .ov-bl {
+  width: 150px;
+}
+/* Little room down: the meter card keeps its two lines, then the whole bottom row leaves the viewport (the same facts
+   are in the status bar and in Settings, and the viewport is what matters in a window this low). */
+.vp[data-vph='s'] .ov-bl > :not(:first-child):not(.aux),
+.vp[data-vph='s'] .ov-bl .ov-engine-link {
+  display: none;
+}
+.vp[data-vph='xs'] .ov-bottom {
+  display: none;
 }
 .ov .icon-btn {
   width: 30px;
@@ -422,8 +530,18 @@
 .ov-text-btn:hover {
   background: var(--hover);
 }
+/* A finger needs 40 px. */
+@media (pointer: coarse) {
+  .ov .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .ov-text-btn {
+    height: 40px;
+  }
+}
 .ov-pick {
-  top: 54px;
+  top: calc(var(--ov-row) + 16px);
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 12px;
@@ -431,7 +549,7 @@
 }
 /* L4: Look through says what the view is from, under a pick mode's banner when both are there. */
 .ov-look {
-  top: 92px;
+  top: calc(var(--ov-row) + 54px);
   display: flex;
   align-items: center;
   gap: 12px;
@@ -1423,6 +1541,18 @@
   padding: 3px 2px 2px;
   font-size: calc(10.5px * var(--text-scale));
   min-width: 0;
+}
+/* No room for the five names: the icons alone (their names are the tooltips), a finger-sized target each. */
+.tabs.is-icons .tab-label {
+  display: none;
+}
+.side-left .tabs.is-icons .tab {
+  justify-content: center;
+  width: 40px;
+  padding: 3px 0;
+}
+.side-left .tabs {
+  scroll-padding-inline: 4px;
 }
 
 /* Import sheet (UI.md §2.3): in line in the inspector, never a dialog. */
@@ -2457,7 +2587,7 @@
 }
 .zl {
   right: 10px;
-  top: 56px;
+  top: calc(var(--ov-row) + 18px);
   flex-direction: column;
   align-items: stretch;
   gap: 2px;
@@ -2556,7 +2686,7 @@
   touch-action: none;
 }
 .ov-brush {
-  top: 96px;
+  top: calc(var(--ov-row) + 58px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;

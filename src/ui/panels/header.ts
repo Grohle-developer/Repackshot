@@ -6,7 +6,7 @@ import * as cmd from '../commands';
 import { accessKeysOn, assignAccessKeys, setMenuBarTarget, underlinedLabel } from '../access-keys';
 import { segmented } from '../components/controls';
 import { confirmBox, openFloating, openMenu, type ConfirmSpec, type MenuEntry } from '../components/widgets';
-import { h, icon } from '../dom';
+import { h, icon, scrollHint } from '../dom';
 import { LOGO_MARK } from '../icons';
 import type { Ctx, Scope } from '../reactive';
 import { kbdFor } from '../shortcuts';
@@ -318,11 +318,9 @@ export function header(ctx: Ctx, scope: Scope): HTMLElement {
     t('render.renderWindow'),
   );
 
-  return h(
-    'header',
-    { class: 'hdr' },
-    h('div', { class: 'hdr-left' }, menuBtn, nameEl),
-    h('div', { class: 'hdr-center' }, workspaceTabs(ctx, scope), h('span', { class: 'hdr-sep' }), undoBtn, redoBtn, h('span', { class: 'hdr-sep' }), modeArea, reason),
-    h('div', { class: 'hdr-right' }, search, guideBtn, last, renderBtn),
-  );
+  // The middle group gives way when the bar is too short for all three (it scrolls sideways, fading the cut edge); the
+  // name and the right group (search, guide, Render...) keep their places.
+  const center = h('div', { class: 'hdr-center' }, workspaceTabs(ctx, scope), h('span', { class: 'hdr-sep' }), undoBtn, redoBtn, h('span', { class: 'hdr-sep' }), modeArea, reason);
+  scope.onDispose(scrollHint(center));
+  return h('header', { class: 'hdr' }, h('div', { class: 'hdr-left' }, menuBtn, nameEl), center, h('div', { class: 'hdr-right' }, search, guideBtn, last, renderBtn));
 }

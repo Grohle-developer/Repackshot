@@ -6,7 +6,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 294.
+294. [ ] **The screen at your window's size.** Make the Repackshot window narrow, then low, then both: drag its edge from full screen down to about 800 px wide and 450 px high (and, with a tablet or a convertible, turn it to portrait). With a model open and both side panels showing (from about 1100 px wide), check at each stop that nothing sits on top of anything else: the viewport's toolbar and the camera chip (*Camera 1 · 16:9 · 1920 × 1080*) stay side by side, and when the toolbar does not fit it scrolls (the mouse wheel over it moves it; its cut end fades) until its last button, *Lock camera*, is reachable; the cards at the bottom of the viewport (*Fast · rasterised preview* and the axes with the size) never touch each other or the toolbar, and in a low window the first one keeps only its title and numbers; the top bar never hides the application menu or *Render…* and its middle group (workspaces, undo, *Fast · Full*) scrolls instead; in the scene panel the five tabs either show their names or only their icons (hover for the name), and the current one is always in view; in the inspector the four levels (*Model*, *Group*, *Part*, *Faces*) are all there, even if a name is cut short with `…`; the status bar's last item, the version, stays visible. Repeat once in Spanish (*Settings ▸ General ▸ Language*), whose words are longer. On the Android tablet app, do the same in landscape and portrait and also check that every control of the top bar, the viewport toolbar and the scene panel's head is easy to hit with a finger. Record: the window size where something overlapped or was cut off, what it was, and a screenshot.
+
+The next points start at 295.
 
 ## v0.2.8
 

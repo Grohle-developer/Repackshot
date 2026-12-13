@@ -20,7 +20,7 @@ import { newGesture } from '../components/controls';
 import { materialDragActive, registerDropZone } from '../components/material-drag';
 import { boxSelection } from './viewport-box';
 import { confirmBox, openMenu, openMenuAt } from '../components/widgets';
-import { h, icon } from '../dom';
+import { h, icon, scrollHint } from '../dom';
 import type { IconName } from '../icons';
 import { cameraLabel, cameraName, dyn, lightName, targetLabel } from '../names';
 import { shallowEq, type Ctx, type Scope } from '../reactive';
@@ -914,5 +914,11 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
     );
     return el;
   };
-  return [hideWhenEmpty(toolbar(ctx, scope), true), topRight(ctx, scope), meter(ctx, scope), hideWhenEmpty(axes(ctx, scope)), label, box, pickBanner, lookBanner, confirmHost];
+  // The toolbar and the camera chip share one row, and the meter and the axes another: each pair is laid out by flex
+  // (the toolbar scrolls, the chip keeps its place), so the cards can never sit on top of each other.
+  const bar = hideWhenEmpty(toolbar(ctx, scope), true);
+  scope.onDispose(scrollHint(bar));
+  const topRow = h('div', { class: 'ov-top' }, bar, topRight(ctx, scope));
+  const bottomRow = h('div', { class: 'ov-bottom' }, meter(ctx, scope), hideWhenEmpty(axes(ctx, scope)));
+  return [topRow, bottomRow, label, box, pickBanner, lookBanner, confirmHost];
 }

@@ -108,7 +108,17 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
     },
   );
 
+  // The room the overlays have, in the interface's own pixels: the corner cards drop their details by these two sizes
+  // (panels.css, data-vpw across and data-vph down) instead of sitting on one another.
+  const sizeClass = () => {
+    const zoom = Number.parseFloat(getComputedStyle(el).getPropertyValue('--ui-zoom')) || 1;
+    const w = el.clientWidth / zoom;
+    const hh = el.clientHeight / zoom;
+    el.dataset.vpw = w < 480 ? 'xs' : w < 700 ? 's' : 'm';
+    el.dataset.vph = hh < 300 ? 'xs' : hh < 440 ? 's' : 'm';
+  };
   const ro = new ResizeObserver(() => {
+    sizeClass();
     port?.resize(host.clientWidth, host.clientHeight, window.devicePixelRatio || 1);
     layoutMask();
   });

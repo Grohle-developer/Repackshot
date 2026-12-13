@@ -130,8 +130,11 @@ export interface TabItem<T extends string> {
   icon?: IconName;
 }
 
+const stripFit = new WeakMap<Element, () => void>();
+const stripObserved = new WeakSet<Element>();
+
 export function tabs<T extends string>(items: readonly TabItem<T>[], current: T, onChange: (id: T) => void, ariaLabel: string): HTMLElement {
-  return h(
+  const strip = h(
     'div',
     { class: 'tabs', role: 'tablist', 'aria-label': ariaLabel },
     items.map((it) =>
@@ -142,13 +145,42 @@ export function tabs<T extends string>(items: readonly TabItem<T>[], current: T,
           class: 'tab',
           role: 'tab',
           'aria-selected': String(it.id === current),
+          // A strip with little room shows the icons alone (panels.css): the name stays for the tooltip and for readers.
+          'aria-label': it.label,
+          'data-tip': it.label,
           onclick: () => onChange(it.id),
         },
         it.icon ? icon(it.icon, 14) : null,
-        it.label,
+        h('span', { class: 'tab-label' }, it.label),
       ),
     ),
   );
+  // With little room the tabs that have an icon keep the icon alone (the name stays in the tooltip); a strip that
+  // still does not fit scrolls, opened at the current tab so that it is never out of view.
+  const iconsOnly = items.every((it) => it.icon);
+  const fit = () => {
+    strip.classList.remove('is-icons');
+    if (iconsOnly && strip.scrollWidth > strip.clientWidth + 1) strip.classList.add('is-icons');
+    const tab = strip.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!tab || strip.scrollWidth <= strip.clientWidth) return;
+    const s = strip.getBoundingClientRect();
+    const r = tab.getBoundingClientRect();
+    if (r.left < s.left) strip.scrollLeft += r.left - s.left;
+    else if (r.right > s.right) strip.scrollLeft += r.right - s.right;
+  };
+  requestAnimationFrame(() => {
+    fit();
+    // The strip is as wide as its tabs: what changes with the panel is the room around it (one observer per row, always
+    // fitting the strip that the row holds now).
+    const row = strip.parentElement;
+    if (!row) return;
+    stripFit.set(row, fit);
+    if (!stripObserved.has(row)) {
+      stripObserved.add(row);
+      new ResizeObserver(() => stripFit.get(row)?.()).observe(row);
+    }
+  });
+  return strip;
 }
 
 // --- Floating menus and popovers --------------------------------------------

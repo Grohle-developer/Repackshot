@@ -137,6 +137,20 @@ kbd,
   height: 22px;
 }
 
+/* A row that scrolls sideways when it does not fit (scrollHint in dom.ts): a soft edge on the side it still scrolls
+   towards, so a control that is cut reads as "more this way". */
+.scroll-hint[data-more='start'],
+.scroll-hint[data-more='both'] {
+  --fade-l: 22px;
+}
+.scroll-hint[data-more='end'],
+.scroll-hint[data-more='both'] {
+  --fade-r: 22px;
+}
+.scroll-hint[data-more] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent);
+}
+
 /* Segmented control --------------------------------------------------- */
 .seg {
   display: inline-flex;
@@ -192,6 +206,14 @@ kbd,
 }
 .seg.full button {
   flex: 1;
+}
+/* The four levels of the selection, in the narrowest panel (220 px) and in a longer language: a segment that does not
+   fit gives way (its own box, an ellipsis and the tooltip it already has), never the segments after it. */
+.seg.full[data-guide='levels'] button {
+  min-width: 0;
+  padding-inline: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Toggle -------------------------------------------------------------- */
