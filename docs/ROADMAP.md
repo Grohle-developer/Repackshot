@@ -15110,7 +15110,7 @@ kept in sync with what was done (README, SPEC) after each milestone.
 **Not done in this pass:**
 
 - **The browser audit could not be re-run in the environment at hand**: its only Chromium (152) refuses the test's own loopback pages (`ERR_BLOCKED_BY_LOCAL_NETWORK_ACCESS_CHECKS`), and the Playwright Chromium the test looks for (`/opt/pw-browsers`) is not installed there. The v0.1.16 leftovers — button names and focus in the render window, the material editor and the Settings subsections, the import sheet, the results viewer, the *Free up* confirmations, the render window's and the material editor's Escape — remain pending exactly as listed above, for an environment with a working test Chromium.
-- The **N1** role notes above still stand, untouched.
+- The **N1** role notes above still stand, untouched. (Done since: see the *Pass of 2026-12-13* below.)
 
 **What did not fit the plan:**
 
@@ -15119,6 +15119,17 @@ kept in sync with what was done (README, SPEC) after each milestone.
 - The README is in English as a whole; the new paragraph too, so as not to mix languages in the file.
 - **Not audited in the browser, pending for a later pass.** Button names are checked in the render window (*image* and *animation*), the material editor and Settings (*General* and *Engine*); focus is not checked in any of these. Left out entirely: the import sheet; the results viewer (needs a finished render); the Settings subsections other than *General* and *Engine*; and the *Free up* confirmations in storage (they need installed models). The render window and the material editor are deliberately not modal: they do not trap focus, and their Escape has not been verified.
 - **For N1** (animation, not touched): `src/ui/panels/anim-props.ts:327` gives `role="listitem"` to the preset buttons, so they stop being announced as buttons; `src/ui/panels/animation.ts:115` puts `role="tree"` on the focusable row container (the rows are `treeitem`). Small fix: a button with its own role inside the list.
+
+**Pass of 2026-12-13.** **Done:**
+
+- **Judgement call (2026-12-13, the lead): H1's 7:1 is AAA; the auxiliary greys get AA.** Body text and `ink-1` keep 7:1; `ink-2` (secondary) 4.5:1 on every background token it is used on, in both themes; `ink-3` (tertiary, only decoration and disabled text) 3:1 on its backgrounds. This closes the *auxiliary greys* decision above and the 36 pending pairs: `ink-2` already reached 4.5:1 since C1, and `ink-3` was the remaining one.
+- **Tokens.** `ink-3` light `#9a9a9a` to `#7a7a7a` (bg-0 2.81 to 4.29, bg-1 2.56 to 3.90, bg-2 2.32 to 3.54, bg-3 1.99 to 3.04); dark `#6b6b6b` to `#787878` (bg-0 3.62 to 4.37, bg-1 3.40 to 4.10, bg-2 3.09 to 3.73, bg-3 2.69 to 3.25). `ink-2` (`#5f5f5f` light, `#9a9a9a` dark) and the backgrounds are unchanged, R = G = B, and the hierarchy `ink-1` > `ink-2` > `ink-3` holds on every surface (tested). No use of `ink-3` carries essential text: C1 had already moved those to `ink-2`, and the stylesheet scan keeps them out.
+- **Test** (`tests/ui-contrast.test.ts`): every `ink-*` on every surface of the four themes with the three tiers (7, 4.5, 3); a pin that the old `ink-3` values fall below 3:1 on `bg-3` (so going back to them fails the test).
+- **Browser audit** (`tests/a11y-browser.test.ts`): the render window and the material editor close with Escape from a control inside them, and the focus stays on the page. Button names in both were already covered by the 20 states.
+- **N1 roles**: already fixed in the code (the preset buttons sit inside a `listitem` wrapper in `anim-props.ts`; the rows of the `tree` are `treeitem`s in `anim-tree.ts`); nothing left to change.
+- **Capture**: `docs/ui/h1-contrast.png`, before and after in both themes.
+
+**Not done:** focus order in the render window and the material editor, the import sheet, the results viewer (needs a finished render), the Settings subsections other than *General* and *Engine*, and the *Free up* confirmations (need installed models). The screenshots in `docs/ui/` were not re-taken: they drift slightly in `ink-3` grey.
 
 ---
 
@@ -20473,6 +20484,7 @@ it changes mean luminance and saturation by less than 0.1 %).
   - the hierarchy of greys is not flattened.
 
   If any pair in H1's report falls below 4.5:1, that pair is raised. **C1.** (done in C1)
+  **Amended 2026-12-13 (the lead):** `ink-3` (tertiary: decoration and disabled text only) keeps a floor of **3:1** on its backgrounds, `ink-2` stays at 4.5:1 and `ink-1` and body text at 7:1; the greys stay achromatic and in order `ink-1` > `ink-2` > `ink-3`. Done in H1 (*Pass of 2026-12-13*).
 - **U15** (the arrows):
   - the compact variant, always visible (the owner asked for arrows on all values);
   - the list of what was converted to sliders, as is;

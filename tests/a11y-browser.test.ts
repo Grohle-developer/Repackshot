@@ -125,12 +125,19 @@ async function unnamedTextless(page: Page): Promise<{ label: string | null; html
 /** The Tab order of the page: the focusable elements in DOM order, with their place on the screen. */
 async function tabOrder(page: Page): Promise<{ name: string; x: number; y: number; tabIndex: number }[]> {
   return page.evaluate(() => {
+    // What a closed <details> holds besides its summary is not in the Tab order, whatever box the browser still reports for it.
+    const inClosedDetails = (el: HTMLElement): boolean => {
+      for (let d = el.parentElement?.closest('details'); d; d = d.parentElement?.closest('details')) {
+        if (!d.open && !(el.tagName === 'SUMMARY' && el.parentElement === d)) return true;
+      }
+      return false;
+    };
     const sel = 'button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex]';
     return [...document.querySelectorAll<HTMLElement>(sel)]
       .filter((el) => {
         const r = el.getBoundingClientRect();
         const cs = getComputedStyle(el);
-        return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('[hidden],[inert]') && el.tabIndex >= 0;
+        return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && !el.closest('[hidden],[inert]') && !inClosedDetails(el) && el.tabIndex >= 0;
       })
       .map((el) => {
         const r = el.getBoundingClientRect();
@@ -313,5 +320,24 @@ describe.skipIf(!executablePath)('the interface is accessible, in a browser', { 
     await page.waitForSelector('#host .confirm', { state: 'detached' });
     expect(await page.evaluate(() => document.activeElement?.id), 'the control that asked has the focus again').toBe('opener');
     await context.close();
+  }, 120000);
+
+  it('the render window and the material editor close with Escape from their own controls, and keep the focus on the page', async () => {
+    // Both are deliberately not modal (aria-modal=false): they do not trap Tab, but Escape from a control inside closes them.
+    const rw = await open('render=image', 'en');
+    await rw.waitForSelector('[data-render-window]');
+    await rw.locator('[data-render-window] button:not(:disabled)').first().focus();
+    await rw.keyboard.press('Escape');
+    await rw.waitForSelector('[data-render-window]', { state: 'detached' });
+    expect(await rw.evaluate(() => document.activeElement !== null && document.activeElement !== document.documentElement), 'the focus is on an element of the page, not lost').toBe(true);
+    await rw.context().close();
+
+    const me = await open('select=cap', 'en');
+    await me.click('[data-material-nodes]');
+    await me.waitForSelector('.me');
+    await me.locator('.me button:not(:disabled)').first().focus();
+    await me.keyboard.press('Escape');
+    await me.waitForSelector('.me', { state: 'detached' });
+    await me.context().close();
   }, 120000);
 });

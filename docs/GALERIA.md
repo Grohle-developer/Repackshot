@@ -26,7 +26,13 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the tertiary greys at the 3:1 floor (H1).
+
+#### H1 · The tertiary greys, before and after
+
+<a id="c-h1-contrast"></a><img src="ui/h1-contrast.png" width="480" alt="Four crops of the part inspector, Material section, side by side: light theme before and after, then dark theme before and after. In the after crops the slider handles, the unit marks and the empty-state marks, drawn in the tertiary grey, are slightly darker on the light panel and slightly lighter on the dark panel; the text is the same.">
+
+`h1-contrast.png` · `f8447f27` · the inspector of a part (*Material*), the same panel in the light and dark themes, before and after the tertiary grey (`ink-3`) was raised to 3:1 on every surface (light `#9a9a9a` to `#7a7a7a`, dark `#6b6b6b` to `#787878`). The secondary text (`ink-2`) and the primary one did not change.
 
 #### W2 · The library of environments
 
