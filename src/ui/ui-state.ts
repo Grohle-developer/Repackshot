@@ -255,6 +255,12 @@ export interface LiveViewState {
 }
 
 /** The Settings window (UI.md §2.9): the section shown, a row to bring into view, the first-run chooser. */
+/** K7: the browser of the downloadable sample assets; `material` is the one a texture goes to. */
+export interface AssetsBrowserState {
+  kind: 'models' | 'textures';
+  material?: string;
+}
+
 export interface SettingsWindowState {
   section: SectionId;
   /** A row id (`engine.threads`) or a part of a section (`ai.models`) to scroll to and highlight. */
@@ -624,6 +630,8 @@ export interface UiState {
   exportAr: ArFormat | null;
   /** Y9: the material sheet's dialog, open on a source of materials; null: closed. */
   materialSheet: { source: SheetSource } | null;
+  /** K6: the furniture deliverables' dialog (silhouette with dimensions, variant sheet, elevations, panorama by strips). */
+  deliverables: boolean;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -655,6 +663,8 @@ export interface UiState {
   /** The application settings (core/settings.ts): not the project's, not undone. */
   settings: Settings;
   settingsWindow: SettingsWindowState | null;
+  /** K7: the sample assets browser (Add ▸ Sample furniture…, Textures ▸ Sample textures…); null when closed. */
+  assetsBrowser: AssetsBrowserState | null;
   /** Where the Settings window was dragged to; null: centred. */
   settingsPos: { x: number; y: number } | null;
   /** The section of the Settings window opened last (remembered). */
@@ -853,6 +863,7 @@ export function defaultUiState(): UiState {
     viewerDone: null,
     exportAr: null,
     materialSheet: null,
+    deliverables: false,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',
@@ -865,6 +876,7 @@ export function defaultUiState(): UiState {
     queueRun: 'IDLE',
     settings: defaultSettings(),
     settingsWindow: null,
+    assetsBrowser: null,
     settingsPos: null,
     settingsSection: 'general',
     chooserShown: false,

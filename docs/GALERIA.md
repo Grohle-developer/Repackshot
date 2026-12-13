@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 231 files: 229 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 233 files: 231 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,7 +22,7 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
@@ -33,11 +33,43 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 <a id="c-n5-motion-blur"></a><img src="ui/n5-motion-blur.png" width="480" alt="A sheet of four renders of the same still life, a gold cylinder on a red box with a white ball and a large blue ball in front, under a soft grey studio. Top left, shutter closed: everything is sharp. Top right, the box has turned 52 degrees while the shutter was open: its corners are smeared into arcs while the cylinder, the balls and the floor stay sharp. Bottom left, the blue ball slid 90 millimetres to the right: it is a pale blue streak with a bright highlight line running to the edge of the frame, the rest sharp. Bottom right, the camera moved 90 millimetres to the right: everything is smeared sideways, the cylinder, the box, the white ball and the blue ball, the nearest ones the most."><br>
 `n5-motion-blur.png` · `15614bf1` · The GPU check's scenes (`motionSharp`, `motionSpin`, `motionSlide`, `motionCamera`) as the engine renders them at 512 samples, denoised, 640 × 480 shown at half size (`tools/n5-sheet.mjs`): the shutter closed, the box turning 52°, the large ball sliding 90 mm, the camera moving 90 mm. Every sample of a pixel draws its own time inside the exposure; the card gives the same pictures (means within 0.02 %, blocks 0.2 % RMS at 4096 samples). For the verdict on how the blur reads: the 180° default shutter angle is the lead's (◆).
 
+### Unreleased
+
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); the lens's veiling glare (O3); the lens effects, ghosts, star, bloom, halation, dust and scratches (O6); the furniture deliverables (K6); the sample furniture browser and the example room the CI renders (K7).
+
+#### K6 · Furniture deliverables
+
+<a id="c-k6-dimensions"></a><img src="ui/k6-dimensions.png" width="480" alt="The example bottle seen at three quarters on a pure white ground, with three black dimension lines drawn over it: a vertical one to the left of the bottle labelled 121 mm with an arrowhead at each end, and two along the base edges labelled 63 mm each, with extension lines."><br>
+`k6-dimensions.png` · `81bc91e5` · File ▸ Export ▸ Furniture deliverables…, *Silhouette with dimensions* (`tools/k6-check.mjs`, engine at the Fast quality, 1600 × 1200 shown at 480 px wide): the product rendered with its background hidden and put over white, with the dimension layer drawn from the model's own bounds (width, depth and height in millimetres) as an SVG that is also written apart and as a transparent PNG.
+
+<a id="c-k6-variant-sheet"></a><img src="ui/k6-variant-sheet.png" width="480" alt="A white sheet with three square renders in a row of the example bottle in a studio, each in a different material (dark grey gloss, blue-grey metallic paint, white paper), with its name in bold under it: Gloss ABS, Metallic paint and Paper, each followed by All parts."><br>
+`k6-variant-sheet.png` · `81bc91e5` · *Variant sheet* with three colourways (a material on all the parts), made by `tools/k6-check.mjs` with the engine: one square tile per variant, all lit and framed alike, labelled; it reuses the material sheet's layout and compositor.
+
+#### O6 · Lens effects
+
+<a id="c-o6-lens-effects"></a><img src="ui/o6-lens-effects.png" width="480" alt="A grid of twelve panels, four across and three down, of one scene: a dark product in front of a bright window on a dark floor, with a small very bright light at the window's upper right. Row one: the render as it is; with ghost flare only, soft-edged grey hexagons, a large faint one over the product and a smaller pair at the lower left with a faint coloured fringe, and a small one beside the light; with the diffraction star only, six thin spikes with coloured tips; with bloom only, a wide soft glow at the upper right. Row two: halation only, an orange glow around the light; dust only, faint grey specks on the window; scratches only, almost nothing visible; all effects together. Row three, with a sun for the light: the render; ghosts through a single-layer coated lens, soft lavender hexagons; ghosts through a multi-layer coated lens, a dim blue disc and a blue dot; and a four times crop of the window where the scratches fall, two faint diagonal lines.">
+`o6-lens-effects.png` · `7d95b701` · A dark product in front of a bright window, with a small light far brighter than white (about 1200 times; a sun, about 100 000, in the third row), through a traced double Gauss, a six-blade iris at f/16 (`tools/o6-sheet.mjs`, the engine at 256 samples, 480 × 270 each, the effects made by the application on the linear image): the render, each effect alone and all together. The ghosts are the iris's hexagon as a defocused image: soft edges (the circle of confusion), each colour band traced with its own glass index so the rims are fringed, added to the scene so it shows through; the large faint one with the smaller bright one inside it at the lower left are two different ghosts overlapping, not a ring. A multi-layer coated lens gives ghosts about a thousand times fainter than the uncoated one: the third row has the single-layer and multi-layer lens with the ghost control at its maximum (4) and a sun for the light, and the multi-layer one is still a dim blue. The star, bloom and halation read as intended; the dust is subtle. The scratches panel uses the seed (of the first 80) whose scratches fall on the window, and the crop magnifies them: at 1:1 they are hairlines. For the verdict on the default strengths.
+#### O3 · Veiling glare
+
+<a id="c-o3-veiling-glare"></a><img src="ui/o3-veiling-glare.png" width="480" alt="Two renders of the same scene side by side. A tall, dark rectangular product stands on a dark floor in front of a bright rectangular window that fills the middle of the frame, on a black wall. On the left, without the veil: the product is near black, the wall around the window is black and the floor is dark grey. On the right, with the veil of an uncoated lens: a soft halo of light spreads from the window's edges over the wall, the product's face is lifted to a dark grey and the wall and floor are grey, so the blacks are raised and the contrast between window and product is lower.">
+`o3-veiling-glare.png` · `170911a8` · A dark product in front of a bright window through a traced double Gauss with uncoated glass, before and after the veiling glare (`tools/o3-sheet.mjs`, the engine at 1024 samples, 640 × 360 each, the veil made by the application on the linear image, 7.7 % of the light with the lens's own knob at 1): the halo around the window, the product's face lifted about three times and the black wall raised. For the verdict on the strength and the kernel.
+
+.
 #### H1 · The tertiary greys, before and after
 
 <a id="c-h1-contrast"></a><img src="ui/h1-contrast.png" width="480" alt="Four crops of the part inspector, Material section, side by side: light theme before and after, then dark theme before and after. In the after crops the slider handles, the unit marks and the empty-state marks, drawn in the tertiary grey, are slightly darker on the light panel and slightly lighter on the dark panel; the text is the same.">
 
 `h1-contrast.png` · `8e330a98` · the inspector of a part (*Material*), the same panel in the light and dark themes, before and after the tertiary grey (`ink-3`) was raised to 3:1 on every surface (light `#9a9a9a` to `#7a7a7a`, dark `#6b6b6b` to `#787878`). The secondary text (`ink-2`) and the primary one did not change.
+#### K7 · Sample furniture and the interiors scene of the CI
+
+<a id="c-k7-assets"></a><img src="ui/sample-furniture.png" width="480" alt="The Sample furniture window over the application: eight cards (sofa, arm chair, wooden chair, coffee table, wooden table, shelf, ceiling lamp, potted plant), each with its author, source page, CC0-1.0 licence, size and a Download and add button.">
+
+`sample-furniture.png` · `e7ff5cb2` · *Add ▸ Sample furniture ▸ Browse sample furniture…* (`tools/k7-check.mjs`): the eight Poly Haven models, each with its author, source page, licence, the day it was checked and its size; nothing is downloaded until a button is pressed.
+
+<a id="c-k7-interiors"></a><img src="ui/interiors-ci.png" width="480" alt="A dim living room seen from a corner at eye height: a dark velvet sofa under a window on the back wall, a brass floor lamp with a glowing white globe on the right, a wooden floor.">
+
+`interiors-ci.png` · `e7ff5cb2` · the interiors scene of the CI (`tools/interiors-sheet.mjs`): the procedural example room in the Interior scene type, 640 × 400, 64 samples, denoised, rendered by the native `rt`; the file, the number of rays and this picture are pinned.
+
 #### W2 · The library of environments
 
 <a id="c-environments"></a><img src="ui/environments.png" width="480" alt="The whole window, dark theme, with the Environment section open in the inspector at the right. Under the heading Environments is a search field and the group Studio with 20 thumbnails in three columns, each a grey ball and a chrome ball on a floor lit by that environment, with its name under it (Single softbox, Softbox pair at 45 degrees, Three-point, Edge strips and so on); Three-point has a white frame as the one applied. Below, the closed groups Outdoor 11, Indoor 8 and Panoramas 8. In the viewport the example bottle is lit by the three-point environment."><br>
@@ -1313,6 +1345,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o6-lens-effects.png`](#c-o6-lens-effects) · Unreleased · O6
+- [`o3-veiling-glare.png`](#c-o3-veiling-glare) · Unreleased · O3
 - [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
@@ -1347,6 +1381,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`k6-dimensions.png`](#c-k6-dimensions) · Unreleased · K6
+- [`k6-variant-sheet.png`](#c-k6-variant-sheet) · Unreleased · K6
 - [`render-region.png`](#c-render-region) · Unreleased · E5b-2
 - [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
