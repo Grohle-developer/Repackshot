@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across computers (Y13, no screenshot yet); the responsive layout (a fix, no phase).
+The responsive layout (a fix, no phase).
 
 #### The responsive layout (a fix, no phase)
 
@@ -35,6 +35,10 @@ Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across
 
 <a id="c-responsive-before-1000"></a><img src="ui/responsive-before-1000.png" width="440" alt="The interface at 1000 by 668 before the fix with the scene panel open as a drawer over the viewport."> <a id="c-responsive-after-1000"></a><img src="ui/responsive-after-1000.png" width="440" alt="The same window after the fix: the scene drawer is open, the toolbar scrolls beside the camera chip and the bottom cards have room."><br>
 `responsive-before-1000.png` and `responsive-after-1000.png` · `7e5bf6ce` and `ff706417` · 1000 × 668, where the panels are drawers: the scene drawer open over the viewport, before (left) and after (right). At this width the overlap of the first picture did not yet show (the viewport is wide while the panels are folded); the fix is what keeps the toolbar and the chip apart in the portrait sizes and the cards apart in a low window.
+
+### v0.2.8 · 2026-12-13
+
+Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across computers (Y13, no screenshot yet).
 
 #### S6 · Smoke and steam
 
@@ -1641,7 +1645,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
-| Unreleased | Y13 | **Rendering across computers**: Settings ▸ Render engine ▸ *Render across computers* with its two rows (the helper's switch, address and pairing code; the paired helpers with *Check* and *Forget*, the pair form and the report of the last shared render): the rows exist only in the desktop window, which the capture tools do not drive, and need a second computer to show a pair. |
+| v0.2.8 | Y13 | **Rendering across computers**: Settings ▸ Render engine ▸ *Render across computers* with its two rows (the helper's switch, address and pairing code; the paired helpers with *Check* and *Forget*, the pair form and the report of the last shared render): the rows exist only in the desktop window, which the capture tools do not drive, and need a second computer to show a pair. |
 | v0.2.7 | Y11 | **3D mouse**: Settings ▸ Preferences ▸ Input with its *Connect 3D mouse* row showing a connected device, the sensitivities and the buttons (it needs a real SpaceMouse: none was available, and the capture tools have no WebHID). |; | v0.2.7 | Y12 | **Live links**: the inspector's *Live link* section (a linked model with *Auto-update* and *Update now*, the models that arrived with *Replace <model> and link*, the switch, the pairing file and *Pair again*) and Blender's *Properties ▸ Scene ▸ Repackshot Link* panel: the section exists only in the desktop window, which the capture tools do not drive with a launcher and a modelling program. |.
 | v0.2.7 | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
 | v0.2.7 | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |
