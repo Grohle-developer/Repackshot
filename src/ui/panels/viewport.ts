@@ -16,6 +16,7 @@ import { viewportLabels } from './viewport-labels';
 import { viewportTexture } from './viewport-texture';
 import { viewportWalk } from './viewport-walk';
 import { viewportOverlays } from './viewport-overlays';
+import { viewportRegion } from './viewport-region';
 
 function emptyState(ctx: Ctx, scope: Scope): HTMLElement {
   const msg = h('div', { class: 'note' });
@@ -62,7 +63,9 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
   // canvas: the engine's image (the render, a capture, a thumbnail, an export) never contains them.
   const guidesSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   const guides = h('div', { class: 'vp-guides', 'aria-hidden': 'true' }, guidesSvg);
-  const el = h('main', { class: 'vp', 'aria-label': t('app.name') }, host, fade, guides, mask);
+  // E5b-2: the render region, over the same frame.
+  const region = viewportRegion(ctx, scope);
+  const el = h('main', { class: 'vp', 'aria-label': t('app.name') }, host, fade, guides, mask, region.el);
   let frame = { x: 0, y: 0, width: 0, height: 0 };
 
   const layoutMask = () => {
@@ -80,6 +83,7 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
     Object.assign(fade.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
     Object.assign(guides.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.width}px`, height: `${r.height}px` });
     renderGuides(guidesSvg, ui.get().guides, r.width, r.height);
+    region.layout(r);
   };
   // The guides redrawn when the choice changes (the frame itself triggers layoutMask: resize, camera, aspect).
   scope.watch((_s, u) => guidesKey(u.guides), () => renderGuides(guidesSvg, ui.get().guides, frame.width, frame.height));

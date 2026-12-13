@@ -12,6 +12,7 @@ import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { AdvancedSettings, FinishBy, RenderProgress } from '../core/render';
 import type { NodeId } from '../core/scene';
 import type { ProjectState } from '../core/store';
+import type { RegionWindow } from '../core/region';
 import type { PartsShown } from '../core/wet-parts';
 
 export type { DisplayPrefs, NavigationPrefs } from '../core/settings';
@@ -343,6 +344,11 @@ export interface RenderOptions {
    * traced lens (render/focus-stack.ts).
    */
   sensorScale?: number;
+  /**
+   * E5b-2, the render region traced as a window of the sensor: `width` and `height` are the region's, and this says where it
+   * lies in the output frame (io/rsb.ts `withWindow`). Absent: the whole frame.
+   */
+  window?: RegionWindow;
   /** Engine settings of the window's Advanced section. */
   advanced?: AdvancedSettings;
   /** Path tracer: also hand back the accumulated linear sums (16-bit PNG, EXR). */

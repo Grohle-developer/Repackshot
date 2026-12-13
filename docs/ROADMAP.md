@@ -8456,6 +8456,109 @@ with its corners dark.
 - **A scene file** exported for `rt` does not carry them: `rt --finish` says
   them.
 
+### E5b-2c · The floor's reflection in Fast, and the render region — **Opus** — done
+
+**What.** The two things E5b-2 still owed: Fast mode showing the product
+reflected in a glossy or mirror floor, and rendering only a rectangle of the
+frame (owner's request, 2026-12-03). With this, **E5b-2 is done**.
+
+**Done.**
+
+- **Floor reflection in Fast** (`core/floor-reflection.ts`,
+  `render/floor-mirror.ts`). The floor that reflects is the one a set (L6)
+  puts under the product: its sheet, or the floor of its sweep, in a glossy
+  or mirror catalogue material. Fast draws the scene once more from the
+  camera reflected about the floor plane (three.js core only: a render
+  target, the reflected camera with the floor as its oblique near plane, the
+  texture matrix of the classic planar mirror) onto a transparent sheet laid
+  on the floor. The sheet blurs the picture with a 16-tap disc whose radius
+  grows with the material's roughness squared, and fades it by a Fresnel
+  term from the material's own reflectance (≈ 4 % for a plastic, its colour
+  for a metal) growing to 1 at grazing angles. Both come from the material
+  the engine reads, a sheet's own roughness included. With no floor of that
+  kind, a hidden one, a roughness over 0.6 or a reflectance under 3 %, there
+  is no mirror and no second picture. The mirror is rendered at full size
+  for a polished floor, at ¾ and ½ as it roughens, and at half of that while
+  the camera moves.
+- **The render region** (`core/region.ts`). A rectangle of the output frame,
+  in fractions (so it survives a change of size), in the render settings:
+  saved with the project, undoable, one undo entry per drag. In the
+  viewport (`panels/viewport-region.ts`): the render window's *Region*
+  switch and *Draw on the viewport* (the window closes and the frame waits
+  for the drag; Esc cancels), then a rectangle with eight handles that moves
+  and resizes, with its size and *Redraw* / *Whole frame* in a chip; the
+  outside is dimmed by the rectangle's own shadow, interface only. For the
+  render, **the engine traces only the region**, on every engine alike: the
+  camera's sensor is cut down to the region's window (the frame's
+  millimetres per pixel, a lens shift to the region's centre,
+  `io/rsb.ts withWindow`), so the CPU pool, the graphics card and the
+  launcher render a smaller image and need nothing of their own. Finish by
+  Noise samples that smaller image and the passes are its planes, so both
+  respect the region by construction. A render of the window against the
+  same region of a full render, with the real engine, on a pinhole and with
+  depth of field: the error falls as 1/√samples (0.167 at 12 samples, 0.047
+  at 96) and the wrong place is 10 times further off
+  (`tests/e5b2-region-engine.test.ts`).
+- **Two outputs**: *Region only* (`CROP`, the default) and *Whole frame*
+  (`FRAME`: the frame at its full size with the rest transparent, no sums,
+  no depth, no part, so it lines up with a full render to paste over it).
+  Default CROP because it is exactly what was traced: a smaller file and
+  nothing invented around it; FRAME is a click away for the person who patches
+  a re-render into an earlier frame. The image adjustments see the frame the
+  region lies in (`frameInRegion`), so a vignette is the frame's, not the
+  region's. A camera that cannot be cut down (panoramic, orthographic, a
+  traced lens, a front glass) renders the whole frame and the region is cut
+  out of it: the same file, no saving.
+- **Full viewport**: *Refine only the region in the viewport* restricts the
+  CPU pool's plain passes to the tiles that touch the region
+  (`regionTiles`, `regionInImage`), to look at a detail without waiting for
+  the rest.
+- **Where it does not apply**, said in the window: an animation, the 360°
+  viewer and the line drawing render the whole frame (the job keeps the
+  rectangle with the region off); an output template and a focus stack make
+  whole frames (a toast says so); the AI step does not run on a region (a
+  toast says so).
+
+Tests: `tests/e5b2-floor-region.test.ts` (35: the pixel maths, clamping and
+minimum, the tile plan, the sensor window and its place in the engine's scene,
+both outputs for the image, its sums, its passes and the unmixed image, store
+and undo, the migration of a project of before, the jobs, the handles, which
+floor reflects and why, the mirror camera's matrix: reflected position,
+direction and up, the floor point seen where the real camera sees it, the
+floor plane as near plane, the strings in both languages),
+`tests/e5b2-region-engine.test.ts` (2, the real engine, skipped without
+`rt.wasm`). `tools/region-check.mjs` in the built app (Chromium, serves
+`dist/` itself): the mirror floor draws its reflection and a matte one none
+(`data-floor-mirror` on the canvas); the window's switch, *Draw on the
+viewport*, a drag that draws, moves and resizes the rectangle, one undo per
+drag; and two real renders of the region at 400 × 225: 200 × 113 as *Region
+only* and 400 × 225 with an alpha channel as *Whole frame*. Captures
+`docs/ui/fast-floor-reflection.png` and `docs/ui/render-region.png`.
+
+**What did not fit the plan.**
+
+- **`environment.groundReflection` is still a slider nothing draws**, in
+  Full, in the engine and now in Fast. The brief spoke of a reflection that
+  Full and the engine "already do"; in the code the studio's floor reflects
+  only as a part of the scene (a set's glossy or mirror floor), and that is
+  what Fast now matches. The shadow-catcher floor has no reflection to
+  match, so the slider keeps its *coming soon* note.
+- **Fast's reflection is an approximation**: one bounce, one blur for the
+  whole floor (the engine's lobe widens with distance), the background as the
+  viewport shows it, no reflection through an orthographic camera or a
+  panorama, and none in the thumbnails and the Fast captures.
+- **"The rest kept from the last render"** is not offered as an output:
+  it needs the last render's pixels kept beside the project. *Whole frame*
+  gives the same grid to paste over it.
+- **The viewport's region** is the CPU pool's: the graphics card, the
+  launcher and Finish by Noise refine the whole frame. A change of
+  `tracer.ts` was not needed (nor made): the region reaches the card as a
+  smaller image.
+- **Not run in the desktop window nor on a graphics card** (the region on the
+  card and in the launcher is the same smaller image through the same scene,
+  checked on the CPU engine only). A Fast capture and the thumbnails have no
+  reflection.
+
 ### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
 
 **What.** What V1 left out (owner's request, 2026-12-03: finish it for the
@@ -12198,6 +12301,86 @@ next drag). `tools/camera-walk-check.mjs` records `docs/ui/camera-walk.png`.
   follows the walking camera; a DISTANCE focus follows the target of a target
   gaze.
 
+## N4 · Camera moves library — **Sonnet** — done
+
+**What.** The moves of `src/data/camera-moves.json` (A6) applied from the
+Animation workspace, a handheld camera and the ramps of the camera clips. The
+aspect ratios were done by U13.
+
+**Depends on.** A6, N1, N3, WS2.
+
+**Done.** **The library:** a *Camera moves* section of the animator
+(`ui/panels/anim-moves.ts`, folded until it is opened): a card per move of the
+json (turntable, push-in, pull-back reveal, arc rise, truck, pedestal, dolly
+zoom, spirals, rack focus, macro edge slide, exploded orbit, crane, whip pan)
+with an icon, its name and its description as the tip. A click chooses a card
+and a double click adds it; the parameters of the chosen one are its **length**,
+its **distance** and **angle** (a percentage of the move's own, shown only when
+the move has a dolly or a track, or an orbit, a rise or a spin) and its **ramp**.
+*Add at the playhead* (`ui/camera-moves-commands.ts`, `applyCameraMove`) puts the
+move's clips at the playhead, on the active camera (a turntable's turn on the
+product), selected, as **one undo step** (a rack focus that starts from another
+distance than the camera's also sets the camera's focus inside that step). The
+clips come from `expandCameraMove` of A6, extended with four options
+(`easing`, `curve`, `distanceScale`, `angleScale`) rather than a second
+expander; the result is ordinary clips, tuned afterwards in the properties.
+**The handheld camera** (`src/core/handheld.ts`): a new `HANDHELD` kind of the
+camera track (`MotionClip.handheld`), as its own bar on top of the others, or
+over a camera clip with the same span (*Add handheld* in that clip's properties).
+The shake is value noise on an integer lattice, hashed with 32-bit integer
+arithmetic only (no `Math.sin`, no clock, no `Math.random`), blended with the
+quintic curve and summed over 1 to 5 octaves with halving weights divided by
+their total, so it is deterministic on any machine, continuous with a
+continuous slope, and never leaves its bound. It turns the camera where it
+stands (pitch and yaw, as a pan does) and moves it a little along its own axes,
+scaled by a smooth envelope that rises and falls over the first and last
+quarter second (at most a quarter of the bar), so the bar starts and ends
+without a jump. Intensity (0 to 300 %), the lowest frequency (0.05 to 6 Hz),
+the layers and the seed are the parameters; the three presets of the json
+(subtle, medium, strong) fill them, and the amplitudes are copied into the
+clip so a saved project keeps its shake whatever the json becomes. **Ramps:**
+every camera clip already had the ease kinds, the smoothness knob and the
+custom two-handle curve (N1); N4 reuses them: the library applies a move with
+any of them (*Custom* starts from the classic curve, edited in the
+properties). All of them start at 0 and end at 1, so retiming a move never
+changes where it starts or ends (tested for every ease, the custom curves and
+the smoothness knob, and on the end pose of a move). First-use guide
+`camera-moves` (4 steps, started the first time the section is unfolded).
+`tests/n4-camera-moves.test.ts` checks that every move of the json expands to
+valid clips that play to finite poses; that applying one adds its clips at the
+playhead and one undo removes them; the noise (the same for the same seed in any
+order of evaluation, pinned values, bounded by its intensity, exactly zero at
+intensity 0 and outside the bar, no jump between frames at 60 fps, within
+limits for wild parameters); the ramps' endpoints and monotony; the save and
+open round trip; and the words and the guide in both languages.
+`tests/n4-camera-moves-browser.test.ts` opens the Animation workspace in
+Chromium, applies the arc rise, checks the bars on the timeline, adds a
+handheld over one and undoes both. `docs/ui/camera-moves.png` is the section.
+
+**What did not fit the plan.**
+
+- **No roll**: the camera has none (N3 found it), so the roll of the json's
+  presets is not played; the shake is pitch, yaw and position. Adding a roll
+  would touch the camera, the preview and the engine's projection.
+- **The presets' own focal and distance scaling** (`scaleWithFocal`,
+  `scaleWithDistance`) is not applied: the rotation is the same angle whatever
+  the lens (the image then moves more with a long lens, as with a real
+  camera) and the translation is in part sizes. The three presets are the
+  json's (subtle, medium, strong), not the "steady, walking, nervous" of the
+  request; a walking-pace preset would be another entry of the json. O1 judges
+  the amplitudes with renders.
+- **Handheld over a walk**: the shake is added after the camera's other clips,
+  so it also shakes a walk, on top of the walk's own steps.
+- **Rack focus between two parts** needs the parts the user picks; from the
+  library it runs between the near and the far default (`needsParts` and
+  `partDistancesMm` of the expander are not wired to a picker yet).
+- **The icons** are the animation kinds' (orbit, rise, zoom, pan, focus, spin,
+  explode), not a drawn diagram of each path.
+- **◆ The look of the shake** (amplitudes, frequencies, the quarter-second
+  envelope) is the lead's to judge; the engine and video render play it
+  through `evaluate` like any other clip, but no video of it was rendered
+  here (no engine build).
+
 ## X1 · Confirm the AI model — **Fable**, with Sonnet preparing
 
 **Part A, brought forward (U6 needs it) — done.** Sonnet prepared and the
@@ -15046,7 +15229,7 @@ one*.
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
 | **L8** | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
-| **N4** | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
+| **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
 | **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |
 | **S4a** — done | Opus | Ambient: stateless air particles (`rt-sim`, `FXAM`, spheres, discs and capsules, the *Ambient* section of *Scene*); preset values accepted; what follows, in S4b |
@@ -20708,13 +20891,13 @@ captures; `npm run qa` and the engine's gates green.
        - **O6**: ghosts, the diffraction star, bloom and halation, dust and
          scratches.
        - **N3**: the camera walk.
-       - **N4**: what is left of it, the panel that applies the moves, the
-         handheld camera and the ramps.
+       - **N4** (done): the panel that applies the moves, the handheld
+         camera and the ramps.
        - **N5**: walk-throughs, target lock and motion blur. It includes the
          motion blur S4 deferred to it.
     6. **The leftovers of the interface:**
        - **U8**: backup and recovery, access letters, changing shortcuts.
-       - **E5b-2**: the floor reflection in Fast, and the render region.
+       - **E5b-2**: the floor reflection in Fast, and the render region (done: E5b-2c).
        - **H1**: the contrast pairs.
     7. **M5a** (the woven material), then **S8** (strands) and **M5b**
        (real fuzz, which needs them).

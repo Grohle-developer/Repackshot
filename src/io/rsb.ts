@@ -39,7 +39,8 @@ import { areaLightFlux, EMIT_RADIANCE_PER_WATT, pointLightFlux, SUN_IRRADIANCE_P
 import { getImage, gradientPixels, GRADIENT_COLUMNS, GRADIENT_ROWS } from '../core/images';
 import { labelFrame, slotMapping, TEXTURE_SLOTS, type MaterialTextures, type TextureSlotKey } from '../core/textures';
 import { APERTURE_SIZE, combinePictures, getAperturePicture } from '../core/aperture';
-import { filtersOf, frontGlassOf, glassFromScene, isNeutralOptics, type CameraOptics, type FrontGlass, type LensFilter } from '../core/optics';
+import { filtersOf, frontGlassOf, glassFromScene, isNeutralOptics, OPTICS_NEUTRAL, type CameraOptics, type FrontGlass, type LensFilter } from '../core/optics';
+import { windowSensor, type RegionWindow } from '../core/region';
 import { paneAxes, recordedGlass, type GlassFrame, type PaneAxes } from '../core/wet';
 import { coarseWeather, partWeather, recordedParts, ROUND_SHAPE } from '../core/wet-parts';
 import { FLOOR_POROSITY } from '../data/wet-parts';
@@ -1408,6 +1409,9 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
 
 // ------------------------------------------------------------------ project
 
+/** E5b-2: where a render of a region lies in its frame. */
+export type SceneWindow = RegionWindow;
+
 /** How the image is framed and sampled. */
 export interface SceneView {
   /** Image size in pixels. */
@@ -1437,6 +1441,11 @@ export interface SceneView {
    * every shot has the framing of the camera's own focus (render/focus-stack.ts). The lens is still the frame's.
    */
   sensorScale?: number;
+  /**
+   * E5b-2, the render region: the image is `rect` of an output frame of `frameW × frameH` pixels (the width and height of this
+   * view are the rect's). The camera's sensor is cut down to it (`withWindow`), so the image is those pixels of the frame.
+   */
+  window?: SceneWindow;
   /** The animation pose to render (default: the playhead's, when clips move anything). */
   pose?: Pose | null;
   /** `RNDR.max_depth` (default: the quality tier's bounces). */
@@ -1892,6 +1901,28 @@ export function cameraToRsb(cam0: CameraState, outW: number, outH: number, width
   };
 }
 
+/**
+ * E5b-2: whether a render of a region can be traced as a window of the sensor: a perspective camera without a traced lens or
+ * a front glass (whose drops are laid out over the whole frame). Otherwise the whole frame is rendered and the region cut out.
+ */
+export function windowSupported(state: ProjectState, view: Pick<SceneView, 'camera' | 'cameraPatch'>, pose: Pose | null | undefined = undefined): boolean {
+  const { cam } = viewCamera(state, view, pose === undefined ? currentPose(state) : pose);
+  const seen = renderedCamera(cam);
+  return seen.projection === 'PERSPECTIVE' && !seen.optics?.traced && !frontGlassOf(seen.optics);
+}
+
+/**
+ * E5b-2: the camera of a frame cut down to the window `win`: the same millimetres per pixel as the frame, the sensor as
+ * large as the window's longer side, and a lens shift (the camera's own added) to the window's centre. The frame's other
+ * optics (its bokeh, its filters, the field the lens is measured against) are the frame's.
+ */
+export function withWindow(camera: RsbCamera, win: SceneWindow | undefined, outW: number, outH: number): RsbCamera {
+  if (!win) return camera;
+  const sensor = windowSensor({ x: win.x, y: win.y, w: win.w, h: win.h }, win.frameW, win.frameH, SENSOR_MM);
+  const base = camera.lens ?? lensToRsb(OPTICS_NEUTRAL, outW, outH);
+  return { ...camera, sensorMm: sensor.sensorMm, lens: { ...base, shiftXMm: base.shiftXMm + sensor.shiftXMm, shiftYMm: base.shiftYMm + sensor.shiftYMm } };
+}
+
 /** O5: the camera with its sensor `scale` times as large (a traced lens keeps the frame it was made for, as in F1). */
 export function withSensorScale(camera: RsbCamera, scale: number | undefined): RsbCamera {
   if (scale === undefined || scale === 1 || !(scale > 0) || !Number.isFinite(scale)) return camera;
@@ -2323,7 +2354,7 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));
 
   const { cam, frame } = viewCamera(state, view, pose);
-  const camera = withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale);
+  const camera = withWindow(withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale), view.window, frame.w, frame.h);
   // S3: the front glass, for an engine that draws it (not through a panoramic camera, which has no front element).
   // S3b: one fed by the scene goes drop by drop (the frame of its recording the pose shows), for an engine that reads
   // that; without a recording it is a dry pane, which changes nothing and is left out.

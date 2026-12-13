@@ -59,6 +59,7 @@ import { NAME_TOKENS, type NameToken } from '../../core/name-template';
 import * as cmd from '../commands';
 import { CAUSTICS_MODES, CAUSTICS_PRESETS, CAUSTICS_QUALITIES, DENOISE_MODES, denoiseIn } from '../../core/caustics';
 import { numberField, segmented, select, slider, timeField, toggle } from '../components/controls';
+import { regionPixels, type RegionOutput } from '../../core/region';
 import { section } from '../components/section';
 import { h, icon, isTyping, placeAt } from '../dom';
 import { cameraName, dyn } from '../names';
@@ -71,7 +72,7 @@ import type { VideoSupportUi } from '../ui-state';
 import { jobFileNames, nameValues, studioRefs } from '../render-queue';
 import { kbdText } from '../shortcuts';
 import { shownStackPlan } from '../stack-commands';
-import { formatClock, formatNumber, framesText, getLang, lbl, t } from '../strings';
+import { formatClock, formatNumber, framesText, getLang, L, lbl, t } from '../strings';
 
 /** Seconds in words for estimates: "45 s", "4 min", "1 h 20 min". */
 export function formatDuration(seconds: number): string {
@@ -465,6 +466,35 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     t('rw.printUnit'),
   );
   const dpi = numberField({ value: s0.dpi, min: 1, max: 9600, step: 1, unit: t('rw.dpiUnit'), ariaLabel: t('rw.dpi'), onChange: (v, g) => set({ dpi: v }, g) });
+  // E5b-2: the render region: a rectangle of the frame that is traced alone, drawn on the viewport (panels/viewport-region.ts).
+  const setRegion = (patch: Partial<ReturnType<typeof get>['region']>) => cmd.setRenderSettings(ctx, { region: { ...get().region, ...patch } }, undefined, L('undo.region'));
+  const regionOn = toggle(s0.region.on, (v) => setRegion({ on: v }), t('rw.regionOn'));
+  const regionDraw = h('button', { type: 'button', class: 'btn', 'data-region-draw': '', onclick: () => cmd.drawRegion(ctx) }, t('rw.regionDraw'));
+  const regionWhole = h('button', { type: 'button', class: 'btn', onclick: () => setRegion({ x0: 0, y0: 0, x1: 1, y1: 1 }) }, t('rw.regionWhole'));
+  const regionSize = h('span', { class: 'aux tabular', 'data-region-size': '' });
+  const regionOutput = segmented<RegionOutput>(
+    [
+      { value: 'CROP', label: t('rw.regionCrop') },
+      { value: 'FRAME', label: t('rw.regionFrame') },
+    ],
+    s0.region.output,
+    (v) => setRegion({ output: v }),
+    { ariaLabel: t('rw.regionFile') },
+  );
+  const regionOutputNote = h('div', { class: 'note' });
+  const regionViewport = toggle(s0.region.viewport, (v) => setRegion({ viewport: v }), t('rw.regionViewport'));
+  const regionNote = h('div', { class: 'note' });
+  const regionBody = h(
+    'div',
+    { class: 'rw-stack', 'data-region': '' },
+    h('div', { class: 'rw-inline' }, regionOn.el, h('span', {}, t('rw.regionOn')), regionDraw, regionWhole),
+    regionSize,
+    h('div', { class: 'rw-inline' }, h('span', { class: 'aux' }, t('rw.regionFile')), regionOutput.el),
+    regionOutputNote,
+    h('div', { class: 'rw-inline' }, regionViewport.el, h('span', {}, t('rw.regionViewport'))),
+    h('div', { class: 'note' }, t('rw.regionViewportNote')),
+    regionNote,
+  );
   const sizeBody = h(
     'div',
     { class: 'rw-section' },
@@ -472,7 +502,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.pixels'), h('div', { class: 'rw-stack' }, size.el, aspectLine)),
     row(t('rw.print'), h('div', { class: 'rw-stack' }, h('div', { class: 'rw-inline' }, printW.el, h('span', { class: 'aux' }, '×'), printH.el, unitSel.el), h('div', { class: 'note' }, t('rw.pixelsRule')))),
     row(t('rw.dpi'), dpi.el),
-    row(t('rw.region'), h('div', { class: 'rw-inline' }, h('span', { class: 'aux' }, t('common.comingSoon')), h('span', { class: 'note' }, t('rw.regionSoon')))),
+    row(t('rw.region'), regionBody),
   );
 
   // ------------------------------------------------------------------ animation
@@ -1115,6 +1145,18 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     strength.set(s.advanced.denoiseStrength);
     strengthRow.style.display = s.advanced.denoise === 'OFF' ? 'none' : '';
     saveNoisy.set(s.advanced.saveNoisy);
+    // E5b-2: the render region (an image's; an animation and the viewer render the whole frame).
+    const rg = s.region;
+    regionOn.set(rg.on);
+    regionOutput.set(rg.output);
+    regionViewport.set(rg.viewport);
+    const px = regionPixels(rg, s.width, s.height);
+    regionSize.textContent = rg.on ? t('rw.regionSize', { w: px.w, h: px.h, x: px.x, y: px.y }) : t('rw.regionHint');
+    regionOutputNote.textContent = t(rg.output === 'CROP' ? 'rw.regionCropNote' : 'rw.regionFrameNote');
+    const wholeFrameOnly = anim || viewer || lines;
+    (regionOn.el as HTMLButtonElement).disabled = wholeFrameOnly;
+    regionDraw.disabled = wholeFrameOnly || editing;
+    regionNote.textContent = wholeFrameOnly ? t('rw.regionNotImages') : outs[0] !== null ? t('rw.regionNotRendered') : '';
     // Only a render that is denoised has an image without denoise to save.
     saveNoisyRow.style.display = denoiseIn(s.advanced.denoise, 'RENDER') ? '' : 'none';
     perFrame.style.display = anim || viewer ? '' : 'none';

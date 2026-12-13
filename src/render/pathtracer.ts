@@ -56,6 +56,7 @@ import { DENOISE_GUIDE_MASK, denoiseImage, type DenoiseJob, type DenoisePreset }
 import { fitFactor } from '../core/live-frame';
 import { LivePicture } from './live-frame';
 import type { ProjectState } from '../core/store';
+import { regionActive, regionInImage, regionTiles, type RegionWindow } from '../core/region';
 import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsNested, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
 import { ALBEDO_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
@@ -87,6 +88,8 @@ export interface TracerView {
   viewport?: { viewW: number; viewH: number };
   /** O5: the sensor of a shot of a focus stack over the frame's (io/rsb.ts SceneView). */
   sensorScale?: number;
+  /** E5b-2: the view is a region of the frame (io/rsb.ts SceneWindow). */
+  window?: RegionWindow;
   /** F1: a gesture's frames: a traced lens's followed focus takes the engine's last answer (io/rsb.ts SceneView). */
   focusFast?: boolean;
   /** Animation: the instant whose pose is rendered. */
@@ -531,6 +534,12 @@ export interface RenderedPixels {
   noisy?: { data: Uint8ClampedArray; sum?: Float32Array };
 }
 
+/** E5b-2: where the viewport refines (the region, when it is on and the viewport follows it); empty: the whole frame. */
+export function viewRegionKey(s: ProjectState): string {
+  const r = s.render.region;
+  return r && r.on && r.viewport && regionActive(r) ? `${r.x0},${r.y0},${r.x1},${r.y1}` : '';
+}
+
 /** What reaches the image, by reference: anything else (selection, names, the queue) does not restart it. */
 export function touchesImage(s: ProjectState, p: ProjectState): boolean {
   return (
@@ -551,6 +560,8 @@ export function touchesImage(s: ProjectState, p: ProjectState): boolean {
     advancedTouchesView(s.render.advanced, p.render.advanced) ||
     // E10: Finish by Noise samples the view adaptively, to its threshold.
     adaptiveKey(s) !== adaptiveKey(p) ||
+    // E5b-2: the viewport refining only the region.
+    viewRegionKey(s) !== viewRegionKey(p) ||
     s.animation.clips !== p.animation.clips ||
     s.animation.shots !== p.animation.shots ||
     (s.animation.clips.length > 0 && (s.animation.playhead !== p.animation.playhead || s.animation.playing !== p.animation.playing))
@@ -1175,6 +1186,9 @@ export class PathTracerEngine implements RenderEngine {
       this.stoppedAt = 0;
       this.timedOut = false;
     }
+    // E5b-2: with the viewport on the region, only the tiles that touch it are refined (the CPU's plain passes; the card and
+    // Finish by Noise refine the whole frame).
+    const only = !session && !adaptive ? this.regionTilesOf(state, view, acc.tiles) : null;
     const max = view.maxSamples;
     let done = 0;
     let pass = 0;
@@ -1218,7 +1232,7 @@ export class PathTracerEngine implements RenderEngine {
         ? await this.gpuPass(gen, session, acc, p.first, p.count, adaptive)
         : adaptive && !adaptive.warmingUp
         ? await this.pool.runBlocks(gen, adaptive.work(p.count), adaptive.iteration, (r) => this.onTile(gen, r), lane)
-        : await this.pool.run(gen, acc.tiles, p.first, p.count, (r) => this.onTile(gen, r), lane, passMask);
+        : await this.pool.run(gen, only ?? acc.tiles, p.first, p.count, (r) => this.onTile(gen, r), lane, passMask);
       if (gen !== this.viewGen) return;
       if (!ok) {
         this.frameInFlight = false;
@@ -1268,6 +1282,15 @@ export class PathTracerEngine implements RenderEngine {
     if (scale === 1) this.stoppedAt = performance.now();
     // Converged (or stopped by time): nothing more comes, and the watchdog has nothing to wait for.
     if (gen === this.viewGen) this.viewDone = true;
+  }
+
+  /** E5b-2: the tiles of the viewport's plan that the render region touches, when the viewport refines only the region; null: all of them. */
+  private regionTilesOf(state: ProjectState, view: TracerView, tiles: readonly Tile[]): readonly Tile[] | null {
+    const region = state.render.region;
+    if (!region || !region.on || !region.viewport || !regionActive(region) || !view.viewport) return null;
+    const frame = frameInImage(this.viewCamera?.(state) ?? activeCamera(state), view.viewport.viewW, view.viewport.viewH, view.width, view.height);
+    if (!frame) return null;
+    return regionTiles(tiles, regionInImage(region, frame, view.width, view.height));
   }
 
   /** G2: one pass on the GPU; false when the view it was for is over. */
@@ -1561,6 +1584,7 @@ export class PathTracerEngine implements RenderEngine {
       ...(opts.camera ? { camera: opts.camera } : {}),
       ...(opts.time !== undefined ? { time: opts.time } : {}),
       ...(opts.sensorScale !== undefined ? { sensorScale: opts.sensorScale } : {}),
+      ...(opts.window ? { window: opts.window } : {}),
       ...(opts.advanced ? { advanced: opts.advanced, ...engineFieldsOf(opts.advanced, 'RENDER') } : {}),
       ...(opts.passes?.length ? { passes: opts.passes } : {}),
       ...this.filter,

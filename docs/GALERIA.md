@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 229 files: 227 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 231 files: 229 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,17 +26,30 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the clear field (L1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1).
 
 #### L1 · The clear field
 
 <a id="c-l1-clear-field"></a><img src="ui/l1-clear-field.png" width="480" alt="A sheet with three rows, BACKLIT, SILHOUETTE and ECLIPSE, each with two pictures. Before: in BACKLIT and SILHOUETTE a pale grey panel with straight sides and sharp corners fills the top of the frame over a dark floor, with three spheres or a perfume bottle standing in front of it; in ECLIPSE a white disc with a sharp edge sits behind the top of the bottle. After: the panels are soft pale ovals fading into the dark all round their sides and top, with no corners, cut only by the straight line of the floor's horizon at the bottom; the eclipse disc has a soft rim. The objects and their reflections are the same in both columns."><br>
 `l1-clear-field.png` · `96a77f0a` · BACKLIT, SILHOUETTE and ECLIPSE before and after the clear field (`tools/clear-field-sheet.mjs`, the engine at 256 samples, 640 × 480 shown at half size, from a low, wide camera that has the panel in frame). The straight lower edge of the panel in the first two is the floor's horizon, not the light. For the verdict on the softness of the rim.
 
+#### E5b-2 · The floor's reflection in Fast, and the render region
+
+<a id="c-fast-floor-reflection"></a><img src="ui/fast-floor-reflection.png" width="480" alt="The example bottle in Fast mode on a black mirror floor, the camera low. Under the bottle a faint, softly blurred upside-down image of it, its gold cap and its pale label, fades into the black floor."><br>
+`fast-floor-reflection.png` · `7096b233` · The bottle on the mirror-floor set in Fast mode (`tools/region-check.mjs`): the scene drawn once more from the camera reflected about the floor, blurred by the floor's roughness and faded by its reflectance.
+
+<a id="c-render-region"></a><img src="ui/render-region.png" width="480" alt="The example bottle in Fast mode with a white-edged rectangle over its body, with a handle at each corner and side midpoint. A small chip inside it at the bottom reads Region 678 × 364 px, Redraw, Whole frame."><br>
+`render-region.png` · `7096b233` · The render region drawn on the viewport (`tools/region-check.mjs`): the rectangle with its eight handles and its chip, after dragging it out, moving it and resizing it.
+
 #### M4 · The metals' edge tint
 
 <a id="c-m4-metals"></a><img src="ui/m4-metals.png" width="480" alt="A sheet of 24 balls in four rows of six, each with its name under it, on a grey floor under a soft box. Rows one and two are anodised, brushed and polished aluminium, stainless and brushed steel and chrome, first as the catalogue had them (mid greys) and then now (a blue-grey anodised ball as before, light neutral aluminium, warm grey steels, a darker neutral chrome). Rows three and four are brass, copper, gold, titanium, cast iron and zinc, before and after: the old brass, copper and gold are more saturated (copper orange), the new ones softer (brass pale yellow, copper a dusky rose-brown, gold yellow-orange), titanium a neutral grey, and cast iron and zinc plating almost as before."><br>
 `m4-metals.png` · `275c154b` · The twelve metals of the catalogue before and after M4 (`tools/metal-sheet.mjs`, the engine at 1024 samples, 256 px balls, a stop down): the hand-set colours with Schlick to white against the reflectivity and edge tint fitted from public tables of n and k, with Gulbrandsen's conductor Fresnel. For the verdict on their look.
+
+#### N4 · Camera moves library
+
+<a id="c-camera-moves"></a><img src="ui/camera-moves.png" width="320" alt="The Camera moves section of the Animation workspace's right panel, a narrow column. Below its title, a grid of fourteen cards of three to a row, each with a small icon and a name: Turntable, Three-quarter push-in, Pull-back reveal, Arc rise (chosen, white on black), Truck slide, Pedestal, Dolly zoom, Spiral up, Spiral down, Rack focus, Macro edge slide, Exploded view orbit, Crane, Whip pan. Under them the description of the arc rise, the fields Length (6 s), Angle (100 %) and Ramp (The move's own), and an Add at the playhead button. Then Handheld camera: the Shake preset (Medium) with its description, Intensity 100 %, Frequency 0.5 Hz, Seed 2, Length 6 s and an Add handheld button."><br>
+`camera-moves.png` · `3b50a933` · The library with the arc rise chosen, over the example (`tests/n4-camera-moves-browser.test.ts` with `REPACKSHOT_SHOT`): the cards of the moves, the parameters of the chosen one and the handheld camera's.
 
 #### N3 · Camera walk
 
@@ -1300,6 +1313,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`render-region.png`](#c-render-region) · Unreleased · E5b-2
+- [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
 - [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
 - [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9
@@ -1407,6 +1422,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
+- [`camera-moves.png`](#c-camera-moves) · Unreleased · N4
 - [`camera-walk.png`](#c-camera-walk) · Unreleased · N3
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3

@@ -73,7 +73,9 @@ import { AndroidInstaller, androidUpdater } from './io/android-update';
 import { NativeInstaller } from './io/update-install';
 import { fetchLatestRelease } from './io/updates';
 import { effectsBlockCache, wantsEffectsBlock } from './render/gpu/effects';
-import { cameraGpuRsb, focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, writeRsb } from './io/rsb';
+import { cameraGpuRsb, focusPickRsb, glassFrameRsb, glassPaneRsb, lensInfoRsb, projectScene, tonemapFor, windowSupported, writeRsb } from './io/rsb';
+import { frameInRegion, regionActive, regionPixels } from './core/region';
+import { regionOutput } from './render/region-image';
 import { cameraBlockCache, wantsCameraBlock } from './render/gpu/camera';
 import { decodeTexturePixels } from './io/texture-pixels';
 import { encodePassFiles } from './io/passes';
@@ -1164,9 +1166,18 @@ const services: AppServices = {
     if (wanted && needsPathPasses(wanted.keys) && ui.get().engineInfo?.pathPasses === false) throw new Error(t('render.noPathPasses'));
     const passKeys = [...new Set([...(kept ? AI_GUARD_PASSES : []), ...(wanted ? enginePasses(wanted.keys) : [])])];
     const engine = tracer;
+    // E5b-2: the render region: the engine traces only it where the camera allows (a window of its sensor), the whole frame
+    // otherwise; the file is the region, or the frame with the rest empty (render/region-image.ts). A focus stack and an
+    // output template make whole frames: the queue does not hand them a region.
+    const region = req.region && regionActive(req.region) && !req.stack && !req.output ? req.region : null;
+    const rect = region ? regionPixels(region, req.width, req.height) : null;
+    const windowed = rect !== null && windowSupported(project, { ...(req.camera ? { camera: req.camera } : {}) }, req.time !== undefined ? evaluate(project, req.time) : undefined);
+    // The adjustments' frame is the output frame: a region file is a piece of it.
+    const finishFrame = rect && region?.output === 'CROP' ? frameInRegion(rect, req.width, req.height) : null;
     const options: RenderOptions = {
-      width: req.width,
-      height: req.height,
+      width: windowed ? rect.w : req.width,
+      height: windowed ? rect.h : req.height,
+      ...(windowed ? { window: { ...rect, frameW: req.width, frameH: req.height } } : {}),
       finishBy: req.finishBy,
       maxSamples: req.maxSamples,
       maxSeconds: req.maxSeconds,
@@ -1194,7 +1205,7 @@ const services: AppServices = {
     const encode = async (px: RenderedPixels, raw: Uint8ClampedArray, sum: Float32Array | undefined): Promise<{ file: Blob; display: Blob | null }> => {
       // E5b-2a: with adjustments, every format is written from the adjusted image: the sums as a straight linear image
       // (as the AI's images of the render's own light are, render/tiles.ts `straight…`), the adjustments, the format.
-      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
+      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin, finishFrame) : null;
       const data = fadeDisplay(fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw, fade, 255);
       const img = { ...px, data };
       const { width, height } = px;
@@ -1238,7 +1249,7 @@ const services: AppServices = {
     let measured: { offWhite: number | null; quality: number | null } | undefined;
     const encodeOutput = async (px: RenderedPixels, raw: Uint8ClampedArray, sum: Float32Array | undefined, measure: boolean): Promise<{ file: Blob; display: Blob | null }> => {
       if (!spec || linear) return encode(px, raw, sum);
-      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin) : null;
+      const fine = fin && sum ? finishLinear(straightOf(sum, px.samples), px.width, px.height, exposureGain(px.exposureEv), fin, finishFrame) : null;
       const seen = fine ? straightBytes(fine, px.exposureEv, px.tonemap) : raw;
       const data = spec.white ? overWhite(seen) : seen;
       const jpeg = req.format === 'JPEG';
@@ -1272,6 +1283,7 @@ const services: AppServices = {
         onProgress: (p) => req.onProgress?.(p.progress, p.samples, p.seconds, p.adaptive, p.shot),
       });
     } else px = await engine.renderPixels(options);
+    if (region && rect) px = regionOutput(px, rect, req.width, req.height, region.output);
     const { file, display } = await encodeOutput(px, px.data, px.sum, true);
     // E5b-1, Also save without denoise: the same render before the engine's denoiser, in the same format.
     // A partial image carries only its main image: no noisy companion, no pass files (the queue saves neither).
