@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Command line
+
+- **Batches, animations, passes and EXR from `repackshot-cli`.** `render` takes `--camera all --studio all` (and `--variant all`) to write every camera in every studio saved in the project, and `--animation [--frames A-B] [--fps N]` to write the timeline's frames, each file named by the project's name template as the render queue names it. The frames are the application's own for each instant (camera walks, moves, handheld, physics and effects). `--passes alpha,depth,normal,id,shadow,reflection,albedo,lightgroups` writes the pass files beside each image, as EXR or 16-bit PNG (`--pass-format`), and `-o image.exr` writes an OpenEXR. Animations are written as numbered images, not as a video (E8).
+
 ### Interface
 
 - **A menu keeps the keyboard inside from the moment it opens.** A Tab pressed right after a menu opened could leave it and move the focus behind it; the menu now takes Tab and Escape at once.

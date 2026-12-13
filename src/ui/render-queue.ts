@@ -77,7 +77,7 @@ import { playheadPose, shotFadeAt, totalDuration } from '../core/animation';
 import { bakedFromOf, bakeState } from '../core/env-bake';
 import { focusStackOf, isStackPlan, shotName, stackPlan } from '../core/focus-stack';
 import { restoreStudio } from '../core/lighting';
-import { findItem, savedStudioOf } from '../core/library';
+import { findItem, savedStudioOf, type Library } from '../core/library';
 import { resolveStudio } from '../core/job-studios';
 import { activeVariant, applyVariant, variantById } from '../core/variants';
 import type { AiPostProgress, AiPostRequest } from '../core/ai';
@@ -490,10 +490,15 @@ export function studiosForJobs(ctx: Ctx, settings: Pick<RenderSettings, 'studio'
  * for a job with a variant of the product, a copy with the variant applied (over the studio, when it has both).
  */
 export function jobProject(ctx: Ctx, job: RenderJob): ProjectState {
+  return jobProjectOf(ctx.store.get(), ctx.ui.get().library, job);
+}
+
+/** `jobProject` on plain data: the project and the library it looks studios up in (the command line has no interface). */
+export function jobProjectOf(project: ProjectState, library: Library, job: RenderJob): ProjectState {
   const look = jobStudio(job);
-  let state = ctx.store.get();
+  let state = project;
   if (look) {
-    const found = resolveStudio(state, ctx.ui.get().library, look.id, look.hash);
+    const found = resolveStudio(state, library, look.id, look.hash);
     if (!found) throw new Error(t('render.studioMissing', { name: look.name }));
     state = restoreStudio(state, found.studio, { camera: false });
   }
