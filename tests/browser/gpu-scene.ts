@@ -6,7 +6,7 @@ import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core
 import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
-import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
+import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScatter, type RsbScene, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
 import { normalizeOptics, type CameraOptics } from '../../src/core/optics';
 import { newTracedLens } from '../../src/core/traced-lens';
 import { cameraGpuRsb, glassToRsb, lensToRsb } from '../../src/io/rsb';
@@ -116,7 +116,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', LINKS: 'linkPart' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -364,7 +364,87 @@ const turned = (a: number, x: number, y: number, z: number, dx = 0, dy = 0): num
 /** N5: the scene with some of its parts' poses when the shutter closes (`MOTN`), and the camera's. */
 const moving = (scene: RsbScene, close: (s: RsbScene) => NonNullable<RsbScene['motion']>): RsbScene => ({ ...scene, motion: close(scene) });
 
+/** S1: a small generator of numbers in [0, 1) (SplitMix32): the same scatter on every run. */
+const stream = (seed: number): (() => number) => {
+  let x = seed >>> 0;
+  return () => {
+    x = (x + 0x9e3779b9) >>> 0;
+    let z = x;
+    z = Math.imul(z ^ (z >>> 16), 0x21f0aaad);
+    z = Math.imul(z ^ (z >>> 15), 0x735a2d97);
+    return ((z ^ (z >>> 15)) >>> 0) / 4294967296;
+  };
+};
+/** S1: a unit quaternion at random (uniform over the rotations). */
+const randomTurn = (r: () => number): [number, number, number, number] => {
+  const [u1, u2, u3] = [r(), r(), r()];
+  const [a, b] = [Math.sqrt(1 - u1), Math.sqrt(u1)];
+  return [a * Math.sin(2 * Math.PI * u2), a * Math.cos(2 * Math.PI * u2), b * Math.sin(2 * Math.PI * u3), b * Math.cos(2 * Math.PI * u3)];
+};
+/** S1: a small smooth blob (a pebble): a unit UV sphere of `seg` x `rings` segments about the origin. */
+function blob(seg = 10, rings = 6): MeshData {
+  const p: number[] = [];
+  const idx: number[] = [];
+  for (let j = 0; j <= rings; j++) for (let k = 0; k <= seg; k++) {
+    const [phi, a] = [(j / rings) * Math.PI, (k / seg) * 2 * Math.PI];
+    p.push(Math.sin(phi) * Math.cos(a), Math.sin(phi) * Math.sin(a), -Math.cos(phi));
+  }
+  for (let j = 0; j < rings; j++) for (let k = 0; k < seg; k++) {
+    const a = j * (seg + 1) + k;
+    const b = a + seg + 1;
+    idx.push(a, a + 1, b + 1, a, b + 1, b);
+  }
+  return { positions: Float32Array.from(p), normals: Float32Array.from(p), indices: Uint32Array.from(idx) } as MeshData;
+}
+/** S1: a leaf: a flat diamond in the plane z = 0, one unit long, with no normals (the face's own: it shows both sides). */
+const leaf = (): MeshData => ({ positions: Float32Array.from([-0.5, 0, 0, 0, -0.3, 0, 0.5, 0, 0, 0, 0.3, 0]), normals: new Float32Array(0), indices: Uint32Array.from([0, 1, 2, 0, 2, 3]) }) as MeshData;
+/** S1: the scene with one more mesh, scattered: `poses` of `mesh` in material `materialId`. */
+function scattered(scene: RsbScene, mesh: MeshData, materialId: number, poses: RsbScatter['poses']): RsbScene {
+  const meshes = [...scene.meshes, { positions: mesh.positions, normals: mesh.normals, indices: mesh.indices, materialId: 0 }];
+  return { ...scene, meshes, scatter: [...(scene.scatter ?? []), { mesh: meshes.length - 1, materialId, flags: 0, poses }] };
+}
+/** S1: `n` pebbles lying about a patch of the floor: each a stretched blob in a random turn, its lower side in the floor. */
+function pebblePoses(n: number, seed: number, half: [number, number], size: number): RsbScatter['poses'] {
+  const r = stream(seed);
+  return Array.from({ length: n }, () => {
+    const s = size * (0.7 + 0.8 * r());
+    return { position: [(2 * r() - 1) * half[0], (2 * r() - 1) * half[1], 0.45 * s], rotation: randomTurn(r), scale: [s * (1 + 0.5 * r()), s * (0.8 + 0.4 * r()), s * (0.5 + 0.3 * r())] };
+  });
+}
+/** S1: `n` leaves lying on a sphere (the large ball of `base`: centre (72, -70, 32.2), radius 32): each turned to the surface, spun about its normal. */
+function leafPoses(n: number, seed: number, size: number): RsbScatter['poses'] {
+  const r = stream(seed);
+  return Array.from({ length: n }, () => {
+    const z = 2 * r() - 1;
+    const [t, rho] = [2 * Math.PI * r(), Math.sqrt(1 - z * z)];
+    const nrm = [rho * Math.cos(t), rho * Math.sin(t), z];
+    // The turn that takes +Z to the normal, then a spin about it.
+    const [w, ax, ay] = [1 + nrm[2], -nrm[1], nrm[0]];
+    const len = Math.hypot(ax, ay, w) || 1;
+    const q: [number, number, number, number] = [ax / len, ay / len, 0, w / len];
+    const half = Math.PI * r();
+    const [sn, cs] = [Math.sin(half), Math.cos(half)];
+    const spin: [number, number, number, number] = [nrm[0] * sn, nrm[1] * sn, nrm[2] * sn, cs];
+    const rot: [number, number, number, number] = [spin[3] * q[0] + spin[0] * q[3] + spin[1] * q[2] - spin[2] * q[1], spin[3] * q[1] - spin[0] * q[2] + spin[1] * q[3] + spin[2] * q[0], spin[3] * q[2] + spin[0] * q[1] - spin[1] * q[0] + spin[2] * q[3], spin[3] * q[3] - spin[0] * q[0] - spin[1] * q[1] - spin[2] * q[2]];
+    const s = size * (0.8 + 0.5 * r());
+    return { position: [72 + 32.4 * nrm[0], -70 + 32.4 * nrm[1], 32.2 + 32.4 * nrm[2]], rotation: rot, scale: [s, s, s] };
+  });
+}
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** S1: ten thousand pebbles lying on the floor around the parts (one mesh, ten thousand poses: the card keeps the mesh's BVH once and a BVH over the pebbles). */
+  scatterPebbles: () => scattered({ ...base(MIXED), camera: { ...base(MIXED).camera, position: [0, -230, 150], target: [0, -10, 5] } }, blob(), 3, pebblePoses(10000, 7, [105, 85], 2.2)),
+  /** S1: two thousand leaves on the large ball, each turned to its surface and spun about its normal. */
+  scatterLeaves: () => scattered({ ...base(MIXED), camera: { ...base(MIXED).camera, position: [105, -190, 90], target: [72, -70, 30] } }, leaf(), 0, leafPoses(2000, 11, 11)),
+  /** S1: scattered and ordinary geometry together: pebbles of two materials (a matt one and a metal), leaves on the ball, and a glass ball that refracts them. */
+  scatterMix: () => {
+    const mats = [...MIXED, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] } as Partial<RsbMaterial>];
+    const s = base(mats);
+    const withGlass = { ...s, instances: s.instances!.map((i, k) => (k === 3 ? { ...i, materialId: 4 } : i)) };
+    const a = scattered({ ...withGlass, camera: { ...s.camera, position: [40, -300, 150], target: [20, -20, 20] } }, blob(), 3, pebblePoses(3000, 3, [150, 100], 2.6));
+    const b = scattered(a, blob(8, 5), 1, pebblePoses(1500, 5, [150, 100], 2));
+    return scattered(b, leaf(), 0, leafPoses(1200, 9, 9));
+  },
   /** N5: both at once: the box turns while the camera moves (the clocks of the parts and of the camera must agree: a camera whose time ran the other way would give another picture). */
   motionBoth: () => moving(base(MIXED), (s) => ({ cameraClose: { position: [s.camera.position[0] + 110, s.camera.position[1] + 20, s.camera.position[2]], target: [s.camera.target[0] + 30, s.camera.target[1], s.camera.target[2]], up: [0, 0, 1] }, instances: [{ instance: 0, transform: turned(0.9, 0, 0, 0.2) }, { instance: 2, transform: s.instances![2].transform.map((v, k) => (k === 3 ? v + 60 : v)) }] })),
   /** N5: the same scene with nothing moving: the picture the blurred ones are shown against (tools/n5-sheet.mjs). */

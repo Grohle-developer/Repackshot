@@ -15830,7 +15830,8 @@ one*.
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |
 | **S4a** — done | Opus | Ambient: stateless air particles (`rt-sim`, `FXAM`, spheres, discs and capsules, the *Ambient* section of *Scene*); preset values accepted; what follows, in S4b |
 | **S4b** — done | Opus | Particles: the cost at the presets' densities, measured (the screen grid for camera rays, because rain went over 1.3×); a forward lobe (Henyey–Greenstein) for dust, pollen and dust cloud; drops without caustics; the lobe's share and the rain's cost, for the verdict |
-| **S1**–**S10** | Opus, Sonnet | Scattering and instances; falling and resting; drops and condensation; stateless emitters; volumes; smoke; liquids; hair and grass; cloth; improvements (detail in `docs/research/particles.md` §6) |
+| **S1** — done | Opus, Sonnet | Scattering and instances: the *Scatter* section (a part's copies over a surface or through a volume, as parameters), the `SCAT` section, the two-level BVH on the card |
+| **S2**–**S10** | Opus, Sonnet | Falling and resting; drops and condensation; stateless emitters; volumes; smoke; liquids; hair and grass; cloth; improvements (detail in `docs/research/particles.md` §6) |
 
 ### A6 · Assets without a new engine — **Sonnet** — done
 
@@ -15963,6 +15964,110 @@ the whole S family:
 6. **Cost.** With 200 k particles, ≤ 1.3× the time per sample of the
    same scene without them; default cap 100 k in the browser and 1 M
    natively, in *Settings ▸ Render engine*.
+
+### S1 · Scatter and instances — **Opus** (engine, card), **Sonnet** (interface) — done
+
+**What.** A part gets a *Scatter* section: another part (the source) copied over its
+surface or through its volume, in its thousands, with a density and a limit, a
+minimum distance (Poisson-disc), a size range and stretch, an alignment to the
+surface, a tilt and a spin, a height and a shake, and a seed (`docs/research/particles.md`
+§2.3, §4 and §6). Instanced, not copied: the mesh is in the scene once and each copy is
+a compact pose.
+
+**Depends on.** S0 (the decisions), N5 (the card's BVHs in the mesh's own space).
+
+**Done.**
+
+- **The engine already had two levels** (`geometry/mod.rs`: a BVH over the instances' boxes,
+  a BVH per mesh, a ray taken into the mesh's space by the inverse transform), so S1 adds no
+  traversal there: **`geometry/scatter.rs`** (a pose is a position, a unit quaternion and a
+  scale per axis, 40 bytes; its matrix is the rotation times the scale and the position with
+  IEEE `+ - * / sqrt` only, the same bits everywhere) and the optional RSB section **`SCAT`**
+  (`u32 mesh_id, material_id, flags, count` and the poses), read after the `INST` sections: the
+  copies are instances of the one mesh after the file's own, in order. `FEATURE_SCATTER` is bit
+  21 (`2097152`; `FEATURES` is now `4194303`, pinned in `rt-app/tests/server.rs`). An engine
+  without it skips the section; the page then writes the same copies as `INST` sections
+  (`SceneView.scatter`, `readsScatter`). Memory: `Instance` and what the kernels keep of it are
+  112 bytes a copy whatever the mesh has, the top level is 584 nodes for 1,601 copies (43 for
+  101) for a 20-triangle mesh and a 1,280-triangle one alike, and the mesh is stored once
+  (`render/s1_tests.rs`, measured). The file is 40 bytes a copy against 68 for an `INST`.
+- **The card did not have them**: it laid every part's triangles in the world, so a scatter
+  of 10,000 pebbles of 120 triangles was 1,208,588 triangle records (110.7 MB of triangles, 38.2
+  MB of nodes, 4.2 s of BVH build). Now **a part flagged as one of a scattered set is not laid
+  in the world**: each mesh has a BVH of its own once, in the mesh's space, and a BVH over the
+  copies whose leaves are records in `tris` (the box, the copy's surface record, the mesh's
+  root and the world-to-mesh rows). The shader walks it (`walkInstances`): the ray goes to the
+  mesh's space (the same `t`), `walkBvh` takes the mesh's BVH, and the hit remembers its copy
+  (`Hit.inst`); `instTri` gives the triangle in the world, its normals by the inverse
+  transpose, its record the copy's own (`hitTri`, `recordOf`, `metFromInside`). One more
+  `override` (`INSTANCED`) and `map.w` of the uniforms carry the root. The same scene is 0.50
+  MB of nodes and 1.71 MB of triangles (18,708 records) and 166 ms of build: 76 and 65 times
+  less memory, 25 times less time. What grows with the copies is the copy's surface record
+  (432 bytes: 4.12 MB for the 10,004 instances of the scene) and its 96-byte record in the top level.
+- **The generator and the section** (`core/scatter.ts`, `data/scatter.ts`, `ui/panels/insp-scatter.ts`,
+  `ui/scatter.ts`, store actions `scatter/set` and `scatter/clear`): the spec is a field of the
+  part (`SceneNode.scatter`), saved as numbers and read back within its ranges
+  (`io/project.ts`); the copies are worked out again from it (`resolveScatter`: points by area over
+  the faces that take them, or through the box; dart throwing over a hash grid for the minimum
+  distance; the turn from the surface, a tilt, a spin; a stream of numbers of its own for the
+  placement and for the poses, so a later setting never moves a point; the engine's own f32 sine
+  and cosine, `core/f32math.ts`) and kept for the last twelve. *Fast* draws them as one
+  `InstancedMesh` of the source's geometry and materials (`PreviewEngine.syncScatter`). Five
+  presets with stable keys (`SURFACE`, `VOLUME`, `PEBBLES`, `SPRINKLES`, `PETALS`). Strings in `en`
+  and `es`.
+- **Checks.** `rt-core` `render/s1_tests.rs` (8): the same pixels as the same copies written one
+  by one (their matrices worked out by hand in the test), a fixed cost a copy whatever the mesh
+  has, the top level's size not looking at the mesh, the same bytes on every read, the pose's
+  matrix, the section refused when it names what is not there, the feature bit. The page,
+  `tests/s1-scatter.test.ts` (33): the count, the distance between every two points, the
+  alignment, the seed, the faces, the volume, the poses, the engine's matrix, undo, save and
+  open, the section's bytes, the same copies as `INST`, the card's packing (the triangles do
+  not multiply), the gap, the strings. `tools/s1-check.mjs` drives the real interface.
+- **GPU parity** (`node tools/gpu-check.mjs --only scatterPebbles,scatterLeaves,scatterMix`,
+  4096 samples, 240 x 180, an NVIDIA card against `rt`): ten thousand pebbles on the floor
+  (means +0.11 %, +0.15 %, +0.14 %; blocks RMS 0.67 %, p99 2.94 %; card 7.8 s, `rt` 27.9 s),
+  two thousand leaves on a sphere (-0.00 %; RMS 0.25 %, p99 1.04 %; 7.4 s, 34.0 s), and the mix
+  of two scattered materials, leaves, ordinary parts and a glass ball (+0.19 %, +0.24 %, +0.24 %;
+  RMS 1.37 %, p99 6.47 %; 10.7 s, 26.7 s). The check with `INSTANCED` switched off fails (-26 %).
+  Deliberate breaks, each caught (1,024 samples): a transform 3 mm off (-22.6 %, RMS 51.9 %),
+  the inverse transposed on the leaves (RMS 111 %), the top level's boxes 30 % too small (-2.8 %,
+  RMS 7.4 %), the normals left in the mesh's space (-15.9 %, RMS 35.8 %); restored after each.
+- **Fast.** 10,000 copies are one draw call: the frame (orbiting, `tools/s1-check.mjs --gpu`)
+  takes 17.6 ms against 17.3 ms without them, at the display's rate; the meter says 0.5 ms
+  against 0.6 ms for the page's part of the frame.
+
+**Judgement calls ◆.** The look is Fable's (rule 11): the defaults (`SCATTER_DEFAULTS`: 0.5
+a cm², limit 2,000, size 0.75 to 1.25, stretch 0.15, upright, tilt 10°, full spin, up faces) and
+the five presets' numbers are a first look at what each kind of piece does, not a photographic
+decision. The faces a scatter takes with *Up* (a normal at least 0.2 up), the 30 tries a copy
+gets at a minimum distance before the set gives up, and the cap of 100,000 copies in the
+page are mine too.
+
+**What did not fit the plan** (rule 12):
+
+- **The generator is in the page only.** The roadmap list asked the engine to prove the
+  Poisson-disc distance; the engine draws the poses the file says (so the same file is the same
+  pixels, which `s1_tests.rs` checks) and has no generator, so the distance, the count, the
+  alignment and the seed are proved in `tests/s1-scatter.test.ts`. S0's "no TypeScript port"
+  is about `rt-sim`'s time-dependent particles; a static scatter is regenerated on open from
+  its seed and needs no wasm to start.
+- **The source is a part of the scene**, not a catalogue item: *Add ▸ Primitive* and a pick in
+  the list does it. No per-copy tint or seed (the research asked for them: `INST` has only
+  material and flags), no density map or mask, no strands (S8), and *Volume* is the target's
+  box, not what is inside its mesh.
+- **Physics (S2) is not wired.** The S1 row of the plan has no *drop and settle*; the copies
+  are not rigid bodies. A scatter is a starting point for S2 (*Bake to scene* would turn them
+  into parts).
+- **The card pays a surface record (432 bytes) for each copy** (a record shared by the set would
+  make them 4 MB less for 10,000), and a copy with a bevel, or a program that reads the part's
+  edges, is the CPU's (`gpuGaps` says `INSTANCED`): their edges are in the mesh's own space and
+  the card has one tree of them for each instance. Copies do not move (N5) nor take the weather's
+  records one by one.
+- **`Scene::to_rsb` writes the copies as `INST`** (the engine does not keep the compact form):
+  a scene read from a file with `SCAT` and written again is larger, and the same pixels.
+- **The page keeps 100,000 copies at most** (the memory of the browser's workers); the engine reads
+  `MAX_INSTANCES`, 268 million. In *Fast* the copies take no click and the status bar's triangle
+  count is the parts', not the copies'.
 
 ### S4a · Ambient: stateless air particles — **Opus**, verdict **Fable** — done
 

@@ -1547,6 +1547,21 @@ except the two that build things: *Create studio* and *Render*.
    project (`physics.getsWet`, `getsDust`, `surface`).
    ![the Physics section with both groups, on the example bottle's Body](ui/physics-inspector.png)
 
+**With one part selected** (phase S1; `SPEC.md` *Scatter*), the **Scatter** section, folded
+until it is wanted, between the part's own sections and *Material*: **Scatter this part**
+(a list of the other parts of the scene, and *None*); **Preset** (*Scatter on surface*,
+*Scatter in volume*, *Pebbles*, *Sprinkles*, *Petals*: it sets the numbers below, never the
+source or the seed); **Where** (*Surface* or *Volume*) and, for a surface, **Faces** (*Up*
+or *All*); **Density** (per cm² or cm³) and **Limit**; **Minimum distance** (mm);
+**Smallest size** and **Largest size** (multiples of the source's own) and **Stretch**;
+**Follow the surface**, **Tilt**, **Spin**, **Height above** and **Shake** (the surface
+only, but for the first two); **Seed** and **New arrangement** (the same settings with
+another seed); and **Remove**. Under them, in auxiliary text, how many copies that makes
+(*1,200 copies*), or how many against the number asked when the minimum distance leaves no
+room. Each change is one undo step (a drag of a field is one); a part is never its own
+source. Hide the source part to show only the copies. In *Fast* the copies are drawn as one
+instanced mesh and take no click; *Full* and the render draw them through the engine.
+
 **With a liquid part selected** (phase S7; `SPEC.md` §3.1 *Liquids*), after
 *Part*, the **Liquid** section: **Liquid**, the preset (a list: its motion, and
 its look on the liquid's own material), and below it in auxiliary text how it

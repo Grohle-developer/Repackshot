@@ -197,6 +197,18 @@ export function readsMotionBlur(features: number | undefined): boolean {
 }
 
 /**
+ * S1: bit 21 of the engine's features (rt_core::FEATURE_SCATTER): it reads the scattered meshes (the SCAT section: one mesh and
+ * a compact pose for each copy). The page writes it only for it (io/rsb.ts `SceneView.scatter`); for an engine without it the
+ * copies go as ordinary instances (INST), which every engine reads.
+ */
+export const ENGINE_FEATURE_SCATTER = 2097152;
+
+/** True when an engine of `features` reads the scattered meshes (S1). */
+export function readsScatter(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_SCATTER) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.

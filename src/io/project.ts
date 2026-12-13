@@ -126,6 +126,7 @@ import { normalizeSection } from '../core/section';
 import { sanitizeVideo } from '../core/video-edit';
 import { sanitizeVariants } from '../core/variants';
 import { sanitizeSimulation } from '../core/physics';
+import { sanitizeScatter } from '../core/scatter';
 import { normalizeSceneType, normalizeTypeBase } from '../core/scene-type';
 import { buildExample } from '../core/example';
 import {
@@ -439,6 +440,18 @@ function checkState(raw: RawState): ProjectState {
       const fixed: SceneNode = { ...(emptied[id] ?? n) };
       if (n.kind !== 'PART' || !isPrimitiveKind(prim.kind)) delete fixed.primitive;
       else fixed.primitive = { kind: prim.kind, params: normalizeParams(prim.kind, prim.params) };
+      emptied[id] = fixed;
+    }
+    if (n.scatter !== undefined) {
+      // A Scatter section (S1): the parameters only, each within its range; the copies are worked out again from them
+      // (core/scatter.ts). A source that is not in the file is none.
+      const fixed: SceneNode = { ...(emptied[id] ?? n) };
+      if (n.kind !== 'PART' || !isObject(n.scatter as unknown)) delete fixed.scatter;
+      else {
+        const spec = sanitizeScatter(n.scatter);
+        if (spec.source !== null && (!nodes[spec.source] || spec.source === id)) spec.source = null;
+        fixed.scatter = spec;
+      }
       emptied[id] = fixed;
     }
   }

@@ -59,7 +59,7 @@ import type { PassKey, RenderPasses } from '../core/passes';
 import type { FinishBy, RenderProgress } from '../core/render';
 import type { ProjectState } from '../core/store';
 import type { ViewportLimit } from '../core/settings';
-import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderOptions } from './engine';
+import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderOptions } from './engine';
 import { adaptiveKey, QUIET_MS, viewAdaptive, type RenderedPixels, type SceneSource, type TracerView } from './pathtracer';
 import { CAUSTICS_PRESETS, DENOISE_IMAGE, denoiseIn } from '../core/caustics';
 import { advancedTouchesView, engineFieldsOf } from '../core/render';
@@ -661,6 +661,8 @@ export class NativeEngine {
         ...(readsNested(this.info.features) ? { nested: true } : {}),
         // N5: and the motion blur, when it blurs what moves.
         ...(readsMotionBlur(this.info.features) ? { motionBlur: true } : {}),
+        // S1: and the scattered meshes, when it reads them.
+        ...(readsScatter(this.info.features) ? { scatter: true } : {}),
       },
     };
   }
@@ -1157,6 +1159,8 @@ export class NativeEngine {
         ...(readsNested(this.info.features) ? { nested: true } : {}),
         // N5: and the motion blur, when it blurs what moves.
         ...(readsMotionBlur(this.info.features) ? { motionBlur: true } : {}),
+        // S1: and the scattered meshes, when it reads them.
+        ...(readsScatter(this.info.features) ? { scatter: true } : {}),
       };
       const built = this.source.build(state, view);
       // Without a finish-by (older callers): the samples or the time, whichever first; 0 s is no limit.

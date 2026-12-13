@@ -18,6 +18,7 @@ import { NOISE_PERMUTATION } from '../../core/patterns';
 import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
 import { moveRecord, splitMotion, sweptBox } from './motion';
+import { poseRows } from '../../core/scatter';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
 
@@ -41,6 +42,11 @@ export interface GpuScene {
   materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; edgeTint?: Vec; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
+  /**
+   * S1: the scattered meshes (src/io/rsb.ts `RsbScatter`): one mesh and a compact pose for every copy, after the instances. The card keeps the
+   * mesh's BVH once and a BVH over the copies, whatever the mesh has (`instancesOf` lays them among the instances, flagged).
+   */
+  scatter?: { mesh: number; materialId: number; flags: number; poses: { position: readonly number[]; rotation: readonly number[]; scale: readonly number[] }[] }[];
   /** G10: an IES light (kind 5) carries its profile's file, one character per byte (src/io/rsb.ts `RsbLight.ies`). */
   lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number; ies?: string;
     /** L8: its diffuse and specular weights and its light and shadow links (src/io/rsb.ts `RsbLightLink`). */
@@ -103,6 +109,8 @@ const INSTANCE_NO_CAMERA = 4;
 /** G12, the card's own flags of an instance (the file has none above 4): the drops of the weather (water), and a stand-in for a set of particles. */
 const INSTANCE_CAPS = 0x100;
 const INSTANCE_PARTICLES = 0x200;
+/** S1, the card's own flag too: the instance is one of a scattered set, of a mesh whose BVH is kept once (the top level over the instances); the page never writes it. */
+const INSTANCE_INSTANCED = 0x400;
 const ENV_FLAT = 1;
 const ENV_SKY = 2;
 const BACKGROUND_COLOR = 1;
@@ -116,7 +124,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'MOTION' | 'EMPTY';
+export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'MOTION' | 'INSTANCED' | 'EMPTY';
 
 /** The widest and tallest background image every card with WebGPU takes. */
 const MAX_PLATE = 8192;
@@ -237,7 +245,7 @@ export function hasCaustics(s: GpuScene): boolean {
 export function gpuGaps(s: GpuScene): GpuGap[] {
   const out = new Set<GpuGap>();
   const some = (v: unknown[] | undefined) => !!v && v.length > 0;
-  const used = new Set((s.instances ?? s.meshes).map((i) => i.materialId));
+  const used = new Set(instancesOf(s).map((i) => i.materialId));
   const programs = programsFor(s);
   s.materials.forEach((_, i) => {
     // G7: the programs run on the card, but for one with more registers than the shader has.
@@ -259,7 +267,9 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   if (s.lights.some((l) => l.kind > LIGHT.IES || (l.kind === LIGHT.IES && (l.ies === undefined || !iesProfileOf(l.ies))))) out.add('IES');
   // G10: a one-sided part (back faces not hit, a one-sided emitter): the page never writes it. The camera's flag is the GPU's.
   if (s.instances?.some((i) => (i.flags & INSTANCE_ONE_SIDED) !== 0)) out.add('INSTANCE_FLAGS');
-  if ((s.instances ?? s.meshes).length === 0) out.add('EMPTY');
+  if (instancesOf(s).length === 0) out.add('EMPTY');
+  // S1: a scattered part's bevel and the programs that read the part's edges look at them in the mesh's own space, which the instances share: the CPU's.
+  if (s.scatter?.some((g) => g.poses.length > 0 && edgedBy(s, g.materialId))) out.add('INSTANCED');
   // N5: what moves is the card's, but for what it does not do with it: the cut, the particles and the weather are posed once (the engine's own), and a bevel or a program that reads the part's edges looks at them where the part is at the opening.
   const moving = movingOf(s);
   if (moving.size > 0 || s.motion?.cameraClose) {
@@ -743,6 +753,8 @@ export interface PackedGeometry {
   hi: V3;
   /** N5: the parts that move: each one's instance, the root of its BVH (in `nodes`, in its own space) and its triangles (in `tris`, in its own space), after the others. */
   moving: { instance: number; root: number; first: number; end: number }[];
+  /** S1: the root, in `nodes`, of the BVH over the instances of the scattered sets (0: none). */
+  tlas: number;
 }
 
 /** What the parts are made of, apart from the rest of the scene: what the BVH worker is sent. */
@@ -760,6 +772,8 @@ export interface GeometryJob {
   prims: Float32Array;
   /** N5: per instance, its transform when the shutter closes if it moves (the part is then in a BVH of its own, in its own space), else null. */
   moving: (number[] | null)[];
+  /** S1: the instances of a scattered set: their mesh's BVH is made once, in the mesh's own space, and a BVH over the instances' boxes finds them. */
+  instanced: boolean[];
 }
 
 /** G12, the identity of an instance that stands for nothing: the weather's meshes sit in the world already. */
@@ -795,7 +809,7 @@ export function expandEffects(s: GpuScene): GpuScene {
     instances.push({ mesh: none, transform: IDENTITY, materialId: Math.max(0, materialId), flags: INSTANCE_PARTICLES });
     plan.sets.push({ instance: instances.length - 1, set });
   }
-  return { ...s, meshes, instances, materials, fxPlan: plan };
+  return { ...s, meshes, instances, materials, fxPlan: plan, scatter: undefined };
 }
 
 /** G12: the records of a scene's particles, one per particle, that stand for it in the BVH: the box in the corners, the particle in the normals (wgsl.ts `particleHit`). */
@@ -837,12 +851,13 @@ export function geometryJob(s: GpuScene): GeometryJob {
   return {
     meshes: s.meshes.map(({ positions, normals, indices, materialId, uvs: first, uvs2 }, k) => ({ positions, normals, indices, materialId, ...(uvs[k] ? { uvs: first, uvs2 } : {}) })),
     instances,
-    bevel: instances.map((i) => bevelRadius(s.materials[i.materialId], i.transform) * (programs[i.materialId]?.bevel ?? 1) > 0),
+    bevel: instances.map((i) => (i.flags & INSTANCE_INSTANCED) === 0 && bevelRadius(s.materials[i.materialId], i.transform) * (programs[i.materialId]?.bevel ?? 1) > 0),
     uvs,
-    curvature: instances.map((i) => !!programs[i.materialId]?.curvature),
+    curvature: instances.map((i) => (i.flags & INSTANCE_INSTANCED) === 0 && !!programs[i.materialId]?.curvature),
     bends: s.meshes.map((_, k) => instances.some((i) => i.mesh === k && !!programs[i.materialId]?.rounded)),
     prims: particleRecords(s),
     moving: instances.map((_, k) => movingOf(s).get(k) ?? null),
+    instanced: instances.map((i, k) => (i.flags & INSTANCE_INSTANCED) !== 0 && !movingOf(s).has(k)),
   };
 }
 
@@ -912,6 +927,8 @@ export interface GpuFeatures {
   CAUSTICS: boolean;
   /** N5: some part moves during the exposure, or the camera does: each sample draws a time. */
   MOTION: boolean;
+  /** S1: some part is one of a scattered set: the shader walks the BVH over the instances, and each mesh's own. */
+  INSTANCED: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
   PASSES: boolean;
   /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
@@ -938,8 +955,25 @@ function insideOut(m: GpuScene['meshes'][number]): boolean {
 /** The surface records before the instances': the visible floor's and the shadow catcher's. */
 export const FIRST_RECORD = 2;
 
+const laidScatter = new WeakMap<object, NonNullable<GpuScene['instances']>>();
 export function instancesOf(s: GpuScene): NonNullable<GpuScene['instances']> {
-  return s.instances ?? s.meshes.map((m, mesh) => ({ mesh, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], materialId: m.materialId, flags: 0 }));
+  const own = s.instances ?? s.meshes.map((m, mesh) => ({ mesh, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], materialId: m.materialId, flags: 0 }));
+  if (!s.scatter || s.scatter.length === 0) return own;
+  // S1: the copies of the scattered meshes after the file's instances, in the engine's own order, each one flagged as one of an instanced set.
+  let all = laidScatter.get(s);
+  if (!all) {
+    all = [...own];
+    for (const g of s.scatter) for (const p of g.poses) all.push({ mesh: g.mesh, transform: poseRows({ position: p.position as [number, number, number], rotation: p.rotation as [number, number, number, number], scale: p.scale as [number, number, number] }), materialId: g.materialId, flags: g.flags | INSTANCE_INSTANCED });
+    laidScatter.set(s, all);
+  }
+  return all;
+}
+
+/** S1: the material of a scattered set has a bevel or a program that reads the part's edges. */
+function edgedBy(s: GpuScene, materialId: number): boolean {
+  const programs = programsFor(s);
+  const m = s.materials[materialId];
+  return !!m && (bevelRadius(m, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]) * (programs[materialId]?.bevel ?? 1) > 0 || !!programs[materialId]?.curvature || !!programs[materialId]?.rounded);
 }
 
 const rowsOf = (t: readonly number[]): V3[] => [[t[0], t[1], t[2]], [t[4], t[5], t[6]], [t[8], t[9], t[10]]];
@@ -951,7 +985,7 @@ export const TRI_FLOATS = 24;
 function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[], which?: number[], local = false): { raw: Float32Array<ArrayBuffer>; count: number; lo: V3; hi: V3 } {
   const instances = s.instances;
   // N5: the parts that do not move, with the particles; or (`which`, `local`) one that does, in its own space.
-  const picked = which ?? instances.map((_, k) => k).filter((k) => !s.moving[k]);
+  const picked = which ?? instances.map((_, k) => k).filter((k) => !s.moving[k] && !s.instanced[k]);
   const prims = local ? new Float32Array(0) : s.prims;
   const parts = picked.reduce((n, k) => n + Math.floor(s.meshes[instances[k].mesh].indices.length / 3), 0);
   const count = parts + prims.length / 24;
@@ -1098,6 +1132,8 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
   // N5: each part that moves has a BVH of its own over its triangles in its own space, after the static one and the edges' (its inner nodes' children and its leaves' triangles are numbered from where it lies), and the box it sweeps is in the scene's bounds.
   const still = inOrder(raw, TRI_FLOATS, bvh);
   const moving: PackedGeometry['moving'] = [];
+  const lo0: V3 = [Infinity, Infinity, Infinity];
+  const hi0: V3 = [-Infinity, -Infinity, -Infinity];
   const trees2: Uint8Array[] = [];
   const tris2: Float32Array[] = [];
   let nodeAt = nodes.byteLength / 32;
@@ -1130,9 +1166,93 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
       hi[c] = Math.max(hi[c], box.hi[c]);
     }
   });
+  // S1: the instances of the scattered sets. A BVH for each mesh they are of, once, in the mesh's own space, and a BVH over the instances' boxes (the top level): a leaf's items are records in `tris` that hold the box, the instance's record, the mesh's root and the world-to-mesh transform (wgsl.ts `walkInstances`).
+  const hull = new Map<number, { lo: V3; hi: V3 } | null>();
+  const roots = new Map<number, number>();
+  const flat: number[] = [];
+  instances.forEach((inst, k) => {
+    if (!s.instanced[k] || s.moving[k]) return;
+    const mesh = s.meshes[inst.mesh];
+    if (!mesh || mesh.indices.length < 3) return;
+    const t = inst.transform;
+    const rows = rowsOf(t);
+    const det = dot(rows[0], cross(rows[1], rows[2]));
+    if (!(Math.abs(det) > 0) || !Number.isFinite(det)) return;
+    let box = hull.get(inst.mesh);
+    if (box === undefined) {
+      const a: V3 = [Infinity, Infinity, Infinity];
+      const z: V3 = [-Infinity, -Infinity, -Infinity];
+      for (let v = 0; v + 2 < mesh.positions.length; v += 3) for (let c = 0; c < 3; c++) {
+        a[c] = Math.min(a[c], mesh.positions[v + c]);
+        z[c] = Math.max(z[c], mesh.positions[v + c]);
+      }
+      hull.set(inst.mesh, (box = Number.isFinite(a[0]) ? { lo: a, hi: z } : null));
+    }
+    if (!box) return;
+    let root = roots.get(inst.mesh);
+    if (root === undefined) {
+      const part = layGeometry(s, laid, [k], true);
+      // The records of the mesh's triangles name the floor's (record 0, never hidden): the copy's own record is read from its place in the top level (wgsl.ts `walkInstances`, `instTri`).
+      for (let o = 3; o < part.raw.length; o += TRI_FLOATS) part.raw[o] = 0;
+      const b = buildBvh(part.raw, TRI_FLOATS, part.count);
+      const copy = new Uint8Array(b.nodes.byteLength);
+      copy.set(new Uint8Array(b.nodes));
+      const u = new Uint32Array(copy.buffer);
+      for (let i = 0; i < copy.byteLength / 32; i++) u[i * 8 + 3] += u[i * 8 + 7] > 0 ? triAt : nodeAt;
+      roots.set(inst.mesh, (root = nodeAt));
+      trees2.push(copy);
+      tris2.push(inOrder(part.raw, TRI_FLOATS, b));
+      nodeAt += copy.byteLength / 32;
+      triAt += part.count;
+    }
+    // The world box, padded like the engine's (geometry/mod.rs `instance_bounds`), and the inverse of the transform (the rows of the world-to-mesh matrix).
+    const lo: V3 = [Infinity, Infinity, Infinity];
+    const hi: V3 = [-Infinity, -Infinity, -Infinity];
+    for (let c = 0; c < 8; c++) {
+      const p = [c & 1 ? box.hi[0] : box.lo[0], c & 2 ? box.hi[1] : box.lo[1], c & 4 ? box.hi[2] : box.lo[2]];
+      for (let a = 0; a < 3; a++) {
+        const q = Math.fround(t[a * 4] * p[0] + t[a * 4 + 1] * p[1] + t[a * 4 + 2] * p[2] + t[a * 4 + 3]);
+        lo[a] = Math.min(lo[a], q);
+        hi[a] = Math.max(hi[a], q);
+      }
+    }
+    const pad = Math.max(...lo.map(Math.abs), ...hi.map(Math.abs)) * 1e-5;
+    for (let a = 0; a < 3; a++) {
+      lo[a] = Math.fround(lo[a] - pad);
+      hi[a] = Math.fround(hi[a] + pad);
+    }
+    const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
+    // The inverse of the 3 x 3 block has the cofactors as its columns; the translation goes through it.
+    const inv = [0, 1, 2].map((r) => [co[0][r] / det, co[1][r] / det, co[2][r] / det]);
+    const tr = [0, 1, 2].map((r) => -(inv[r][0] * t[3] + inv[r][1] * t[7] + inv[r][2] * t[11]));
+    flat.push(lo[0], lo[1], lo[2], FIRST_RECORD + k, hi[0], hi[1], hi[2], root, lo[0], lo[1], lo[2], 0, ...inv[0], tr[0], ...inv[1], tr[1], ...inv[2], tr[2]);
+    for (let a = 0; a < 3; a++) {
+      lo0[a] = Math.min(lo0[a], lo[a]);
+      hi0[a] = Math.max(hi0[a], hi[a]);
+    }
+  });
+  let tlas = 0;
+  if (flat.length > 0) {
+    const raw = Float32Array.from(flat);
+    const count = raw.length / TRI_FLOATS;
+    const b = buildBvh(raw, TRI_FLOATS, count);
+    const copy = new Uint8Array(b.nodes.byteLength);
+    copy.set(new Uint8Array(b.nodes));
+    const u = new Uint32Array(copy.buffer);
+    for (let i = 0; i < copy.byteLength / 32; i++) u[i * 8 + 3] += u[i * 8 + 7] > 0 ? triAt : nodeAt;
+    tlas = nodeAt;
+    trees2.push(copy);
+    tris2.push(inOrder(raw, TRI_FLOATS, b));
+    nodeAt += copy.byteLength / 32;
+    triAt += count;
+    for (let a = 0; a < 3; a++) {
+      lo[a] = Math.min(lo[a], lo0[a]);
+      hi[a] = Math.max(hi[a], hi0[a]);
+    }
+  }
   let allNodes = nodes;
   let allTris = still;
-  if (moving.length > 0) {
+  if (trees2.length > 0) {
     allNodes = new Uint8Array(nodeAt * 32);
     allNodes.set(nodes);
     let at = nodes.byteLength;
@@ -1148,7 +1268,7 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
       ta += t.length;
     }
   }
-  return { triangles: hollow ? 0 : count, nodes: allNodes.buffer, tris: allTris, edges, edgesOf, uvsOf, bendsOf, lo, hi, moving };
+  return { triangles: hollow ? 0 : count, nodes: allNodes.buffer, tris: allTris, edges, edgesOf, uvsOf, bendsOf, lo, hi, moving, tlas };
 }
 
 /** Whether the scene's environment is an image (an HDRI that is there, or the sky): `packScene` is then given it. */
@@ -1168,7 +1288,7 @@ function platePlacing(s: GpuScene, plate: { width: number; height: number }): nu
 }
 
 /** The rest of a scene without gaps, over its parts; `map`: its environment's image when it has one (`hasEnvMap`), null when that is black; `clearTables`: the clear lobe's energy when it has glass (`hasGlass`). */
-export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf' | 'bendsOf' | 'moving'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
+export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi' | 'edgesOf' | 'uvsOf' | 'bendsOf' | 'moving' | 'tlas'>, map?: EnvMap | null, clearTables?: Float32Array): PackedScene {
   const { lo, hi, edgesOf, uvsOf, bendsOf } = geometry;
   const images = imagesOf(s);
   const programs = programsFor(s);
@@ -1438,7 +1558,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     ...v3(s.environment.backgroundColor).map((v) => Math.max(0, v)), background,
     s.floor.mode, s.floor.z, depth, s.render.clampIndirect,
     l.count, l.envWeight, width, height,
-    placing.scale, Math.sin(placing.rotationDeg * DEG), Math.cos(placing.rotationDeg * DEG), 0,
+    // S1: the root of the BVH over the scattered instances in the nodes (0: none), after the environment image's placing.
+    placing.scale, Math.sin(placing.rotationDeg * DEG), Math.cos(placing.rotationDeg * DEG), geometry.tlas,
     map?.columns ?? 0, map?.rows ?? 0, FIXED_TABLES.length, blockAt + block.length,
     ...(plate ? platePlacing(s, plate) : [1, 0, 1, 0]),
     plate?.width ?? 0, plate?.height ?? 0, s.environment.backplateFit === BACKPLATE_FIT ? 1 : 0, 0,
@@ -1468,7 +1589,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (causBlock) tables.set(causBlock, causAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

@@ -9,6 +9,7 @@ import { getMesh, transformedMeshBounds, type MeshId, type MeshRef, type Triangl
 import type { PrimitiveSpec } from './primitives';
 import type { RoomPiece, RoomSpec } from './room';
 import type { PhysicsProps } from './physics';
+import type { ScatterSpec } from './scatter';
 import { nextId } from './ids';
 import {
   add,
@@ -184,6 +185,12 @@ export interface SceneNode {
    * Its mesh is that part's shape in world space; a recorded run shows the surface of its frame instead.
    */
   liquid?: LiquidProps;
+  /**
+   * PART with a Scatter section (phase S1, core/scatter.ts): the part (`source`) it scatters over itself and how: its
+   * count, spacing, turns and sizes, and a seed. The copies are not saved: they are worked out from this when the project
+   * opens and whenever the scene is drawn or sent to an engine.
+   */
+  scatter?: ScatterSpec;
 }
 
 /** What a part of a set's decoration is (L6). */
