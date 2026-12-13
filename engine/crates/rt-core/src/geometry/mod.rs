@@ -22,6 +22,7 @@ pub mod bends;
 mod bvh;
 pub mod edges;
 mod mesh;
+pub mod motion;
 pub mod particles;
 mod section;
 mod solid;
@@ -43,7 +44,9 @@ pub use transform::Transform;
 pub use triangle::{intersect_triangle, Cull, TriangleHit};
 
 use bvh::{leaf_ref, BuildParams, Bvh, MAX_LEAF_FIRST};
+use motion::Moving;
 use section::Section;
+use std::borrow::Cow;
 use traverse::{AnyBatchKernel, AnyKernel, NearestBatchKernel, NearestKernel};
 use triangle::{watertight, PreparedRay};
 
@@ -272,6 +275,27 @@ pub struct Geometry {
     /// The section view (Q1): a plane that removes one side of the model, capping the cut. None
     /// until [`Geometry::set_section`], and then every query sees the cut model.
     section: Option<Section>,
+    /// N5: the instances that move during the exposure; none for a frame without motion, which
+    /// every query then answers as before.
+    motion: Option<Box<Motion>>,
+}
+
+/// N5: which instances move, and how ([`Geometry::set_motion`]).
+#[derive(Clone, Debug, PartialEq)]
+struct Motion {
+    /// Per instance: its place in `moving`, or `u32::MAX` when it stays.
+    slot: Vec<u32>,
+    moving: Vec<Moving>,
+}
+
+impl Motion {
+    #[inline(always)]
+    fn of(&self, instance: u32) -> Option<&Moving> {
+        match self.slot.get(instance as usize) {
+            Some(&k) if k != u32::MAX => self.moving.get(k as usize),
+            _ => None,
+        }
+    }
 }
 
 /// True when `ray` can be traced: finite origin and a finite, non-zero direction.
@@ -381,6 +405,7 @@ impl Geometry {
             bounds,
             particles,
             section: None,
+            motion: None,
         })
     }
 
@@ -471,9 +496,13 @@ impl Geometry {
         &self.tlas
     }
 
-    /// The mesh and prepared data of an instance that can be hit.
+    /// The mesh and prepared data of an instance that can be hit. A moving instance (N5) is
+    /// prepared at the shutter time held by [`crate::shutter::hold`].
     #[inline(always)]
-    pub(crate) fn instance_parts(&self, instance: u32) -> Option<(&Mesh, &PreparedInstance)> {
+    pub(crate) fn instance_parts(
+        &self,
+        instance: u32,
+    ) -> Option<(&Mesh, Cow<'_, PreparedInstance>)> {
         let prepared = self.prepared.get(instance as usize)?;
         if !prepared.active {
             return None;
@@ -481,7 +510,108 @@ impl Geometry {
         let mesh = self
             .meshes
             .get(self.instances[instance as usize].mesh as usize)?;
-        Some((mesh, prepared))
+        let Some(motion) = self.motion.as_deref() else {
+            return Some((mesh, Cow::Borrowed(prepared)));
+        };
+        let Some(moving) = motion.of(instance) else {
+            return Some((mesh, Cow::Borrowed(prepared)));
+        };
+        let pose = moving.at(crate::shutter::time());
+        let inverse = pose.inverse()?;
+        Some((
+            mesh,
+            Cow::Owned(PreparedInstance {
+                to_local: inverse,
+                identity: false,
+                ..prepared.clone()
+            }),
+        ))
+    }
+
+    /// The object-to-world transform of `instance` at the shutter time held on this thread: the
+    /// instance's own unless it moves (N5).
+    #[inline(always)]
+    pub(crate) fn world_of(&self, instance: u32) -> Option<Transform> {
+        let at = self.instances.get(instance as usize)?;
+        match self.motion.as_deref().and_then(|m| m.of(instance)) {
+            Some(moving) => Some(moving.at(crate::shutter::time())),
+            None => Some(at.transform),
+        }
+    }
+
+    /// N5: true when some instance moves during the exposure.
+    pub fn has_motion(&self) -> bool {
+        self.motion.is_some()
+    }
+
+    /// N5: the instances that move, by index.
+    pub fn moving_instances(&self) -> Vec<u32> {
+        match self.motion.as_deref() {
+            Some(m) => (0..m.slot.len() as u32)
+                .filter(|&i| m.of(i).is_some())
+                .collect(),
+            None => Vec::new(),
+        }
+    }
+
+    /// N5: makes the instances of `closing` (instance index, object-to-world transform when the
+    /// shutter closes) move during the exposure: each is posed between its own transform (the
+    /// opening) and its closing one at the shutter time held by [`crate::shutter::hold`]; the
+    /// top-level BVH is rebuilt over the boxes they sweep. An instance whose two transforms are the
+    /// same, that cannot be hit, or whose index is not there stays still; nothing moving leaves the
+    /// geometry as it was, bit for bit. Call it again to replace the motion.
+    pub fn set_motion(&mut self, closing: &[(u32, Transform)]) {
+        let mut slot = vec![u32::MAX; self.instances.len()];
+        let mut moving = Vec::new();
+        for &(i, close) in closing {
+            let Some(instance) = self.instances.get(i as usize) else {
+                continue;
+            };
+            if !self.prepared[i as usize].active || slot[i as usize] != u32::MAX {
+                continue;
+            }
+            if let Some(m) = Moving::new(instance.transform, close) {
+                slot[i as usize] = moving.len() as u32;
+                moving.push(m);
+            }
+        }
+        let motion = (!moving.is_empty()).then(|| Box::new(Motion { slot, moving }));
+        if motion.is_none() && self.motion.is_none() {
+            return;
+        }
+        let width = match self.tlas.nodes {
+            bvh::WideNodes::Four(_) => BvhWidth::Four,
+            bvh::WideNodes::Eight(_) => BvhWidth::Eight,
+        };
+        let mut boxes = Vec::new();
+        let mut centroids = Vec::new();
+        let mut active = Vec::new();
+        let mut bounds = Aabb::EMPTY;
+        for (i, instance) in self.instances.iter().enumerate() {
+            let Some(mesh) = self.meshes.get(instance.mesh as usize) else {
+                continue;
+            };
+            if !self.prepared[i].active {
+                continue;
+            }
+            let b = match motion.as_deref().and_then(|m| m.of(i as u32)) {
+                Some(m) => m.swept(&mesh.bounds()),
+                None => instance_bounds(mesh, &instance.transform),
+            };
+            bounds = bounds.union(b);
+            boxes.push(b);
+            centroids.push(b.centroid());
+            active.push(i as u32);
+        }
+        let mut tlas_instances = Vec::with_capacity(active.len());
+        self.tlas = Bvh::build(&boxes, &centroids, INSTANCE_LEAVES, width, |prims| {
+            let first = tlas_instances.len();
+            tlas_instances.extend(prims.iter().map(|&p| active[p as usize]));
+            leaf_ref(first, prims.len())
+        });
+        self.tlas_instances = tlas_instances;
+        self.bounds = bounds;
+        self.motion = motion;
     }
 
     /// K3: true when `instance` is hidden to the camera ([`INSTANCE_NO_CAMERA`]).
@@ -501,7 +631,7 @@ impl Geometry {
     /// A normal of instance `instance`'s mesh space in world space (by the inverse transpose; not
     /// normalised).
     pub(crate) fn normal_to_world(&self, instance: u32, n: Vec3) -> Vec3 {
-        match self.prepared.get(instance as usize) {
+        match self.instance_parts_any(instance) {
             Some(p) if !p.identity => p.to_local.transpose_vector(n),
             _ => n,
         }
@@ -509,18 +639,15 @@ impl Geometry {
 
     /// A world normal in instance `instance`'s mesh space (by the transpose; not normalised).
     pub(crate) fn normal_to_object(&self, instance: u32, n: Vec3) -> Vec3 {
-        match (
-            self.prepared.get(instance as usize),
-            self.instances.get(instance as usize),
-        ) {
-            (Some(p), Some(i)) if !p.identity => i.transform.transpose_vector(n),
+        match (self.instance_parts_any(instance), self.world_of(instance)) {
+            (Some(p), Some(w)) if !p.identity => w.transpose_vector(n),
             _ => n,
         }
     }
 
     /// A displacement in world space in instance `instance`'s mesh space (by the inverse).
     pub(crate) fn vector_to_object(&self, instance: u32, v: Vec3) -> Vec3 {
-        match self.prepared.get(instance as usize) {
+        match self.instance_parts_any(instance) {
             Some(p) if !p.identity => p.to_local.vector(v),
             _ => v,
         }
@@ -528,18 +655,35 @@ impl Geometry {
 
     /// A displacement of instance `instance`'s mesh space in world space.
     pub(crate) fn vector_to_world(&self, instance: u32, v: Vec3) -> Vec3 {
-        match (
-            self.prepared.get(instance as usize),
-            self.instances.get(instance as usize),
-        ) {
-            (Some(p), Some(i)) if !p.identity => i.transform.vector(v),
+        match (self.instance_parts_any(instance), self.world_of(instance)) {
+            (Some(p), Some(w)) if !p.identity => w.vector(v),
             _ => v,
+        }
+    }
+
+    /// The prepared data of an instance (posed at the shutter time when it moves), whether or not
+    /// it can be hit.
+    fn instance_parts_any(&self, instance: u32) -> Option<Cow<'_, PreparedInstance>> {
+        let prepared = self.prepared.get(instance as usize)?;
+        match self.motion.as_deref().and_then(|m| m.of(instance)) {
+            None => Some(Cow::Borrowed(prepared)),
+            Some(moving) => Some(Cow::Owned(PreparedInstance {
+                to_local: moving
+                    .at(crate::shutter::time())
+                    .inverse()
+                    .unwrap_or(Transform::IDENTITY),
+                identity: false,
+                ..prepared.clone()
+            })),
         }
     }
 
     /// The instance in leaf slot `slot` of the instance BVH.
     #[inline(always)]
-    pub(crate) fn tlas_instance(&self, slot: usize) -> Option<(u32, &Mesh, &PreparedInstance)> {
+    pub(crate) fn tlas_instance(
+        &self,
+        slot: usize,
+    ) -> Option<(u32, &Mesh, Cow<'_, PreparedInstance>)> {
         let instance = *self.tlas_instances.get(slot)?;
         let (mesh, prepared) = self.instance_parts(instance)?;
         Some((instance, mesh, prepared))
@@ -721,8 +865,8 @@ impl Geometry {
         if prepared.identity {
             lifted
         } else {
-            match self.instances.get(hit.instance as usize) {
-                Some(instance) => instance.transform.point(lifted),
+            match self.world_of(hit.instance) {
+                Some(to_world) => to_world.point(lifted),
                 None => hit.point,
             }
         }
@@ -752,7 +896,7 @@ impl Geometry {
             });
         }
         let (mesh, prepared) = self.instance_parts(hit.instance)?;
-        let to_world = &self.instances.get(hit.instance as usize)?.transform;
+        let to_world = self.world_of(hit.instance)?;
         let corners = mesh.triangle_indices(hit.triangle as usize)?;
         let [p0, p1, p2] = mesh.triangle(hit.triangle as usize)?;
 

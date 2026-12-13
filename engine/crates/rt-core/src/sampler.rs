@@ -177,6 +177,11 @@ pub const DIM_LENS_FILTER: u32 = 4 << 20;
 /// the stack (the light, four for the deflection and the lobe, one spare), beyond the Sobol table.
 pub const DIM_LENS_FILTER_LIGHT: u32 = 5 << 20;
 
+/// N5: the logical dimension of a sample's time inside the exposure ([`crate::shutter`]), beyond the
+/// Sobol table and the lens's blocks, so a scene without motion draws exactly the numbers it drew
+/// before.
+pub const DIM_TIME: u32 = 6 << 20;
+
 /// First logical dimension of the wavelength chosen at a path's first dispersive glass (E9c).
 pub const DIM_DISPERSION: u32 = 1 << 23;
 

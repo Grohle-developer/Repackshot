@@ -13,6 +13,8 @@ export const ICONS = {
   /** Q1: a solid cut by a plane. */
   section: ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M2.5 12.5h19'],
   target: ['c:12,12,8', 'c:12,12,3', 'M12 2v4', 'M12 18v4', 'M2 12h4', 'M18 12h4'],
+  /** N5: a recording: a filled disc in a ring. */
+  record: ['c:12,12,9', 'c:12,12,4,f'],
   lock: ['M6 11h12v9H6z', 'M8.5 11V8a3.5 3.5 0 0 1 7 0v3'],
   unlock: ['M6 11h12v9H6z', 'M8.5 11V8a3.5 3.5 0 0 1 6.8-1.2'],
   chevronRight: ['M9 6l6 6-6 6'],

@@ -10423,7 +10423,7 @@ stands.
 | **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** — **done** | **UV editor.** Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
-| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y11** — **done** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
@@ -11163,6 +11163,88 @@ Built together with E7c (they share the unwrap and the canvas): the brush paints
 - The editor's canvas is 2D and redraws the whole layout on every move: comfortable to some tens of thousands of triangles.
 
 **Browser check.** `tools/uv-brush-check.mjs` (below, E7c) opens the editor on the example's label, on the painting set, packs, relaxes (the stretch goes from 0.27 to 0.01 there) and turns the heatmap on: `docs/ui/uv-editor.png`.
+
+### Y11 · 3D mouse — done
+
+**Done.** A SpaceMouse-style device moves the camera, or the selected parts,
+through WebHID in the browser.
+- `core/mouse3d.ts` is the part that needs no browser: the input reports' layouts
+  (report 1 with 6 bytes the translation, report 1 with 12 bytes the six axes in
+  one report on newer devices, report 2 the rotation, report 3 the buttons as a
+  little-endian bit mask; 16-bit little-endian axes, a full push about 350), the
+  filters of `requestDevice` (vendor `0x256f`, and Logitech's `0x046d` only with
+  the multi-axis usage, page 1 usage 8, so a keyboard is not taken for one), the
+  deadzone (cut out and the rest stretched back), the sensitivity (orbit, pan and
+  zoom, so each axis has its gain) and the inversion of each of the six axes, the
+  camera maths and the gizmo's, and the clock that makes a gesture of a motion.
+  Clean room: the layouts are the ones public documentation and open source
+  drivers describe; nothing comes from a vendor SDK.
+- Navigation has the object-mode feel (the puck moves the object, the camera goes
+  the other way). Twist and roll turn the camera about the vertical, tilt raises
+  or lowers it, slide pans, press down or lift pans up and down, push and pull
+  dolly (the width of an orthographic view). The whole camera rig turns about the
+  selection's centre (the camera's target when nothing is selected), so what is
+  selected keeps its place on the screen instead of jumping. The focus follows the
+  orbit distance as it does for the mouse. A locked camera, a camera looked
+  through (a light or a saved camera) and an open palette or Settings window are
+  left alone.
+- With the move tool active and something movable selected, the puck moves the
+  parts (slide in the screen's horizontal, pull toward the camera, press down) and
+  turns them (tilt about the screen's right, roll toward the camera, twist about
+  the vertical), in the global axes.
+- One undo entry per motion, as a mouse drag: the first motion starts a gesture
+  token, motion within 250 ms goes on with it, a pause starts the next. The
+  integration runs on animation frames while there is motion.
+- `ui/mouse3d.ts` is the controller over a `navigator.hid` port: *Connect 3D mouse*
+  (Settings ▸ Preferences ▸ Input, and the palette) calls `requestDevice` with the
+  filters; at start `getDevices` reconnects what was granted; a device plugged in
+  later that was granted connects, an unplugged one goes back to idle. The state is
+  shown on the Settings row (unsupported, idle, waiting, connected with the device's
+  name, no device chosen, failed with the reason).
+- Settings ▸ Input: use the 3D mouse, orbit, pan and zoom sensitivity (25 to 300 %),
+  deadzone (0 to 30 %), the six inversions, and what each of the two buttons does.
+  The buttons run actions of the shortcut map (first: *Frame selection or all*,
+  second: the new *Reset view*, the three-quarter view framed on the scene, or the
+  presentation mode's own reset while presenting; undo, redo or nothing are the other
+  choices), so the actions' own keys remain remappable through U8.
+- `tests/y11-3d-mouse.test.ts` (41): the report layouts from byte fixtures (all
+  three, a DataView, bad sizes, the combined one), the device filters, the buttons,
+  deadzone, sensitivity and inversion, the camera maths (orbit, pan, dolly, the
+  pivot keeping its place on the screen, orthographic, focus), the gizmo's, the
+  gesture clock, one undo per motion through the store, the gizmo mode, the
+  buttons, a fake `navigator.hid` (connect, cancel, failure, reconnect at start,
+  plug and unplug, close) and the strings.
+
+**What did not fit the plan.**
+- **No real device was tried.** There is none on the machine that built this: all
+  of it is checked with byte fixtures and a fake `navigator.hid`. The axis signs
+  (which way a tilt or a twist counts) and the full-scale value are the public
+  documentation's as the builder understood it; if a real puck disagrees, the
+  inversions in Settings are the first fix and a point of the Windows checklist
+  (282) asks for the check.
+- **The desktop window cannot do it yet.** The desktop window is a WebView2.
+  WebView2 is Chromium, so `navigator.hid` may exist in it, but WebView2 gives the
+  host no device chooser and no HID permission kind (`PermissionRequested` has
+  none: `platform/webview2.rs` lists the kinds, and `policy.rs` denies what it does
+  not know), so `requestDevice` has nothing to show and the person cannot grant a
+  device there. It was not possible to run it here to see exactly how it fails, so
+  this is a reading of the API, not a test. The row says WebHID is missing when
+  `navigator.hid` is absent and shows the failure when the call is refused. The
+  desktop needs a reader on the launcher's side (the launcher opens the HID device
+  itself and hands the reports to the page over the host channel the page already
+  has): **later work**, and nothing in the page changes then, because the reports
+  go into the same `Mouse3dController.report`. The Edge or Chromium app window
+  (`browser.rs`) is a real browser and does have WebHID. Firefox and Safari have none.
+- **The gizmo mode is the move tool with a selection**, not a "gizmo held" state:
+  the gizmo only exists while the move or scale tool is on, and holding a handle
+  with the mouse while pushing the puck is not combined. The scale tool is left to
+  the mouse. Lights and cameras selected as objects are not moved by the puck (the
+  parts are).
+- **Buttons beyond the first two** are not mapped; the layouts of the models with
+  many buttons (and the menu and view buttons' own meanings) are not read.
+- The speeds (90 degrees a second, 0.8 views a second to pan, 1.2 e-foldings a
+  second to dolly) are a first judgement for **Fable**. There is no response curve:
+  the push is linear after the deadzone.
 
 ## O5 · Focus stacking — **Opus** — done
 
@@ -12803,8 +12885,8 @@ next drag). `tools/camera-walk-check.mjs` records `docs/ui/camera-walk.png`.
 - **The room walkthrough waits for K2** (there is no room to enter): the
   *Room tour* of SPEC §3.7 is not offered; *Trace walk* and *Walk around*
   work in any scene.
-- **Motion blur belongs to N5**: a walk renders sharp frames like every
-  other move. **The 4 s video of the walk around the bottle** was not
+- **Motion blur belongs to N5** (done there: a camera with a shutter angle blurs
+  a walk like every other move): a walk rendered sharp frames until then. **The 4 s video of the walk around the bottle** was not
   rendered here (no engine build and no ffmpeg in this environment); the
   acceptance is checked on `evaluate`, which is what both the preview and the
   engine play.
@@ -12909,6 +12991,189 @@ handheld over one and undoes both. `docs/ui/camera-moves.png` is the section.
   envelope) is the lead's to judge; the engine and video render play it
   through `evaluate` like any other clip, but no video of it was rendered
   here (no engine build).
+
+## N5 · Motion blur, target lock and recorded walk-throughs — **Opus** — done
+
+**What.** The tools of the camera that were left: what moves while the shutter
+is open blurs (the parts and the camera, in the engine and on the card), a camera
+can lock onto a part or a point, and the viewport's navigation can be recorded
+into a camera clip. It includes the motion blur S4 deferred to it.
+
+**Depends on.** N1, N3, N4, S4, G9–G14.
+
+**Done.**
+
+- **The shutter.** A camera has a *shutter angle* (`CameraState.shutterDeg`,
+  0 to 360°; absent, as in every camera of before, is no blur). A frame is
+  exposed for `angle / 360` of its time at the animation's rate
+  (`core/motion-blur.ts`), and it has three poses: when the shutter opens (the
+  frame's own, which `projectScene` writes as ever), in the middle of the
+  exposure and when it closes (`shutterPoses`, three `evaluate` calls).
+  Nothing is added to a frame that does not move: no clips, a shutter of 0, an
+  engine without bit 20, or a pose with nothing moving between its two instants
+  write **no section at all** and are the bytes of before.
+- **The data.** One new optional RSB section, `MOTN` (written after `LLNK`,
+  skipped by an engine that does not know it): the closing transform of each
+  instance **that moves** (instance index and the 12 numbers) and, when it moves,
+  the camera's closing position, target and up. `CAMR` and `INST` stay the
+  poses at the opening. `rt_features` and `/api/info` raise bit 20
+  (`FEATURE_MOTION_BLUR`, 1048576; `rt-app/tests/server.rs` pins it and the
+  sum 2097151); the page writes the section only for an engine that reads it
+  (`readsMotionBlur`).
+- **The engine** (`rt-core`: `shutter.rs`, `geometry/motion.rs`). Each sample
+  of a pixel draws a time `t` in [0, 1) from a sampler dimension of its own
+  (`DIM_TIME`, beyond every other, so no scene without motion draws another
+  number) and its **whole path**, the camera ray and every ray it spawns, sees
+  the world at `t`. The time is held in a thread-local for the length of the
+  path (`shutter::hold`, a guard that puts it back to 0): the geometry's
+  queries, about forty call sites that know nothing of time, ask it, and
+  everything that is not a camera sample (picking, the photon map, the light
+  sampling, the pixel filter's edges) sees the opening pose as before.
+  - **Moving parts.** `Geometry::set_motion` gives each moving instance two
+    transforms and poses it at `t`: both are split (polar decomposition) into a
+    translation, a rotation and a stretch; the translation and the stretch are
+    blended linearly and the rotation by a **normalised linear blend of the two
+    quaternions** (the shorter way round). *Linear, and nlerp rather than slerp:*
+    slerp needs `acos` and `sin`, which are not correctly rounded and differ
+    between platforms (the engine has no angle functions, `geometry/transform.rs`);
+    nlerp's angular speed is not quite even for a turn of more than about 90° in
+    one exposure, and an exposure is a fraction of a frame. A mirror or a
+    singular transform is blended entry by entry. The instance's transform
+    and its inverse at `t` serve the traversal (`tlas_instance`), the surface
+    details, the normals and the section's caps (`world_of`, `instance_parts`:
+    a `Cow`, so a still instance borrows what it always had).
+  - **The BVH.** The instance-level BVH is rebuilt over the box each moving part
+    **sweeps** (33 samples of its pose, 2 % padding for the rotation's arc):
+    one top-level bound per moving part, the meshes' BVHs untouched.
+  - **The camera** moves rigidly: its rays are made at the opening pose, with
+    its lens, filters and front glass, and carried to where the camera is at
+    `t` (`CameraMotion::ray`), which is exact for every projection and lens.
+    Position, target and up are blended linearly (a camera that turns about a
+    point by a large angle takes a chord, not an arc). A camera whose lens
+    effect filters connect to the lights stays at its opening pose.
+  - **Lights** are **posed once for the frame, in the middle of the exposure**
+    (the page does it: `projectScene` takes the lights', the environment's
+    rotation and the sky sun's pose from the middle pose). They do not blur;
+    what a moving part does to their shadows does. A part that is itself a lamp
+    (an emissive material sampled as a light) is left at its opening pose, so
+    that the light sampled for it and the one the camera sees agree.
+  - **Effects**: S4's particles are a function of the effect's own `time`
+    (nothing animates it yet), posed once with the frame; they do not blur, and
+    their capsule's streak (S4b) is their own look.
+  - **The exact passes** (normal, depth, ids) are those of the middle of the
+    exposure; the albedo pass takes each sample's own time.
+- **The card** (`render/gpu`: `motion.ts`, `scene.ts`, `wgsl.ts`). Moving parts
+  are not baked into the world's triangle list: each has a **BVH of its own over
+  its triangles in its own space**, after the static one (and the edges' trees)
+  in the same buffers, and a record of its two ends (two quaternions, two
+  stretches, two translations, eleven vec4 with its header). The traversal is the
+  static one, then each moving part with the ray taken into its space by the pose
+  at the path's time (`walkMoving`); the triangle a hit names is carried to the
+  world at that time where the shading asks for it (`hitTri`/`movedTri`: corners
+  and inverse-transpose normals). The camera's rigid map is the engine's, with the
+  basis rebuilt from the interpolated position, target and up. All of it is one
+  more `override` (`MOTION`): a scene without it compiles the shader it always
+  did. A scene whose moving parts meet what the card poses once (a section,
+  particles, weather, caustics, a bevel or an edge-reading program on a moving
+  part) is the CPU's (`GpuGap` `MOTION`); a moving camera alone never is.
+- **Target lock** (`core/camera-lock.ts`). A camera has a `lock`: a part, a group
+  or the model (its posed centre) or a point. `evaluate` poses the parts first
+  and then **turns the camera where it stands** to keep the target centred
+  (eye kept; target, azimuth, elevation and distance follow), over every clip of
+  the camera's track, a walk's gaze included, and under the handheld shake. The
+  focus goes with the distance if it did before. Setting it is a `camera/set`:
+  one undo step, saved with the project; a lock on a part that is gone looks
+  where the clips say. *Lock onto the selection*, *Lock onto the target point*
+  and *Unlock* are in the camera's fields next to the motion blur switch and
+  the shutter angle (`ui/panels/insp-motion.ts`).
+- **Recording** (`core/camera-record.ts`, the *Record camera* card of the
+  animator). While it records the project is in the store's **sandbox**: the
+  navigation changes the view and leaves no history, the camera is back where it
+  began when it ends, and **one undo step** (the bar) is the whole change. The raw
+  samples are made uniform at 30 Hz (a gap of more than a quarter of a second is
+  a hold, not a drift), smoothed by a Gaussian of 0.15 s whose ends keep their
+  place (odd reflection), and thinned to **keyframes spaced by what the camera
+  travelled**: the arc length of its eye and of its target along their curves
+  (N3's `walkPath`) plus the angle it turned through at its distance, at most 6 a
+  second and never more than 0.5 s apart. Playback is a monotone cubic (Fritsch
+  and Carlson) through the keys: no overshoot. It is a `RECORD` clip of the camera
+  track (`clip.record`, saved with the project); stretching the clip slows the
+  recording down.
+- **Drawing walk-throughs** was N3's (*Trace walk*, *Walk around the
+  selection*): nothing of it was missing, so nothing was added.
+
+**Measurements.**
+
+- *Engine* (`render/n5_tests.rs`, 6 tests): a bar 2 px wide that moves 40 px
+  during the exposure leaves a streak of 42 ± 3 px that holds the bar's area
+  (2 px of full darkness, ± 0.12) at an even darkness; two static bars under a
+  camera that slides 30 px have their peaks fall from 1.0 to under 0.2 and keep
+  their area, smeared to one side only; a shutter of 0 (closing pose equal to the
+  opening one) and a scene with no `MOTN` are bit for bit the same film; the
+  same bits with 32-, 16- and 7-pixel tiles and on every SIMD path.
+- *Card against the engine*, 4096 samples, 240 × 180 (`tools/gpu-check.mjs`; mean
+  of the picture per channel and RMS and 99th percentile of 8 × 8 blocks over the
+  reference's mean):
+
+  | scene | means | blocks RMS | p99 |
+  |---|---|---|---|
+  | `motionSpin` (the box turns 52°) | -0.01 % -0.00 % -0.00 % | 0.21 % | 0.78 % |
+  | `motionSlide` (the ball slides 90 mm) | -0.02 % -0.01 % -0.01 % | 0.21 % | 0.82 % |
+  | `motionCamera` (the camera moves 90 mm) | -0.02 % -0.01 % -0.01 % | 0.27 % | 1.08 % |
+  | `motionBoth` (all at once) | -0.00 % -0.00 % -0.00 % | 0.25 % | 0.98 % |
+
+  Deliberate breaks of the shader (restored after each): *the time ignored*
+  (every sample at the opening): the four fail (means up to 7 %, blocks RMS 11 to
+  37 %); *the camera not interpolated*: `motionCamera` and `motionBoth` fail
+  (blocks RMS 37 %), the two without a moving camera do not; *the traversal's
+  parts posed backwards against the shading's*: three fail (blocks RMS 5 to 23 %);
+  *the camera's clock backwards against the parts'*: `motionBoth` fails (blocks
+  RMS 21 %). **Swapping the two ends of everything is not a break**: the time is
+  uniform over the exposure, so the picture is the same in distribution and the
+  check says so (all four pass); only a swap of one clock against another is
+  visible, and those are caught. The control (`--controls`) with the shader
+  without `MOTION` fails on `motionSpin` (means 8 %).
+- *The page*: `tests/n5-motion.test.ts` (34 tests): the poses of a frame, the
+  `MOTN` bytes read back as the engine reads them, nothing written for a still
+  frame or a shutter of 0, the lights in the middle of the exposure, the lock
+  holding its target within 0.01° over a move and over a walk, recording (the
+  keyframe count, 2 or more and no more than 6 a second plus the holds of a
+  pause, a played-back roughness a quarter or less of the raw one, no overshoot,
+  one undo step), the card's packing and gaps, and the words in both languages.
+
+**What did not fit the plan.**
+
+- **Particles do not blur** (S4's bullet is closed as "decided, not done"): their
+  time is the effect's own freeze time, not the animation's; a particle set's BVH
+  is built for one instant, and blurring it would take a time per ray in the
+  particle structure. What S4a/S4b had stays: the capsule's streak for rain.
+- **Lights do not blur** (decided: posed once in the middle of the exposure); a
+  light that moves in the exposure shows where it is at its middle.
+- **A moving part that is a lamp stays at its opening pose**; the photon map
+  of the caustics, the edge bevel and the light sampling of emitters are the
+  opening pose's too. The card hands a scene that combines a moving part with
+  those (and with a section, particles or weather) to the CPU.
+- **The Fast preview does not blur**: only the engine's renders (the Full view,
+  the final render, the card) do; the viewport shows the posed frame sharp.
+- **No video of it was rendered** (no ffmpeg here): the acceptance is the still
+  `docs/ui/n5-motion-blur.png`, the engine's tests and the card's checks.
+- **A camera that turns about a point blurs along a chord**, not an arc; the
+  difference is the sagitta of a fraction of a frame.
+- **The buttons are not covered by a browser test** (the record card, the
+  motion fields): their commands are (`ui/motion-commands.ts`).
+
+**For the verdict** (rule 11, ◆):
+
+1. ◆ **The default shutter angle: 180°**, the film standard, offered when the
+   switch is turned on. It is **off by default** (a camera of before has none)
+   so that a project that was rendered does not change; whether new cameras
+   should start with it on is the lead's.
+2. ◆ **The recording's smoothing: a Gaussian of 0.15 s, at most 6 keyframes a
+   second**, and the quarter-second hold; wide enough to take the tremor of a
+   hand out, narrow enough to keep a deliberate turn.
+3. ◆ **The lock keeps the target in focus** only when the focus followed the
+   orbit distance (the usual camera); a focus set by hand, or on a point or an
+   object, stays as it was.
 
 ## X1 · Confirm the AI model — **Fable**, with Sonnet preparing
 
@@ -14455,7 +14720,7 @@ is continuous at every edge, the strings. `tools/k6-check.mjs` runs it end to en
 - The dimension lines are drawn on the three edges of the bounding box, not of the product's silhouette; a rotated product's
   box is its world box. The elevations keep the project's lights and studio (exposure as the project has it).
 
-## K7 · Sample assets and interiors in CI — **Sonnet**
+## K7 · Sample assets and interiors in CI — **Sonnet** — done
 
 **What.** A procedural example room with a sofa and a lamp (K2) and, as
 assets downloadable on demand and never in the base package, a
@@ -14473,6 +14738,22 @@ with `rt`.
 **Acceptance.** A test that fails if an asset has no recorded licence or
 if its licence is not on the allowed list; the contact sheet comes out
 in CI.
+
+**Done (2026-12-13).**
+
+- **The catalogue.** `src/data/assets.json` (typed by `src/data/assets.ts`, generated by `tools/assets/interior-assets.mjs`, never edited by hand): eight Poly Haven models (Sofa 01, Arm Chair 01, Wooden Chair 01, Coffee Table 01, Wooden Table 01, Shelf 01, Modern Ceiling Lamp 01, Potted Plant 02; glTF at 1K) and eight ambientCG materials (Wood Floor 064 and 043, Painted Plaster 017, Plaster 001, Fabric 026, Carpet 016, Tiles 141, Marble 012; 1K-JPG zips). Per file: the exact URL, the size and the sha256 (the generator downloaded every file and hashed it: nothing is copied from the sites' own md5); per asset: the licence (CC0-1.0, with the text's address), the authors, the asset's page, the formats and `checked`. **All sixteen were verified on 2026-12-13** against the source sites: the licence pages (`polyhaven.com/license`, `docs.ambientcg.com/license`) say CC0 1.0, and each asset's id, authors and download links came from the sites' own APIs (`api.polyhaven.com`, `ambientcg.com/api/v2`) in that run. Nothing is marked ◆. Poly Haven's URLs are not versioned, so the sha256 is the pin: a file that changes upstream fails the check in the app instead of being used.
+- **The downloader** (`src/io/assets.ts`, port in `src/core/assets.ts`): each file from its pinned https URL (no cookies, no referrer, a plain `Accept`; no user agent of ours), exact size and sha256 checked before anything is used or cached, progress per byte, cancel, cache by content (`assets-opfs.ts`: the OPFS, which on the desktop is the window's own profile inside the data folder; memory where there is no OPFS), a cache hit hashed again (a damaged entry is a miss), and offline: what is cached opens, the rest says so without a request. A small zip reader (`zip-read.ts`, deflate through `DecompressionStream`) takes the colour, normal and roughness maps out of an ambientCG zip.
+- **The browser** (`ui/panels/assets-browser.ts`, commands in `ui/asset-commands.ts`): *Add ▸ Sample furniture ▸ Browse sample furniture…* and *Textures ▸ Sample textures…* in the part inspector. Each card shows the author, the source page, the licence, the day it was checked and the size. A model goes through the normal importers (the glTF reader with its buffer and images, then the import sheet and its undo); a texture puts the three maps in the material's slots in one undo entry. *Settings ▸ About ▸ Third-party licences* lists every item with author, source and licence. Chrome checked in a real browser (`tools/k7-check.mjs`): the sofa downloads from Poly Haven, opens the import sheet, is "on this computer" the next time and opens with the network cut; another card says "no network connection".
+- **Nothing in the package.** `tests/k7-assets.test.ts` fails if a file of the catalogue (by name, or by the size and sha256 it pins) is in `dist/`, `public/` or any tracked file, or if a `.gltf`, `.glb` or `.zip` is in `dist/` or `public/`; and the catalogue itself must stay under 64 kB.
+- **Interiors in CI.** The interiors test scene is the procedural example room of K2 (no download: the CI stays offline-capable) in the Interior scene type, seen from a 24 mm camera at eye height (`tests/interiors-scene.ts`). `tests/k7-interiors.test.ts` pins the RSB's sha256 (`tests/fixtures/interiors-pins.json`) in the normal suite, in milliseconds; `tools/interiors-sheet.mjs` renders it with the native `rt` (640 × 400, 64 spp, denoised, 2 s on a desktop) and checks the render statistics (the number of rays traced) and the PNG's sha256 against the same pins; the engine workflow runs it after the contact sheet and uploads `interiors-contact-sheet`. The engine is deterministic, so the pins hold with any number of threads (checked: 20 and 3 give the same rays and the same PNG).
+- Strings in `en` and `es` (`assets.*`, `add.sample*`, `texture.sample*`, `set.ab.assets*`); the chrome stays achromatic (`src/ui/assets.css`); no new npm dependency.
+
+**What did not fit the plan.**
+
+- **ambientCG does not allow downloads from a page.** `ambientcg.com/get?file=…` answers with a redirect that carries no `Access-Control-Allow-Origin`, so a browser's `fetch` from any origin fails (checked in Chrome on 2026-12-13); Poly Haven's CDN allows it. The texture card therefore says so and offers *Use the zip I downloaded…*: the person downloads the 1K-JPG zip from the asset's page and picks it; it goes through the same size and sha256 checks and is cached, so the second use needs nothing. The desktop window has the same limit (the launcher has no download proxy yet). A launcher endpoint that fetches a pinned URL and verifies it would remove the manual step: not done, it needs Rust and a decision about what the launcher may fetch (◆ owner).
+- **The desktop cache is the window's OPFS**, not a folder the launcher lists under `models/`; Settings ▸ Storage counts it as the window's profile, and it cannot be opened from the file manager as its own folder.
+- **The contact sheet is one scene**, not a sheet of several rooms: K4 (the light tree and portals in the engine) is not done, and the window-lit variants it enables are not rendered yet.
+- The Poly Haven models are placed by the normal import sheet (glTF: metres, Y up); they are not snapped to the floor of a room or sized to it.
 
 ## K8 · Light groups after the render — **Opus** — done
 
@@ -15910,7 +16191,7 @@ one*.
 | **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
-| **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
+| **N5** — done | Opus | Drawing and recording walk-throughs, target lock, motion blur |
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |
 | **S4a** — done | Opus | Ambient: stateless air particles (`rt-sim`, `FXAM`, spheres, discs and capsules, the *Ambient* section of *Scene*); preset values accepted; what follows, in S4b |
 | **S4b** — done | Opus | Particles: the cost at the presets' densities, measured (the screen grid for camera rays, because rain went over 1.3×); a forward lobe (Henyey–Greenstein) for dust, pollen and dust cloud; drops without caustics; the lobe's share and the rain's cost, for the verdict |
@@ -16041,7 +16322,8 @@ the whole S family:
 5. **What does not enter S4a.** Haze, light shafts, ground fog and the
    dust cloud as a volume (participating medium with delta tracking): S5,
    after E9b (scattering media), and in S4a's list they appear
-   as *coming soon*. Motion blur (N5). Collisions with
+   as *coming soon*. Motion blur: done by N5 for the parts and the camera (the
+   particles do not blur, see N5). Collisions with
    parts, cache and baking (S2). Reading `.vdb`: no.
 6. **Cost.** With 200 k particles, ≤ 1.3× the time per sample of the
    same scene without them; default cap 100 k in the browser and 1 M
@@ -21579,8 +21861,8 @@ captures; `npm run qa` and the engine's gates green.
        - **N3**: the camera walk.
        - **N4** (done): the panel that applies the moves, the handheld
          camera and the ramps.
-       - **N5**: walk-throughs, target lock and motion blur. It includes the
-         motion blur S4 deferred to it.
+       - **N5** (done): recorded walk-throughs, target lock and motion blur
+         (it closes the motion blur S4 deferred to it; the particles do not blur).
     6. **The leftovers of the interface:**
        - **U8**: backup and recovery, access letters, changing shortcuts.
        - **E5b-2**: the floor reflection in Fast, and the render region (done: E5b-2c).

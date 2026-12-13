@@ -1394,6 +1394,11 @@ export function frameSelection(ctx: Ctx, ids?: NodeId[]): void {
   ctx.store.dispatch({ type: 'camera/frame', ids: target, label: L('undo.frame') });
 }
 
+/** Reset view (the 3D mouse's second button, and the palette): the camera's three-quarter view, framed on the scene. */
+export function resetCameraView(ctx: Ctx): void {
+  ctx.store.dispatch({ type: 'camera/view', view: 'THREE_QUARTER', label: L('undo.resetView') });
+}
+
 export function hideSelection(ctx: Ctx, ids?: NodeId[], visible = false): void {
   const s = ctx.store.get();
   const target = ids ?? selectedNodes(s);

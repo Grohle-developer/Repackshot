@@ -7,7 +7,8 @@ import type { RsbScene } from '../src/io/rsb';
 import { buildBvh, inOrder, MAX_DEPTH } from '../src/render/gpu/bvh';
 import { RADII, SOURCES_AT } from '../src/render/gpu/caustics';
 import { envMap } from '../src/render/gpu/environment';
-import { geometryJob, gpuGaps, hasEnvMap, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
+import { MOVE_VEC4 } from '../src/render/gpu/motion';
+import { geometryJob, gpuGaps, movingOf, hasEnvMap, LIGHT_VEC4, packGeometry, packScene as packRest, SURFACE_VEC4, type GpuGap, type GpuScene } from '../src/render/gpu/scene';
 import * as tables from '../src/render/gpu/tables';
 import { glassTables } from '../src/render/gpu/glass-tables';
 import { STACK, WGSL } from '../src/render/gpu/wgsl';
@@ -193,7 +194,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, PASSES: false, SPLIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, PASSES: false, SPLIT: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -283,6 +284,9 @@ describe('the emitting parts (G4)', () => {
   });
 });
 
+/** N5: the vec4 of the poses of the parts that move (a header and ten vec4 each, after the records). */
+const movingRecords = (s: GpuScene): number => movingOf(s).size * MOVE_VEC4;
+
 describe('the buffers', () => {
   it('have whole records, finite numbers and the sizes the shader reads', () => {
     for (const [name, make] of Object.entries(GPU_CASES)) {
@@ -290,12 +294,13 @@ describe('the buffers', () => {
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !p.features.LINKS && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4]);
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !p.features.LINKS && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4 + movingRecords(s)) * 4]);
       // G8: the noise's permutation, twice, after the engine's tables.
       // G13: and, after them, the photon pass's numbers: the header, the spheres, the sources and the radii of every pass.
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics);
-      expect(p.uniforms.length).toBe(18 * 4);
+      // (N5: six vec4 for the motion at the end.)
+      expect(p.uniforms.length).toBe(24 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + s.instances!.length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }

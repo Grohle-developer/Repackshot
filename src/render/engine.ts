@@ -185,6 +185,18 @@ export function readsNested(features: number | undefined): boolean {
 }
 
 /**
+ * N5: bit 20 of the engine's features (rt_core::FEATURE_MOTION_BLUR): it reads the frame's motion (the MOTN section: the
+ * instances and the camera when the shutter closes) and blurs what moves during the exposure. The page writes it only for
+ * it (io/rsb.ts `SceneView.motionBlur`); an engine without it draws the frame sharp, at the pose when the shutter opens.
+ */
+export const ENGINE_FEATURE_MOTION_BLUR = 1048576;
+
+/** True when an engine of `features` blurs what moves during the exposure (N5). */
+export function readsMotionBlur(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_MOTION_BLUR) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.

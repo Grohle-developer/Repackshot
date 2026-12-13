@@ -29,7 +29,7 @@ use crate::passes::{
     PASS_SAMPLED, PASS_SHADOW,
 };
 use crate::pixel_filter::{self, EdgeMask};
-use crate::sampler::{PixelSampler, DIM_CAMERA};
+use crate::sampler::{PixelSampler, DIM_CAMERA, DIM_TIME};
 use crate::scene::Scene;
 use crate::simd::Isa;
 
@@ -63,6 +63,36 @@ pub fn tile_grid(width: u32, height: u32, size: u32) -> Vec<TileRect> {
         y += h;
     }
     tiles
+}
+
+/// N5: what a frame with motion does to a camera sample ([`crate::shutter`]): the time it draws
+/// in the exposure, which the path is traced at, and the camera's carry from its opening pose.
+struct Shutter {
+    camera: Option<crate::shutter::CameraMotion>,
+}
+
+impl Shutter {
+    /// The shutter of `scene`; none when nothing moves, so a still frame draws no time at all.
+    fn of(scene: &Scene) -> Option<Shutter> {
+        scene.motion.as_ref()?;
+        let camera = scene.camera_motion();
+        (camera.is_some() || scene.geometry.has_motion()).then_some(Shutter { camera })
+    }
+
+    /// The path of `sampler`'s sample, whose camera ray is `ray`: moves the ray with the camera
+    /// to its place at the sample's time and holds that time until the guard is dropped.
+    fn begin(&self, sampler: &PixelSampler, ray: &mut Ray) -> crate::shutter::Hold {
+        self.at(sampler.get1(DIM_TIME), ray)
+    }
+
+    fn at(&self, t: f32, ray: &mut Ray) -> crate::shutter::Hold {
+        if let Some(camera) = &self.camera {
+            let (origin, dir) = camera.ray(t, ray.origin, ray.dir);
+            ray.origin = origin;
+            ray.dir = dir;
+        }
+        crate::shutter::hold(t)
+    }
 }
 
 /// The camera ray of image-space pixel `(x, y)` for the samples of `sampler`: a position in or
@@ -546,6 +576,7 @@ fn render_tile_traced<T: Tracer, S: PathLight>(
     let x_end = tile.x.saturating_add(tile.w).min(width);
     let y_end = tile.y.saturating_add(tile.h).min(height);
     let mut rays = 0u64;
+    let shutter = Shutter::of(scene);
     // O2: through a traced lens, the camera samples of a row's pixels that take one sample are
     // traced together first (the same bits as one by one).
     let batched = camera_batches(scene);
@@ -571,9 +602,11 @@ fn render_tile_traced<T: Tracer, S: PathLight>(
                 let sampler = PixelSampler::new(scene.render.seed, x, y, index);
                 let (ray, screen, weight, path) = sample;
                 // S3: through the front glass first; what it stops is dark and opaque.
-                let Some((ray, screen, kept)) = through_glass(scene, ray, screen) else {
+                let Some((mut ray, screen, kept)) = through_glass(scene, ray, screen) else {
                     return (Rgb::BLACK, 1.0, PathSample::ZERO);
                 };
+                // N5: the sample's time in the exposure, for this whole path.
+                let _time = shutter.as_ref().map(|s| s.begin(&sampler, &mut ray));
                 let (mut split, mut connected) = (S::start(), S::start());
                 let weight = if kept < 1.0 { weight * kept } else { weight };
                 let (c, alpha) = match (&path, scene.camera.lens.as_ref()) {
@@ -723,9 +756,12 @@ fn render_tile_exact_traced<T: Tracer>(
     let x_end = tile.x.saturating_add(tile.w).min(scene.render.width);
     let y_end = tile.y.saturating_add(tile.h).min(scene.render.height);
     let mut rays = 0u64;
+    // N5: the passes that do not depend on the sample are those of the middle of the exposure.
+    let shutter = Shutter::of(scene);
     for y in tile.y..y_end {
         for x in tile.x..x_end {
-            let ray = centre_ray(scene, x, y);
+            let mut ray = centre_ray(scene, x, y);
+            let _time = shutter.as_ref().map(|s| s.at(0.5, &mut ray));
             rays += 1;
             let exact = Exact::of(scene, &ray, first_hit(scene, prepared, tracer, &ray));
             film.set_exact(x, y, &exact);
@@ -790,6 +826,7 @@ fn render_tile_albedo_traced(
     let x_end = tile.x.saturating_add(tile.w).min(scene.render.width);
     let y_end = tile.y.saturating_add(tile.h).min(scene.render.height);
     let mut rays = 0u64;
+    let shutter = Shutter::of(scene);
     for y in tile.y..y_end {
         for x in tile.x..x_end {
             let k = edges.map_or(1, |e| e.factor_at(x, y));
@@ -798,11 +835,13 @@ fn render_tile_albedo_traced(
                 let ray = camera_ray(scene, &sampler, x, y);
                 rays += 1;
                 // S3: through the front glass, as the image's sample goes.
-                let Some((ray, _, _)) = through_glass(scene, ray, (0.0, 0.0)) else {
+                let Some((mut ray, _, _)) = through_glass(scene, ray, (0.0, 0.0)) else {
                     film.add_albedo(x, y, Rgb::BLACK);
                     film.add_alpha(x, y, 1.0);
                     continue;
                 };
+                // N5: at the sample's time, as the image's sample does.
+                let _time = shutter.as_ref().map(|s| s.begin(&sampler, &mut ray));
                 let hit = first_hit(scene, prepared, &tracer, &ray);
                 film.add_albedo(x, y, albedo_of(scene, hit));
                 film.add_alpha(x, y, coverage_of(hit));
@@ -815,10 +854,11 @@ fn render_tile_albedo_traced(
                 let sampler = PixelSampler::new(scene.render.seed, x, y, index);
                 let ray = camera_ray(scene, &sampler, x, y);
                 rays += 1;
-                let Some((ray, _, _)) = through_glass(scene, ray, (0.0, 0.0)) else {
+                let Some((mut ray, _, _)) = through_glass(scene, ray, (0.0, 0.0)) else {
                     covered += 1.0;
                     continue;
                 };
+                let _time = shutter.as_ref().map(|s| s.begin(&sampler, &mut ray));
                 let hit = first_hit(scene, prepared, &tracer, &ray);
                 sum += albedo_of(scene, hit);
                 covered += coverage_of(hit);
@@ -900,6 +940,9 @@ mod k3_tests;
 
 #[cfg(test)]
 mod s3_tests;
+
+#[cfg(test)]
+mod n5_tests;
 
 #[cfg(test)]
 mod tests {

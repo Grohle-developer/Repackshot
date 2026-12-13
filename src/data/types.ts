@@ -581,6 +581,8 @@ export type MoveKind =
   | 'WALK'
   /** N4: the camera shakes as if held (core/handheld.ts): a seeded smooth noise on its turn and position, over the clip's time. */
   | 'HANDHELD'
+  /** N5: the camera plays back a recording of the viewport's navigation (core/camera-record.ts): keyframes of its orbit form, smoothed. */
+  | 'RECORD'
   /** WS2: a part or a group turns about a hinge line (the clip's `joint`), degrees. */
   | 'HINGE'
   /** WS2: a part or a group slides along its joint's line, millimetres. */

@@ -222,6 +222,7 @@ pub fn scene() -> Scene {
         priorities: Vec::new(),
         light_groups: None,
         light_links: None,
+        motion: None,
     }
 }
 

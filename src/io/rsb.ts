@@ -13,6 +13,7 @@
 
 import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe } from '../core/pattern-recipe';
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
+import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
 import { effectFxam, engineParticleCap, fxamPayload, type AmbientEffect, type FxamFields } from '../core/effects';
 import { instanceFromPreset } from '../core/materials';
@@ -103,6 +104,14 @@ export const TAG_PORT = 'PORT';
 export const PORT_BYTES = 36;
 const TAG_LGRP = 'LGRP';
 const TAG_LLNK = 'LLNK';
+/**
+ * N5: the frame's motion (`u32 flags (bit 0: the camera moves); u32 count; [f32 position[3] target[3] up[3]]; (u32 instance; f32 transform[12])[count]`,
+ * after LLNK, only when something moves): the poses when the shutter closes; CAMR and INST are the poses when it opens. An engine
+ * of before skips it and draws the frame sharp (rt-core `scene::rsb`, `shutter`).
+ */
+export const TAG_MOTN = 'MOTN';
+/** Bytes of an instance of a `MOTN` section. */
+export const MOTN_INSTANCE_BYTES = 52;
 /** `LLNK`: the id of the studio floor in a link's list (rt-core `LINK_FLOOR`). */
 export const LINK_FLOOR = 0xffffffff;
 /**
@@ -501,6 +510,17 @@ export interface RsbInstance {
   flags: number;
 }
 
+/** N5: what moves during the exposure (`MOTN`): the camera and the instances (by their position in the INST list) when the shutter closes. */
+export interface RsbMotion {
+  cameraClose?: { position: RsbVec; target: RsbVec; up: RsbVec };
+  instances: { instance: number; transform: number[] }[];
+}
+
+/** N5: the number of bytes of a `MOTN` payload. */
+export function motnBytes(m: RsbMotion): number {
+  return 8 + (m.cameraClose ? 36 : 0) + MOTN_INSTANCE_BYTES * m.instances.length;
+}
+
 /** L8: a set of parts of an `LLNK` link: the instances' positions, and the studio floor. */
 export interface RsbPartSet {
   include: boolean;
@@ -676,6 +696,8 @@ export interface RsbScene {
   lightGroups?: RsbLightGroups;
   /** K2: the portals (PORT, after LGRP): the windows of the rooms of the scene; absent: none. */
   portals?: RsbPortal[];
+  /** N5: what moves during the exposure (MOTN, after LLNK), for an engine with bit 20; absent or empty: nothing, the bytes of before. */
+  motion?: RsbMotion;
 }
 
 /** K2: a portal, a rectangle in world space (mm): its corner, its two sides; `u × v` faces into the room. */
@@ -1121,6 +1143,9 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   if (links.length > 0) size += 8 + llnkBytes();
   const portals = scene.portals ?? [];
   if (portals.length > 0) size += 8 + 4 + PORT_BYTES * portals.length;
+  // N5: the poses at the closing of the shutter, only when something moves (a still frame is the bytes of before).
+  const motion = scene.motion && (scene.motion.cameraClose || scene.motion.instances.length > 0) ? scene.motion : null;
+  if (motion) size += 8 + motnBytes(motion);
 
   const w = new ByteWriter(size);
   w.tag(RSB_MAGIC);
@@ -1391,6 +1416,21 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       }
     });
   }
+  if (motion) {
+    w.section(TAG_MOTN, motnBytes(motion), () => {
+      w.u32(motion.cameraClose ? 1 : 0);
+      w.u32(motion.instances.length);
+      if (motion.cameraClose) {
+        w.vec(motion.cameraClose.position);
+        w.vec(motion.cameraClose.target);
+        w.vec(motion.cameraClose.up);
+      }
+      for (const m of motion.instances) {
+        w.u32(m.instance);
+        for (const v of m.transform) w.f32(v);
+      }
+    });
+  }
   if (portals.length > 0) {
     w.section(TAG_PORT, 4 + PORT_BYTES * portals.length, () => {
       w.u32(portals.length);
@@ -1631,6 +1671,13 @@ export interface SceneView {
    * section and draws the liquid against air where it touches the glass, and the page writes what it reads.
    */
   nested?: boolean;
+  /**
+   * N5: write the frame's motion (the MOTN section: the instances and the camera when the shutter closes) for an engine with
+   * bit 20 (render/engine.ts `readsMotionBlur`), when the camera's shutter angle is above 0 and something moves in the
+   * exposure (core/motion-blur.ts). The lights, the environment and the section are posed in the middle of the exposure.
+   * Off by default: an engine of before skips the section and draws the frame sharp, and the page writes what it reads.
+   */
+  motionBlur?: boolean;
 }
 
 /** A scene and the identity of its geometry: an equal `meshKey` means the same MESH sections. */
@@ -2454,6 +2501,17 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
 
   const { cam, frame } = viewCamera(state, view, pose);
   const camera = withWindow(withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale), view.window, frame.w, frame.h);
+  // N5: when the shutter is open for a while the frame has three poses: the opening (the frame's own), the middle (what does
+  // not blur) and the closing (what moves).
+  const shutter = view.motionBlur ? shutterPoses(state, pose, view.camera) : null;
+  const motion: RsbMotion = { instances: [] };
+  if (shutter) {
+    const closing = cameraToRsb(viewCamera(state, view, shutter.close).cam, frame.w, frame.h, width, height, view.viewport);
+    const differs = (a: readonly number[], b: readonly number[]) => a.some((v, k) => v !== b[k]);
+    if (differs(closing.position, camera.position) || differs(closing.target, camera.target) || differs(closing.up, camera.up)) motion.cameraClose = { position: closing.position, target: closing.target, up: closing.up };
+  }
+  // What does not blur is posed once, in the middle of the exposure.
+  const still = shutter ? shutter.mid : pose;
   // S3: the front glass, for an engine that draws it (not through a panoramic camera, which has no front element).
   // S3b: one fed by the scene goes drop by drop (the frame of its recording the pose shows), for an engine that reads
   // that; without a recording it is a dry pane, which changes nothing and is left out.
@@ -2474,17 +2532,23 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
 
   // Geometry: a mesh per distinct (mesh, shading, face groups), an instance per visible part.
   const nodes = state.scene.nodes;
-  const worlds = new Map<NodeId, Mat4>();
-  const worldOf = (id: NodeId): Mat4 => {
-    const hit = worlds.get(id);
-    if (hit) return hit;
-    const node = nodes[id];
-    const p = pose?.nodes[id];
-    const local = p ? mat4Compose(p.position, p.rotation, p.scale) : localMatrix(node);
-    const m = node.parent && nodes[node.parent] ? mat4Multiply(worldOf(node.parent), local) : local;
-    worlds.set(id, m);
-    return m;
+  // The world matrix of a node as `at` poses it (cached per pose).
+  const worldsOf = (at: Pose | null): ((id: NodeId) => Mat4) => {
+    const worlds = new Map<NodeId, Mat4>();
+    const world = (id: NodeId): Mat4 => {
+      const hit = worlds.get(id);
+      if (hit) return hit;
+      const node = nodes[id];
+      const p = at?.nodes[id];
+      const local = p ? mat4Compose(p.position, p.rotation, p.scale) : localMatrix(node);
+      const m = node.parent && nodes[node.parent] ? mat4Multiply(world(node.parent), local) : local;
+      worlds.set(id, m);
+      return m;
+    };
+    return world;
   };
+  const worldOf = worldsOf(pose);
+  const worldClose = shutter ? worldsOf(shutter.close) : null;
   const visible = (id: NodeId): boolean => {
     for (let n: SceneNode | undefined = nodes[id]; n; n = n.parent ? nodes[n.parent] : undefined) {
       if (!(pose?.nodes[n.id]?.visible ?? n.visible)) return false;
@@ -2638,6 +2702,9 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     const data = cloth?.data ?? getMesh(node.mesh!.id);
     if (!data || data.indices.length === 0) continue;
     const rows = matrixRows(worldOf(id));
+    // N5: where the part is when the shutter closes (nothing is written for a part that does not move).
+    const closeRows = worldClose ? matrixRows(worldClose(id)) : null;
+    const moves = closeRows !== null && closeRows.some((v, k) => v !== rows[k]);
     for (const part of partMeshes(node, data)) {
       const materialId = materialFor(part.material, partOpacity, id);
       let mi = meshIndex.get(part.key);
@@ -2651,6 +2718,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
       // Q1: the studio around the product (a set's backdrop, floor and cards) is not cut by the section.
       // K3: a part hidden to the camera, for an engine that reads it.
       const flags = (cutting && partIsExempt(state, id) ? INSTANCE_NO_SECTION : 0) | (view.cameras && hiddenToCamera(state, id) ? INSTANCE_NO_CAMERA : 0);
+      if (moves) motion.instances.push({ instance: instances.length, transform: closeRows! });
       instances.push({ mesh: mi, transform: rows, materialId, flags });
       passInstances.push({ node: id, material: part.material, materialId: materialId + 1 });
       instanceParts.push({ node: id, tris: part.tris ?? null });
@@ -2672,7 +2740,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const groupIds = (view.passes ?? []).some((k) => (LIGHT_PASS_KEYS as readonly PassKey[]).includes(k)) ? groupIndexes(lightGroupsOf(state)) : null;
   const lightGroupList: number[] = [];
   for (const l0 of state.studio.lights) {
-    const lp = pose?.lights[l0.id];
+    const lp = still?.lights[l0.id];
     const l = lp ? { ...l0, power: lp.power, color: lp.color, az: lp.az, el: lp.el, enabled: lp.enabled } : l0;
     if (!l.enabled || !(l.power > 0)) continue;
     // L8: a solo that was asked for (the viewport's, or the render's when it was chosen) leaves out the other lights.
@@ -2717,7 +2785,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   if (backplateMap !== NO_BITMAP) imageKeys.push(gradient ? `gradient:${[...env.gradient.top, ...env.gradient.bottom].join(',')}` : env.backplate!.id);
   // Without a sun light the sky's sun is the environment's own, placed like a light (camera-relative); N1: where a
   // SUN_ARC has put it.
-  const skySun = pose?.skySun ?? env.skySun;
+  const skySun = still?.skySun ?? env.skySun;
   const sun = toSun ?? polar(toWorldAzimuth(skySun.az), skySun.el, 1);
   const sunLength = Math.hypot(sun[0], sun[1], sun[2]) || 1;
   // The output frame inside a viewport image: the background image fits it.
@@ -2733,7 +2801,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     zenith: flat ? grey : DOME_ZENITH,
     // L8: a solo without the environment puts it out.
     strength: view.solo && !view.solo.environment ? 0 : Math.max(0, env.strength),
-    rotationDeg: pose ? pose.envRotationDeg : env.rotationDeg,
+    rotationDeg: still ? still.envRotationDeg : env.rotationDeg,
     backgroundColor: [env.color[0], env.color[1], env.color[2]],
     backgroundMode: view.transparent
       ? BACKGROUND_TRANSPARENT
@@ -2848,7 +2916,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
 
   return {
-    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
     meshKey: meshKeys.join(';') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),

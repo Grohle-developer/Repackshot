@@ -7,6 +7,7 @@ import type { FastAa, PixelFilterFields, PixelFilterSetting } from '../core/anti
 import type { AiGuardMaterial, AiPipelineSettings, AiPostService, LinearImage } from '../core/ai';
 import type { ComposedPrompt, PromptCaps } from '../core/ai-prompt';
 import type { ApiEndpoint, ApiOptions } from '../core/ai-remote';
+import type { AssetsPort } from '../core/assets';
 import type { ArHooks, ArOptions, ArResult } from '../core/ar-export';
 import type { Projection, Rect } from '../core/box-select';
 import type { FrameScan } from '../core/doctor-engine';
@@ -977,6 +978,8 @@ export interface AppServices {
   windowHost?: WindowHostPort | null;
   /** A licence text shipped with the build (`licences/<file>`, copied by tools/licences.mjs); null when missing. */
   licenceText(file: string): Promise<string | null>;
+  /** K7: the downloader of the sample furniture and textures (io/assets.ts); absent or null where there is no network layer (tests). */
+  assets?: AssetsPort | null;
   /** The environment's HDRI and background image files. */
   images: ImagesPort;
   /** Plugins (P6); absent or null in a build without them (tests). */

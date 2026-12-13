@@ -14,6 +14,7 @@ import { allItems } from '../../core/library';
 import { formatBytes } from '../../core/models';
 import type { RowMeta, SectionId, SettingMeta } from '../../core/settings';
 import { VERSION } from '../../core/version';
+import { allAssets, ASSETS } from '../../data/assets';
 import * as cmd from '../commands';
 import { showConfirmIn } from '../components/widgets';
 import { h, icon } from '../dom';
@@ -23,6 +24,7 @@ import { ACTIONS, actionById, effectiveSpec, kbdText, remapConflict, SHORTCUT_GR
 import { formatNumber, getLang, isaLabel, t } from '../strings';
 import { blockEl, infoRow, rowLabel, rowShell, settingRow, valueRow, type SettingRowOptions } from './settings-rows';
 import { desktopWindowText } from '../window-host';
+import { connectMouse3d, mouse3d, statusText, type Mouse3dStatus } from '../mouse3d';
 
 export interface SettingsHooks {
   /** Rows drawn by their own code, by row id. */
@@ -297,6 +299,29 @@ function shortcutsMapRow(ctx: Ctx, scope: Scope): HTMLElement {
 }
 
 // ------------------------------------------------------------------ Render engine
+
+/** Y11: Connect 3D mouse, and what state the device is in. */
+function mouse3dRow(ctx: Ctx, scope: Scope): HTMLElement {
+  const c = mouse3d();
+  const btn = h('button', { type: 'button', class: 'btn btn-primary' }, t('mouse3d.connect'));
+  const out = h('div', { class: 'note', role: 'status', 'aria-live': 'polite', 'data-mouse3d-state': '' });
+  const parts = rowShell('input.mouse3d.connect', { control: btn, wide: true });
+  parts.el.appendChild(out);
+  const draw = (s: Mouse3dStatus) => {
+    out.textContent = statusText(s);
+    out.dataset.state = s.state;
+    btn.disabled = s.state === 'unsupported' || s.state === 'connecting';
+    btn.textContent = s.state === 'connected' ? t('mouse3d.disconnect') : t('mouse3d.connect');
+  };
+  draw(c?.getStatus() ?? { state: 'unsupported' });
+  if (c) scope.onDispose(c.subscribe(draw));
+  btn.addEventListener('click', () => {
+    if (c?.getStatus().state === 'connected') void c.disconnect();
+    else connectMouse3d();
+  });
+  void ctx;
+  return parts.el;
+}
 
 function measureRow(ctx: Ctx, scope: Scope): HTMLElement {
   const btn = h('button', { type: 'button', class: 'btn btn-primary sw-measure' }, t('set.measure.run'));
@@ -743,6 +768,10 @@ function aboutRows(): SettingsHooks['rows'] {
         ),
         h('h5', { class: 'sw-sc-title aux' }, t('set.ab.models')),
         models,
+        // K7: the sample furniture and textures that can be downloaded: never shipped, credited here all the same.
+        h('h5', { class: 'sw-sc-title aux' }, t('set.ab.assets')),
+        h('p', { class: 'note' }, t('set.ab.assetsNote')),
+        h('div', { class: 'sw-tp', 'data-tp': 'assets' }, ...allAssets().map((a) => h('p', { class: 'note' }, `${a.label[getLang()]} · ${a.authors.join(', ')} · ${ASSETS.sources[a.source].name} · `, link(a.sourceUrl, t('set.ab.source')), ' · ', link(a.licenceUrl, a.licence)))),
       );
       scope.watch(
         (_s, u) => u.models,
@@ -776,6 +805,7 @@ export const SECTION_HOOKS: SettingsHooks = {
   rows: {
     'render.destination': destinationRow,
     'engine.measure': measureRow,
+    'input.mouse3d.connect': mouse3dRow,
     'engine.info': engineInfoRow,
     'engine.pixelFilter': pixelFilterRow,
     'storage.usage': storageUsageRow,

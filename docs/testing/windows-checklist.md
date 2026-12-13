@@ -8,7 +8,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 281. [ ] **USDZ for AR, and the GLB.** Open the example (or any project with a wood, a label and a glass part). *Menu ▸ Export ▸ USDZ (AR)…*, leave the choices as they are and *Export…*: the save dialog offers `.usdz`. Send the file to an iPhone or an iPad (AirDrop, Files) and open it: it opens in AR (Quick Look) at the product's real size on a table, with its colours, its wood and its label where they are in Repackshot, and the clear glass see-through. If you have a Vision Pro, the same. Then *Export ▸ glTF binary (.glb)…* with *Include the floor* on and the 512 size, and open it in a glTF viewer (Blender, a browser's glTF viewer, Windows' 3D Viewer): same size, same parts by name, same maps. Record: the device and system, anything that looks different from Repackshot's Fast view, the size on the device against the real product, and the time of the 2048 size.
 
-The next points start at 282.
+282. [ ] **3D mouse.** Needs a SpaceMouse or another 3Dconnexion device, and Chrome or Edge (the desktop window cannot choose a device yet: record whether *Connect 3D mouse* says WebHID is missing or fails, and with what message). Open the example, *Settings ▸ Preferences ▸ Input ▸ Connect 3D mouse* (or the palette, *Connect 3D mouse*) and pick the device: the row says *Connected* with its name. Restart and reload the page: it reconnects by itself. Tilt, twist, slide, push and pull: the camera orbits, pans and dollies, the object going the way the puck does; if a direction is wrong record which and the model, and invert that axis in the same Settings block. Select a part: the orbit turns about it and it keeps its place on the screen. Press the first button (*Frame selection or all*) and the second (*Reset view*). Choose the Move tool with a part selected: the puck moves and turns the part. One *Ctrl/⌘ Z* undoes one whole motion. Unplug the device: the row goes back to *No 3D mouse connected*; plug it in again: it reconnects. Record the device model and what each axis did.
+
+The next points start at 283.
 
 ## v0.2.6
 
