@@ -7,6 +7,7 @@ import { makeLineDrawing } from './line-drawing-run';
 import { materialPreset } from '../data/materials';
 import { arParts, type ArFormat, type ArOptions } from '../core/ar-export';
 import { hdriLibrary } from '../data/hdris';
+import { envRecipe } from '../data/environments';
 import { STUDIO_PRESETS, studioPreset } from '../data/studios';
 import type { DoctorCheckKey, IesRef, Label, Lang, SceneType, StudioPreset } from '../data/types';
 import { sceneTypeEntry } from '../data/scene-types';
@@ -1008,6 +1009,39 @@ export async function loadLibraryHdri(ctx: Ctx, key: string): Promise<boolean> {
   } catch (err) {
     console.warn(`library HDRI ${key}:`, err);
     ctx.ui.toast(t('env.libraryFailed'));
+    return false;
+  }
+}
+
+/**
+ * W2: Environment ▸ Environments ▸ a recipe: our own code builds the panorama (core/env-recipes.ts), it is registered as an
+ * HDRI under the name that identifies the recipe (`recipeFileName`), and lights the scene in one undoable step.
+ */
+export async function applyEnvironmentRecipe(ctx: Ctx, key: string): Promise<boolean> {
+  const recipe = envRecipe(key);
+  if (!recipe) return false;
+  try {
+    const ref = await ctx.services.images.loadRecipe(key);
+    const label = { en: tIn('en', 'undo.envRecipe', { name: recipe.label.en }), es: tIn('es', 'undo.envRecipe', { name: recipe.label.es }) };
+    ctx.store.dispatch({ type: 'env/set', patch: { kind: 'HDRI', hdri: ref, bakedFrom: undefined }, label });
+    return true;
+  } catch (err) {
+    console.warn(`environment recipe ${key}:`, err);
+    ctx.ui.toast(t('env.recipeFailed'));
+    return false;
+  }
+}
+
+/** W2: Environment ▸ Save the environment as a file: the current environment, as .hdr or .exr at the chosen width. */
+export async function exportEnvironment(ctx: Ctx, req: { width: number; format: 'HDR' | 'EXR' }): Promise<boolean> {
+  try {
+    const file = await ctx.services.images.environmentFile(ctx.store.get().environment, req.width, req.format);
+    const blob = new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: req.format === 'HDR' ? 'image/vnd.radiance' : 'image/x-exr' });
+    const written = await saveExport(ctx, blob, file.name, t('dialog.saveEnvironment'), { name: t('dialog.environmentFiles'), extensions: [req.format.toLowerCase()] });
+    if (written) ctx.ui.toast(t('env.export.saved', { name: written }));
+    return written !== null;
+  } catch (err) {
+    ctx.ui.toast(t('env.export.failed', { reason: err instanceof Error ? err.message : String(err) }));
     return false;
   }
 }
