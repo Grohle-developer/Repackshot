@@ -1,14 +1,16 @@
 import { TYRE_GRAPHS } from './material-graphs';
-import { METALS, type MetalKey } from './metals';
+import { COATED_PRESETS, METALS, type MetalKey } from './metals';
 import type { MaterialCategoryEntry, MaterialParams, MaterialPreset } from './types';
 
 /**
  * M4: the params of a metal of the catalogue: the reflectivity and edge tint fitted from the public tables of its n and k
  * (data/metals.ts), a whole metal, and the finish the preset adds.
  */
-function metalParams(metal: MetalKey, finish: MaterialParams): MaterialParams {
+function metalParams(metal: MetalKey, finish: MaterialParams, coated?: string): MaterialParams {
   const m = METALS[metal];
-  return { baseColor: [...m.reflectivity, 1], edgeTint: [...m.edgeTint, 1], metallic: 1, ...finish };
+  // A coated preset (cast iron, anodised aluminium, zinc plating) keeps the metal's edge tint and the colour of its finish.
+  const reflectivity = (coated && COATED_PRESETS[coated]?.reflectivity) || m.reflectivity;
+  return { baseColor: [...reflectivity, 1], edgeTint: [...m.edgeTint, 1], metallic: 1, ...finish };
 }
 
 // Material library: the 77 base presets in their order, grouped by category;
@@ -43,7 +45,7 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
   {
     key: 'ALU_ANOD', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Aluminio anodizado', en: 'Anodised aluminium' },
-    params: metalParams('ALUMINIUM', { roughness: 0.35 }),
+    params: metalParams('ALUMINIUM', { roughness: 0.35 }, 'ALU_ANOD'),
   },
   {
     key: 'ALU_BRUSH', category: 'METAL', family: 'SIMPLE',
@@ -93,12 +95,12 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
   {
     key: 'CAST_IRON', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Fundicion', en: 'Cast iron' },
-    params: metalParams('IRON', { roughness: 0.62 }),
+    params: metalParams('IRON', { roughness: 0.62 }, 'CAST_IRON'),
   },
   {
     key: 'ZINC', category: 'METAL', family: 'SIMPLE',
     label: { es: 'Zincado', en: 'Zinc plated' },
-    params: metalParams('ZINC', { roughness: 0.42 }),
+    params: metalParams('ZINC', { roughness: 0.42 }, 'ZINC'),
   },
 
   // --- Plastics ---

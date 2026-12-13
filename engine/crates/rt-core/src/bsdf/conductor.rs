@@ -188,7 +188,7 @@ mod tests {
             ("aluminium", 1.0152, 6.6273),
             ("chromium", 3.1812, 3.3291),
             ("titanium", 2.5418, 3.4345),
-            ("iron", 2.9497, 2.9318),
+            ("iron", 2.1890, 3.1710),
         ] {
             let (r, g) = nk_to_artist(n, k);
             assert!((0.0..=1.0).contains(&g), "{name}: g {g}");

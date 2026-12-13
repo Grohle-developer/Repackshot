@@ -16,6 +16,17 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TABLES = join(ROOT, 'tools/assets/metal-nk');
 const OUT = join(ROOT, 'src/data/metals.ts');
 
+/**
+ * Presets that are a metal under a finish, not the bare metal: the metal's edge tint is kept (the conductor Fresnel), the reflectivity
+ * is the colour the catalogue had hand-set for the finish (an oxide, an anodic layer, a passivation), which no table of n and k gives.
+ * For Fable's verdict (ROADMAP M4).
+ */
+const COATED = [
+  { preset: 'CAST_IRON', metal: 'IRON', reflectivity: [0.16, 0.16, 0.17], finish: 'Cast iron is not polished bare iron: its oxidised, graphite-flecked skin reflects far less than the metal' },
+  { preset: 'ALU_ANOD', metal: 'ALUMINIUM', reflectivity: [0.52, 0.54, 0.57], finish: 'Anodised aluminium is aluminium under a dyed oxide layer, which absorbs part of what the metal reflects' },
+  { preset: 'ZINC', metal: 'ZINC', reflectivity: [0.66, 0.67, 0.68], finish: 'Zinc plating is passivated: a chromate film dulls the bare metal' },
+];
+
 /** The metals, in the order of the file: the table each is fitted from, and what it is. */
 const METALS = [
   { key: 'ALUMINIUM', file: 'Al-Rakic.yml', label: 'Aluminium', ref: 'A. D. Rakic, Appl. Opt. 34, 4755 (1995), doi:10.1364/AO.34.004755', path: 'main/Al/nk/Rakic.yml' },
@@ -25,7 +36,7 @@ const METALS = [
   { key: 'COPPER', file: 'Cu-Johnson.yml', label: 'Copper', ref: 'P. B. Johnson and R. W. Christy, Phys. Rev. B 6, 4370 (1972), doi:10.1103/PhysRevB.6.4370', path: 'main/Cu/nk/Johnson.yml' },
   { key: 'GOLD', file: 'Au-Johnson.yml', label: 'Gold', ref: 'P. B. Johnson and R. W. Christy, Phys. Rev. B 6, 4370 (1972), doi:10.1103/PhysRevB.6.4370', path: 'main/Au/nk/Johnson.yml' },
   { key: 'TITANIUM', file: 'Ti-Johnson.yml', label: 'Titanium', ref: 'P. B. Johnson and R. W. Christy, Phys. Rev. B 9, 5056 (1974), doi:10.1103/PhysRevB.9.5056', path: 'main/Ti/nk/Johnson.yml' },
-  { key: 'IRON', file: 'Fe-Johnson.yml', label: 'Iron', ref: 'P. B. Johnson and R. W. Christy, Phys. Rev. B 9, 5056 (1974), doi:10.1103/PhysRevB.9.5056', path: 'main/Fe/nk/Johnson.yml' },
+  { key: 'IRON', file: 'Fe-Querry.yml', label: 'Iron', ref: 'M. R. Querry, Optical constants, Contractor Report CRDC-CR-85034 (1985)', path: 'main/Fe/nk/Querry.yml' },
   { key: 'ZINC', file: 'Zn-Querry.yml', label: 'Zinc', ref: 'M. R. Querry, Optical constants of minerals and other materials from the millimeter to the ultraviolet, Contractor Report CRDEC-CR-88009 (1987)', path: 'main/Zn/nk/Querry.yml' },
 ];
 
@@ -79,6 +90,11 @@ export interface MetalFitEntry {
 
 export const METALS: Readonly<Record<MetalKey, MetalFitEntry>> = {
 ${body}
+};
+
+/** Presets that are a metal under a finish: their reflectivity is the hand-set colour of the finish, the edge tint the bare metal's (a verdict for Fable). */
+export const COATED_PRESETS: Readonly<Record<string, { reflectivity: readonly [number, number, number]; finish: string }>> = {
+${COATED.map((c) => `  ${c.preset}: { reflectivity: ${triple(c.reflectivity)}, finish: ${JSON.stringify(c.finish)} },`).join('\n')}
 };
 
 /** The metal each catalogue preset (data/materials.ts) takes its reflectivity and edge tint from. */

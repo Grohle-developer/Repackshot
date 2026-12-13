@@ -10,7 +10,7 @@ import { artistToNk, conductorAverage, fresnelConductor, metalAverage, metalFres
 import { coversVisible, fitMetal, metalColourAt, parseNkYaml, spectrumToRgb } from '../src/core/metal-fit';
 import { FAMILY_PARAMS, instanceFromPreset } from '../src/core/materials';
 import { MATERIAL_PRESETS, materialPreset } from '../src/data/materials';
-import { METAL_OF_PRESET, METALS, type MetalKey } from '../src/data/metals';
+import { COATED_PRESETS, METAL_OF_PRESET, METALS, type MetalKey } from '../src/data/metals';
 import { defaultCamera, defaultEnvironment, defaultFloor, defaultRender, materialToRsb, writeRsb, type RsbScene } from '../src/io/rsb';
 import { SURFACE_VEC4, surfaceRecord } from '../src/render/gpu/scene';
 import { applyMaterial, fastMetalColour } from '../src/render/materials';
@@ -140,7 +140,9 @@ describe('M4: the metals of the catalogue', () => {
       expect(p.params.metallic, preset).toBe(1);
       expect(p.params.roughness, preset).toBe(finish[preset][0]);
       expect(p.params.anisotropic, preset).toBe(finish[preset][1]);
-      expect(p.params.baseColor, preset).toEqual([...METALS[metal].reflectivity, 1]);
+      // The bare metals take the table's reflectivity; the coated presets the colour of their finish (cast iron, anodised
+      // aluminium, zinc plating), with the metal's edge tint.
+      expect(p.params.baseColor, preset).toEqual([...(COATED_PRESETS[preset]?.reflectivity ?? METALS[metal].reflectivity), 1]);
       expect(p.params.edgeTint, preset).toEqual([...METALS[metal].edgeTint, 1]);
     }
     // The mirrors are not metals of the catalogue's list and keep their values (Fable decides them).
@@ -150,6 +152,38 @@ describe('M4: the metals of the catalogue', () => {
     const keys = MATERIAL_PRESETS.map((m) => m.key);
     for (const k of Object.keys(finish)) expect(keys).toContain(k);
     expect(MATERIAL_PRESETS.filter((m) => m.category === 'METAL')).toHaveLength(12);
+  });
+
+  it('keeps the colour of the finish on the three coated presets and the bare metal on every other', () => {
+    expect(Object.keys(COATED_PRESETS).sort()).toEqual(['ALU_ANOD', 'CAST_IRON', 'ZINC']);
+    for (const [preset, c] of Object.entries(COATED_PRESETS)) {
+      expect(c.finish.length, preset).toBeGreaterThan(20);
+      // The finish is darker than the bare metal on every channel, and cast iron is nowhere near white.
+      c.reflectivity.forEach((v, i) => expect(v, preset).toBeLessThan(METALS[METAL_OF_PRESET[preset]].reflectivity[i]));
+    }
+    expect(Math.max(...materialPreset('CAST_IRON')!.params.baseColor!.slice(0, 3))).toBeLessThan(0.2);
+    for (const preset of Object.keys(METAL_OF_PRESET).filter((k) => !(k in COATED_PRESETS))) {
+      expect(materialPreset(preset)!.params.baseColor!.slice(0, 3), preset).toEqual([...METALS[METAL_OF_PRESET[preset]].reflectivity]);
+    }
+  });
+
+  it('agree with the linear Rec.709 reflectances other references publish, to what the tables allow', () => {
+    // Sanity values only (the numbers come from the tables of n and k): the commonly published normal-incidence reflectances of the
+    // bare metals in linear sRGB, as listed in real-time rendering references (e.g. Hoffman, "Physically Based Shading in
+    // Theory and Practice"; the Filament and glTF material guides). Where public tables of n and k disagree with one another
+    // the fit follows its table: titanium's three tables (Johnson and Christy, Palm, Rakic) are 0.62/0.58/0.54, 0.44/0.40/0.36
+    // and 0.57/0.57/0.63 against 0.54/0.50/0.45, so it is checked to 0.1; gold's blue is 0.07 above (Johnson and Christy).
+    const published: Record<string, { rgb: number[]; within: number }> = {
+      ALUMINIUM: { rgb: [0.91, 0.92, 0.92], within: 0.05 },
+      CHROMIUM: { rgb: [0.55, 0.56, 0.55], within: 0.05 },
+      COPPER: { rgb: [0.95, 0.64, 0.54], within: 0.05 },
+      IRON: { rgb: [0.56, 0.57, 0.58], within: 0.05 },
+      GOLD: { rgb: [1.0, 0.71, 0.29], within: 0.075 },
+      TITANIUM: { rgb: [0.54, 0.5, 0.45], within: 0.1 },
+    };
+    for (const [key, p] of Object.entries(published)) {
+      METALS[key as MetalKey].reflectivity.forEach((v, c) => expect(Math.abs(v - p.rgb[c]), `${key} ${'RGB'[c]}`).toBeLessThanOrEqual(p.within));
+    }
   });
 
   it('are ordered by what they are: the warm metals have a warm head-on colour, grey ones a grey', () => {

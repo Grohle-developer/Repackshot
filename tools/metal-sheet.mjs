@@ -22,7 +22,12 @@ const opt = (name, fallback) => {
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
 };
 const SAMPLES = Number(opt('samples', '1024'));
+// Exposure in stops: the studio is lit hard and the filmic curve takes a metal's colour to white in it, so the sheet is a stop down.
+const EV = Number(opt('ev', '-1'));
 const OUT = resolve(ROOT, opt('out', 'docs/ui/m4-metals.png'));
+// --reference: a control, not the sheet: the "before" row is replaced by the published linear reflectances (the sanity values of tests/m4-metals.test.ts) with the table's edge tint.
+const REFERENCE = args.includes('--reference');
+const PUBLISHED = { ALU_POLISH: [0.91, 0.92, 0.92], CHROME: [0.55, 0.56, 0.55], COPPER: [0.95, 0.64, 0.54], GOLD: [1.0, 0.71, 0.29], TITANIUM: [0.54, 0.5, 0.45] };
 const WORK = join(ROOT, 'out', 'm4-metals');
 mkdirSync(WORK, { recursive: true });
 const BALL = 256;
@@ -66,7 +71,7 @@ try {
     ],
     environment: defaultEnvironment(),
     floor: { mode: 1, z: 0, color: [0.22, 0.22, 0.22] },
-    render: { ...defaultRender(), width: BALL, height: BALL, seed: 7, pixelFilter: 0 },
+    render: { ...defaultRender(), width: BALL, height: BALL, seed: 7, pixelFilter: 0, exposureEv: EV },
     bitmaps: [],
   });
   const render = (name, material) => {
@@ -79,6 +84,13 @@ try {
   for (const [key, , colour, roughness, anisotropy] of BEFORE) {
     const was = instanceFromPreset('m', key, 100);
     was.params = { baseColor: [...colour, 1], metallic: 1, roughness, ...(anisotropy ? { anisotropic: anisotropy } : {}) };
+    if (REFERENCE && !PUBLISHED[key]) continue;
+    if (REFERENCE) {
+      const ref = instanceFromPreset('m', key, 100);
+      ref.params = { ...ref.params, baseColor: [...PUBLISHED[key], 1] };
+      pictures[key] = { before: render(`${key}-published`, materialToRsb(ref)), after: render(`${key}-after`, materialToRsb(instanceFromPreset('m', key, 100))) };
+      continue;
+    }
     pictures[key] = { before: render(`${key}-before`, materialToRsb(was)), after: render(`${key}-after`, materialToRsb(instanceFromPreset('m', key, 100))) };
     console.log(key);
   }
@@ -88,7 +100,7 @@ try {
 
 const cell = ([key, name], which) => `<figure><img src="data:image/png;base64,${pictures[key][which]}" width="${BALL}" height="${BALL}"><figcaption>${name}</figcaption></figure>`;
 const block = (list) =>
-  ['before', 'after'].map((which) => `<div class="row"><span class="tag">${which === 'before' ? 'Before' : 'After'}</span>${list.map((m) => cell(m, which)).join('')}</div>`).join('');
+  ['before', 'after'].map((which) => `<div class="row"><span class="tag">${REFERENCE ? (which === 'before' ? 'Published' : 'Tables') : which === 'before' ? 'Before' : 'After'}</span>${list.map((m) => cell(m, which)).join('')}</div>`).join('');
 const html = `<!doctype html><meta charset="utf-8"><style>
 body{margin:0;background:#fff;color:#000;font:14px/1.3 system-ui,sans-serif;padding:16px;width:${6 * BALL + 6 * 8 + 90}px}
 h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:#444}
@@ -96,8 +108,8 @@ h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:#444}
 figure{margin:0}figcaption{text-align:center;padding:2px 0 8px;color:#222}.gap{height:10px}
 </style>
 <h1>The catalogue's metals, before and after the conductor Fresnel (M4)</h1>
-<p>One ball of each, rendered by the engine at ${SAMPLES} samples. Before: the colour the catalogue had, Schlick to white. After: the reflectivity and edge tint fitted from public tables of n and k.</p>
-${block(BEFORE.slice(0, 6))}<div class="gap"></div>${block(BEFORE.slice(6))}`;
+<p>One ball of each, rendered by the engine at ${SAMPLES} samples, ${EV} EV. Before: the colour the catalogue had, Schlick to white. After: the reflectivity and edge tint fitted from public tables of n and k.</p>
+${REFERENCE ? block(BEFORE.filter((m) => PUBLISHED[m[0]])) : `${block(BEFORE.slice(0, 6))}<div class="gap"></div>${block(BEFORE.slice(6))}`}`;
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 6 * BALL + 6 * 8 + 90 + 32, height: 1200 } });

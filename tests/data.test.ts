@@ -490,11 +490,10 @@ describe('wear defaults', () => {
 
   it('derives the edge substrate from the material colour', () => {
     const anod = wearDefaults('ALU_ANOD');
-    // lighten(the metal's reflectivity, 0.3): aluminium's, fitted from its table (M4; the hand-set colour was [0.52, 0.54, 0.57]).
-    const alu = METALS.ALUMINIUM.reflectivity;
-    expect(anod?.edgeColor[0]).toBeCloseTo(alu[0] + (1 - alu[0]) * 0.3, 12);
-    expect(anod?.edgeColor[1]).toBeCloseTo(alu[1] + (1 - alu[1]) * 0.3, 12);
-    expect(anod?.edgeColor[2]).toBeCloseTo(alu[2] + (1 - alu[2]) * 0.3, 12);
+    // lighten([0.52, 0.54, 0.57], 0.3): anodised aluminium keeps the colour of its finish (M4)
+    expect(anod?.edgeColor[0]).toBeCloseTo(0.664, 12);
+    expect(anod?.edgeColor[1]).toBeCloseTo(0.678, 12);
+    expect(anod?.edgeColor[2]).toBeCloseTo(0.699, 12);
     expect(anod?.edgeMetal).toBe(1);
     // Plastic: lighter edge, darker scratch groove, not metallic.
     const abs = wearDefaults('ABS_MATTE');

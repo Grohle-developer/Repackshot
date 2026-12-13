@@ -83,11 +83,11 @@ export const METALS: Readonly<Record<MetalKey, MetalFitEntry>> = {
   },
   IRON: {
     label: "Iron",
-    reflectivity: [0.5284, 0.5135, 0.4934],
-    edgeTint: [0.5666, 0.5462, 0.5924],
+    reflectivity: [0.5740, 0.5672, 0.5622],
+    edgeTint: [0.6932, 0.7210, 0.7898],
     // RMS distance of this pair's curve to the spectral one over the fitted angles, per channel.
-    rms: [0.0000, 0.0000, 0.0000],
-    source: { table: "Fe-Johnson.yml", database: "main/Fe/nk/Johnson.yml", reference: "P. B. Johnson and R. W. Christy, Phys. Rev. B 9, 5056 (1974), doi:10.1103/PhysRevB.9.5056", rows: 49, fromUm: 0.188, toUm: 1.937 },
+    rms: [0.0000, 0.0001, 0.0000],
+    source: { table: "Fe-Querry.yml", database: "main/Fe/nk/Querry.yml", reference: "M. R. Querry, Optical constants, Contractor Report CRDC-CR-85034 (1985)", rows: 611, fromUm: 0.21, toUm: 55.5556 },
   },
   ZINC: {
     label: "Zinc",
@@ -97,6 +97,13 @@ export const METALS: Readonly<Record<MetalKey, MetalFitEntry>> = {
     rms: [0.0000, 0.0000, 0.0000],
     source: { table: "Zn-Querry.yml", database: "main/Zn/nk/Querry.yml", reference: "M. R. Querry, Optical constants of minerals and other materials from the millimeter to the ultraviolet, Contractor Report CRDEC-CR-88009 (1987)", rows: 150, fromUm: 0.36, toUm: 55.5556 },
   },
+};
+
+/** Presets that are a metal under a finish: their reflectivity is the hand-set colour of the finish, the edge tint the bare metal's (a verdict for Fable). */
+export const COATED_PRESETS: Readonly<Record<string, { reflectivity: readonly [number, number, number]; finish: string }>> = {
+  CAST_IRON: { reflectivity: [0.1600, 0.1600, 0.1700], finish: "Cast iron is not polished bare iron: its oxidised, graphite-flecked skin reflects far less than the metal" },
+  ALU_ANOD: { reflectivity: [0.5200, 0.5400, 0.5700], finish: "Anodised aluminium is aluminium under a dyed oxide layer, which absorbs part of what the metal reflects" },
+  ZINC: { reflectivity: [0.6600, 0.6700, 0.6800], finish: "Zinc plating is passivated: a chromate film dulls the bare metal" },
 };
 
 /** The metal each catalogue preset (data/materials.ts) takes its reflectivity and edge tint from. */
