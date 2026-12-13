@@ -465,6 +465,24 @@ jobs:
           path: out/sheet
           if-no-files-found: error
 
+      # K7: the interiors contact sheet. The procedural example room (no download: the CI is offline-capable) is written with
+      # the application's own code and rendered with the `rt` just built; the RSB's hash, the number of rays and the PNG's hash
+      # are pinned in tests/fixtures/interiors-pins.json (the engine is deterministic, with any number of threads).
+      - name: Interiors contact sheet (the example room, pinned)
+        working-directory: .
+        env:
+          REPACK_RT: engine/target/release/rt
+        run: |
+          npm ci
+          node tools/interiors-sheet.mjs --out out
+
+      - name: Upload the interiors contact sheet
+        uses: actions/upload-artifact@v4
+        with:
+          name: interiors-contact-sheet
+          path: out/interiors-sheet
+          if-no-files-found: error
+
       - name: Upload the WebAssembly engine
         uses: actions/upload-artifact@v4
         with:

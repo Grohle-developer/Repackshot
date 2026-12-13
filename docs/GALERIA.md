@@ -26,13 +26,23 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); the sample furniture browser and the example room the CI renders (K7).
 
 #### H1 · The tertiary greys, before and after
 
 <a id="c-h1-contrast"></a><img src="ui/h1-contrast.png" width="480" alt="Four crops of the part inspector, Material section, side by side: light theme before and after, then dark theme before and after. In the after crops the slider handles, the unit marks and the empty-state marks, drawn in the tertiary grey, are slightly darker on the light panel and slightly lighter on the dark panel; the text is the same.">
 
 `h1-contrast.png` · `8e330a98` · the inspector of a part (*Material*), the same panel in the light and dark themes, before and after the tertiary grey (`ink-3`) was raised to 3:1 on every surface (light `#9a9a9a` to `#7a7a7a`, dark `#6b6b6b` to `#787878`). The secondary text (`ink-2`) and the primary one did not change.
+#### K7 · Sample furniture and the interiors scene of the CI
+
+<a id="c-k7-assets"></a><img src="ui/sample-furniture.png" width="480" alt="The Sample furniture window over the application: eight cards (sofa, arm chair, wooden chair, coffee table, wooden table, shelf, ceiling lamp, potted plant), each with its author, source page, CC0-1.0 licence, size and a Download and add button.">
+
+`sample-furniture.png` · `SHA` · *Add ▸ Sample furniture ▸ Browse sample furniture…* (`tools/k7-check.mjs`): the eight Poly Haven models, each with its author, source page, licence, the day it was checked and its size; nothing is downloaded until a button is pressed.
+
+<a id="c-k7-interiors"></a><img src="ui/interiors-ci.png" width="480" alt="A dim living room seen from a corner at eye height: a dark velvet sofa under a window on the back wall, a brass floor lamp with a glowing white globe on the right, a wooden floor.">
+
+`interiors-ci.png` · `SHA` · the interiors scene of the CI (`tools/interiors-sheet.mjs`): the procedural example room in the Interior scene type, 640 × 400, 64 samples, denoised, rendered by the native `rt`; the file, the number of rays and this picture are pinned.
+
 #### W2 · The library of environments
 
 <a id="c-environments"></a><img src="ui/environments.png" width="480" alt="The whole window, dark theme, with the Environment section open in the inspector at the right. Under the heading Environments is a search field and the group Studio with 20 thumbnails in three columns, each a grey ball and a chrome ball on a floor lit by that environment, with its name under it (Single softbox, Softbox pair at 45 degrees, Three-point, Edge strips and so on); Three-point has a white frame as the one applied. Below, the closed groups Outdoor 11, Indoor 8 and Panoramas 8. In the viewport the example bottle is lit by the three-point environment."><br>
