@@ -12,6 +12,7 @@ import { BOKEH_NEUTRAL, bokehParams, bokehType, type BokehThin, type PupilProfil
 import { FRONT_GLASS_LIMITS, FRONT_GLASS_START } from '../data/front-glass';
 import { LENS_FILTER_GRADES, lensFilterType, MAX_LENS_FILTERS, STAR_POINTS, type LensFilterKey } from '../data/lens-filters';
 import { DEFAULT_MASTER, newTracedLens, normalizeTracedLens, tracedLensTilts, type TracedLens } from './traced-lens';
+import { normalizeLensEffects, type LensEffects } from './lens-effects';
 
 /** One effect filter in front of the lens (O3a; data/lens-filters.ts). */
 export interface LensFilter {
@@ -116,6 +117,8 @@ export interface CameraOptics extends BokehThin {
   traced?: TracedLens | null;
   /** S3: the front glass (absent before S3: none). */
   frontGlass?: FrontGlass;
+  /** O6: the lens effects, ghosts, star, bloom, halation, dust and scratches (absent before O6: none). Image-space: not sent to the engine. */
+  effects?: LensEffects;
 }
 
 /** The plain thin lens: what a camera without optics is. */
@@ -219,6 +222,7 @@ export function normalizeOptics(o: unknown): CameraOptics {
       : {}),
     ...(r.traced !== undefined ? { traced: normalizeTracedLens(r.traced) } : {}),
     ...(normalizeFrontGlass(r.frontGlass) ? { frontGlass: normalizeFrontGlass(r.frontGlass) } : {}),
+    ...(normalizeLensEffects(r.effects) ? { effects: normalizeLensEffects(r.effects) } : {}),
   };
 }
 

@@ -7,6 +7,7 @@
 // frame: no sooner than `FINISH_VIEW_MS` after the last one, and never taking more than a third of the time.
 
 import { finishKey, finishLinear, finishOf, type FinishFrame, type FinishSettings } from '../core/image-finish';
+import type { LensFxPlan } from '../core/lens-effects';
 import { cameraFrameRect, type CameraState } from '../core/camera';
 import type { ImageState } from '../core/store';
 import { alphaByte, type Accumulator } from './tiles';
@@ -51,8 +52,8 @@ export class FinishView {
   lastMs = 0;
 
   /** Takes the project's adjustments; true when they are not the ones it had (the view must be drawn again). */
-  update(image: ImageState): boolean {
-    const next = finishOf(image);
+  update(image: ImageState, veil = 0, lens: LensFxPlan | null = null): boolean {
+    const next = finishOf(image, veil, lens);
     const key = finishKey(next);
     if (key === this.key) return false;
     this.key = key;
