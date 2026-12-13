@@ -1738,11 +1738,18 @@ export function useBakedEnvironment(ctx: Ctx): boolean {
   const env = state.environment;
   const baked = ctx.ui.get().bakedEnvironment ?? (env.hdri && env.bakedFrom ? { ref: env.hdri, from: env.bakedFrom } : null);
   if (!baked) return false;
+  const hidden = Object.values(state.scene.nodes)
+    .filter((n) => n.kind === 'PART' && n.visible && n.setPiece !== undefined && n.setPiece.kind !== 'FLOOR')
+    .map((n) => n.id);
   ctx.store.transaction(L('undo.envBakeUse'), () => {
     ctx.store.dispatch({ type: 'env/set', patch: { hdri: baked.ref, bakedFrom: baked.from, ...useBakedPatch() } });
     for (const light of ctx.store.get().studio.lights) if (light.enabled) ctx.store.dispatch({ type: 'studio/setLight', id: light.id, patch: { enabled: false } });
+    // The panorama holds the set's cards and backdrop: standing in the scene too they would show twice, as geometry and
+    // in the light. The floor stays: it receives the product's shadow and reflection, which a panorama made without the
+    // product cannot hold (the shadow catcher, a plane of the engine, is not a node and stays as it is).
+    if (hidden.length > 0) ctx.store.dispatch({ type: 'scene/setVisible', ids: hidden, visible: false });
   });
-  ctx.ui.toast(t('bake.used'));
+  ctx.ui.toast(hidden.length > 0 ? t('bake.usedHidden', { n: hidden.length }) : t('bake.used'));
   return true;
 }
 

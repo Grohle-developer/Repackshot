@@ -619,6 +619,42 @@ describe('using the baked environment in place of the lights', () => {
     expect(undone.studio.lights.some((l) => l.enabled)).toBe(true);
   });
 
+  it('hides the cards and backdrop the panorama holds, keeps the floor, and one undo brings it all back', async () => {
+    // A set with decoration: cards, a backdrop and a floor.
+    let set = exampleState();
+    for (const key of ['RAKING_TEXTURE', 'MIRROR_FLOOR', 'REMBRANDT']) {
+      const next = reduce(exampleState(), { type: 'studio/setSetup', key });
+      const kinds = Object.values(next.scene.nodes).filter((n) => n.setPiece).map((n) => n.setPiece!.kind);
+      if (kinds.includes('FLOOR') && kinds.some((k) => k !== 'FLOOR')) {
+        set = next;
+        break;
+      }
+      if (kinds.some((k) => k !== 'FLOOR')) set = next;
+    }
+    const pieces = Object.values(set.scene.nodes).filter((n) => n.setPiece && n.kind === 'PART');
+    const others = pieces.filter((n) => n.setPiece!.kind !== 'FLOOR');
+    expect(others.length).toBeGreaterThan(0);
+    const f = fakeCtx(set);
+    f.ctx.store.dispatch({ type: 'render/enqueueBake', at: 1, bake: planBake(f.ctx.store.get(), { width: 1024, format: 'EXR' }) });
+    await runJob(f.ctx, f.ctx.store.get().render.queue[0], new AbortController().signal, () => 9);
+    const before = f.ctx.store.get();
+    // The bake left the open project's set standing.
+    for (const n of others) expect(before.scene.nodes[n.id].visible).toBe(true);
+    expect(cmd.useBakedEnvironment(f.ctx)).toBe(true);
+    const after = f.ctx.store.get();
+    for (const n of others) expect(after.scene.nodes[n.id].visible).toBe(false);
+    for (const n of pieces.filter((p) => p.setPiece!.kind === 'FLOOR')) expect(after.scene.nodes[n.id].visible).toBe(true);
+    for (const id of productParts(after)) expect(after.scene.nodes[id].visible).toBe(true);
+    expect(after.studio.lights.some((l) => l.enabled)).toBe(false);
+    expect(after.environment.kind).toBe('HDRI');
+    expect(f.ctx.ui.get().toasts.at(-1)?.text).toBe(t('bake.usedHidden', { n: others.length }));
+    f.ctx.store.undo();
+    const back = f.ctx.store.get();
+    for (const n of others) expect(back.scene.nodes[n.id].visible).toBe(true);
+    expect(back.studio.lights.some((l) => l.enabled)).toBe(true);
+    expect(back.environment.kind).toBe(before.environment.kind);
+  });
+
   it('does nothing without a baked environment', () => {
     const f = fakeCtx();
     expect(cmd.useBakedEnvironment(f.ctx)).toBe(false);

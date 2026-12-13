@@ -198,6 +198,7 @@ try {
     results.bake = { info: await page.locator('[data-bake-info]').textContent().catch(() => null) };
     await page.locator('[data-bake-use]').click();
     await page.waitForTimeout(1000);
+    ok(await page.getByText(/set pieces \(cards, backdrop\) are hidden, the floor stays/).first().isVisible(), 'bake: the toast says the set pieces were hidden and the floor stays');
     ok(!(await page.locator('[data-bake-use]').isVisible()), 'bake: once used it is not offered again');
     results.errors2 = errors;
     ok(errors.length === 0, `bake: page errors ${errors.join(' | ')}`);

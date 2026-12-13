@@ -354,9 +354,10 @@ const TABLE = {
   'bake.from': ['Baked from the lights: {n} on, {w} × {h} {format}', 'Horneado de las luces: {n} encendidas, {w} × {h} {format}'],
   'bake.use': ['Use it in place of the lights', 'Usarlo en lugar de las luces'],
   'bake.useAux': [
-    'Sets the baked panorama as the HDRI and switches the lights off, in one undo step. The pieces of the set still stand in the scene.',
-    'Pone el panorama horneado como HDRI y apaga las luces, en un paso de deshacer. Las piezas del set siguen en la escena.',
+    'Sets the baked panorama as the HDRI and switches the lights off, in one undo step. It also hides the cards and backdrop of the set, which the panorama already holds; the floor stays for the shadow of the product.',
+    'Pone el panorama horneado como HDRI y apaga las luces, en un paso de deshacer. También oculta las cartulinas y el fondo del set, que el panorama ya contiene; el suelo se queda para la sombra del producto.',
   ],
+  'bake.usedHidden': ['The baked environment lights the product: the lights are off and {n} set pieces (cards, backdrop) are hidden, the floor stays.', 'El entorno horneado ilumina el producto: las luces están apagadas y {n} piezas del set (cartulinas, fondo) están ocultas; el suelo se queda.'],
   'bake.used': ['The baked environment lights the product; the lights are off.', 'El entorno horneado ilumina el producto; las luces están apagadas.'],
   'undo.envBake': ['Bake the lights to an environment', 'Hornear las luces a un entorno'],
   'undo.envBakeUse': ['Use the baked environment', 'Usar el entorno horneado'],

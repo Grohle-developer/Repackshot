@@ -8517,7 +8517,11 @@ panorama from the product's centre, to export or to use in place of the lights.
   `environment.bakedFrom`: the product type and light setup keys, how many lights were on, the centre, the size, the format, the
   time) unless the environment is an HDRI of the person's own, which is never replaced behind their back (then the bake lives in
   the session, `ui.bakedEnvironment`). *Use it in place of the lights* sets the environment to that HDRI (rotation 0, strength 1)
-  and switches the lights off, in one undo step.
+  and switches the lights off, in one undo step. **It also hides the set's cards and backdrop** (`isSetPiece` parts), which the
+  panorama already holds, so they do not show twice (as geometry and in the light) with doubled shadows and reflections; the toast
+  says how many. **The floor stays**: a set's floor sheet receives the product's shadow and reflection, which a panorama made
+  without the product cannot hold, and the engine's shadow catcher (`studio.floor` with `studio.shadow`, a plane of the engine, not
+  a node) is independent of the HDRI and untouched. One undo brings back the lights, the pieces and the environment.
 
 **Tests.** `tests/l9-meter.test.ts` (46): the zones (middle grey is V, +-1 stop the adjacent zones, the half-stop edges, clipped and
 crushed, black and NaN), the palette and the legend, the curve that paints them (same zone under any view transform), the meter's
@@ -8550,10 +8554,7 @@ reading, a bake that runs in the queue and records its setup, and *Use it in pla
 - **No incident reading for the selected part's surface.** The passes the engine gives (depth, normals, part id, albedo) do not
   include the light arriving on a surface; getting it cheaply needs an irradiance pass in the engine. Left out.
 - **No first-use guide**: false colour and the meter are two buttons of the view bar, not a mode of their own.
-- **A baked environment lights the product with the lights' contribution already in the panorama, but the set's pieces still
-  stand in the scene** (the cards and backdrop would then count twice, as light and as geometry). The button's tip says so; the
-  person hides them, or keeps them for their reflections. The panorama is from the product's centre only: it holds no shadows of
-  the product, no parallax and no near-field of lights close to the product.
+- **The baked panorama is from the product's centre only**: it holds no shadows of the product, no parallax and no near-field of lights close to the product.
 - **The baked panorama is rendered at the window's samples and quality** (it is a render job), not evaluated analytically as
   STUDIO-TOOLS §3 imagines: noise-free emitters would need an evaluator in the engine. A small bright light shows in the panorama
   as fireflies at low samples; the render window's quality applies.
