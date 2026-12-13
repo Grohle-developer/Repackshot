@@ -31,6 +31,8 @@ import { DEFAULT_LINE_STYLE, normaliseLines, type LineStyle } from './line-drawi
 import { DEFAULT_VIEWER, normaliseViewer, type ViewerOutput } from './viewer-output';
 import { clampDpi, DEFAULT_DPI, lockedSide, PRINT_UNITS, type PrintUnit } from './print-size';
 
+import { DEFAULT_REGION, normaliseRegion, type RenderRegion } from './region';
+
 export type RenderQuality = QualityKey | 'CUSTOM';
 /** R2: VIEWER is the 360° viewer: an image job (its camera, studio, variant and size) of many views, written as one package. */
 export type RenderMode = 'IMAGE' | 'ANIMATION' | 'VIEWER' | 'LINES';
@@ -301,6 +303,12 @@ export interface RenderSettings {
    * it is. The values are checked against the plugin's manifest where it runs (`controlsFor`).
    */
   plugins: PluginsSettings;
+  /**
+   * E5b-2, the render region (core/region.ts): a rectangle of the frame the render traces alone, and what the file holds
+   * (the region, or the frame with the rest empty). Images only: an animation and the 360° viewer ignore it. A project of
+   * before has none (switched off).
+   */
+  region: RenderRegion;
 }
 
 /** One job of the render queue: the settings it was made with, and how it is going. */
@@ -526,6 +534,7 @@ export function defaultRenderSettings(): RenderSettings {
     lines: DEFAULT_LINE_STYLE,
     ai: DEFAULT_AI,
     plugins: NO_PLUGINS,
+    region: DEFAULT_REGION,
   };
 }
 
@@ -571,6 +580,7 @@ export function settingsOf(r: RenderSettings): RenderSettings {
     lines: r.lines ?? DEFAULT_LINE_STYLE,
     ai: r.ai,
     plugins: r.plugins ?? NO_PLUGINS,
+    region: r.region ?? DEFAULT_REGION,
   };
 }
 
@@ -716,11 +726,18 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
   next.ai = normaliseAi(p.ai !== undefined ? { ...s.ai, ...p.ai } : s.ai, s.ai);
   // Plugins: the shape checked, the entries that did not change kept as they were (watchers compare by reference).
   next.plugins = p.plugins !== undefined ? normalisePlugins(p.plugins, s.plugins ?? NO_PLUGINS) : (s.plugins ?? NO_PLUGINS);
+  // E5b-2: the render region; a settings object of before has none. The rectangle is kept inside the frame.
+  next.region = p.region !== undefined ? normaliseRegion(p.region, s.region ?? DEFAULT_REGION) : (s.region ?? DEFAULT_REGION);
   if (next.mode !== 'ANIMATION' && next.mode !== 'VIEWER' && next.mode !== 'LINES') next.mode = 'IMAGE';
   return next;
 }
 
 // ------------------------------------------------------------------ jobs
+
+/** E5b-2: the same region switched off (an animation and a viewer render the whole frame). */
+function noRegion(r: RenderRegion | undefined): RenderRegion {
+  return r && r.on ? { ...r, on: false } : (r ?? DEFAULT_REGION);
+}
 
 /**
  * The settings a job keeps: the camera resolved (an animation follows the camera track) and, N2, the studio resolved
@@ -730,7 +747,7 @@ function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioR
   const base = { ...s, camera: camera ? { kind: 'ONE' as const, id: camera } : { kind: 'ACTIVE' as const } };
   // V1b: an animation has a variant as an image has; a studio it has not. Y1: the job of a product page keeps them all.
   const dressed: VariantChoice = variant ? { kind: 'ONE', id: variant.id, name: variant.name } : page && s.mode === 'VIEWER' ? s.variant : DEFAULT_VARIANT;
-  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES, outputs: NO_OUTPUTS };
+  if (s.mode === 'ANIMATION') return { ...base, studio: DEFAULT_STUDIO, variant: dressed, passes: NO_PASSES, outputs: NO_OUTPUTS, region: noRegion(s.region) };
   const image: RenderSettings = { ...base, studio: studio ? { kind: 'ONE', id: studio.id, name: studio.name } : DEFAULT_STUDIO, variant: dressed };
   if (s.mode !== 'VIEWER') return image;
   // R2: a viewer's pictures are its own format, 8 bits; it is one package, with nothing beside its pictures.
@@ -743,6 +760,7 @@ function jobSettings(s: RenderSettings, camera: CameraId | null, studio: StudioR
     transparent: s.viewer.transparent,
     passes: NO_PASSES,
     outputs: NO_OUTPUTS,
+    region: noRegion(s.region),
     zip: false,
     advanced: s.advanced.saveNoisy ? { ...s.advanced, saveNoisy: false } : s.advanced,
     ai: s.ai.enabled ? { ...s.ai, enabled: false } : s.ai,
@@ -1242,6 +1260,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
     ai: isObj(raw.ai) ? (raw.ai as unknown as AiSettings) : undefined,
     // Before P6 there were no plugins: the patch keeps `{}`.
     plugins: isObj(raw.plugins) ? (raw.plugins as unknown as PluginsSettings) : undefined,
+    // E5b-2: before it there was no region.
+    region: isObj(raw.region) ? normaliseRegion(raw.region, DEFAULT_REGION) : undefined,
     // U1 had no finishBy: its budget was the samples or the time, whichever came first (0 s: no time limit).
     finishBy: oneOf<FinishBy>(raw.finishBy, FINISH_BYS) ?? (raw.finishBy === undefined && maxSeconds !== undefined ? (maxSeconds > 0 ? 'FIRST' : 'SAMPLES') : undefined),
     // E10: before it there was no Finish by Noise, nor its threshold.

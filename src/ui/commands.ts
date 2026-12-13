@@ -2711,6 +2711,14 @@ export function saveMixedStudio(ctx: Ctx, name: string, state: ProjectState): vo
   commitItem(ctx, (l) => fromCurrentStudio(state, l, chosen, {}));
 }
 
+/**
+ * E5b-2: the render window hands the viewport the pointer to drag the region out: the window closes and the frame waits for
+ * the rectangle (Esc cancels). A region that is off is switched on by the drag itself.
+ */
+export function drawRegion(ctx: Ctx): void {
+  ctx.ui.set({ renderWindow: null, regionDraw: true });
+}
+
 export function closeRenderWindow(ctx: Ctx): void {
   if (ctx.ui.get().renderWindow) ctx.ui.set({ renderWindow: null });
 }
