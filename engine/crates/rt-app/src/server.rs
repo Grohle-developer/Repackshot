@@ -73,6 +73,7 @@ fn desktop_only(parts: &[&str]) -> bool {
                 | "pending-models"
                 | "open-folder"
                 | "automation"
+                | "link"
         )
     )
 }
@@ -117,6 +118,8 @@ pub struct App {
     pub ai: Arc<crate::ai::Ai>,
     /// Updating the application from inside it (`/api/update/*`, `src/update/`).
     pub update: Arc<crate::update::Updater>,
+    /// Y12: live links, the models a modelling program sends (`/api/link/*`, `src/link.rs`).
+    pub link: crate::link::Link,
     /// The project file passed on the command line, until a window asks for it
     /// (`/api/startup-project`); None when no file was passed, and once it was given.
     open_file: Mutex<Option<std::path::PathBuf>>,
@@ -220,6 +223,11 @@ impl App {
                 "this server answers only to its own address",
             ));
         }
+        // Y12: the two routes of the modelling programs' add-ons have their own token and no
+        // browser may call them (link.rs). On the Android app they are not there.
+        if self.host != crate::cli::Host::Android && crate::link::is_addon_route(req) {
+            return crate::link::check_addon(self, req);
+        }
         if req.path.starts_with("/api/") || req.path == "/api" {
             if let Some(origin) = req.header("origin") {
                 let own = ok_host.iter().any(|h| {
@@ -277,6 +285,10 @@ impl App {
         }
         // Updating the application (update/mod.rs).
         if let Some(r) = crate::update::route(&self.update, req, &parts, body) {
+            return api(r);
+        }
+        // Y12: live links (link.rs).
+        if let Some(r) = crate::link::route(self, req, &parts, body) {
             return api(r);
         }
         let m = req.method.as_str();
@@ -509,6 +521,8 @@ impl App {
         let o = desktop(o, "updateApi", 1.0);
         // P8: `GET /api/automation` (the command line, `rt` and Node.js of this copy).
         let o = desktop(o, "automationApi", 1.0);
+        // Y12: live links from modelling programs (`/api/link/*`, version 1).
+        let o = desktop(o, "linkApi", f64::from(crate::link::API));
         Response::json(
             200,
             o.bool("afterUpdate", self.update.after_update()).build(),
@@ -1051,6 +1065,7 @@ impl Server {
                 None => crate::ai::Ai::new(&paths_data),
             },
             update,
+            link: crate::link::Link::new(&paths_data),
             open_file: Mutex::new(options.open_file.map(|p| crate::handoff::absolute(&p))),
             host: options.host,
             last_alive: Mutex::new(Instant::now()),
@@ -1063,6 +1078,8 @@ impl Server {
         // What the installer chose to download with the models (phase U10); no installer on Android.
         if app.host == crate::cli::Host::Desktop {
             app.ai.start_pending_runtime(&app.paths.pending_models());
+            // Y12: the add-ons find the port and their token in the data folder.
+            let _ = app.link.publish(app.port);
         }
         let shared = Arc::clone(&app);
         let handle = std::thread::spawn(move || {
@@ -1117,6 +1134,7 @@ impl Server {
         self.app.engine.shutdown();
         self.app.ai.shutdown();
         self.app.update.shutdown();
+        self.app.link.close();
     }
 }
 

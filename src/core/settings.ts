@@ -114,6 +114,8 @@ export interface Settings {
   'import.upAxis': 'FILE' | 'Y' | 'Z';
   'import.tessellation': 'LOW' | 'MEDIUM' | 'HIGH';
   'import.sheet': 'ALWAYS' | 'UNSURE';
+  /** Y12: whether a model a modelling program sends opens Y2's replace sheet every time, or only when the matcher is unsure. */
+  'link.sheet': 'ALWAYS' | 'UNSURE';
   /**
    * L7: what a light setup or a set does with the lights already in the scene: ask each time, or the choice remembered
    * (Replace deletes them, Hide switches them off, Add keeps them on; core/previous-lights.ts).
@@ -317,6 +319,7 @@ export function defaultSettings(): Settings {
     'import.upAxis': 'FILE',
     'import.tessellation': 'MEDIUM',
     'import.sheet': 'ALWAYS',
+    'link.sheet': 'UNSURE',
     'light.previous': 'ASK',
     'render.nameTemplate': DEFAULT_NAME_TEMPLATE,
     'render.destination': { kind: 'DOWNLOADS' },
@@ -524,6 +527,7 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('import.upAxis', 'preferences', 'import', choice(['FILE', 'Y', 'Z']), kw('import, up axis, y up, z up', 'importar, eje arriba, y arriba, z arriba'), { aux: true }),
   setting('import.tessellation', 'preferences', 'import', choice(['LOW', 'MEDIUM', 'HIGH']), kw('tessellation, cad, step, iges, quality, triangles', 'teselado, cad, step, iges, calidad, triángulos')),
   setting('import.sheet', 'preferences', 'import', choice(['ALWAYS', 'UNSURE']), kw('import sheet, ask, options', 'hoja de importación, preguntar, opciones'), { aux: true }),
+  setting('link.sheet', 'preferences', 'import', choice(['UNSURE', 'ALWAYS']), kw('live link, blender, modelling program, replace sheet, ask', 'enlace en vivo, blender, programa de modelado, hoja de reemplazo, preguntar'), { aux: true }),
   // Preferences ▸ Lights (L7)
   setting('light.previous', 'preferences', 'lights', choice(['ASK', 'REPLACE', 'HIDE', 'ADD']), kw('previous lights, setup, set, replace, hide, add, ask, remember', 'focos anteriores, montaje, set, sustituir, ocultar, añadir, preguntar, recordar'), { aux: true }),
   // Preferences ▸ Render defaults for new projects

@@ -14,6 +14,7 @@ import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { ModelPayload, NodeId } from '../core/scene';
 import type { ReplaceChoices, ReplacePlan } from '../core/reimport';
+import type { IncomingModel, LinkStatus, ModelLink } from '../core/live-link';
 import type { CameraId } from '../core/camera';
 import type { StackEnd } from '../core/focus-stack';
 import type { BakedFrom } from '../core/env-bake';
@@ -223,6 +224,8 @@ export interface PendingImport {
   missingIgnored?: boolean;
   /** Y2: the sheet is for replacing this model (File ▸ Replace model…): Import opens the replace sheet instead of adding. */
   replace?: NodeId;
+  /** Y12: the model came from a modelling program through the link: it goes to the replace sheet with this link, and applies on its own when the matcher is sure. */
+  link?: ModelLink;
 }
 
 /**
@@ -589,6 +592,12 @@ export interface UiState {
   importSheet: PendingImport | null;
   /** Y2: the replace sheet, in the inspector, while a new version of a model waits for its matches to be confirmed. */
   replaceSheet: ReplaceSheet | null;
+  /**
+   * Y12: the live link with modelling programs (the desktop launcher's `/api/link`): what the launcher says of it
+   * (null until asked, and in the browser) and the models that arrived and wait (no model of the project takes them,
+   * or its link is not on Auto-update).
+   */
+  link: { status: LinkStatus | null; waiting: IncomingModel[] };
   /** Axes of the move tool. */
   space: Space;
   /** Scale fields keep their proportions. */
@@ -862,6 +871,7 @@ export function defaultUiState(): UiState {
     importMessage: null,
     importSheet: null,
     replaceSheet: null,
+    link: { status: null, waiting: [] },
     space: 'GLOBAL',
     scaleLock: true,
     boxXray: false,

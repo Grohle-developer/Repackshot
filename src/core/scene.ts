@@ -3,6 +3,7 @@
 
 import type { LiquidProps } from './liquid';
 import type { ImportOptions } from './import-options';
+import type { ModelLink } from './live-link';
 import type { ActionBase, ProjectState } from './store';
 import type { MaterialId, MaterialInstance } from './materials';
 import { getMesh, transformedMeshBounds, type MeshId, type MeshRef, type TriangleRange } from './meshes';
@@ -103,6 +104,8 @@ export interface ModelSource {
    * File ▸ Replace model… reads the new version of the file the same way. Absent: the defaults.
    */
   importOptions?: Partial<ImportOptions>;
+  /** Y12: the modelling program this model is linked to, when it is (core/live-link.ts). Kept across Replace model. */
+  link?: ModelLink;
 }
 
 /** One node of the scene tree: model, group or part (SPEC §3.1). */

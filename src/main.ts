@@ -69,6 +69,8 @@ import { ApiCallError, hostOf, type ApiErrorCode } from './core/ai-remote';
 import { pingBackend } from './ai/api-ping';
 import { withApiConsent, withApiWords } from './ui/ai-api';
 import type { PendingModels } from './io/native';
+import { LauncherLink } from './io/native-link';
+import { startLinkWatch } from './ui/link-commands';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
 import { backupStore } from './io/backup';
@@ -1669,6 +1671,11 @@ const desktopStart = nativeReady.then(async (native) => {
     void syncInstall(app.ctx);
   }
   if (native.info.afterUpdate) ui.toast(t('up.updated', { version: native.info.version }));
+  // Live links (Y12): models a modelling program sends to the launcher replace the linked model through Y2's matching.
+  if ((native.info.linkApi ?? 0) >= 1) {
+    services.link = new LauncherLink(native);
+    startLinkWatch(app.ctx);
+  }
   const i = native.info;
   // The AI pipeline (X3c) asks the launcher with the active model, which, unless the person chose one, is the
   // recommendation for this computer: the hardware is detected now, not only when Settings opens.

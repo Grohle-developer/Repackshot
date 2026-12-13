@@ -10424,7 +10424,7 @@ stands.
 | **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
 | **Y10** — **done** | **UV editor.** Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
 | **Y11** — **done** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
-| **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
+| **Y12** — **done** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
 ### Y1 · The product page with its variants — done
@@ -11245,6 +11245,77 @@ through WebHID in the browser.
 - The speeds (90 degrees a second, 0.8 views a second to pan, 1.2 e-foldings a
   second to dolly) are a first judgement for **Fable**. There is no response curve:
   the push is linear after the deadzone.
+
+### Y12 · Live links — done
+
+**Done.** A modelling program on the same computer sends its model to the open project and the project's model is
+replaced through Y2's matching: matched parts keep their materials, labels, variants and moves, in one undo step.
+The whole design, the wire and the way to use it from another program are in `docs/LINKS.md`.
+
+- **The launcher** (`rt-app/src/link.rs`, `server.rs`). `POST /api/link/model?name=&program=&object=` takes a glTF
+  binary (`.glb`, or a self-contained `.gltf`) from a program on this computer; `GET /api/link/ping` is how an
+  add-on checks its key. They have their own **link token** (a second 128-bit token, made at each start) in
+  `X-Repackshot-Link-Token`, which opens nothing else, and the page's token does not open them. The token reaches
+  the add-on through `<data>/link/pairing.json` (port and token; mode `0600` on Unix, the person's profile on
+  Windows; removed when the launcher closes; rewritten with a new token by *Pair again*): no code to type. The two
+  routes refuse any request with an `Origin`, `Referer` or `Sec-Fetch-*` header (a browser, always), never grant
+  CORS, go through the Host check like every route, take at most 256 MiB (413 before reading), require the bytes to be
+  a valid glb (magic, version 2, the length it says) and keep at most eight waiting models in
+  `<data>/link/incoming/`. A marker file switches the link off across restarts. The page follows what arrives with a
+  long poll (`GET /api/link/events?after=`, the render's pattern), fetches the file (`GET /api/link/incoming/<n>`)
+  and drops it (`DELETE`). `/api/info` says `linkApi: 1` (desktop only; not on the Android app).
+- **The page** (`core/live-link.ts`, `ui/link-commands.ts`, `ui/panels/insp-link.ts`, `io/native-link.ts`). A model
+  that arrives goes through the same import path and replace as *File ▸ Replace model…* (`replaceFromLink` in
+  `ui/commands.ts`), so the options it was imported with are used again. A model remembers its link
+  (`ModelSource.link`: program, object, *Auto-update*, last file and time; it is in the project file and survives
+  Replace model) and a new `scene/setLink` action changes it (undoable). A model whose link names the program (and
+  the object, when it names one) is the target of an arrival. With *Auto-update* on it is replaced on its own
+  and the Y2 sheet opens only when the matcher is unsure: a match to confirm, or parts lost while others appeared
+  (`isUnsure`); *Preferences ▸ Import defaults ▸ Linked models: open the replace sheet* (`link.sheet`, *Only when
+  unsure* by default) can ask for it every time. With *Auto-update* off the arrival waits and the inspector's
+  **Live link** section offers *Update now*; an arrival no model is linked to waits too, with *Replace <model> and
+  link* for each model, which makes the first link. A model that arrives while a sheet is open waits and is taken
+  when the person is done. The section also has the switch for the whole link, when an add-on last connected, the
+  pairing file's path and *Pair again*. Every string is in `en` and `es`.
+- **The Blender add-on** (`tools/blender/repackshot_link/`, Python, Blender 4.0 and later, PolyForm Noncommercial
+  1.0.0 like the project, its own `LICENSE` inside). *Properties ▸ Scene ▸ Repackshot Link*: the collection to send,
+  *Send on save*, *Send to Repackshot* and *Pair*; the add-on's preferences hold the data folder (for a portable
+  Repackshot). It exports the visible objects of the collection with Blender's own glTF exporter (selection only,
+  modifiers applied, Y up) to a temporary `.glb` and posts it; a save never fails because of the link.
+  `link_core.py` is the part that needs no Blender (pairing file, request, errors; standard library only, no proxy).
+- **Packaging.** The add-on ships **in the desktop packages**, zipped by `packaging/release.mjs` (`stage()`) as
+  `addons/blender/repackshot_link.zip` next to the program, in the Windows portables and installers, the Linux
+  tarballs and the `.deb`. Not a download from Settings.
+- **Other programs.** `docs/LINKS.md`: the wire, a client in a few lines, a `curl` line, and **watch a file**
+  (`watch.py`, in the add-on's folder and its zip): it posts a `.glb` every time it changes on disk, once the
+  exporter has stopped writing, for any program that exports glTF on save.
+- **Tests.** `rt-app/tests/link.rs` (7) and the unit tests of `link.rs` (4): missing, wrong and the page's token,
+  foreign Host and Origin, `Referer` and `Sec-Fetch-*`, no preflight, oversize, empty, malformed and wrong-extension
+  bodies, a valid post queued and numbered, the long poll woken, the page taking and dropping a model, the pairing
+  file, *Pair again*, the off switch, no link on Android, the file removed on stop.
+  `tests/y12-live-links.test.ts` (18): which model an arrival belongs to, one undo step with materials kept, the link
+  remembered with the project and across a manual replace, *Auto-update* on and off, *Update now*, the sheet only
+  when unsure or when asked, an arrival waiting while a sheet is open, the loop, the strings.
+  `tools/blender/tests/test_repackshot_link.py` (18, `python -m unittest discover -s tools/blender/tests`): the pairing
+  file, the request, a fake launcher over a socket, watch mode, registration and the save handler with `bpy`
+  replaced. A real Python client was also run against the real launcher by hand.
+
+**What did not fit the plan.**
+- **USD.** The endpoint takes glTF only; Repackshot's USD reader exists, but Blender's USD export is a second path to
+  test and glTF carries the names the matcher reads.
+- **Blender itself.** The add-on was not run inside Blender in this environment: the exporter call, the selection
+  handling and the panel are written against the 4.x API and checked only with `bpy` replaced. A point of
+  `docs/testing/windows-checklist.md` tries it for real.
+- **A download from Settings** is not there; the zip is in the packages (a Settings row with its path is easy to add).
+- **A cancelled sheet loses the update.** An arrival is dropped from the launcher once it has been read and handed
+  to Y2; if the person cancels the sheet, the next save sends it again.
+- **One model per link, one program name per project.** Two collections of Blender are two links (two models);
+  nothing merges several collections into one model, and no collection is created for a collection that is new
+  in Blender: the first arrival is linked by hand.
+- **No Mac.** The launcher is Windows and Linux; the add-on's default data folder is the Linux one on other systems.
+- The size limit (256 MiB), the eight waiting models and the `link.sheet` default (*Only when unsure*) are first
+  judgements for **Fable** to confirm; so is the rule for "unsure" (a low match, or parts lost while others
+  appeared).
 
 ## O5 · Focus stacking — **Opus** — done
 
