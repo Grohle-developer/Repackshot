@@ -37,11 +37,11 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 
 <a id="c-k7-assets"></a><img src="ui/sample-furniture.png" width="480" alt="The Sample furniture window over the application: eight cards (sofa, arm chair, wooden chair, coffee table, wooden table, shelf, ceiling lamp, potted plant), each with its author, source page, CC0-1.0 licence, size and a Download and add button.">
 
-`sample-furniture.png` · `SHA` · *Add ▸ Sample furniture ▸ Browse sample furniture…* (`tools/k7-check.mjs`): the eight Poly Haven models, each with its author, source page, licence, the day it was checked and its size; nothing is downloaded until a button is pressed.
+`sample-furniture.png` · `e7ff5cb2` · *Add ▸ Sample furniture ▸ Browse sample furniture…* (`tools/k7-check.mjs`): the eight Poly Haven models, each with its author, source page, licence, the day it was checked and its size; nothing is downloaded until a button is pressed.
 
 <a id="c-k7-interiors"></a><img src="ui/interiors-ci.png" width="480" alt="A dim living room seen from a corner at eye height: a dark velvet sofa under a window on the back wall, a brass floor lamp with a glowing white globe on the right, a wooden floor.">
 
-`interiors-ci.png` · `SHA` · the interiors scene of the CI (`tools/interiors-sheet.mjs`): the procedural example room in the Interior scene type, 640 × 400, 64 samples, denoised, rendered by the native `rt`; the file, the number of rays and this picture are pinned.
+`interiors-ci.png` · `e7ff5cb2` · the interiors scene of the CI (`tools/interiors-sheet.mjs`): the procedural example room in the Interior scene type, 640 × 400, 64 samples, denoised, rendered by the native `rt`; the file, the number of rays and this picture are pinned.
 
 #### W2 · The library of environments
 
