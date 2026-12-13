@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Scatter and instances (S1).
+Scatter and instances (S1); rendering across computers (Y13, no screenshot yet).
 
 #### S1 · Scatter and instances
 
@@ -1619,6 +1619,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | Y13 | **Rendering across computers**: Settings ▸ Render engine ▸ *Render across computers* with its two rows (the helper's switch, address and pairing code; the paired helpers with *Check* and *Forget*, the pair form and the report of the last shared render): the rows exist only in the desktop window, which the capture tools do not drive, and need a second computer to show a pair. |
 | v0.2.7 | Y11 | **3D mouse**: Settings ▸ Preferences ▸ Input with its *Connect 3D mouse* row showing a connected device, the sensitivities and the buttons (it needs a real SpaceMouse: none was available, and the capture tools have no WebHID). |; | v0.2.7 | Y12 | **Live links**: the inspector's *Live link* section (a linked model with *Auto-update* and *Update now*, the models that arrived with *Replace <model> and link*, the switch, the pairing file and *Pair again*) and Blender's *Properties ▸ Scene ▸ Repackshot Link* panel: the section exists only in the desktop window, which the capture tools do not drive with a launcher and a modelling program. |.
 | v0.2.7 | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
 | v0.2.7 | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |

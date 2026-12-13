@@ -567,6 +567,9 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('engine.pixelFilter', 'engine', 'antialias', choice(PIXEL_FILTERS), kw('antialiasing, smoothing, jagged edges, pixel filter, box, tent, blackman-harris, edges, supersampling', 'suavizado, bordes, dientes de sierra, filtro de píxel, caja, tienda, blackman-harris, supermuestreo'), { aux: true }),
   row('engine.measure', 'engine', 'measure', kw('measure performance, benchmark, speed, samples per second', 'medir rendimiento, prueba, velocidad, muestras por segundo'), { aux: true }),
   row('engine.info', 'engine', 'info', kw('engine version, build, cpu features, simd, threads', 'versión del motor, compilación, cpu, simd, hilos')),
+  // Render across computers (Y13)
+  row('engine.netHelp', 'engine', 'network', kw('help other computers render, render helper, render farm, network render, pair, pairing code, lan, helper', 'ayudar a otros ordenadores a renderizar, ayudante de render, granja de render, render en red, emparejar, código de emparejamiento, red local, ayudante'), { aux: true, desktopOnly: true }),
+  row('engine.netUse', 'engine', 'network', kw('render with other computers, network render, render farm, helpers, tiles, pair, address', 'renderizar con otros ordenadores, render en red, granja de render, ayudantes, teselas, emparejar, dirección'), { aux: true, desktopOnly: true }),
 
   // AI post-processing ▸ Active model
   setting('ai.active', 'ai', 'active', { kind: 'custom' }, kw('active model, model in use, ai', 'modelo activo, modelo en uso, ia')),

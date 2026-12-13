@@ -673,14 +673,16 @@ export class NativeEngine {
    * them as such even without a MESH section, which is what an empty project writes; otherwise a
    * viewport update the launcher cannot apply (409 need-meshes) is sent again whole.
    */
-  private async post(kind: 'viewport' | 'final', bytes: Uint8Array, whole: boolean, meshKey: string, again: (() => Uint8Array) | undefined, opts: { finish?: FinishBy; seq?: number; share?: number; signal?: AbortSignal; passes?: readonly PassKey[]; live?: boolean }): Promise<number> {
+  private async post(kind: 'viewport' | 'final', bytes: Uint8Array, whole: boolean, meshKey: string, again: (() => Uint8Array) | undefined, opts: { finish?: FinishBy; seq?: number; share?: number; signal?: AbortSignal; passes?: readonly PassKey[]; live?: boolean; network?: boolean }): Promise<number> {
     // E10: by noise is the launcher's by samples (its samples are the cap; the RSB's noise target ends it sooner).
     const finish = opts.finish ? `&finish=${(opts.finish === 'NOISE' ? 'SAMPLES' : opts.finish).toLowerCase()}` : '';
     const wanted = opts.passes?.length ? `&passes=${opts.passes.join(',')}` : '';
     const order = opts.seq !== undefined ? `&seq=${opts.seq}` : '';
     const share = opts.share ? `&share=${opts.share}` : '';
     const live = opts.live !== undefined ? `&denoise=${opts.live ? 1 : 0}` : '';
-    const path = `/api/render?kind=${kind}${finish}${wanted}&mesh=${meshKeyHash(meshKey)}&client=${this.client}${order}${share}${live}`;
+    // Y13: the queue's finals may share their tiles with the paired helpers (the launcher decides whether it can).
+    const network = opts.network && kind === 'final' ? '&network=1' : '';
+    const path = `/api/render?kind=${kind}${finish}${wanted}&mesh=${meshKeyHash(meshKey)}&client=${this.client}${order}${share}${live}${network}`;
     const send = (body: Uint8Array, full: boolean) =>
       this.api.request(full ? `${path}&full=1` : path, { method: 'POST', body: body as Uint8Array<ArrayBuffer>, headers: { 'Content-Type': 'application/octet-stream' }, ...(opts.signal ? { signal: opts.signal } : {}) });
     let res = await send(bytes, whole);
@@ -1167,7 +1169,7 @@ export class NativeEngine {
       // Without a finish-by (older callers): the samples or the time, whichever first; 0 s is no limit.
       const budget: PassBudget = { finishBy: opts.finishBy ?? (opts.maxSeconds > 0 ? 'FIRST' : 'SAMPLES'), maxSamples: opts.maxSamples, maxSeconds: opts.maxSeconds };
       opts.onProgress?.({ jobId: null, progress: 0, samples: 0, seconds: 0 });
-      id = await this.post('final', built.bytes(true), true, built.meshKey, undefined, { finish: budget.finishBy, ...init, ...(opts.passes?.length ? { passes: opts.passes } : {}) });
+      id = await this.post('final', built.bytes(true), true, built.meshKey, undefined, { finish: budget.finishBy, ...init, ...(opts.passes?.length ? { passes: opts.passes } : {}), ...(opts.network ? { network: true } : {}) });
       this.finals.add(id);
       if (signal?.aborted) {
         cancel();

@@ -405,6 +405,12 @@ export interface RenderOptions {
    */
   partialOnAbort?: boolean;
   /**
+   * Y13, the queue's renders on the desktop: let the launcher share the picture's tiles with the computers paired with
+   * this one (Settings ▸ Render engine ▸ Render across computers), when the person turned that on and the scene allows
+   * it; the picture is the same bits either way. The launcher ignores it without helpers, and other engines ignore it.
+   */
+  network?: boolean;
+  /**
    * E10, Finish by Noise (core/render.ts `adaptiveOf`): sample adaptively to this noise target (a fraction), at most
    * `maxSamples` per pixel; with `finishBy` NOISE the render ends when every block is under it.
    */
