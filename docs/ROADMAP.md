@@ -19851,6 +19851,14 @@ it changes mean luminance and saturation by less than 0.1 %).
 
 ### Judgement calls (formerly “Decisions for Fable”)
 
+- **M4, the metals' look (the lead, 2026-12-13):**
+  - **Bare metals** take the reflectivity and edge tint measured from the public n, k tables, not the old hand-set colours.
+  - **Copper** reads rose-brown rather than orange under the neutral studio, because its green is 0.62, not the old 0.32. A ball given the published linear values renders the same.
+  - **Chrome** is darker.
+  - **Gold and brass** are a little less saturated.
+  - **The coated presets** keep their old finish colour under the conductor Fresnel: cast iron, anodised aluminium and zinc plating.
+  - **Provisional** until the owner's eye. If a warmer copper is wanted, it is a finish factor on the preset, not a change to the measured data.
+
 **Since 2026-10-17 the lead takes them**, at the owner's instruction. Agents keep preparing and noting them with ◆, and do not take them on their own (rule 11). This list collects what was decided. Each entry says whether what exists is enough or which phase builds it. The starting data remain in `TRIAGE.md` and in each phase's paragraph.
 
 **Phases that come out of this:**
