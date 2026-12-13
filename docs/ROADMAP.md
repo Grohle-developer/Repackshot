@@ -3494,6 +3494,16 @@ and in the interface (*Studio tools* table, row L8; `STUDIO-TOOLS.md` §3,
 - Tests: `integrator/l8_tests.rs` (8), `tests/l8-light-linking.test.ts` (14), and
   the seven `link*` scenes of `tools/gpu-check.mjs` (below).
 
+**Look decisions, for the session lead (◆).** ◆1 The flicker's character: value
+noise with a smoothstep between levels, 30 % at 8 Hz when switched on (the
+defaults of `FLICKER_DEFAULTS`); a flame or a failing tube would want other
+spectra. ◆2 Solo starts with the environment *off* (*Keep the environment* puts
+it back), so that the soloed light is what the viewport shows. ◆3 The weights are
+shown as percentages (0 to 100), the engine's 0 to 1. ◆4 A part the key does not
+light is dark from it but not black in the picture: the world and the bounce of
+the parts it does light still reach it (the sheet's *after*), as in a studio with
+a flag on the key.
+
 **Measured** (4096 samples, `node tools/gpu-check.mjs --only link…`, an NVIDIA
 Blackwell card against `rt`; means per channel, blocks RMS of 8 × 8 pixels):
 
