@@ -63,6 +63,7 @@ export function paletteItems(ctx: Ctx): Item[] {
   out.push({ id: 'action:exportUsdz', category: 'palette.cat.action', label: L('menu.exportUsdz'), run: () => cmd.openExportAr(ctx, 'USDZ') });
   out.push({ id: 'action:exportGlb', category: 'palette.cat.action', label: L('menu.exportGlb'), run: () => cmd.openExportAr(ctx, 'GLB') });
   out.push({ id: 'action:materialSheet', category: 'palette.cat.action', label: L('menu.exportSheet'), run: () => openMaterialSheet(ctx) });
+  out.push({ id: 'action:deliverables', category: 'palette.cat.action', label: L('menu.deliverables'), run: () => ctx.ui.set({ deliverables: true }) });
   out.push({ id: 'action:exportLibrary', category: 'palette.cat.action', label: L('menu.exportLibrary'), run: () => cmd.exportLibraryFile(ctx) });
   out.push({ id: 'action:importLibrary', category: 'palette.cat.action', label: L('menu.importLibrary'), run: () => cmd.importLibraryDialog(ctx) });
   for (const q of SEQUENCE_PRESETS)

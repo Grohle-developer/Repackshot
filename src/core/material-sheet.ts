@@ -102,6 +102,9 @@ export interface SheetEntry {
   material: MaterialInstance;
 }
 
+/** What a cell's text needs of its entry. */
+export type SheetLabelled = Pick<SheetEntry, 'name' | 'key' | 'family'>;
+
 /** What the interface names: a material's name and its family's. */
 export interface SheetNamer {
   name(mat: MaterialInstance): string;
@@ -319,7 +322,8 @@ export function tileProject(base: ProjectState, entry: Pick<SheetEntry, 'materia
 /** One ball of the job: what it is of and the project the engine renders for it. */
 export interface SheetTile {
   index: number;
-  entry: SheetEntry;
+  /** What is written under the picture (K6 reuses the sheet for the variant sheet, whose tiles have no material of their own). */
+  entry: SheetLabelled;
   state: ProjectState;
 }
 

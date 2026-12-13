@@ -14173,7 +14173,7 @@ reference) with at least 1.5× fewer samples than K4; no loss on the
 product bottle (±2 % of time); tree memory below the
 budget in the three test scenes.
 
-## K6 · Furniture deliverables — **Sonnet**
+## K6 · Furniture deliverables — **Sonnet** — done
 
 **What.** `INTERIORS.md` §3.7 on top of N2: silhouette on white with alpha and with
 dimensions (the bounding box's dimensions drawn on a layer), a sheet of
@@ -14187,6 +14187,46 @@ as batch jobs, name template with variant.
 correct names; the 4096 × 2048 panorama is assembled without seams
 (continuity test at the strip edges); capture of a variants
 sheet.
+
+**Done (2026-12-13).** *File ▸ Export ▸ Furniture deliverables…* (also in the palette) opens one dialog with four outputs, all in
+`core/deliverables.ts` (pure) and `ui/deliverables-run.ts` (the engine and the canvas):
+
+- **Silhouette with dimensions.** The product is rendered with alpha from the chosen camera, reframed with room for the lines
+  (`silhouetteCamera`), over white or kept transparent. Width, depth and height come from `productBounds` (nothing typed in);
+  `dimensionLines` projects the three edges that meet at the lowest bottom corner with the camera (`lineView`, Y6) and offsets
+  each outwards; `dimensionLayerSvg` writes the layer as an SVG (extension lines, arrowheads, the value in mm or inches). Files:
+  the composite, the product apart, the layer as SVG and as PNG (a transparent canvas): composited, apart or both. An edge with
+  no length on the picture (the depth, from the front) is left out.
+- **Variant sheet.** One tile per saved variant (V1) or per colourway (a material on chosen parts, added in the dialog from the
+  project's or the library's materials), labelled with its name. It reuses Y9's layout, tile request and compositor
+  (`runMaterialSheet`; `SheetTile.entry` is now `SheetLabelled`, so a tile needs no material of its own); the tiles share one
+  framing on a square picture so they compare.
+- **Elevations and plan.** Front, side, back and top as orthographic, axis-aligned cameras framed on the product
+  (`elevationCamera`), for each chosen variant: V variants × W views is V × W images, each named by the template (`{variant}`,
+  `{camera}` = the view's name; a repeated name gets `-2`, `-3`).
+- **Panorama by strips.** The camera becomes equirectangular 2:1 and `stripPlan` cuts the image into bands of whole rows (at most
+  4 Mpx each, none under 16 rows); each band is rendered as an E5b-2 region (`region.output = CROP`, one at a time) and drawn
+  at its rows on one canvas (`stitchStrips` is the same placement, pure, and refuses a gap or an overlap).
+- **`{variant}`** already worked in every template (V1, `core/name-template.ts`); the batch, the silhouette and the panorama use it.
+
+`tests/k6-furniture.test.ts` (23 tests): dimensions and units, the SVG (well-formed, labels, inches, empty cases), N variants
+give N tiles, the elevation cameras are orthographic and axis-aligned, 3 variants × 2 views give 6 images with the expected
+names, the strips cover 4096 × 2048 exactly once and are exact regions, the stitch reproduces a synthetic image bit for bit and
+is continuous at every edge, the strings. `tools/k6-check.mjs` runs it end to end in the built app with the real engine
+(captures `docs/ui/k6-dimensions.png` and `docs/ui/k6-variant-sheet.png`).
+
+**What did not fit the plan** (rule 12):
+
+- **Not queue jobs.** The spec says "as batch jobs" and "one queue job"; like Y9's sheet, these run from their dialog with their
+  own progress and Stop, take the engine as the queue does (refusing while it renders) and put their images in the results
+  box and the render window's destination. Putting them in the queue means a new job kind in `RenderSettings`, its UI and
+  its persistence; the pure plans (`elevationBatch`, `variantSheetPlan`, `stripPlan`) are ready for that.
+- **No line-drawing versions** of the elevations (Y6 is not wired into the batch); the dimension layer is the only vector output.
+- **Panorama seams rest on the engine's region guarantee** (E5b-2: a region renders the pixels the frame would have); the unit
+  test proves the strip plan and the stitch, and `tools/k6-check.mjs` the 2:1 result through the real engine, but there is no
+  test comparing a strip render with a full panorama render.
+- The dimension lines are drawn on the three edges of the bounding box, not of the product's silhouette; a rotated product's
+  box is its world box. The elevations keep the project's lights and studio (exposure as the project has it).
 
 ## K7 · Sample assets and interiors in CI — **Sonnet**
 
