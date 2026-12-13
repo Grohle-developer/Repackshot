@@ -10425,7 +10425,7 @@ stands.
 | **Y10** — **done** | **UV editor.** Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
 | **Y11** — **done** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
 | **Y12** — **done** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
-| **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
+| **Y13** — **done** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
 ### Y1 · The product page with its variants — done
 
@@ -11316,6 +11316,57 @@ The whole design, the wire and the way to use it from another program are in `do
 - The size limit (256 MiB), the eight waiting models and the `link.sheet` default (*Only when unsure*) are first
   judgements for **Fable** to confirm; so is the rule for "unsure" (a low match, or parts lost while others
   appeared).
+
+### Y13 · Rendering across computers — done
+
+**Done.** The desktop launcher of another computer on the local network renders tiles of a queue's picture and the
+launcher that renders puts them together; the picture is the same bits as the one a single computer renders. The
+protocol, the security design, the threat model and the limits are in `docs/NETWORK-RENDER.md`.
+
+- **The launcher** (`rt-app/src/net/`, no new dependency: `std` only). `auth.rs`: pairing codes (8 characters, 40
+  bits), their stretching (PBKDF2-HMAC-SHA-256, 200 000 rounds), the proofs, the key of a pair, the signature of
+  requests and answers, the lists of paired computers (`<data>/net/peers.json`, `0600` on Unix) and the rule that
+  only the local network is ever connected to. `helper.rs`: a second listener, on its own port and only while the
+  person has switched *Help other computers render* on, that answers `/net/hello`, `/net/pair`, `/net/status`,
+  `/net/scene` and `/net/tiles` and nothing else, refusing browser headers, unsigned and replayed requests and a body
+  that is not the signed one, before reading it. `link.rs`: pairing with a helper and signed requests to it (one at
+  a time per helper, polled every 250 ms so Stop is quick), refusing an answer that is not signed. `tiles.rs`: a
+  tile rendered by itself (the engine's own tile loop) and its wire form. `fanout.rs`: the tiles of a still in one
+  queue, taken by this computer's threads one at a time and by one thread per helper in batches; a failed helper
+  gives its tiles back. In `render.rs` a final with `network=1` renders as one pass of all its samples whose tiles
+  come from that queue; the passes, the denoiser and the end are untouched, so the result is the engine's own.
+  `sha256.rs` gained HMAC-SHA-256 and PBKDF2, tested against RFC 4231 and the published PBKDF2 vectors.
+  `/api/info` says `netApi: 1`; `/api/net/*` are the page's routes (token-protected, no key ever shown).
+- **The page** (`core/net-render.ts`, `io/native-net.ts`, `ui/panels/settings-net.ts`). *Settings ▸ Render engine ▸
+  Render across computers* (desktop only): *Help other computers render* (switch, port, address, *Show pairing
+  code*, who may send work, *Forget*) and *Render with paired computers* (switch, the helpers with *Check* and
+  *Forget*, the pair form, and what the last shared render did). The unencrypted warning sits beside both. The
+  queue's renders ask for helpers (`network` on the render options); the launcher decides.
+- **Animations** are shared frame by frame, each frame tile by tile (E8's per-frame RSB). **Stills** are shared by
+  tiles.
+- **Tests.** `rt-app/tests/net.rs` (12): the closed port, the page port that never serves the helper, pairing, five
+  wrong codes, a fake helper, the helper's refusals (unsigned, wrong key, unknown pair, altered target, replay, older
+  counter, browser header, tampered body, forgotten pair), the sender's refusal of an unsigned answer, a still shared
+  between two launchers on loopback bit for bit as one launcher (plain and denoised), a three-frame animation, a
+  helper that is gone, a scene that cannot be shared, and **tile A from one launcher plus tile B from another equal
+  to the whole picture**. Unit tests in `net/` (14) and `sha256.rs` (3). `tests/y13-network-render.test.ts` (15).
+
+**What did not fit the plan.**
+- **Frames are not handed whole to different helpers at the same time.** The queue renders one frame after another
+  (E8's loop); running several would change its progress, thumbnails and Stop. Each frame is shared tile by tile
+  instead, with the same result. A farm of single-threaded helpers rendering whole frames needs the queue to run
+  frames in parallel: a later phase.
+- **No encryption** (no TLS in `std`), said in the interface and the docs. A code of 40 bits is stretched, not
+  protected from someone who recorded the pairing.
+- **Not shared:** renders that finish by time or by noise, scenes with caustics, the viewport. They render here.
+- **A shared render shows no live picture**, and its progress is the share of tiles in, not samples.
+- **A wrong pixel from a helper is not detected.** The signature says who sent it, not that it is right.
+- **Two real computers were not tried** (this environment has one): the two-launcher tests use loopback and two
+  ports. A point of `docs/testing/windows-checklist.md` tries it for real, with the Windows firewall in the way.
+- **The helper's side was not run on Linux**; the results are the engine's, which is the same on both. IPv6
+  addresses are covered by the parsing and the local-network rule only.
+- Values that are first judgements for **Fable** to confirm: the port (47870), the code (8 characters, five
+  minutes, five tries, 200 000 rounds), 512 MiB a scene, eight tiles a batch and 15 minutes a batch.
 
 ## O5 · Focus stacking — **Opus** — done
 
@@ -21413,6 +21464,15 @@ it changes mean luminance and saturation by less than 0.1 %).
   - **Gold and brass** are a little less saturated.
   - **The coated presets** keep their old finish colour under the conductor Fresnel: cast iron, anodised aluminium and zinc plating.
   - **Provisional** until the owner's eye. If a warmer copper is wanted, it is a finish factor on the preset, not a change to the measured data.
+
+- **Y13, the security of rendering across computers (Fable's call, delegated to the builder by the lead, 2026-12-13):**
+  - **Off by default, consent twice.** A computer listens only while *Help other computers render* is on; the one that renders asks only the helpers it was paired with, and only while *Render with paired computers* is on.
+  - **Pairing by a short code shown on the helper** (8 characters, 40 bits, five minutes, five tries, one pairing), never sent: both sides prove they know it with an HMAC over fresh nonces, after stretching it (PBKDF2-HMAC-SHA-256, 200 000 rounds); the key of the pair comes from the same.
+  - **Every request and answer is signed** (HMAC-SHA-256 over method, target, a counter that only grows, and the body's digest); a copy, an alteration, another key or a browser's headers are refused before the body is read.
+  - **No discovery**: addresses are typed. **Only the local network** (loopback, private, link-local, unique-local) is ever connected to.
+  - **A helper only renders** the scenes it is sent and gives pixels back; it reads no file of the sender's.
+  - **No encryption**, because `std` has no TLS and the engine takes no dependency: said in the interface and in `docs/NETWORK-RENDER.md`. Revisit if the engine ever takes a TLS implementation.
+  - **To confirm:** the numbers (port 47870, a 40-bit code with its 200 000 rounds, five tries, five minutes, 512 MiB a scene), and whether a code should be longer for networks that are not the person's own.
 
 **Since 2026-10-17 the lead takes them**, at the owner's instruction. Agents keep preparing and noting them with ◆, and do not take them on their own (rule 11). This list collects what was decided. Each entry says whether what exists is enough or which phase builds it. The starting data remain in `TRIAGE.md` and in each phase's paragraph.
 

@@ -33,6 +33,7 @@ pub mod launcher;
 pub mod link;
 pub mod log;
 pub mod models;
+pub mod net;
 pub mod paths;
 #[allow(unsafe_code)]
 pub mod platform;

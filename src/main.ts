@@ -70,6 +70,7 @@ import { pingBackend } from './ai/api-ping';
 import { withApiConsent, withApiWords } from './ui/ai-api';
 import type { PendingModels } from './io/native';
 import { LauncherLink } from './io/native-link';
+import { LauncherNet } from './io/native-net';
 import { startLinkWatch } from './ui/link-commands';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
@@ -1250,6 +1251,8 @@ const services: AppServices = {
       ...(req.frameBox && req.onFrame ? { frameBox: req.frameBox, onFrame: req.onFrame } : {}),
       // Stopped (Pause, Stop this job): the queue keeps the accumulation so far as a partial image.
       ...(req.partialOnAbort ? { partialOnAbort: true } : {}),
+      // Y13: and the queue's renders may share their tiles with the helpers the person paired.
+      ...(req.partialOnAbort ? { network: true } : {}),
       onProgress: (p) => req.onProgress?.(p.progress, p.samples, p.seconds, p.adaptive),
     };
     // The file in the job's format from the 8-bit pixels and, for 16 bits, EXR, the 32-bit TIFF and DNG, the linear sums.
@@ -1690,6 +1693,8 @@ const desktopStart = nativeReady.then(async (native) => {
     services.link = new LauncherLink(native);
     startLinkWatch(app.ctx);
   }
+  // Rendering across computers (Y13): Settings ▸ Render engine ▸ Render across computers.
+  if ((native.info.netApi ?? 0) >= 1) services.net = new LauncherNet(native);
   const i = native.info;
   // The AI pipeline (X3c) asks the launcher with the active model, which, unless the person chose one, is the
   // recommendation for this computer: the hardware is detected now, not only when Settings opens.

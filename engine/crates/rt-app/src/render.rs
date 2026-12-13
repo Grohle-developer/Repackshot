@@ -793,6 +793,16 @@ impl Job {
         }
     }
 
+    /// Y13: a render shared with helpers says how many of its tiles are in. Until its one pass
+    /// ends, `samples` is that share of the samples (the frame carries no pixels yet).
+    pub(crate) fn publish_tiles(&self, done: usize, total: usize) {
+        let mut p = lock(&self.progress);
+        if p.sums.is_empty() && total > 0 {
+            p.samples =
+                (u64::from(self.max_samples) * done.min(total) as u64 / total as u64) as u32;
+        }
+    }
+
     /// Asks the job to stop (between tiles); its live denoise stops too.
     pub fn cancel(&self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -1572,12 +1582,37 @@ fn end_flags(job: &Job) -> u32 {
 /// cancelled. A live viewport (U11) hands every pass to its lane, which denoises it; its passes
 /// are kept short while its switch is on ([`live_pass_cap`]). A viewport's share goes back
 /// before it returns; the caller ends the job.
-fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes> {
+///
+/// Y13: with `net` (a still shared with helpers, [`Engine::submit_net`]) it renders as one pass of
+/// all its samples, the tiles taken one by one from `net`'s queue by this computer's threads and,
+/// in batches, by one thread per helper; whatever a helper sends back goes into the tile's film
+/// (and pass film) exactly as if this computer had rendered it.
+fn render(
+    job: &Arc<Job>,
+    scene: &Scene,
+    gate: &Gate,
+    isa: Isa,
+    plan: Option<&NetPlan>,
+) -> Option<Passes> {
     let (width, height) = (job.width, job.height);
     let live_share = (job.kind == Kind::Viewport && job.share > 0).then(|| gate.live(job.share));
     let prepared = Prepared::new(scene);
     let tiles = tile_grid(width, height, TILE_SIZE);
     let threads = job.threads.clamp(1, tiles.len().max(1));
+    // Y13: shared with helpers only what they render as this computer would: a final of a fixed
+    // number of samples, sampled evenly, without caustics (their photon maps belong to the whole
+    // image). Anything else renders here, as before.
+    let fan = plan
+        .filter(|p| {
+            job.kind == Kind::Final
+                && !p.links.is_empty()
+                && job.max_samples > 0
+                && job.limit_ms.is_none()
+                && !Adaptive::enabled(&scene.render)
+                && !prepared.has_caustics()
+        })
+        .map(|p| crate::net::fanout::Fanout::new(p.links.clone(), Arc::clone(&p.rsb), tiles.len()));
+    let net = fan.as_ref();
     let films: Vec<Mutex<Film>> = tiles
         .iter()
         .map(|t| Mutex::new(Film::region(t.x, t.y, t.w, t.h)))
@@ -1676,9 +1711,14 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
                 };
                 size.min(ad.left())
             }
-            None => match next_pass(done, previous, job.max_samples) {
-                Some(count) => count,
-                None => break,
+            None => match net {
+                // Y13: one pass of every sample (a tile is handed over whole).
+                Some(_) if done == 0 && job.max_samples > 0 => job.max_samples,
+                Some(_) => break,
+                None => match next_pass(done, previous, job.max_samples) {
+                    Some(count) => count,
+                    None => break,
+                },
             },
         };
         // A live viewport whose switch is on: passes about as long as a denoise, so the denoised
@@ -1727,7 +1767,10 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
         let next_tile = AtomicUsize::new(0);
         let next_tile = &next_tile;
         // Every tile of the pass is taken: a thread waiting for its turn has nothing left to do.
-        let over = || next_tile.load(Ordering::Relaxed) >= total;
+        let over = || match net {
+            Some(n) => n.over(&|| job.cancelled()),
+            None => next_tile.load(Ordering::Relaxed) >= total,
+        };
         let over = &over;
         // A live viewport renders the albedo of its guides while its switch is on, and for its
         // first samples while it is off (U11).
@@ -1750,7 +1793,13 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
                             if !go {
                                 break;
                             }
-                            let k = next_tile.fetch_add(1, Ordering::Relaxed);
+                            let k = match net {
+                                Some(n) => match n.claim_local(&|| job.cancelled()) {
+                                    Some(i) => i,
+                                    None => break,
+                                },
+                                None => next_tile.fetch_add(1, Ordering::Relaxed),
+                            };
                             if !warm {
                                 // E10: a block of an adaptive round.
                                 let Some(&(i, block)) = units.get(k) else {
@@ -1826,11 +1875,48 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
                                     }
                                 }
                             }
+                            // Y13: one more tile is in.
+                            if let Some(n) = net {
+                                n.local_done();
+                                job.publish_tiles(n.done(), n.total());
+                            }
                         }
                         rays
                     })
                 })
                 .collect();
+            // Y13: one thread per helper takes batches of the same tiles and puts what comes
+            // back into the films.
+            let helpers: Vec<_> = net
+                .map(|n| {
+                    n.links()
+                        .iter()
+                        .map(|link| {
+                            scope.spawn(move || {
+                                n.drive(
+                                    link,
+                                    tiles,
+                                    job.max_samples,
+                                    mask,
+                                    &|| job.cancelled(),
+                                    &|i, tile| {
+                                        *lock(&films[i]) = tile.film;
+                                        if let (Some(p), Some(slot)) =
+                                            (tile.passes, pass_tiles.get(i))
+                                        {
+                                            *lock(slot) = p;
+                                        }
+                                        job.publish_tiles(n.done() + 1, n.total());
+                                    },
+                                );
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            for h in helpers {
+                let _ = h.join();
+            }
             workers.into_iter().map(|w| w.join().unwrap_or(0)).sum()
         });
         if job.cancelled() {
@@ -1919,6 +2005,10 @@ fn render(job: &Arc<Job>, scene: &Scene, gate: &Gate, isa: Isa) -> Option<Passes
             p.version = p.version.wrapping_add(1);
         }
         job.changed.notify_all();
+    }
+    // Y13: what the helpers did, for the page to read.
+    if let (Some(n), Some(p)) = (net, plan) {
+        p.net.record(n.report());
     }
     // A live viewport ends on the denoised image of its last pass while its switch is on.
     if let Some(live) = live {
@@ -2094,6 +2184,17 @@ struct Inner {
     kept: Kept,
 }
 
+/// Y13: the helpers a final may share its tiles with, and the scene they are sent.
+#[derive(Clone)]
+pub struct NetPlan {
+    /// The paired helpers to ask.
+    pub links: Vec<Arc<crate::net::link::HelperLink>>,
+    /// The scene's RSB (what a helper is sent).
+    pub rsb: Arc<Vec<u8>>,
+    /// Where the result of the render is recorded.
+    pub net: Arc<crate::net::Net>,
+}
+
 /// The renderer: jobs, their threads and their priority.
 #[derive(Clone)]
 pub struct Engine {
@@ -2242,6 +2343,31 @@ impl Engine {
         client: &str,
         opts: Options,
     ) -> Result<Arc<Job>, SubmitError> {
+        self.submit_planned(kind, rsb, whole, mesh_key, client, opts, None)
+    }
+
+    /// [`Engine::submit_with`] of a final render that shares its tiles with `plan`'s helpers when
+    /// the scene allows it (Y13); a scene that does not renders here, as `submit_with` does.
+    pub fn submit_net(
+        &self,
+        rsb: &[u8],
+        opts: Options,
+        plan: NetPlan,
+    ) -> Result<Arc<Job>, SubmitError> {
+        self.submit_planned(Kind::Final, rsb, true, "", "", opts, Some(plan))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn submit_planned(
+        &self,
+        kind: Kind,
+        rsb: &[u8],
+        whole: bool,
+        mesh_key: &str,
+        client: &str,
+        opts: Options,
+        plan: Option<NetPlan>,
+    ) -> Result<Arc<Job>, SubmitError> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         match kind {
             Kind::Final => {
@@ -2266,7 +2392,8 @@ impl Engine {
                         Some(turn) => {
                             let mut turn = Some(turn);
                             guarded(&run, || {
-                                let passes = render(&run, &scene, &inner.gate, inner.isa);
+                                let passes =
+                                    render(&run, &scene, &inner.gate, inner.isa, plan.as_ref());
                                 // The next final may start while this one's passes are kept.
                                 drop(turn.take());
                                 // Kept before the job says it is done (whoever sees the end finds
@@ -2380,7 +2507,7 @@ impl Engine {
                 let (engine, run) = (self.clone(), Arc::clone(&job));
                 let handle = std::thread::spawn(move || {
                     guarded(&run, || {
-                        render(&run, &scene, &engine.inner.gate, engine.inner.isa);
+                        render(&run, &scene, &engine.inner.gate, engine.inner.isa, None);
                         run.end(end_flags(&run), None);
                     });
                     scene

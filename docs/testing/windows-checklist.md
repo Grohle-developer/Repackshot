@@ -6,7 +6,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 292.
+292. [ ] **Rendering across two computers.** On two Windows computers on the same network (or one Windows and one Linux), start Repackshot on both. On the **helper**: *Settings ▸ Render engine ▸ Help other computers render*, on. Windows may ask whether to let Repackshot through the firewall: allow it for **private networks** only. The row must show the helper's address (`192.168.x.x:47870`), say that the project travels unencrypted, and *Show pairing code* must show a code like `ABCD-EFGH`. On the **other**: *Render with paired computers ▸ Pair with a helper*, type the address and the code, *Pair*: it must say *Paired with* the helper's name, *Check* must answer with a time, and the helper's *Computers that may send work here* must list this computer. Try a wrong code first: it must refuse, and five wrong codes must close the code on the helper. Open a project with a glass or metal part, make a render of about 1920×1080 at 256 samples with *Render with paired computers* **off** and note the time, then on: it must be faster, the line under the row must say how many tiles came from the other computer, and the two images must be identical when saved as PNG (also with the denoiser on). Make an animation of a few frames: each frame is shared. During a render switch the helper's *Help other computers render* off, or pull its network cable: the render must finish on this computer and say a helper stopped answering. *Stop* during a shared render must stop within a few seconds. *Forget* this computer on the helper's list and render again: this computer must render alone. Check that the port is closed when the switch is off (`Test-NetConnection <address> -Port 47870` from the other computer). Record: the two systems, the times, how many tiles came from the helper, any firewall question, and what the page said if anything failed.
+
+The next points start at 293.
 
 ## v0.2.7
 
