@@ -344,12 +344,14 @@ export interface InstallStatus {
   total: number;
   /** INSTALLING and the files are in place: the launcher waits for the window to close. */
   ready: boolean;
+  /** INSTALLING on Android and the person has still to answer Android's own confirmation: it can be shown again. */
+  awaiting: boolean;
   error: InstallErrorCode | null;
   /** The launcher's own words, in English: for the log and the tooltip, not for the row. */
   message: string | null;
 }
 
-export const NO_INSTALL: InstallStatus = { state: 'IDLE', tag: null, received: 0, total: 0, ready: false, error: null, message: null };
+export const NO_INSTALL: InstallStatus = { state: 'IDLE', tag: null, received: 0, total: 0, ready: false, awaiting: false, error: null, message: null };
 
 /** An update under way: downloading, checking or installing. */
 export const installActive = (s: Pick<InstallStatus, 'state'>): boolean => s.state === 'DOWNLOADING' || s.state === 'VERIFYING' || s.state === 'INSTALLING';
@@ -372,6 +374,7 @@ export function parseInstallStatus(raw: unknown): InstallStatus | null {
     received: count(raw.received),
     total: count(raw.total),
     ready: raw.ready === true,
+    awaiting: raw.awaiting === true,
     error: raw.error === null || raw.error === undefined ? null : installErrorCode(raw.error),
     message: typeof raw.message === 'string' ? raw.message.slice(0, 500) : null,
   };

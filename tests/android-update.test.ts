@@ -14,7 +14,7 @@ import type { AppServices } from '../src/ui/ports';
 import type { Ctx } from '../src/ui/reactive';
 import { setLang, STRINGS } from '../src/ui/strings';
 import { createUiStore } from '../src/ui/ui-state';
-import { cancelInstall, INSTALL_POLL_MS, installFaultText, installRequestFor, installsOnAndroid, installText, installUpdate, updateTarget } from '../src/ui/updates';
+import { cancelInstall, INSTALL_POLL_MS, installFaultText, installRequestFor, installsOnAndroid, installText, installUpdate, showConfirmation, updateTarget } from '../src/ui/updates';
 
 beforeEach(() => {
   setLang('en');
@@ -188,6 +188,46 @@ describe('installing from the interface', () => {
     expect(state(ctx).state).toBe('IDLE');
   });
 
+  it('Android’s confirmation left behind says so, and can be shown again with the same request', async () => {
+    const { ctx, app } = harness();
+    // The app is told the confirmation is up to the person (it came while the app was behind, or Back left it).
+    app.script = [status({ state: 'INSTALLING', awaiting: true })];
+    installUpdate(ctx, RELEASE);
+    await flush();
+    await tick();
+    expect(state(ctx)).toMatchObject({ state: 'INSTALLING', awaiting: true });
+    expect(installText(state(ctx), true)).toBe(STRINGS.en['up.awaitingAndroid']);
+    expect(installText(state(ctx), true)).not.toBe(STRINGS.en['up.installingAndroid']);
+    setLang('es');
+    expect(installText(state(ctx), true)).toBe(STRINGS.es['up.awaitingAndroid']);
+    expect(STRINGS.es['up.showConfirm']).not.toBe(STRINGS.en['up.showConfirm']);
+    // The button asks the app again, with the request the update began with, and the app answers the same update (not "busy").
+    app.onInstall = JSON.stringify(status({ state: 'INSTALLING', awaiting: true }));
+    await showConfirmation(ctx, RELEASE);
+    expect(app.calls).toHaveLength(2);
+    expect(app.calls[1]).toEqual(app.calls[0]);
+    expect(state(ctx)).toMatchObject({ state: 'INSTALLING', awaiting: true });
+    // Without the awaiting flag the words are the ones from before.
+    expect(installText(status({ state: 'INSTALLING' }), true)).toBe(STRINGS.es['up.installingAndroid']);
+  });
+
+  it('a session that is gone, or a confirmation that was answered, brings the offer back', async () => {
+    const { ctx, app } = harness();
+    app.script = [status({ state: 'INSTALLING', awaiting: true }), NO_INSTALL];
+    installUpdate(ctx, RELEASE);
+    await flush();
+    await tick();
+    expect(state(ctx).awaiting).toBe(true);
+    await tick();
+    expect(state(ctx)).toMatchObject({ state: 'IDLE', awaiting: false });
+  });
+
+  it('an app from before the flag is read as not waiting', async () => {
+    const { app } = harness();
+    app.script = [JSON.stringify({ state: 'INSTALLING', tag: '0.2.0', received: 0, total: 0, ready: false, error: null, message: null })];
+    expect((await new AndroidInstaller(app.bridge).status()).awaiting).toBe(false);
+  });
+
   it('the browser, with no app and no launcher, still only downloads', () => {
     const services = { updates: { latest: async () => ({ ok: true, release: RELEASE }) }, openExternal: async () => undefined } as unknown as AppServices;
     const ctx: Ctx = { store: createStore(createInitialState()), ui: createUiStore({ desktop: null }), services };
@@ -198,6 +238,7 @@ describe('installing from the interface', () => {
 
 describe('the app’s side agrees with the page', () => {
   const java = readFileSync('packaging/android/app/src/main/java/app/repackshot/Updater.java', 'utf8');
+  const download = readFileSync('packaging/android/app/src/main/java/app/repackshot/Download.java', 'utf8');
   const main = readFileSync('packaging/android/app/src/main/java/app/repackshot/MainActivity.java', 'utf8');
   const manifest = readFileSync('packaging/android/app/src/main/AndroidManifest.xml', 'utf8');
 
@@ -215,9 +256,28 @@ describe('the app’s side agrees with the page', () => {
     expect(manifest).toMatch(/<receiver android:name="\.Updater\$Receiver" android:exported="false" \/>/);
   });
 
+  it('shows Android’s confirmation when the app comes forward, and can show it again', () => {
+    expect(main).toMatch(/protected void onResume\(\) \{[^}]*updater\.onForeground\(\)/);
+    expect(main).toMatch(/protected void onPause\(\) \{[^}]*updater\.onBackground\(\)/);
+    expect(java).toContain('o.put("awaiting"');
+    // The tap on Install while Android waits shows the confirmation again, and is not "busy".
+    expect(java).toMatch(/state\.equals\("INSTALLING"\) && confirm != null/);
+    // Not started from the background (Android 10 and later refuse): it waits for the app.
+    expect(java).toMatch(/if \(foreground\) showConfirm\(\)/);
+  });
+
+  it('downloads through Download.java: resumes, retries, and keeps a verified package', () => {
+    expect(java).toContain('Download.file(');
+    expect(java).toContain('Download.verified(apk, want)');
+    expect(download).toContain('"Range", "bytes=" + offset + "-"');
+    expect(download).toContain('static long backoffMs');
+    // The one-connection download of before (a 30 s read timeout and no retry) is not in the updater any more.
+    expect(java).not.toContain('HttpURLConnection');
+  });
+
   it('every state and failure the app reports is one the interface knows', () => {
     for (const s of [...java.matchAll(/state = "([A-Z]+)"/g)].map((m) => m[1])) expect(['IDLE', 'DOWNLOADING', 'VERIFYING', 'INSTALLING', 'FAILED']).toContain(s);
-    const codes = new Set([...java.matchAll(/(?:new Failure|fail|refused)\("([a-z-]+)"/g)].map((m) => m[1]));
+    const codes = new Set([...(java + download).matchAll(/(?:new (?:Download\.)?Failure|fail|refused)\("([a-z-]+)"/g)].map((m) => m[1]));
     codes.delete('cancelled');
     expect(codes.size).toBeGreaterThan(6);
     for (const code of codes) expect(installFaultText(code as never), code).not.toBe('');

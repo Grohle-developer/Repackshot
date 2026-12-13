@@ -332,6 +332,10 @@ after each *commit* (or the lead does).
    next.
 6. `docs/TODO.md` keeps two of the owner's documents as they were: the deferred specification (Room Builder, walkthroughs, canvas panels, ambient physics and wind, MCP server, liquid emitter/drain, video with consistent AI and Open Gate; wood knots) and, since 2026-10-16, the **serious bug report** (mapping, size and offset of textures in the material editor; drop and varied geometries in Ambient; lens choice with visible distortion and bokeh, element window on hovering the lens and lens editor; woods and nodes that do not drive the material; focal length as a camera/object *toggle*; focus on the exact pixel of the click; AI Render that hardly does anything and gets stuck in a loop of attempts; live preview in the queue; `.repack` extension; denoise that washes out lights and colours; materials that do not adjust to the size of the solid; studio presets inside Studios with their lights as switchable-off additions; and, aside, a double bar in the LUT carousel of aintfilm). **The report goes before the specification**: they are regressions and gaps in what was published; it becomes phases of `ROADMAP.md` (brief and lead's verdicts) as soon as E6 and O2 finish.
 
+## Android update fix (2026-12-13)
+
+Branch `Grohle/android-update-fix`, not pushed. The owner reported that updating the Android app from inside needs several taps and sometimes stops. Fixed in `Updater.java` and the new `Download.java`: resumable, retried download (Range, growing pauses, partial kept for the next tap), a verified package is not downloaded again, Android's confirmation waits for the foreground and can be shown again (`awaiting` in the status, *Show the confirmation* in the three update panels), and answers of a stale session are ignored. The Java has a local compile check and tests: `node tools/android-javac.mjs` (downloads the pinned `android.jar` of platform 35 once into `~/.repackshot-ci/android`; not part of `npm run ci`, which runs on a clean WSL copy; run it when `packaging/android` changes). What needs a tablet: checklist point 283.
+
 ## To resume a phase
 
 ```bash

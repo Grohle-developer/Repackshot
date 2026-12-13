@@ -4153,6 +4153,8 @@ const TABLE = {
   'up.verifying': ['Verifying…', 'Comprobando…'],
   'up.installing': ['Installing… the application will restart', 'Instalando… la aplicación se reiniciará'],
   'up.installingAndroid': ['Android asks to confirm the update. Repackshot closes while it installs: open it again afterwards', 'Android pide confirmar la actualización. Repackshot se cierra mientras se instala: vuelve a abrirlo después'],
+  'up.awaitingAndroid': ['Waiting for your confirmation in Android. Repackshot closes while it installs: open it again afterwards', 'Esperando tu confirmación en Android. Repackshot se cierra mientras se instala: vuelve a abrirlo después'],
+  'up.showConfirm': ['Show the confirmation', 'Mostrar la confirmación'],
   'up.restartNow': ['Restart now', 'Reiniciar ahora'],
   'up.restartWaiting': ['The new version is installed. Restart to use it.', 'La nueva versión está instalada. Reinicia para usarla.'],
   'up.retry': ['Try again', 'Reintentar'],
