@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 236 files: 234 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 240 files: 238 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,15 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across computers (Y13, no screenshot yet).
+Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across computers (Y13, no screenshot yet); the responsive layout (a fix, no phase).
+
+#### The responsive layout (a fix, no phase)
+
+<a id="c-responsive-before-1180"></a><img src="ui/responsive-before-1180.png" width="440" alt="The interface at 1180 by 790 before the fix: the viewport's toolbar runs under the camera chip, which covers the end of it, with the lock button cut in half behind the chip."> <a id="c-responsive-after-1180"></a><img src="ui/responsive-after-1180.png" width="440" alt="The same window after the fix: the toolbar ends in a soft fade where it scrolls, the camera chip shows the camera's name and sits beside it, and nothing overlaps."><br>
+`responsive-before-1180.png` and `responsive-after-1180.png` · `7e5bf6ce` and `ff706417` · the interface at 1180 × 790 CSS pixels, both panels open, before (left) and after (right) the fix: the width of an Android tablet whose pixel ratio is about 1.7, where the report came from. Taken from the dev server in headless Chromium with software rendering; the test (`tests/responsive-layout-browser.test.ts`) leaves a picture per size and language in the folder named by `REPACKSHOT_RESPONSIVE_SHOTS`.
+
+<a id="c-responsive-before-1000"></a><img src="ui/responsive-before-1000.png" width="440" alt="The interface at 1000 by 668 before the fix with the scene panel open as a drawer over the viewport."> <a id="c-responsive-after-1000"></a><img src="ui/responsive-after-1000.png" width="440" alt="The same window after the fix: the scene drawer is open, the toolbar scrolls beside the camera chip and the bottom cards have room."><br>
+`responsive-before-1000.png` and `responsive-after-1000.png` · `7e5bf6ce` and `ff706417` · 1000 × 668, where the panels are drawers: the scene drawer open over the viewport, before (left) and after (right). At this width the overlap of the first picture did not yet show (the viewport is wide while the panels are folded); the fix is what keeps the toolbar and the chip apart in the portrait sizes and the cards apart in a low window.
 
 #### S6 · Smoke and steam
 
@@ -1293,6 +1301,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
+- [`responsive-after-1000.png`](#c-responsive-after-1000) (before: [`responsive-before-1000.png`](#c-responsive-before-1000)) · Unreleased · responsive layout fix
 - [`s5-volumes.png`](#c-s5-volumes) · Unreleased · S5
 - [`s6-smoke.png`](#c-s6-smoke) · Unreleased · S6
 - [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1

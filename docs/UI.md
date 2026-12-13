@@ -117,6 +117,51 @@ but *Render*, a **dock** (phase WS1, §2.5):
   viewport; there is never horizontal page scrolling. Mobile is not a
   target, but nothing should break.
 
+**Responsive rules** (the Android tablet app runs this same page in a
+WebView, and its width in CSS pixels is anything from about 800 to 1400).
+At every size the chrome must not overlap itself and no control may be
+cut off without a way to reach it. The rules are layout, not per-device:
+
+- **One row, one flow.** The viewport's toolbar and the camera chip share
+  a flex row (`.ov-top`), and the meter card and the axes card another
+  (`.ov-bottom`); nothing in the corners is positioned on its own, so two
+  cards cannot sit on top of each other. The banners under the toolbar
+  (pick modes, *Look through*, the brush) are placed from the row's
+  height (`--ov-row`: 38 px, 48 px on a touch screen).
+- **What gives way, and how.** The chip keeps its size and shortens a long
+  camera name with an ellipsis. The toolbar scrolls sideways with no
+  visible bar (a finger, the wheel, `Shift`+wheel) and fades the edge it
+  still scrolls towards (`.scroll-hint`, `scrollHint()` in `dom.ts`). The
+  top bar does the same with its middle group (workspaces, undo, mode) and
+  never squeezes the application menu or the right group (search, guide,
+  *Render…*). The scene tabs lose their words and keep their icons when
+  the five do not fit (the name stays in the tooltip and `aria-label`),
+  and the strip opens at the current tab. The inspector's level selector
+  and any full-width segmented control shorten a segment with an ellipsis
+  rather than clipping the next one.
+- **By the viewport's room** (`data-vpw`, `data-vph` on `.vp`, set from its
+  own size in interface pixels, not the window's): under 700 px across the
+  chip is the camera name alone; under 480 the meter card narrows and the
+  axes card keeps only the drawing. Under 440 px high the meter card keeps
+  its title and its two lines of numbers; under 300 the bottom row is
+  hidden (the same facts are in the status bar and in Settings).
+- **Touch.** With `(pointer: coarse)` the controls of the top bar, the
+  panel heads, the viewport toolbar and the level selector are 40 px
+  high or wide, and stand-alone text links in cards and heads are 40 px
+  rows. Dense rows inside the panels keep their size.
+- A control that has no room is never removed without another way to it:
+  what scrolls can be scrolled to, what loses its label keeps a tooltip,
+  and what is hidden by the room's size has its twin elsewhere (the output
+  size in the chip is also in the render window; the meter card's links
+  are in Settings).
+
+`tests/responsive-layout-browser.test.ts` checks all of this at twelve
+sizes (1000 × 668 to 2560 × 1440, portrait tablets, a phone in
+landscape) in both languages: no two key boxes overlap, no control is
+clipped without a scroll that reaches it, a label that is cut ends in an
+ellipsis with a tooltip, the current tab is in view and touch targets are
+about 40 px.
+
 ### 2.1 · Header
 
 From left to right:

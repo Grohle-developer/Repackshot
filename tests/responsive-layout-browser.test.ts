@@ -12,7 +12,6 @@
 // REPACKSHOT_RESPONSIVE_SHOTS=<dir> to also leave a screenshot per size and language there.
 
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer, type ViteDevServer } from 'vite';
@@ -21,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 function findChromium(): string | null {
   const fromEnv = process.env.REPACKSHOT_CHROMIUM;
   if (fromEnv && existsSync(fromEnv)) return fromEnv;
-  const bases = [process.env.PLAYWRIGHT_BROWSERS_PATH, '/opt/pw-browsers', join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData', 'Local'), 'ms-playwright'), join(homedir(), '.cache', 'ms-playwright')].filter((b): b is string => !!b);
+  const bases = [process.env.PLAYWRIGHT_BROWSERS_PATH, '/opt/pw-browsers', ...(process.env.LOCALAPPDATA ? [join(process.env.LOCALAPPDATA, 'ms-playwright')] : []), ...(process.env.HOME ? [join(process.env.HOME, '.cache', 'ms-playwright')] : [])].filter((b): b is string => !!b);
   for (const base of bases) {
     if (existsSync(`${base}/chromium`)) return `${base}/chromium`;
     try {

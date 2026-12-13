@@ -206,7 +206,10 @@ kbd,
 }
 .seg.full button {
   flex: 1;
-  /* A segment that does not fit in a narrow panel gives way (its own box, an ellipsis), never the segments after it. */
+}
+/* The four levels of the selection, in the narrowest panel (220 px) and in a longer language: a segment that does not
+   fit gives way (its own box, an ellipsis and the tooltip it already has), never the segments after it. */
+.seg.full[data-guide='levels'] button {
   min-width: 0;
   padding-inline: 4px;
   overflow: hidden;

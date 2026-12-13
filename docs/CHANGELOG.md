@@ -7,6 +7,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Fixes
 
+- **The interface no longer collapses onto itself on tablets and narrow windows.** On an Android tablet the viewport's toolbar ran under the camera chip (a button was hidden behind it), the last scene tab was cut off, the inspector's *Faces* segment was clipped and the cards at the bottom of the viewport could sit on top of one another. The toolbar now scrolls sideways beside a chip that keeps its place, the top bar's middle group does the same, the scene tabs fall back to icons when the five names do not fit (and open at the current one), the level selector shortens a segment instead of clipping the next, the viewport's cards drop their details when there is no room, and on a touch screen the bar, the panel heads and the toolbar are 40 px high. A browser test checks twelve screen sizes in both languages.
 - **Android: why the native engine is not there, readable on the tablet.** When the app's own engine does not answer, *Settings ▸ Render engine* now says why in a line of text under the engine choice; before, it was only the tip of a disabled option, which a touch screen never shows.
 - **The aintfilm film plugin downloads again.** Its package was missing from the release the plugin list points to; it is there now, the same file the list pins by size and `sha256`.
 
