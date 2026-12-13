@@ -208,6 +208,7 @@ describe('Settings ▸ Render engine: the native choice', () => {
     // A browser: no native engine.
     expect(backend(ctx).disabledOptions).toEqual(['NATIVE']);
     expect(backend(ctx).optionTip?.('NATIVE')).toBe('Only in the desktop and Android applications');
+    expect(backend(ctx).aux?.(ctx.ui.get().settings)).toBeNull();
     // The Android app with its engine (P11): no desktop, and the choice is open (it was closed before).
     ctx.ui.set({ nativeEngine: true });
     expect(ctx.ui.get().desktop).toBeNull();
@@ -217,5 +218,7 @@ describe('Settings ▸ Render engine: the native choice', () => {
     ctx.ui.set({ nativeEngine: false, nativeProblem: 'the engine ended (exit 159, signal 31)' });
     expect(backend(ctx).disabledOptions).toEqual(['NATIVE']);
     expect(backend(ctx).optionTip?.('NATIVE')).toBe('The app’s native engine did not answer: the engine ended (exit 159, signal 31)');
+    // A tip is never seen on a touch screen: the same reason is also the row's line of text.
+    expect(backend(ctx).aux?.(ctx.ui.get().settings)).toBe('The app’s native engine did not answer: the engine ended (exit 159, signal 31)');
   });
 });

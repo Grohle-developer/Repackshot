@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Fixes
+
+- **Android: why the native engine is not there, readable on the tablet.** When the app's own engine does not answer, *Settings ▸ Render engine* now says why in a line of text under the engine choice; before, it was only the tip of a disabled option, which a touch screen never shows.
+- **The aintfilm film plugin downloads again.** Its package was missing from the release the plugin list points to; it is there now, the same file the list pins by size and `sha256`.
+
 ### Rendering
 
 - **Smoke and steam (S6).** Three new *Ambient* effects, *Steam from a cup*, *Rising smoke* and *Soft mist plume*: a gas simulated once and rendered as a medium that every light lights, in the render engine and on the graphics card. The engine has its own solver (Stam's stable fluids with buoyancy and vorticity confinement, deterministic: the same smoke on every machine and with any number of threads) that you start with **Bake** (progress, cancel, one undo step; 64 cubed takes a few tens of seconds in the browser, 96 cubed a minute or two). The knobs are in a photographer's terms: *Amount* (live, no new bake), *Rise*, *Swirl*, *Fade*, where it starts (the top of a part you pick, or a point), *Freeze at*, and under *Advanced* the grid (48, 64 or 96), the box, the length and the colour. The baked frames are saved with the project and an animation plays them with its playhead. A bake that no longer matches the numbers still shows and says it needs a new bake. *Fast* draws the frame as soft points and says it is an approximation. Not done: fire and glowing smoke, smoke that collides with the parts, reading a `.vdb`. A new optional `SMOK` section (written only for a baked smoke); a project without one renders bit for bit as before.
