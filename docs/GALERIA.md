@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 103 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); motion blur (N5).
+
+#### N5 · Motion blur
+
+<a id="c-n5-motion-blur"></a><img src="ui/n5-motion-blur.png" width="480" alt="A sheet of four renders of the same still life, a gold cylinder on a red box with a white ball and a large blue ball in front, under a soft grey studio. Top left, shutter closed: everything is sharp. Top right, the box has turned 52 degrees while the shutter was open: its corners are smeared into arcs while the cylinder, the balls and the floor stay sharp. Bottom left, the blue ball slid 90 millimetres to the right: it is a pale blue streak with a bright highlight line running to the edge of the frame, the rest sharp. Bottom right, the camera moved 90 millimetres to the right: everything is smeared sideways, the cylinder, the box, the white ball and the blue ball, the nearest ones the most."><br>
+`n5-motion-blur.png` · `15614bf1` · The GPU check's scenes (`motionSharp`, `motionSpin`, `motionSlide`, `motionCamera`) as the engine renders them at 512 samples, denoised, 640 × 480 shown at half size (`tools/n5-sheet.mjs`): the shutter closed, the box turning 52°, the large ball sliding 90 mm, the camera moving 90 mm. Every sample of a pixel draws its own time inside the exposure; the card gives the same pictures (means within 0.02 %, blocks 0.2 % RMS at 4096 samples). For the verdict on how the blur reads: the 180° default shutter angle is the lead's (◆).
 
 #### H1 · The tertiary greys, before and after
 
@@ -1346,6 +1351,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
 - [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
+- [`n5-motion-blur.png`](#c-n5-motion-blur) · Unreleased · N5
 - [`l8-light-linking.png`](#c-l8-light-linking) · Unreleased · L8
 - [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
