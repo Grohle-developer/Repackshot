@@ -31,7 +31,7 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 #### K2 · Room, portals and exterior view
 
 <a id="c-room"></a><img src="ui/room.png" width="480" alt="The Fast viewport with a room seen from outside: a wooden floor, the back wall and the left wall in white with a square window in the back wall, the front wall and the ceiling not drawn because they face away from the camera. A round handle sits at the middle of the window and a square one at its upper right corner. The left panel lists the Room group with its floor, ceiling, four walls, skirting and window glass; the right panel is the Room section: kind, width, depth, height, skirting, the hide-wall button, a finish for each surface and the Window 1 block."><br>
-`room.png` · `COMMIT` · A room with a window in Fast (`tools/k2-check.mjs`): the room's surfaces in the Scene panel, the Room section in the inspector, and the handles on the window (round to move, square to resize). The walls between the camera and the room are not drawn from outside.
+`room.png` · `e3bc4dcd` · A room with a window in Fast (`tools/k2-check.mjs`): the room's surfaces in the Scene panel, the Room section in the inspector, and the handles on the window (round to move, square to resize). The walls between the camera and the room are not drawn from outside.
 
 #### L1 · The clear field
 
