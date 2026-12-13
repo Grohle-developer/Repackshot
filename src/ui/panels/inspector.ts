@@ -65,7 +65,7 @@ function breadcrumb(ctx: Ctx, scope: Scope): HTMLElement {
       } else if (c.kind === 'light') tail = lightName(s, c.id, getLang());
       else if (c.kind === 'camera') tail = cameraName(s, s.camera.cameras[c.id]);
       el.replaceChildren(root);
-      if (tail) el.append(h('span', { class: 'crumb-sep' }, '›'), h('span', { class: 'crumb-tail' }, tail));
+      if (tail) el.append(h('span', { class: 'crumb-sep' }, '›'), h('span', { class: 'crumb-tail', 'data-tip': tail }, tail));
     },
     (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3],
   );

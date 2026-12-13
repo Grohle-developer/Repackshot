@@ -89,9 +89,26 @@ textarea {
 }
 .hdr-left {
   flex: 1 1 0;
+  /* The application menu always keeps its room; the project name is what shortens. */
+  min-width: 64px;
+}
+.hdr-left > .brand-btn {
+  flex: none;
 }
 .hdr-center {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  /* The room that overflow-y takes from the focus rings. */
+  padding-block: 3px;
+  margin-block: -3px;
+}
+.hdr-center::-webkit-scrollbar {
+  display: none;
+}
+.hdr-center > :not(.mode-reason) {
+  flex: none;
 }
 .hdr-sep {
   width: 1px;
@@ -118,6 +135,11 @@ textarea {
 .hdr-right {
   flex: 1 1 0;
   justify-content: flex-end;
+  /* Never squeezed: Render... and the search are what the middle group gives way to. */
+  min-width: min-content;
+}
+.hdr-right > * {
+  flex: none;
 }
 /* The application menu: the app's mark and a caret (UI.md §2.1). */
 .brand-btn {
@@ -445,6 +467,36 @@ textarea {
   }
   .mode-reason {
     display: none;
+  }
+}
+
+/* A touch screen (the Android app): the controls of the bar and of the panel heads are 40 px, the size of a finger. The
+   bar is 44 px high, so they still fit inside it. */
+@media (pointer: coarse) {
+  .hdr .icon-btn,
+  .side-head .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .hdr .brand-btn,
+  .hdr .btn,
+  .hdr .seg button,
+  .hdr .search-trigger,
+  .ws-tab {
+    height: 40px;
+  }
+  .hdr .search-trigger {
+    min-width: 40px;
+  }
+  .side-right .seg.full button {
+    height: 40px;
+  }
+  /* Text links that stand alone in a card or a head: a finger-sized row. */
+  .crumb,
+  .ov .btn-link {
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
   }
 }
 

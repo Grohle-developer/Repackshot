@@ -202,6 +202,38 @@ export function cssZoom(el: Element): number {
   return typeof z === 'number' && z > 0 ? z : 1;
 }
 
+/**
+ * A row of controls that scrolls sideways when it does not fit (no visible scrollbar): fades the edge it still scrolls
+ * towards (`data-more` = `start`, `end` or `both`, read by `.scroll-hint` in components.css) and lets a mouse wheel move
+ * it. Returns what stops it.
+ */
+export function scrollHint(row: HTMLElement): () => void {
+  row.classList.add('scroll-hint');
+  const update = () => {
+    const max = row.scrollWidth - row.clientWidth;
+    if (max <= 1) delete row.dataset.more;
+    else row.dataset.more = row.scrollLeft <= 1 ? 'end' : row.scrollLeft >= max - 1 ? 'start' : 'both';
+  };
+  const wheel = (e: WheelEvent) => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    row.scrollLeft += e.deltaY;
+    e.preventDefault();
+  };
+  row.addEventListener('scroll', update, { passive: true });
+  row.addEventListener('wheel', wheel, { passive: false });
+  const size = new ResizeObserver(update);
+  size.observe(row);
+  // Controls that come and go (a switch shown with a tool) change what there is to scroll to.
+  const changes = new MutationObserver(update);
+  changes.observe(row, { attributes: true, attributeFilter: ['style', 'hidden'], subtree: true, childList: true });
+  return () => {
+    row.removeEventListener('scroll', update);
+    row.removeEventListener('wheel', wheel);
+    size.disconnect();
+    changes.disconnect();
+  };
+}
+
 /** Puts a fixed element at a point of the screen (CSS pixels of the window), whatever the interface size. */
 export function placeAt(el: HTMLElement, x: number, y: number): void {
   const z = cssZoom(el);
