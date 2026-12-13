@@ -33,6 +33,7 @@ import { mat4Compose, mat4Invert, mat4Multiply, normalize, transformDirection, t
 import { getMesh, type MeshData } from '../core/meshes';
 import type { PassIds, PassInstance } from '../core/pass-ids';
 import { groupIndexes, lightGroupsOf } from '../core/light-mix';
+import { hasLightControl, lightWeights, litUnderSolo, type PartLink, type Solo } from '../core/light-links';
 import { LIGHT_PASS_KEYS, passMask, type PassKey } from '../core/passes';
 import { autoCaustics, causticsFields, isCaster, type CausticsMode, type CausticsQuality } from '../core/caustics';
 import { areaLightFlux, EMIT_RADIANCE_PER_WATT, pointLightFlux, SUN_IRRADIANCE_PER_POWER } from '../core/photometry';
@@ -53,7 +54,7 @@ import { lensFilterType } from '../data/lens-filters';
 import type { CoatingId, LensSurface } from '../data/lenses';
 import { composeLens, tracedLensTilts, type ComposedLens, type TracedLens } from '../core/traced-lens';
 import { polar, toWorldAzimuth } from '../core/light-math';
-import { allParts, hiddenToCamera, localMatrix, worldMatrix, type NodeId, type SceneNode } from '../core/scene';
+import { allParts, hiddenToCamera, partsUnder, localMatrix, worldMatrix, type NodeId, type SceneNode } from '../core/scene';
 import { scenePortals } from '../core/portals';
 import type { ProjectState } from '../core/store';
 import { QUALITY_PRESETS } from '../data/quality';
@@ -100,6 +101,9 @@ export const TAG_PORT = 'PORT';
 /** Bytes of one portal of a `PORT` section. */
 export const PORT_BYTES = 36;
 const TAG_LGRP = 'LGRP';
+const TAG_LLNK = 'LLNK';
+/** `LLNK`: the id of the studio floor in a link's list (rt-core `LINK_FLOOR`). */
+export const LINK_FLOOR = 0xffffffff;
 /**
  * M4: the edge tints of the metals (`u32 count; count x (u32 material; f32 edge[3])`, after the PATN sections, only for the materials that have
  * one). Such a material's `baseColor` is its reflectivity and the engine gives it Gulbrandsen's conductor Fresnel. An engine of
@@ -496,7 +500,24 @@ export interface RsbInstance {
   flags: number;
 }
 
+/** L8: a set of parts of an `LLNK` link: the instances' positions, and the studio floor. */
+export interface RsbPartSet {
+  include: boolean;
+  /** Positions among the instances; `LINK_FLOOR` is the floor. */
+  ids: number[];
+}
+
+/** L8: the weights and links of a light (`LLNK`, rt-core `scene::LightLink`). */
+export interface RsbLightLink {
+  diffuse: number;
+  specular: number;
+  lit?: RsbPartSet;
+  shadow?: RsbPartSet;
+}
+
 export interface RsbLight {
+  /** L8: its weights and links; absent, none. Written in `LLNK` for an engine that reads it (it skips what it does not know). */
+  link?: RsbLightLink;
   kind: number;
   position: RsbVec;
   direction: RsbVec;
@@ -1056,6 +1077,12 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   for (const l of scene.lights) if (l.kind === LIGHT_IES && l.ies !== undefined && !profileTexts.includes(l.ies)) profileTexts.push(l.ies);
   const profiles = profileTexts.map(iesBytesOf);
   const written = scene.lights.filter((l) => l.kind !== LIGHT_IES || l.ies !== undefined);
+  // L8: the weights and links of the written lights, up to the last that has any.
+  const linked = (l: RsbLight): boolean => l.link !== undefined && (l.link.diffuse !== 1 || l.link.specular !== 1 || l.link.lit !== undefined || l.link.shadow !== undefined);
+  let linkCount = written.length;
+  while (linkCount > 0 && !linked(written[linkCount - 1])) linkCount--;
+  const links = written.slice(0, linkCount).map((l) => l.link ?? { diffuse: 1, specular: 1 });
+  const llnkBytes = (): number => 4 + links.reduce((n, k) => n + 24 + 4 * ((k.lit?.ids.length ?? 0) + (k.shadow?.ids.length ?? 0)), 0);
   const camrBytes = CAMR_BYTES + (writesCameraK3(scene.camera) ? CAMR_K3_BYTES : 0);
   // S3: an effect's payload is longer with the S3 fields.
   const fxams = effects.map(fxamPayload);
@@ -1090,6 +1117,7 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   const groups = scene.lightGroups ?? null;
   const groupLights = groups ? scene.lights.flatMap((l, i) => (written.includes(l) ? [groups.lights[i] ?? 0] : [])) : [];
   if (groups) size += 8 + 16 + 4 * (groupLights.length + groups.materials.length);
+  if (links.length > 0) size += 8 + llnkBytes();
   const portals = scene.portals ?? [];
   if (portals.length > 0) size += 8 + 4 + PORT_BYTES * portals.length;
 
@@ -1348,6 +1376,20 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       for (const v of [groups.environment, groups.backdrop, groupLights.length, groups.materials.length, ...groupLights, ...groups.materials]) w.u32(v);
     });
   }
+  if (links.length > 0) {
+    w.section(TAG_LLNK, llnkBytes(), () => {
+      w.u32(links.length);
+      for (const k of links) {
+        w.f32(Math.min(1, Math.max(0, k.diffuse)));
+        w.f32(Math.min(1, Math.max(0, k.specular)));
+        w.u32(k.lit ? (k.lit.include ? 1 : 2) : 0);
+        w.u32(k.shadow ? (k.shadow.include ? 1 : 2) : 0);
+        w.u32(k.lit?.ids.length ?? 0);
+        w.u32(k.shadow?.ids.length ?? 0);
+        for (const id of [...(k.lit?.ids ?? []), ...(k.shadow?.ids ?? [])]) w.u32(id);
+      }
+    });
+  }
   if (portals.length > 0) {
     w.section(TAG_PORT, 4 + PORT_BYTES * portals.length, () => {
       w.u32(portals.length);
@@ -1445,6 +1487,8 @@ export type SceneWindow = RegionWindow;
 
 /** How the image is framed and sampled. */
 export interface SceneView {
+  /** L8: only these lights, and the environment or not (the viewport's solo, a view state; a render takes it only when chosen). */
+  solo?: Solo | null;
   /** Image size in pixels. */
   width: number;
   height: number;
@@ -1804,7 +1848,27 @@ export function effectMaterial(state: ProjectState, e: AmbientEffect): RsbMateri
  * in the recipes). A light that casts no shadow has LIGHT_FLAG_NO_SHADOW. A rect or disk the camera sees (`camera`) has
  * LIGHT_FLAG_CLEAR_FIELD too (L1): it reads as a soft disc, never as a panel with edges.
  */
-export function lightToRsb(state: ProjectState, l: LightInstance, opts: { ies?: boolean } = {}): RsbLight {
+export function lightToRsb(state: ProjectState, l: LightInstance, opts: { ies?: boolean; parts?: readonly NodeId[] } = {}): RsbLight {
+  const rsb = lightKindToRsb(state, l, opts);
+  // L8: its weights and links, when it has any. The parts are the scene's instances, in order (`opts.parts`: the part each is of).
+  if (!hasLightControl(l)) return rsb;
+  const w = lightWeights(l);
+  const set = (link: PartLink | undefined): RsbPartSet | undefined => {
+    if (!link) return undefined;
+    const members = new Set(partsUnder(state, link.parts));
+    const ids: number[] = [];
+    (opts.parts ?? []).forEach((node, i) => {
+      if (members.has(node)) ids.push(i);
+    });
+    if (link.floor) ids.push(LINK_FLOOR);
+    return { include: link.mode === 'include', ids };
+  };
+  const lit = set(l.link);
+  const shadow = set(l.shadowLink);
+  return { ...rsb, link: { diffuse: w.diffuse, specular: w.specular, ...(lit ? { lit } : {}), ...(shadow ? { shadow } : {}) } };
+}
+
+function lightKindToRsb(state: ProjectState, l: LightInstance, opts: { ies?: boolean }): RsbLight {
   const size = state.scene.partSizeMm || 1;
   const frame = lightFrame(state, l);
   const pos = frame.position;
@@ -2607,7 +2671,9 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
     const lp = pose?.lights[l0.id];
     const l = lp ? { ...l0, power: lp.power, color: lp.color, az: lp.az, el: lp.el, enabled: lp.enabled } : l0;
     if (!l.enabled || !(l.power > 0)) continue;
-    const light = lightToRsb(state, l, { ies: view.ies === true });
+    // L8: a solo that was asked for (the viewport's, or the render's when it was chosen) leaves out the other lights.
+    if (!litUnderSolo(view.solo, l0.id)) continue;
+    const light = lightToRsb(state, l, { ies: view.ies === true, parts: instanceParts.map((p) => p.node) });
     if (l.type === 'SUN' && !toSun) toSun = [-light.direction[0], -light.direction[1], -light.direction[2]];
     lights.push(light);
     if (groupIds) lightGroupList.push(groupIds.light(l.id));
@@ -2661,7 +2727,8 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
     floor: flat ? grey : DOME_FLOOR,
     horizon: flat ? grey : DOME_HORIZON,
     zenith: flat ? grey : DOME_ZENITH,
-    strength: Math.max(0, env.strength),
+    // L8: a solo without the environment puts it out.
+    strength: view.solo && !view.solo.environment ? 0 : Math.max(0, env.strength),
     rotationDeg: pose ? pose.envRotationDeg : env.rotationDeg,
     backgroundColor: [env.color[0], env.color[1], env.color[2]],
     backgroundMode: view.transparent

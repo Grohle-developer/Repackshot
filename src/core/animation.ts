@@ -21,6 +21,7 @@ import { liquidFrameIndex, type LiquidTrack } from './liquid';
 import { isJointMove, jointLine, sanitizeJoint, type ClipJoint } from './joints';
 import { handheldAt, handheldEnvelope, sanitizeHandheld, type HandheldParams } from './handheld';
 import { editWalk, orbitOf, resolveWalk, walkFrame, type WalkParams } from './camera-walk';
+import { flickerFactor } from './light-links';
 
 /**
  * How the camera track changes into a shot (N1, SPEC §3.7 "Fades"): a cut, or a fade to a colour (black or white)
@@ -784,6 +785,14 @@ export function evaluate(state: ProjectState, t: number): Pose {
       default:
         break;
     }
+  }
+
+  // L8: a flickering light's power wavers with the time (a pure function of the light and `t`).
+  for (const light of state.studio.lights) {
+    const k = flickerFactor(light.flicker, t);
+    if (k === 1) continue;
+    const lp = (pose.lights[light.id] ??= { power: light.power, color: [...light.color], az: light.az, el: light.el, enabled: light.enabled });
+    lp.power *= k;
   }
 
   // N1: materials: their colour goes to the clip's (from what the clips before left), their opacity multiplies.

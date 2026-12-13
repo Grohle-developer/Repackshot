@@ -116,7 +116,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', LINKS: 'linkPart' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -352,7 +352,24 @@ function metalCase(key: MetalKey): RsbScene {
 const clearField = (materials: Partial<RsbMaterial>[], panel: Partial<RsbLight>, render: Partial<RsbScene['render']> = {}): RsbScene =>
   base(materials, { floor: { mode: 0, z: 0, color: [0.35, 0.35, 0.35] }, lights: [{ ...KEY, power: 1.5 }, light({ kind: 0, up: [0, 0, 1], flags: GLOSSY | CAMERA | CLEAR_FIELD, ...panel })] }, render);
 
+/** L8: the world dimmed so that the key light is what the picture shows of the weights and links (the parts: 0 the box, 1 the cylinder, 2 and 3 the balls). */
+const keyed = (materials: Partial<RsbMaterial>[], link: NonNullable<RsbLight['link']>, patch: Partial<RsbScene> = {}): RsbScene =>
+  base(materials, { lights: [{ ...KEY, power: 6, link }], environment: { ...defaultEnvironment(), strength: 0.15 }, ...patch });
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** L8: the same scene with the key light as it was (no weights, no link): the picture the linked one is shown against (tools/l8-sheet.mjs). */
+  linkNone: () => base(MIXED, { lights: [{ ...KEY, power: 6 }], environment: { ...defaultEnvironment(), strength: 0.15 } }),
+  /** L8: the key light's diffuse weight at 0 (only its highlights stay), and its specular weight at 0 (only the matte body), on plastics, a coat and a metal. */
+  linkNoDiffuse: () => keyed([RED, { baseColor: [0.9, 0.7, 0.3], metallic: 1, roughness: 0.45 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.3 }, WHITE], { diffuse: 0, specular: 1 }, { lights: [{ ...KEY, power: 6, sizeX: 420, sizeY: 320, link: { diffuse: 0, specular: 1 } }] }),
+  linkNoSpecular: () => keyed([RED, { baseColor: [0.9, 0.7, 0.3], metallic: 1, roughness: 0.3 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.05 }, WHITE], { diffuse: 1, specular: 0 }),
+  /** L8: both weights between, and a glass ball that the specular weight takes the light through. */
+  linkHalves: () => keyed([RED, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3 }, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] }, WHITE], { diffuse: 0.4, specular: 0.15 }),
+  /** L8: the key light lights only the cylinder and the small ball (the floor, the box and the large ball get the world's light alone). */
+  linkPart: () => keyed(MIXED, { diffuse: 1, specular: 1, lit: { include: true, ids: [1, 3] } }),
+  /** L8: the key light lights all but the cylinder and the floor; and the cylinder is the one part that does not cast its shadow (the other balls and the box do). */
+  linkExcept: () => keyed(MIXED, { diffuse: 1, specular: 1, lit: { include: false, ids: [1, 0xffffffff] } }),
+  linkShadow: () => keyed(MIXED, { diffuse: 1, specular: 1, shadow: { include: false, ids: [1] } }),
+  linkShadowOnly: () => keyed(MIXED, { diffuse: 1, specular: 1, shadow: { include: true, ids: [2, 0xffffffff] } }),
   /** L1: a panel behind the parts that the camera sees (BACKLIT): a soft disc, its rim well inside the frame, seen through a glass ball too. */
   clearBacklit: () =>
     clearField([{ kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] }, RED, { baseColor: [0.9, 0.7, 0.3], metallic: 1, roughness: 0.3 }, WHITE], { position: [0, 330, 50], direction: [0, -1, 0], sizeX: 620, sizeY: 480, power: 3 }),

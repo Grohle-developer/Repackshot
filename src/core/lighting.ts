@@ -19,6 +19,7 @@ import { add, boxCenter, cross, dot, isEmptyBox, length, normalize, rotateAbout,
 import { partMaterials, pruneMaterials, type MaterialId, type MaterialInstance } from './materials';
 import { applyMix, type LightGroup, type LightGroupKey, type LightMix } from './light-mix';
 import { productBounds, type FaceRange, type NodeId } from './scene';
+import type { LightFlicker, PartLink } from './light-links';
 
 /**
  * The profile of an IES light (L5): the file as `IesRef` has it and `base`, the power the light was given with it (what
@@ -75,6 +76,16 @@ export interface LightInstance {
   aim?: Vec3;
   /** L4: turned about its own axis, degrees; absent or 0, a panel's sides are level with the floor. */
   roll?: number;
+  /** L8: how much of its light goes to the diffuse lobes, 0..1; absent, all of it. */
+  diffuse?: number;
+  /** L8: how much goes to the specular lobes (and through glass), 0..1; absent, all of it. */
+  specular?: number;
+  /** L8: light linking: the parts it lights (only these, or all but these); absent, all of them. */
+  link?: PartLink;
+  /** L8: shadow linking: the parts that cast its shadow; absent, all of them. */
+  shadowLink?: PartLink;
+  /** L8: its power wavers in an animation (deterministic seeded noise); absent, steady. */
+  flicker?: LightFlicker;
   /** L6: the pool of light of a set (a spot aimed at its backdrop): set decoration, like its cards (core/sets.ts). */
   setPiece?: 'POOL';
   /**

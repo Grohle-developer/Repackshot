@@ -27,6 +27,7 @@ import { panoramaDirection, panoramaFov } from '../core/panorama';
 import { perspectiveProjection, shiftNdc, viewElevation, type ProjectionFrame } from './camera-projection';
 import { cubeFaceSize, PanoramaPass, type PanoramaBasis } from './panorama-pass';
 import { polar, toWorldAzimuth } from '../core/light-math';
+import { litUnderSolo, type Solo } from '../core/light-links';
 import { fitImageRect, getImage, gradientPixels, GRADIENT_COLUMNS, GRADIENT_ROWS, type ImageData as RegistryImage, type Rect as FrameRect } from '../core/images';
 import { iesProfileOf, iesSpot } from '../core/ies';
 import { isSphereLike, lightFrame, rigPivot, skySunDirection, SPOT_DEFAULTS, type LightInstance } from '../core/lighting';
@@ -1353,6 +1354,19 @@ export class PreviewEngine implements RenderEngine {
     }
   }
 
+  /** L8: the lights alone (and the environment or not) in this view; null: every light. A view state, never the project's. */
+  private solo: Solo | null = null;
+
+  /** L8: show only the soloed lights (and the environment when the solo keeps it). */
+  setSolo(solo: Solo | null): void {
+    this.solo = solo;
+    if (!this.state) return;
+    const pose = this.poseActive ? evaluate(this.state, this.state.animation.playhead) : null;
+    this.syncLights(this.state, pose);
+    this.syncEnvironment(this.state, pose);
+    this.needsRender = true;
+  }
+
   private syncLights(state: ProjectState, pose: Pose | null): void {
     for (const child of [...this.lightRoot.children]) {
       child.removeFromParent();
@@ -1365,7 +1379,7 @@ export class PreviewEngine implements RenderEngine {
     for (const l0 of state.studio.lights) {
       const lp = pose?.lights[l0.id];
       const l = lp ? { ...l0, power: lp.power, color: lp.color, az: lp.az, el: lp.el, enabled: lp.enabled } : l0;
-      if (!l.enabled) continue;
+      if (!l.enabled || !litUnderSolo(this.solo, l.id)) continue;
       if (!key && l.role === 'KEY') key = l;
       // Around the rig pivot, aimed at it or at its own aim, turned by its roll (core/lighting.ts lightFrame).
       const f = lightFrame(state, l);
@@ -1495,7 +1509,7 @@ export class PreviewEngine implements RenderEngine {
     // The sky is placed by its sun, not turned (as in the engine).
     const rot = kind === 'SKY' ? 0 : THREE.MathUtils.degToRad(pose ? pose.envRotationDeg : env.rotationDeg);
     this.scene.environment = this.envMap;
-    this.scene.environmentIntensity = env.strength;
+    this.scene.environmentIntensity = this.solo && !this.solo.environment ? 0 : env.strength;
     this.scene.environmentRotation.set(0, rot, 0);
     this.scene.backgroundRotation.set(0, rot, 0);
     // K3: the exterior factor of the camera ray (what the camera sees of the environment, not what it lights).

@@ -171,6 +171,11 @@ pub const FEATURE_SURROUNDINGS: u32 = 32768;
 /// them Gulbrandsen's conductor Fresnel ([`bsdf::conductor`]). An engine without it skips the
 /// section and draws the metal as Schlick between its colour and white.
 pub const FEATURE_CONDUCTOR_FRESNEL: u32 = 262144;
+/// Bit 19 of [`FEATURES`] (L8): the engine reads the weights and links of the lights (`LLNK`,
+/// [`scene::LightLink`]): a diffuse and a specular weight, the parts a light lights and the parts
+/// that cast its shadow. An engine without it skips the section and every light lights every part
+/// by every lobe, so the page says that the weights and links are not drawn.
+pub const FEATURE_LIGHT_LINKS: u32 = 524288;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -193,7 +198,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_SURROUNDINGS
     | FEATURE_PATH_PASSES
     | FEATURE_LIGHT_GROUPS
-    | FEATURE_CONDUCTOR_FRESNEL;
+    | FEATURE_CONDUCTOR_FRESNEL
+    | FEATURE_LIGHT_LINKS;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

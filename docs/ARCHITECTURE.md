@@ -723,6 +723,16 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   before M4. A material that is not there, or a second `MEDG`, is an invalid
   file. `rt_features` and `/api/info` raise bit 18 (value 262144,
   `FEATURE_CONDUCTOR_FRESNEL`).
+- **`LLNK`** (L8, at most one; an earlier engine skips it and every light lights
+  every part by every lobe): the fine control of the lights, written after `LGRP` only
+  when a light has weights or links. `u32 count` (at most the `LGHT` sections), then for
+  each light `f32 diffuse, specular` (0 to 1), `u32 lit_mode, shadow_mode` (0 none, 1
+  only these, 2 all but these), `u32 lit_n, shadow_n` and the ids (an instance's
+  position, or `0xffffffff` for the studio floor). The engine keeps each set as a bitset
+  over the instance ids; the card, as a vec4 of its length and then 16 instances to a
+  float. Which lobe each weight is for, and what is not covered, in
+  `rt_core::light` and ROADMAP L8. `rt_features` and `/api/info` raise bit 19 (value
+  524288, `FEATURE_LIGHT_LINKS`).
 - **`CAMR`** (K3; 60 B as always, 76 B with the K3 fields): after
   `ortho_width`, `u32 projection` (0 the usual one, pinhole, simple
   lens or orthographic according to `ortho`; 1 equirectangular; 2 equidistant
