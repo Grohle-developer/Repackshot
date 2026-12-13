@@ -318,6 +318,10 @@ const PI = 3.14159265358979;
 const TAU = 6.28318530717959;
 const FAR = 1e30;
 const EPS = 1e-3;
+// L1 (light.rs): the clear field, the soft disc a camera sees in place of a panel. The rim is this share of the apparent radius wide, no less than a quarter of a degree; the luminance it sees is at most CLEAR_MAX.
+const CLEAR_RIM = 0.5;
+const CLEAR_MIN_RIM = 0.00436332313;
+const CLEAR_MAX = 64.0;
 
 // ---------------------------------------------------------------- random numbers (PCG RXS-M-XS, M. E. O'Neill 2014)
 var<private> rng: u32;
@@ -1392,6 +1396,26 @@ fn sphereCone(radius: f32, d2: f32) -> f32 {
   let s2 = r2 / d2; let o = s2 / (1.0 + sqrt(max(0.0, 1.0 - s2)));
   return select(o, 0.0, o < 1e-7);
 }
+/// L1 (light.rs AreaLight::clear_field_weight): the falloff of the clear field of area light i where the ray from o along d meets its face at t: the ellipse inscribed in the panel (the disk itself), a smootherstep rim whose width is an angle from o, measured to the rim by the first-order (1 - s) / |gradient of s with respect to the direction|.
+fn clearField(i: u32, o: vec3f, d: vec3f, t: f32) -> f32 {
+  let centre = L(i, 1u); let fx = L(i, 2u).xyz; let fy = L(i, 3u).xyz; let n = L(i, 4u).xyz;
+  let hx = centre.w; let hy = select(L(i, 2u).w, hx, L(i, 0u).x == 1.0);
+  let q = o + d * t - centre.xyz;
+  let u = dot(q, fx) / hx; let v = dot(q, fy) / hy;
+  let s2 = u * u + v * v;
+  if (s2 >= 1.0) { return 0.0; }
+  let s = sqrt(s2);
+  var grad = fx * (1.0 / hx);
+  if (s > 1e-6) { grad = (fx * (u / hx) + fy * (v / hy)) * (1.0 / s); }
+  let k = -dot(grad, d) / dot(n, d);
+  let perRadian = t * length(grad + n * k);
+  var toRim = 1e30;
+  if (perRadian > 0.0) { toRim = (1.0 - s) / perRadian; }
+  let distance = max(length(centre.xyz - o), 1e-6);
+  let rim = max(CLEAR_RIM * atan(sqrt(hx * hy) / distance), CLEAR_MIN_RIM);
+  let x = clamp(toRim / rim, 0.0, 1.0);
+  return x * x * x * (x * (6.0 * x - 15.0) + 10.0);
+}
 /// The light of the area, point and spot lights a ray crosses before tmax. pdf < 0: the camera's ray. offset: how far behind o the vertex it left is.
 fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAreas: bool) -> vec3f {
   var sum = vec3f(0.0);
@@ -1410,7 +1434,9 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       if (flags.x == 0.0) { if (abs(xy.x) > centre.w || abs(xy.y) > L(i, 2u).w) { continue; } } else if (dot(xy, xy) > centre.w * centre.w) { continue; }
       var w = 1.0;
       if (pdf >= 0.0) { let far = offset + t; w = heuristic(pdf, chance(i, c) * far * far / (L(i, 3u).w * -den)); }
-      let part = L(i, 5u).xyz * (spread(-den, n.w) * w);
+      var part = L(i, 5u).xyz * (spread(-den, n.w) * w);
+      // L1: the camera (pdf < 0) sees the clear field of a light that has one (camera flag 2), its luminance bounded.
+      if (pdf < 0.0 && flags.z > 1.5) { part *= clearField(i, o, d, t) * min(1.0, CLEAR_MAX / max(lum(part), 1e-30)); }
       sum += part; tellPart(u32(L(i, 8u).z), part);
     } else if (centre.w > 0.0) {
       let oc = o - centre.xyz; let r2 = centre.w * centre.w;

@@ -134,6 +134,11 @@ export const LIGHT_FLAG_GLOSSY = 1;
 export const LIGHT_FLAG_CAMERA = 2;
 /** L4: the light casts no shadow (its shadow rays are not traced). */
 export const LIGHT_FLAG_NO_SHADOW = 4;
+/**
+ * L1: with LIGHT_FLAG_CAMERA on a rect or a disk, the camera sees a soft disc in the panel's window and not the panel
+ * with its edges (the clear field); the light's emission and its reflections do not change (rt-core `LIGHT_FLAG_CLEAR_FIELD`).
+ */
+export const LIGHT_FLAG_CLEAR_FIELD = 8;
 /** `ENVR.kind`. */
 export const ENV_STUDIO = 0;
 export const ENV_FLAT = 1;
@@ -1756,7 +1761,8 @@ export function effectMaterial(state: ProjectState, e: AmbientEffect): RsbMateri
  * a point, and an area light of shape SPHERE, are kind 3 (a glowing sphere of diameter `size_x`) and a spot kind 4
  * (the same inside a cone of `spread_deg` with a soft edge of `angle_deg`), both with `pointLightFlux` (L4).
  * `LightInstance.angle` and `angle_deg` of a sun are both degrees (0.545 is the real sun's angular diameter, as
- * in the recipes). A light that casts no shadow has LIGHT_FLAG_NO_SHADOW.
+ * in the recipes). A light that casts no shadow has LIGHT_FLAG_NO_SHADOW. A rect or disk the camera sees (`camera`) has
+ * LIGHT_FLAG_CLEAR_FIELD too (L1): it reads as a soft disc, never as a panel with edges.
  */
 export function lightToRsb(state: ProjectState, l: LightInstance, opts: { ies?: boolean } = {}): RsbLight {
   const size = state.scene.partSizeMm || 1;
@@ -1814,7 +1820,7 @@ export function lightToRsb(state: ProjectState, l: LightInstance, opts: { ies?: 
     power: areaLightFlux(Math.max(0, l.power), state.scene.partSizeMm),
     spreadDeg: Math.min(180, Math.max(1, l.spread)),
     angleDeg: defaultLight().angleDeg,
-    flags,
+    flags: l.camera ? flags | LIGHT_FLAG_CLEAR_FIELD : flags,
   };
 }
 

@@ -19,6 +19,8 @@ import { box, cylinder, moved, sphere } from './programs-scene';
 const GLOSSY = 1;
 const CAMERA = 2;
 const NO_SHADOW = 4;
+/** L1: a rect or a disk the camera sees as a soft disc (rt-core LIGHT_FLAG_CLEAR_FIELD). */
+const CLEAR_FIELD = 8;
 const at = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z];
 export const material = (m: Partial<RsbMaterial>): RsbMaterial => ({ ...defaultMaterial(), ...m });
 const light = (l: Partial<RsbLight>): RsbLight => ({ ...defaultLight(), flags: GLOSSY, spreadDeg: 180, angleDeg: 0, color: [1, 1, 1], ...l });
@@ -346,7 +348,18 @@ function metalCase(key: MetalKey): RsbScene {
   return { ...s, camera: { ...s.camera, position: [150, -430, 50], target: [5, -10, 38] }, lights: [{ ...KEY }, rim] };
 }
 
+/** L1: the clear field. The panel is behind the parts and the floor is not drawn, so that the camera sees all of it (a visible floor would hide the lower half). */
+const clearField = (materials: Partial<RsbMaterial>[], panel: Partial<RsbLight>, render: Partial<RsbScene['render']> = {}): RsbScene =>
+  base(materials, { floor: { mode: 0, z: 0, color: [0.35, 0.35, 0.35] }, lights: [{ ...KEY, power: 1.5 }, light({ kind: 0, up: [0, 0, 1], flags: GLOSSY | CAMERA | CLEAR_FIELD, ...panel })] }, render);
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** L1: a panel behind the parts that the camera sees (BACKLIT): a soft disc, its rim well inside the frame, seen through a glass ball too. */
+  clearBacklit: () =>
+    clearField([{ kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] }, RED, { baseColor: [0.9, 0.7, 0.3], metallic: 1, roughness: 0.3 }, WHITE], { position: [0, 330, 50], direction: [0, -1, 0], sizeX: 620, sizeY: 480, power: 3 }),
+  /** L1: a small, very powerful disk behind the part (ECLIPSE): its radiance is above the bound the camera sees. */
+  clearEclipse: () => clearField([WHITE, RED, { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [1, 1, 1] }, WHITE], { kind: 1, position: [10, 300, 60], direction: [0, -1, 0], sizeX: 150, sizeY: 150, power: 6 }),
+  /** L1: a soft box in frame seen at a grazing angle (about 76 degrees from its normal): the disc narrows, dims and stays soft. */
+  clearGrazing: () => clearField(MIXED, { position: [-250, 60, 90], direction: [0.917, 0.401, 0], sizeX: 420, sizeY: 300, power: 3 }),
   /** M4: the metals of the catalogue by the artist-friendly conductor Fresnel, under a soft box, with grazing views. */
   metalGold: () => metalCase('GOLD'),
   metalCopper: () => metalCase('COPPER'),

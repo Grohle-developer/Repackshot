@@ -404,7 +404,8 @@ Contracts (see `src/data/types.ts`, which governs over this summary):
   total irradiance; `energy` (studios) watts at size 1, in the sense
 of Cycles: a panel of power P and area A has radiance P / (4 A). `kelvin` or
   `color`; `color` wins. `camera = true` is a luminous panel that the
-  camera sees (bright field).
+  camera sees (bright field) as a soft disc, never with edges: `LGHT.flags` bit 3
+  (`LIGHT_FLAG_CLEAR_FIELD`) on a rect or disk, which `lightToRsb` sets (L1).
 - **`StudioPreset`** — product type: typical size, focal length, aperture,
   environment intensity, exposure, background, floor, shadow, caustics,
   quality, and its rig of lights.

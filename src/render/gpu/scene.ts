@@ -89,6 +89,8 @@ const LIGHT = { RECT: 0, DISK: 1, SUN: 2, POINT: 3, SPOT: 4, IES: 5 } as const;
 const FLAG_GLOSSY = 1;
 const FLAG_CAMERA = 2;
 const FLAG_NO_SHADOW = 4;
+/** L1 (rt-core LIGHT_FLAG_CLEAR_FIELD): a rect or disk the camera sees as a soft disc; the record's camera number is 2 for it. */
+const FLAG_CLEAR_FIELD = 8;
 /** `INST.flags` (geometry/mod.rs): back faces are not hit; the section view does not cut it; the camera does not see it. */
 const INSTANCE_ONE_SIDED = 1;
 const INSTANCE_NO_SECTION = 2;
@@ -534,7 +536,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const flux = (lum(color) * power * 2) / (exponent + 2);
       if (!(flux > 0)) continue;
       if (spheres && glossy) photons.push({ kind: 0, light: list.length, weight: lum(radiance) * area * MM2_TO_M2 * towards(spheres, l.position, z) });
-      list.push({ group, weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
+      list.push({ group, weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera && l.flags & FLAG_CLEAR_FIELD ? 2 : camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
     } else if (l.kind === LIGHT.SUN) {
       const to = unit(v3(l.direction).map((v) => -v) as V3);
       const irradiance = times(power);

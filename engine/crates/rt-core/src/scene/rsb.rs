@@ -335,7 +335,11 @@
 //!   occlude. `LGHT.flags`: bit 0 (`1`) **glossy**, the light is seen by BSDF-sampled rays and
 //!   lights every lobe (multiple importance sampling with next-event estimation); without it,
 //!   it lights only the diffuse lobe, by next-event estimation alone, and is invisible in
-//!   reflections. Bit 1 (`2`) **camera**: visible to camera rays.
+//!   reflections. Bit 1 (`2`) **camera**: visible to camera rays. Bit 2 (`4`) casts no shadow
+//!   (L4). Bit 3 (`8`) **clear field** (L1), on a rect or disk that is also `camera`: the camera
+//!   sees a soft disc in the panel's window, bounded in radiance, and not the panel with its
+//!   edges ([`crate::light`]); its emission and its reflections do not change. Files without
+//!   the bit read as ever.
 //!   **IES** (kind 5, L5): the point light of `power` watts and diameter `size_x` (0: a point)
 //!   whose intensity follows the photometric profile of the `IESP` section number `profile` (the
 //!   `u32` after `flags`, by position among the `IESP` sections; none, or one past them, makes the
