@@ -20,6 +20,7 @@ import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { LightGroup, LightMix } from '../core/light-mix';
 import type { LinkPort } from '../core/live-link';
+import type { NetPort } from '../core/net-render';
 import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
@@ -970,6 +971,8 @@ export interface AppServices {
   desktop: DesktopPort | null;
   /** Y12: the live link with modelling programs; absent outside the desktop application. */
   link?: LinkPort | null;
+  /** Y13: rendering across computers; absent outside the desktop application. */
+  net?: NetPort | null;
   /** Where new versions are published (Settings ▸ Updates). */
   updates: UpdatesPort;
   /**

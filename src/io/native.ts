@@ -90,6 +90,8 @@ export interface NativeInfo {
   automationApi?: number;
   /** Y12: live links from modelling programs (`/api/link/*`, rt-app/src/link.rs), version 1; absent in a launcher without them. */
   linkApi?: number;
+  /** Y13: rendering across computers (`/api/net/*`, rt-app/src/net/), version 1; absent in a launcher without it. */
+  netApi?: number;
   /** This launcher was started by an update (`--after-update`): the page says so once. */
   afterUpdate?: boolean;
 }
