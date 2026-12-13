@@ -26,7 +26,12 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); the parametric room with its window handles (K2).
+
+#### K2 · Room, portals and exterior view
+
+<a id="c-room"></a><img src="ui/room.png" width="480" alt="The Fast viewport with a room seen from outside: a wooden floor, the back wall and the left wall in white with a square window in the back wall, the front wall and the ceiling not drawn because they face away from the camera. A round handle sits at the middle of the window and a square one at its upper right corner. The left panel lists the Room group with its floor, ceiling, four walls, skirting and window glass; the right panel is the Room section: kind, width, depth, height, skirting, the hide-wall button, a finish for each surface and the Window 1 block."><br>
+`room.png` · `COMMIT` · A room with a window in Fast (`tools/k2-check.mjs`): the room's surfaces in the Scene panel, the Room section in the inspector, and the handles on the window (round to move, square to resize). The walls between the camera and the room are not drawn from outside.
 
 #### L1 · The clear field
 

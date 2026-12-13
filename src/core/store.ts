@@ -23,6 +23,7 @@ import { carryRuntime, defaultRenderState, reduceRender, syncOutputSize, type Re
 import { cleanSelection, reduceScene, type NodeId, type SceneAction, type SceneNode, type Selection } from './scene';
 import { reduceTransform, type TransformAction } from './transform';
 import { reducePrimitive, type PrimitiveAction } from './primitive-ops';
+import { reduceRoom, type RoomAction } from './room-ops';
 import { reduceReimport, type ReimportAction } from './reimport';
 import { reducePhysics, type PhysicsAction } from './physics';
 import { reduceLiquid, type LiquidAction } from './liquid';
@@ -178,6 +179,7 @@ export type Action =
   | SceneAction
   | TransformAction
   | PrimitiveAction
+  | RoomAction
   | ReimportAction
   | SceneTypeAction
   | PhysicsAction
@@ -336,6 +338,9 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
     }
     case 'material':
       return reduceMaterials(state, action as MaterialAction);
+    case 'room':
+      // K2: the parametric room, its openings and its surfaces.
+      return reduceRoom(state, action as RoomAction);
     case 'physics':
       // Roles and settings, a simulation's final poses as one step, Reset, Record as animation (S2).
       return reducePhysics(state, action as PhysicsAction);

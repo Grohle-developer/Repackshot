@@ -1654,6 +1654,38 @@
   outline: var(--focus-ring) solid var(--ink-0);
   outline-offset: 2px;
 }
+.vp-room {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9;
+}
+/* K2: the handles on the openings of the selected room: a round one moves, a square one resizes. */
+.room-handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg-0);
+  border: 2px solid var(--ink-0);
+  box-shadow: 0 0 0 1px var(--bg-0);
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+}
+.room-handle-resize {
+  border-radius: 2px;
+  cursor: nesw-resize;
+}
+.room-handle:active {
+  cursor: grabbing;
+}
+.room-handle:focus-visible {
+  outline: var(--focus-ring) solid var(--ink-0);
+  outline-offset: 2px;
+}
 .ov-walk-tool {
   display: flex;
   align-items: center;

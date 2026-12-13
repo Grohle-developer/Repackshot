@@ -566,6 +566,25 @@ export function floorPoint(cam: CameraState, frame: FrameRect, px: number, py: n
   return [b.eye[0] + dir[0] * k, b.eye[1] + dir[1] * k, floorZ];
 }
 
+/**
+ * The point where the camera's ray through a pixel meets the plane through `origin` with `normal` (K2: the wall an opening's
+ * handle is dragged on). Null for a camera that is not perspective, a pixel outside the frame, a ray parallel to the plane or
+ * a plane behind the camera.
+ */
+export function planePoint(cam: CameraState, frame: FrameRect, px: number, py: number, origin: Vec3, normal: Vec3): Vec3 | null {
+  const b = viewBasis(cam, frame);
+  if (!b) return null;
+  const nx = ((px - frame.x) / frame.width) * 2 - 1;
+  const ny = 1 - ((py - frame.y) / frame.height) * 2;
+  if (Math.abs(nx) > 1.0001 || Math.abs(ny) > 1.0001) return null;
+  const dir = add(add(scale(b.forward, b.focalMm), scale(b.right, b.shiftX + nx * b.halfW)), scale(b.up, b.shiftY + ny * b.halfH));
+  const d = dot(dir, normal);
+  if (Math.abs(d) < 1e-9) return null;
+  const k = dot(sub(origin, b.eye), normal) / d;
+  if (!(k > 0)) return null;
+  return [b.eye[0] + dir[0] * k, b.eye[1] + dir[1] * k, b.eye[2] + dir[2] * k];
+}
+
 /** Where a world point is on the viewport (CSS pixels, the canvas's); null behind the camera or for a camera that is not perspective. */
 export function screenOf(cam: CameraState, frame: FrameRect, p: Vec3): { x: number; y: number } | null {
   const b = viewBasis(cam, frame);

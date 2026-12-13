@@ -7,6 +7,7 @@ import type { ActionBase, ProjectState } from './store';
 import type { MaterialId, MaterialInstance } from './materials';
 import { getMesh, transformedMeshBounds, type MeshId, type MeshRef, type TriangleRange } from './meshes';
 import type { PrimitiveSpec } from './primitives';
+import type { RoomPiece, RoomSpec } from './room';
 import type { PhysicsProps } from './physics';
 import { nextId } from './ids';
 import {
@@ -172,6 +173,13 @@ export interface SceneNode {
    */
   cameraHidden?: boolean;
   /**
+   * GROUP made by Add ▸ Room (phase K2, core/room.ts): the room's measures and openings. Its children are the room's
+   * surfaces (`roomPart`), whose meshes are made from this and are not saved. Absent: an ordinary group.
+   */
+  room?: RoomSpec;
+  /** PART that is a surface of a room (the floor, a wall...); its parent holds the `room` it is made from. */
+  roomPart?: RoomPiece;
+  /**
    * PART that Convert to liquid made (S7, core/liquid.ts): its preset, its particle spacing and the part it came from.
    * Its mesh is that part's shape in world space; a recorded run shows the surface of its frame instead.
    */
@@ -183,6 +191,11 @@ export interface SetPiece {
   kind: 'CARD' | 'BACKDROP' | 'FLOOR';
   /** CARD: its index in the set's `cards`; 0 otherwise. */
   index: number;
+}
+
+/** The node is a surface of a parametric room (K2): set, not product, like a primitive. */
+export function isRoomPiece(node: SceneNode | undefined): boolean {
+  return node?.roomPart !== undefined;
 }
 
 /** The node is a piece of a set's decoration (L6). */
@@ -410,13 +423,13 @@ export function sceneBounds(state: ProjectState, visibleOnly = false): Box {
  */
 export function productParts(state: ProjectState, visibleOnly = false): NodeId[] {
   const parts = allParts(state).filter((p) => !isSetPiece(state.scene.nodes[p]) && (!visibleOnly || effectiveVisible(state, p)));
-  const product = parts.filter((p) => !state.scene.nodes[p].primitive);
+  const product = parts.filter((p) => !state.scene.nodes[p].primitive && !isRoomPiece(state.scene.nodes[p]));
   return product.length > 0 ? product : parts;
 }
 
 /** Some part of the scene is not a primitive: there is a product to stage. */
 export function hasProduct(state: ProjectState, visibleOnly = false): boolean {
-  return allParts(state).some((p) => !state.scene.nodes[p].primitive && !isSetPiece(state.scene.nodes[p]) && (!visibleOnly || effectiveVisible(state, p)));
+  return allParts(state).some((p) => !state.scene.nodes[p].primitive && !isRoomPiece(state.scene.nodes[p]) && !isSetPiece(state.scene.nodes[p]) && (!visibleOnly || effectiveVisible(state, p)));
 }
 
 /** The parts that are not a set's decoration (L6): what the Doctor looks at and what framing the scene frames. */
