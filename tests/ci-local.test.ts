@@ -3,7 +3,7 @@
 // GitHub qa has none). Needs Linux with python3 and PyYAML, as the local CI itself does: skipped elsewhere.
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -49,7 +49,7 @@ jobs:
     writeFileSync(join(repo, '.github/workflows/engine.yml'), flow(fresh));
     writeFileSync(join(repo, 'engine/README'), 'engine');
     // As old as a commit of years ago.
-    utimesSync(join(repo, 'engine/README'), new Date('2001-01-01'), new Date('2001-01-01'));
+    expect(spawnSync('touch', ['-d', '2001-01-01', join(repo, 'engine/README')]).status).toBe(0);
     const tar = join(home, 'old.tar');
     expect(spawnSync('tar', ['cf', tar, '-C', repo, '.']).status).toBe(0);
     const run = spawnSync('python3', [resolve('tools/ci-local.py'), tar, 'fedcba9876543210', 'qa', 'engine'], { env: { ...process.env, HOME: home }, encoding: 'utf8' });
