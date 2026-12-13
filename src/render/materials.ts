@@ -129,6 +129,17 @@ export function applyMaterial(m: THREE.MeshPhysicalMaterial, inst: MaterialInsta
         setLinear(m.attenuationColor, base);
         m.attenuationDistance = absorption;
       } else setLinear(m.color, base);
+      // K2: a thin wall (a window pane) is not drawn through three.js's transmission pass. That pass samples a copy of
+      // the opaque scene and darkens what it shows (a pane over a mid grey read a fifth darker than the grey itself), which
+      // is the opposite of a pane the engine lets everything straight through. Fast draws it as a nearly clear sheet over
+      // the scene, tinted by its colour, that keeps its reflections: what is behind it shows as it is.
+      if (p.walls === 'THIN') {
+        const tint = (base[0] + base[1] + base[2]) / 3;
+        m.transmission = 0;
+        m.thickness = 0;
+        m.opacity = Math.min(1, 0.06 + 0.8 * (1 - tint) + (1 - num(p.transmission, 1)));
+        m.transparent = true;
+      }
       // E9, Fast's approximation of the scattering medium: what light comes back with as a diffuse
       // colour, weighted against the glass by how see-through the part is for its size.
       const mfp = Math.max(0, num(p.scatterMm, 0));

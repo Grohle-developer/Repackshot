@@ -23,6 +23,7 @@ import { carryRuntime, defaultRenderState, reduceRender, syncOutputSize, type Re
 import { cleanSelection, reduceScene, type NodeId, type SceneAction, type SceneNode, type Selection } from './scene';
 import { reduceTransform, type TransformAction } from './transform';
 import { reducePrimitive, type PrimitiveAction } from './primitive-ops';
+import { reduceRoom, type RoomAction } from './room-ops';
 import { reduceReimport, type ReimportAction } from './reimport';
 import { reducePhysics, type PhysicsAction } from './physics';
 import { reduceLiquid, type LiquidAction } from './liquid';
@@ -34,6 +35,7 @@ import { reduceGraph, type GraphAction } from './material-graph';
 import { reduceSection, type SectionAction, type SectionPlane } from './section';
 import { syncFocus } from './focus';
 import { syncFocusStack } from './focus-stack';
+import type { BakedFrom } from './env-bake';
 
 /** A history label: plain text, or one text per language (shown in the current one). */
 export type ActionLabel = string | Label;
@@ -84,6 +86,11 @@ export interface EnvironmentState {
    * Absent: 1, every project of before K3.
    */
   exterior?: number;
+  /**
+   * L9: the light setup this environment was baked from (core/env-bake.ts): the HDRI is the panorama those lights gave
+   * seen from the product's centre. Absent: an environment that is not a bake (every project of before L9).
+   */
+  bakedFrom?: BakedFrom;
 }
 
 /** Image settings applied after the render (SPEC §3.6). All zero = unchanged. */
@@ -178,6 +185,7 @@ export type Action =
   | SceneAction
   | TransformAction
   | PrimitiveAction
+  | RoomAction
   | ReimportAction
   | SceneTypeAction
   | PhysicsAction
@@ -336,6 +344,9 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
     }
     case 'material':
       return reduceMaterials(state, action as MaterialAction);
+    case 'room':
+      // K2: the parametric room, its openings and its surfaces.
+      return reduceRoom(state, action as RoomAction);
     case 'physics':
       // Roles and settings, a simulation's final poses as one step, Reset, Record as animation (S2).
       return reducePhysics(state, action as PhysicsAction);

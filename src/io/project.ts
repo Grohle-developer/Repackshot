@@ -58,6 +58,11 @@
 // version does not know (a newer file) leaves its part without geometry, reported like any missing mesh. The
 // schema stays at 2.
 //
+// Rooms (K2): a group made by Add ▸ Room keeps its measures and openings in an optional field (`room`, core/room.ts) and
+// each of its surfaces is a part marked `roomPart`; the surfaces' meshes are not written, they are made again on open
+// from the room under the id they had. A file from before K2 has neither field and opens as it always did. The schema
+// stays at 2.
+//
 // Physics (S2): a node may carry its Physics section (`physics`: role, density, friction, bounciness, as parts) and the
 // animation may hold PHYSICS clips with a recorded track (`track`: fps, frames and the local poses as base64 f32,
 // core/physics.ts) and the node's position and rotation it is relative to (`anchor`), all plain JSON in the state. A
@@ -111,6 +116,7 @@
 // Opening is all or nothing: the text is read and checked (envelope, schema, state, meshes) before the registry
 // or the store are touched, so a damaged file leaves the open project as it was.
 
+import { sanitizeBakedFrom } from '../core/env-bake';
 import { runDoctor } from '../core/doctor';
 import { parseIes } from '../core/ies';
 import type { LightInstance, SavedStudio } from '../core/lighting';
@@ -154,6 +160,8 @@ import { isPartsTrack } from '../core/wet-parts';
 import { isClothTrack, sanitizeClothProps } from '../core/cloth';
 import { ensurePrimitiveMeshAt, normalizeParams, primitiveMeshId, primitiveOwner } from '../core/primitives';
 import { isPrimitiveKind } from '../data/primitives';
+import { ensureRoomMeshes } from '../core/room-ops';
+import { normalizeRoom, roomMeshId, ROOM_PIECES } from '../core/room';
 import { isWettabilityFamily } from '../data/wettability';
 import { cleanSelection, meshIdsInUse, type SceneNode } from '../core/scene';
 import { emptyBox } from '../core/math';
@@ -290,7 +298,7 @@ function madeFromMeasures(state: Pick<ProjectState, 'scene'>): Set<MeshId> {
   const other = new Set<MeshId>();
   for (const n of Object.values(state.scene.nodes)) {
     if (!n.mesh) continue;
-    if (n.primitive) out.add(n.mesh.id);
+    if (n.primitive || n.roomPart) out.add(n.mesh.id);
     else other.add(n.mesh.id);
   }
   for (const id of other) out.delete(id);
@@ -433,6 +441,17 @@ function checkState(raw: RawState): ProjectState {
       else fixed.primitive = { kind: prim.kind, params: normalizeParams(prim.kind, prim.params) };
       emptied[id] = fixed;
     }
+  }
+  // A room (K2): its measures normalised like the inspector's; a surface mark that is not one of this version's is dropped.
+  for (const [id, n] of Object.entries(s.scene.nodes)) {
+    if (n.room === undefined && n.roomPart === undefined) continue;
+    const fixed: SceneNode = { ...(emptied[id] ?? n) };
+    if (n.room !== undefined) {
+      if (!isObject(n.room as unknown) || n.kind !== 'GROUP') delete fixed.room;
+      else fixed.room = normalizeRoom(n.room);
+    }
+    if (n.roomPart !== undefined && (n.kind !== 'PART' || !ROOM_PIECES.includes(n.roomPart))) delete fixed.roomPart;
+    emptied[id] = fixed;
   }
   for (const r of s.scene.roots) if (!nodes[r] || nodes[r].parent !== null) throw damaged(`scene.roots names ${r}, which is not a top-level node`);
   // No cycles: walking up from any node ends at a root within as many steps as there are nodes.
@@ -672,6 +691,13 @@ function withInteriorCamera(s: ProjectState): ProjectState {
     const k = typeof env.exterior === 'number' && Number.isFinite(env.exterior) ? exteriorOf(env.exterior) : 1;
     out = { ...out, environment: k === 1 ? rest : { ...rest, exterior: k } };
   }
+  // L9: the setup an environment was baked from, only when it reads as one.
+  const baked = (out.environment as EnvironmentState & { bakedFrom?: unknown }).bakedFrom;
+  if (baked !== undefined) {
+    const { bakedFrom: _b, ...rest } = out.environment as EnvironmentState & { bakedFrom?: unknown };
+    const ok = sanitizeBakedFrom(baked);
+    out = { ...out, environment: (ok ? { ...rest, bakedFrom: ok } : rest) as EnvironmentState };
+  }
   const img = out.image as ImageState & { exposureMode?: unknown };
   if (img.exposureMode !== undefined && img.exposureMode !== 'AUTO') {
     const { exposureMode: _m, ...rest } = img;
@@ -837,6 +863,20 @@ function placeMeshes(loaded: ProjectState, decoded: Map<MeshId, DecodedMesh>, re
     if (!had) registered.push(id);
     made.add(id);
     withPrimitives[key] = { ...n, mesh: m.ref, faceRanges: m.faceRanges };
+  }
+  // Rooms (K2) the same way: each surface's mesh is made from its room's measures.
+  for (const g of Object.values(loaded.scene.nodes)) {
+    if (!g.room) continue;
+    const had = new Set(ROOM_PIECES.filter((p) => getMesh(roomMeshId(g.id, p, g.room!)) !== undefined).map((p) => roomMeshId(g.id, p, g.room!)));
+    const pieces = ensureRoomMeshes(g.id, g.room);
+    for (const c of g.children) {
+      const child = withPrimitives[c];
+      const m = child?.roomPart ? pieces.get(child.roomPart) : undefined;
+      if (!child || !m) continue;
+      if (!had.has(m.ref.id) && !registered.includes(m.ref.id)) registered.push(m.ref.id);
+      made.add(m.ref.id);
+      withPrimitives[c] = { ...child, mesh: m.ref, faceRanges: m.faceRanges };
+    }
   }
   const state: ProjectState = made.size > 0 ? { ...loaded, scene: { ...loaded.scene, nodes: withPrimitives } } : loaded;
   const wanted = meshIdsInUse(state);

@@ -16,6 +16,7 @@ import type { ModelPayload, NodeId } from '../core/scene';
 import type { ReplaceChoices, ReplacePlan } from '../core/reimport';
 import type { CameraId } from '../core/camera';
 import type { StackEnd } from '../core/focus-stack';
+import type { BakedFrom } from '../core/env-bake';
 import type { ImageRef } from '../core/images';
 import type { TextureSlotKey } from '../core/textures';
 import type { Space } from '../core/transform';
@@ -568,6 +569,16 @@ export interface UiState {
   showGlyphs: boolean;
   /** E5b-2: the viewport is waiting for the render region to be dragged out (not remembered). */
   regionDraw: boolean;
+  /** L9: the viewport paints the exposure zones (false colour) instead of the picture; the legend shows (not remembered). */
+  falseColour: boolean;
+  /**
+   * L9: the environment the last bake made in this session (core/env-bake.ts): its image and the setup it came from.
+   * Environment offers to use it in place of the lights; it is not saved on its own (the project keeps it only once
+   * it is the environment's HDRI).
+   */
+  bakedEnvironment: { ref: ImageRef; from: BakedFrom } | null;
+  /** L9: the light meter is on: a click on the viewport reads a spot, a drag an area (not remembered, never in the project). */
+  meterTool: boolean;
   /**
    * Y5: the composition guides the viewport draws inside the camera frame (remembered; interface state, so never
    * undone and never in the render).
@@ -820,6 +831,9 @@ export function defaultUiState(): UiState {
     boxXray: false,
     showGlyphs: true,
     regionDraw: false,
+    falseColour: false,
+    meterTool: false,
+    bakedEnvironment: null,
     guides: defaultGuides(),
     lookThrough: null,
     solo: null,

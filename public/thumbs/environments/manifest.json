@@ -1,0 +1,281 @@
+{
+ "size": "256x256",
+ "spp": 128,
+ "seed": 1,
+ "denoise": true,
+ "recipes": {
+  "GALLERY_SKYLIGHT_DIFFUSE": {
+   "recipe": "163a55ff94723c594a05ebc073bc299fe8eefc22dbd1f079f675969e0236bfe8",
+   "map": "4017b5aab9222d3d9f17d9deca20c1501921232c8d52fb12b2e98a313008b347",
+   "exposureEv": 3.84,
+   "rsb": "8fbd694495b49c771546cb7699708e91fc8620167dbbf9007b618f262c64e44c",
+   "png": "d88bc038db458a359d14a1f8a1f6d6f20731d9e7fa8063c88e333b6b57920e00"
+  },
+  "LOFT_TALL_WINDOWS_PENDANTS": {
+   "recipe": "a23618c7054d3c11eb6f7e58fd4a39915aee019e0e6f498511903febcadad197",
+   "map": "ad85b729389a6ad94af0be20b4cc9db7d0e16d99e50a3b60ffdfb91c9bfc4815",
+   "exposureEv": 3.32,
+   "rsb": "710c98ce9e2271585f31f6a91346fdab01764192e2bfbc8eaf9f78e2f7b34189",
+   "png": "af25de4269a23dee4df4b3007fc9a72bc608ae1b545f749367705985d856d8bd"
+  },
+  "OFFICE_CEILING_PANELS": {
+   "recipe": "fa67e1fb2730479d02fb1d7d6904a3454eaf06031d9ff2c6562fe340d67a95d0",
+   "map": "de13f5e85970036ffbfb0dce770173d0602dc6e35475630a55c7b9fa5ea53144",
+   "exposureEv": 5.13,
+   "rsb": "0c0b957033fffa06f9c02e992164fe8c1b52df8e204e343bbbadf8d25fc5e76d",
+   "png": "01f17f6c69350442d03c1c17e3eb4036d92e49fe2708db57db11f39bcb1e42c2"
+  },
+  "ROOM_DUSK_WINDOW_LAMPS": {
+   "recipe": "d889b830bca14f9302fd032e1b5a5e69b250b9c043efdc85c708a67283fd5d98",
+   "map": "35ff002722857a49bee5d12fa37ac939f5e576dd46bb15a28aa5e56710a86771",
+   "exposureEv": 10.18,
+   "rsb": "03702361756af45d70c9e3cfa678097e286ad34026b16a0536e4057568d70771",
+   "png": "f329faf4b4ae02e64a4ada93da63472c038f907111d19eee2f308d96c5d6b860"
+  },
+  "ROOM_LIVING_WINDOW_OVERCAST": {
+   "recipe": "265469911f1498b689ebe95005a67eec11dc23bdce06ebf370e881cced5d0920",
+   "map": "af7043097dce4534825f08dc2ef914e0c99bbc9df6edd115b5e65d9a5c2134d9",
+   "exposureEv": 5.24,
+   "rsb": "88de7532d36e00d2d77ddfd7de8c00a221f00e0d9a1973443965a34ef7ee29a0",
+   "png": "4b8965602b9b2ae9bc4f455920ee2c365c7cfe7754f6b32ae1e77f65c62ba268"
+  },
+  "ROOM_LIVING_WINDOW_SUN_PATCH": {
+   "recipe": "0ef941ba3a44bda70681639340f5999dd79cf7cc35d5edc5819440e25f8acd01",
+   "map": "27a8a7af0bc10172c572ecaff7fb2571162748740d43a8f607514abd843e6f59",
+   "exposureEv": 2.6,
+   "rsb": "965c4cd78bc6f48953f3bd38165e418be568d72a5bb4283cfa5fe938fc133996",
+   "png": "e99cc29cf3d0ee27b374e7e4b498c646b97645bf55498cc75759bd7ebfb48e8b"
+  },
+  "SHOWROOM_TRACK_SPOTS": {
+   "recipe": "e732c71e0c283eae54cbdb65fcd06e3c7d5d6f9fdb1e2bc6a1facaa90da814fc",
+   "map": "a3afc5a0041f70bc246ab6f6c63570a7d6fb173a60850347f2f17d1814f9c231",
+   "exposureEv": 5.28,
+   "rsb": "571651f14e562e614b7777c356b19b5de54464c94bc44dceb8801cffd4a7c284",
+   "png": "057c7152b7bcc1ed9cae668eed0e92bfb75edd18450adcdbd241fde54f111487"
+  },
+  "SKY_BLUE_HOUR": {
+   "recipe": "46172087b09638f4cd76985656d69b5c09434bf44d9c95a91782508711cc81e7",
+   "map": "61c495c09ec501a31e7971081fcd53aa3bbdf991a52a1c876e15db52babd789e",
+   "exposureEv": 9.38,
+   "rsb": "da5cae3dca4d9f6cc28e729cf599755f65a47358ba69e44bb0cedc4a7f799489",
+   "png": "2647d3a56d6bd3f3af1526e82c6691ef08da25195163aecca1a0c613fa105eec"
+  },
+  "SKY_CLEAR_SUN_20": {
+   "recipe": "90a432c07b2c4768a1d2745562f3b7d6b9d2c0804020091e0442efd927bda0b6",
+   "map": "3dd5e232c0980bce66445a582dac7fc0495767e02c90216c0b03bad32863b07d",
+   "exposureEv": -0.5,
+   "rsb": "d0bbcafe58e87097ab5d58d8fa54b83a12ddeb1c119c1b62cf9446afd4b0a01a",
+   "png": "3a5f88b4cb3fbc76185a7827298957ab12fada2f6259b72e5326904e185889a7"
+  },
+  "SKY_CLEAR_SUN_40": {
+   "recipe": "f615dd42ad3a8293c1d93d601f3e32f3e4a574df50234f6a83a3745a7f98e705",
+   "map": "6270264150e09ca73801bb0703ee4fb3370e0327924e5e12d780a03befe1547b",
+   "exposureEv": -1.66,
+   "rsb": "14f22002bb4d74444b41f8319ee3ff79f2ba29f6d8d18757cf6d7c3f32889057",
+   "png": "a81eb4bbc39fa6731d34a5c8c9018ded06d079e28b72c43500f858281e5cecfb"
+  },
+  "SKY_CLEAR_SUN_65": {
+   "recipe": "e889cf011207c288b0277be64781826b2d38ccfd2ba97a37fe8e8951375e2264",
+   "map": "dc67bbf6353f43fe8d264a17688eec42091da4bce76691e9f5f1c4e17d48ee03",
+   "exposureEv": -2.26,
+   "rsb": "ea84b66ab64b478c2b1fd8c438a4e2ae44d6c49f7d0d45d5efd5fd1810f61f45",
+   "png": "8160144a4ead82d71a4e23829632866bc419ff534fa5eb686353612acdf67db9"
+  },
+  "SKY_GOLDEN_HOUR_6": {
+   "recipe": "31c8b5a04167333d18516e555303e70be8a214e3ed7307259b0c22ff9d4fa156",
+   "map": "2859e0bd9f545a464b36cd4f389cc901c65b7ccd39bb8b5626307c9a0355503a",
+   "exposureEv": 1.6,
+   "rsb": "a8ddf44f77d5cb03e769a110233ae5b64cbe2a368feeceedffdc9aaba7bf7fcf",
+   "png": "560463cd9105cfc631f36f70e44e97ca355cf3dd7b201f6ee2c3f17a24fe53d5"
+  },
+  "SKY_HAZY_TURBID_30": {
+   "recipe": "b80a9531f0757542029bf824737bd2639f3d1a0ae93f7e6b458d7716115d91fe",
+   "map": "65813600014473f4c358a145f9d22b48ec16ec679c03ec9d07caaa4f56417b92",
+   "exposureEv": -0.89,
+   "rsb": "8cf7e325df4f2e00541ef4d9704d532e58820e2e0329a4ddad9b4ec3b5186d11",
+   "png": "0711870687de31d8267fd9520a5716f5c63dda5078dacaeeb0c73ae78b574359"
+  },
+  "SKY_NIGHT_MOON": {
+   "recipe": "509fda31d30aeb2ffc6062d58f8bb2e80e76ff0bb4ce32319818bfd5fa3becd0",
+   "map": "c8b98b84b8bca3384b4b83e5373bd98be60efbd639d25b543663c63d641cd425",
+   "exposureEv": 17.39,
+   "rsb": "a04432ef5cf773b8adbe4a5553f385767701f1f7f7ad9a43bab17d8533099753",
+   "png": "8f5556b739f6562067d9d0d8eb5f1998b11c389bf39192498303a8a03c6fa6bc"
+  },
+  "SKY_OPEN_SHADE": {
+   "recipe": "06191cbf235a9a06c5b9a34363e0ad0555a70ef9ef7d17fd2102169589f4752b",
+   "map": "d12372cedcc0e6f34adbc45eae97dfe98c8f197395f659479bbd574b2c29d7ff",
+   "exposureEv": 0.33,
+   "rsb": "80dfa6e115054895f75b138dd101284b556fe0a828e6715e37281bc8e4748e3a",
+   "png": "140548fade2424d1ebd3860633776055938aed8d61606aed32e4c9ea65db50d4"
+  },
+  "SKY_OVERCAST_BRIGHT": {
+   "recipe": "69aad1efdada223971af3b23f529c63d9a40760871b0346f7c89f9c437cd2b59",
+   "map": "7d1a54eda6b98aeb7b6a4777eb702c3d5798faee3285d7bf68ec670f8358b22f",
+   "exposureEv": 0.74,
+   "rsb": "3f0f99154ce83978d2978982b322b915eeeeec4cc9874ab5754e3a802e578126",
+   "png": "0fa39b549e319a07f124ec8bc74af071a1d7b81064f92c0b530febb7cf83d00b"
+  },
+  "SKY_PARTLY_CLOUDY_45": {
+   "recipe": "8ce144c3ffe269fd6eed44ef4bfae1d3371976ae851edcff704655293c8a219c",
+   "map": "2fc02c2f2053deb04d28a746753a1ea2d638527f094154449081762b314ca05c",
+   "exposureEv": -1.95,
+   "rsb": "9e907e5f73a2db0d4852a7fbe3321c67ac0c170f2ec68e587458d6935745929a",
+   "png": "60363d57d749848d01ec83addb5f6a16b6f33eb42ad82547889e1d9b008ca635"
+  },
+  "SKY_SUNSET_HORIZON": {
+   "recipe": "8167defdb56808b1e38568f66b7a544565e47028f5a036b1c1e0ca6b4e315e09",
+   "map": "69eff5f0ffec90b88a9072723d78893e411e9699f2141a9859e72ea9209c856e",
+   "exposureEv": 2.58,
+   "rsb": "6bb8bc1f59e5ed9b425f896ec29d60811557f8fbc1f525a30cb15d74aed5c20d",
+   "png": "5ace85519846bfae856231f3bd36bf849ddbdd04bffad4936cfd4b96f7796039"
+  },
+  "STUDIO_BEAUTY_DISH_CLAMSHELL": {
+   "recipe": "9e215b730557092b35ce20a43bf8213eb780036219506b3b37bb98e8efea300d",
+   "map": "44c5558f5b57dc618b6b85e217bc9a930b704b853d224dca85a498801cce0b75",
+   "exposureEv": 0.41,
+   "rsb": "742168b51ae020498fd01bea11fdded30561e21ed9bdf549dab34b1fa4268fff",
+   "png": "893a76073055f7eb7ce0df3dee6ddb42e4f2e57a19a209994f3ba4a358c7d334"
+  },
+  "STUDIO_BRIGHT_FIELD_GLASS": {
+   "recipe": "b9d9a4431018d97592b829a73caac9a454fe918ec65bb45e091ac629ef707cce",
+   "map": "95e3c44f0f37c185249a96c5b72d7564b55e641e24cba098eb1e6f28a9a990fb",
+   "exposureEv": 1.31,
+   "rsb": "85a8fdd8a6ca316b49652c937be73f9ba10baf1b8b1829356fac44a773cb45c6",
+   "png": "98e9b856c9cb384605a8bc223f60dfe1b3343913f9d2fac093a795f6a6bfd595"
+  },
+  "STUDIO_CYCLORAMA_WHITE_SWEEP": {
+   "recipe": "ce95f97ef0c73f724a0d970531d648bc705dd7fa7582ed2f5c16cd15afd97789",
+   "map": "330073ba01b95679f45a883d96a70558ccf5ea5851eb14cb2364c78706463afc",
+   "exposureEv": 0.02,
+   "rsb": "c84cf6c436b7718e4f3f7f3e081d12e98dee8c8465db31261abe08072cf030ef",
+   "png": "b66915ad94fc9c36c4879e49b699d920c76dda5fdefe268a7aef8de083b36c90"
+  },
+  "STUDIO_DARK_FIELD_GLASS": {
+   "recipe": "223cae5065c50782861a105800d5eefc894a89df69cdc77c94a393f3562ee844",
+   "map": "1e64724abb3e79966f79ed0462a89d33314423c2eeee6567747258cc76a83912",
+   "exposureEv": 0.82,
+   "rsb": "14016e51ef9ad533263103a78ebd91e38d56c4eb2c7bce28561788479aec71ad",
+   "png": "aea891f70f3289fffd5557a662eb6bef245b37cf78ec70c57d76a5e7519cfd84"
+  },
+  "STUDIO_EDGE_STRIPS_PAIR": {
+   "recipe": "cdd3389ca17f7d157b5e5dc3f33ec0a825e74b7065f4bcb3f02b86d545164ac3",
+   "map": "dd76357f667c0939d5bd8c94e128857149f474453b3687871916a60a47cf607e",
+   "exposureEv": -0.05,
+   "rsb": "83a7892cc07113a621f322215eef5c4a3098a238ccb0238b8c16d7c30cc53e54",
+   "png": "6a91e36e13e81da02e506559738e236f4eec41871ba2b54079af89ae0b42c601"
+  },
+  "STUDIO_GRADIENT_BACKDROP_CATALOGUE": {
+   "recipe": "cd658d79d17a3b0f99fe90607e12c2f65974950edc8940d20828bb5e9ad049e8",
+   "map": "ab5e847c7a64c45714e5b4b9d466f97dac18617e1d8e3a75ccad2cb963edd4fe",
+   "exposureEv": 0.01,
+   "rsb": "f5239281cf3f0e187c3334b6ab51907dfc1550a28697097552a425f4a0e3489d",
+   "png": "2a213fb50ec61c3f929a5bb3f48011516129b0b34028982f42faf8cd0b0fc33c"
+  },
+  "STUDIO_HIGH_KEY_WHITE_DOME": {
+   "recipe": "9828e7dc88ef9d9308ecf6cf974c87a413cda36101fa9bb4a25e3dab00da2fc5",
+   "map": "c7127a522151042290031cfdfe1a942a99fee6e6c30ae020407050ecddff926b",
+   "exposureEv": -1.11,
+   "rsb": "c56867762344660afa4e07b28eef84e352edc229aca927c1f0d0ee79d03ea349",
+   "png": "12297b1b16c4315b9c5c500aead7dfbd490fbaf60957c83f28bbf025d51a7dac"
+  },
+  "STUDIO_LIGHT_TENT_CUBE": {
+   "recipe": "a81c9596e9a797eaa0ad46cc9f12690b1db4b2144ca99b27d6dd1e7ab91f8b4d",
+   "map": "f7014444afbbfca3df3ab58ee79bfa7a0c9f783493f90ff1738dedbda5e08d73",
+   "exposureEv": 0.39,
+   "rsb": "8493e152e932470745c64c6bf9dc32382934aa0743ff0fc38096aca029831a85",
+   "png": "07a28c7885861835a2a15290b20ddd03795c4b9e09406fd688e1b8a35524c504"
+  },
+  "STUDIO_LOW_KEY_BLACK_RIM": {
+   "recipe": "415b02db8da3d43123e32ff223b18e752da3cbbf23612074ed836e32f6ae01c4",
+   "map": "b2aeff9a45a8edac75dab805ff5d203a59116b1bd859812c111f11f0155cf45b",
+   "exposureEv": 0.51,
+   "rsb": "6950bb7fffe758f236f3c677e7170b22041e63bb77b0b359519e6c324159adb7",
+   "png": "47c945c158f30ec41a748602b187cb61e40ca43e2c857fe905044e2e7354d2cd"
+  },
+  "STUDIO_OVERHEAD_SCRIM": {
+   "recipe": "3644122382090b8d04c1cf95a53c77e15d9a72c1c9f410c8de9878c0026ebb3b",
+   "map": "603510aa689d3b435f86510bd2c70b85aaf8cf121d6dad6bb764502862a370b1",
+   "exposureEv": 0.08,
+   "rsb": "7888b9e1877994a81d283a2d9ddca81b6ea5238ddf97f6d0aad8438393f0495b",
+   "png": "16104a0006b03a147c534a76d2ea7cfcaf34f09e9b68e4645ebba4fbc8aa968e"
+  },
+  "STUDIO_RAKING_STRIP": {
+   "recipe": "375c4538a4d59f55e414c44310215905657343b1ff3f37d1b64cd715346534eb",
+   "map": "761aa33964cac90ae852c4b20636c73f0e45f7ed9e07f370e717160c736ae699",
+   "exposureEv": 2.28,
+   "rsb": "7ae3b1a00e3d5c05766709696ad25ce45f7e591afb48a3477ee44d64ecea8b24",
+   "png": "4b2e8387478911a53a50db7045364674b54792c6784e6044bd5e0295cc933591"
+  },
+  "STUDIO_RING_LIGHT": {
+   "recipe": "6f5b67d9cb820754dbcd2b5974fab8c9f8f70c015be68c9c30d4c0dee5158cee",
+   "map": "2e2264dc93deca082d5fb2d977d58abae4d9542686f6cf1b67b1e46a1db0df4d",
+   "exposureEv": 1.19,
+   "rsb": "f07a81ede2a1180f3c4d73fdad3d1f4ed3a27fe215f0951bc017f9ae4f2790f8",
+   "png": "e09accc304fe11a1bac65a165380b7b5000d0bb963f01a4a98fabf0ea4b37388"
+  },
+  "STUDIO_SOFTBOX_PAIR_45": {
+   "recipe": "91bea9f72a30ed69311cf28240f5e447f3afe89508df7277354b0240da134f1e",
+   "map": "f4ca4b41aa5784480767bcad44ccd1160b9ed51e8ed0972319d6f7901797a1fc",
+   "exposureEv": 0.04,
+   "rsb": "54e1421e3daabd41d4e85e19193bdc12b81a8b340839d12fb30d2a12f89c0316",
+   "png": "f3dee3008732814b8cf9323174435e4f579a13212f0308247d2d54b1073853ee"
+  },
+  "STUDIO_SOFTBOX_SINGLE": {
+   "recipe": "cacd9bfcb7866a887d0bd07c724c48b9379f8a87416900af2819c218529a6b08",
+   "map": "2393af6f84902b4877ec86a2b23f6105cf196b3044d876c536be703e093538b5",
+   "exposureEv": 0.52,
+   "rsb": "06cf634bcbc24f59512d8524e9410e81284be9d93345da5d9222773eaafb0f9c",
+   "png": "186438b8ed4be573ee9301a6866cb468fcd0d0f1eefa4365e3bfa0c09b23a3d0"
+  },
+  "STUDIO_SPOT_PAIR_WARM": {
+   "recipe": "d9add7300078db05aab511a4423c47e08d83b94d4879a684554bea9e87c21693",
+   "map": "3d068376c2fdecd72e50f36269b1c2da6e6aed128a8e2ab35de97739bbd1858a",
+   "exposureEv": -0.52,
+   "rsb": "b73271e69f027f5545e2a61a282ae2ec0fc3e3cc31dc3c1f09ada6f9c80f6015",
+   "png": "80edde27124adba9772fbe5e6e08bd1f6fb2eb2cc66b28238f4b0f9dcacd47df"
+  },
+  "STUDIO_STRIP_OVERHEAD_LONG": {
+   "recipe": "5139d7d01d8c5634252a89b21509a9c569e990cb06759735680836afdde1732a",
+   "map": "aa8efe0e84dcc1682e25a8e2941c5078dba3ded85cac5004642926cfef512730",
+   "exposureEv": -0.05,
+   "rsb": "498851971e98d9577b2831ea48d34369eb33baa4afcfe403261a28c2ffb0f3b0",
+   "png": "b2d7e926a7ba5d0c0e6d94ad5995f685adcb8b793cdf56e1f1fb8e4fb238bac1"
+  },
+  "STUDIO_THREE_POINT": {
+   "recipe": "049df2751fe7f78deba14c03bae1ad8848061f1a1e95d769b68dc3e4c096adbb",
+   "map": "ed0bfbf318ee07e3699623adf50cdb2c18616f6d1a6bc469a5c9ab02644baeb4",
+   "exposureEv": 0.09,
+   "rsb": "9558e173932a7af01d04498f987b4b09ef765688b563a6ebd73a29672d44b6b3",
+   "png": "2d2c93e74386e9b2bbd742d8c433422b42e99d410e67141732753693c5290121"
+  },
+  "STUDIO_TURNTABLE_EVEN_RING": {
+   "recipe": "913ea106bfa33f77cca12cb42b9ff8d32b21e339fc18900de9f33f98b70e133c",
+   "map": "aad69a8981c5e24a97a3d2284c970ef642a9cf1d52db557ab560808c78ffe50c",
+   "exposureEv": -0.83,
+   "rsb": "9249561cf796188d7b5816746b643d3cdd704965db5d09e926858e151a57bffb",
+   "png": "a341aa960e5319a4174ceb31e05aa9a3e505359a0eaa78afae228551b7e443f4"
+  },
+  "STUDIO_UMBRELLA_PAIR": {
+   "recipe": "aaafa82fc9f080380c85f9cf9d85ef7b3adbce94fc5175e4e0f02ad1c3c6d6a2",
+   "map": "01ccb00e827f5e37a1ac29edfed05180725fae78bff540024269265542917a20",
+   "exposureEv": 0.25,
+   "rsb": "8f8e378741a371031becee5fe0998af192a9cced5a37750b3052805532901737",
+   "png": "16e3206f7bff3023c99deaa29b0470daeb25491009f874866284049544ecfbfc"
+  },
+  "STUDIO_WINDOW_PANELS_SIDE": {
+   "recipe": "fce1665cdf3a27f52560060e4755e0688a11b3040c3327c87e66e7d9f76af8c1",
+   "map": "0f82814a27f46eb2c3166cdbe2a9774dd5ea24958823ad5ac2dcdb73075d5988",
+   "exposureEv": 1.02,
+   "rsb": "6199cb3d29099dcc5b72cada45cb0e4b2b6dfdf66e9df17994ad09a33da6f6c6",
+   "png": "fb2c61c84342b2a3140b2acb495a022349a643d21b594a8f6d87bae9285c6bca"
+  },
+  "WORKSHOP_FLUORESCENT_TUBES": {
+   "recipe": "bb4eab5ec013061575d0a68934fe8bd5285c4d0a5ed238f9add6128afcea6518",
+   "map": "e3138105a9a6a420b21b8b466b372890ee8ec127e05286bcd11a2af6366520ff",
+   "exposureEv": 5.53,
+   "rsb": "5a0ca6a025261eda773e25a6175fdeaebb484e11021eb743262860a5d18b480b",
+   "png": "95dd1390817cb9dee5b0ad5a11e304bae944b521a5f1e3c2cf72a34af3645e9d"
+  }
+ }
+}

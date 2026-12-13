@@ -363,6 +363,8 @@ const physicsClient = new PhysicsClient(
 );
 /** The viewport shows the path tracer now. */
 let full = false;
+/** L9: the Full view paints the exposure zones; a new engine starts with it. */
+let falseColourOn = false;
 /** The viewport's last size (the path tracer may arrive after it). */
 const lastSize: { w: number; h: number; dpr: number } = { w: 0, h: 0, dpr: 1 };
 const tracerFrames = new Set<() => void>();
@@ -567,6 +569,7 @@ const useTracer = (t: PathTracerEngine | NativeEngine | DualEngine, cfg: EngineC
   t.setPixelFilter(cfg.pixelFilter);
   t.mount(backdrop);
   t.setViewCamera(viewCameraFn);
+  t.setFalseColour(falseColourOn);
   if (lastSize.w > 0) t.resize(lastSize.w, lastSize.h, lastSize.dpr);
   t.sync(store.get(), null);
   t.onFrame(() => tracerFrames.forEach((fn) => fn()));
@@ -817,8 +820,16 @@ const viewport: ViewportPort | null = preview
       thumbnailsPending: () => thumbs.pendingCount(),
       setNavigation: (nav) => preview!.setNavigation(nav),
       setDisplay: (d) => preview!.setDisplay(d),
+      // L9: false colour and the light meter read the path-traced view (the Fast preview has no linear image).
+      setFalseColour: (on) => {
+        falseColourOn = on;
+        tracer?.setFalseColour(on);
+      },
+      readLuminance: (rect) => (full && tracer ? tracer.readLuminance(rect) : null),
     }
   : null;
+// L9: the interface's switch drives the Full view's false colour.
+ui.subscribe((u, prev) => u.falseColour !== prev.falseColour && viewport?.setFalseColour?.(u.falseColour));
 
 // The results history (IndexedDB, or memory when the browser keeps nothing; the launcher's results folder on the
 // desktop) and where outputs go: the browser's downloads or a folder of its file system access, and on the desktop
@@ -1528,6 +1539,18 @@ const services: AppServices = {
       const entry = hdriLibrary(key);
       if (!entry) throw new Error(`no library HDRI called ${key}`);
       return loadHdri(entry.file, await fetchHdriBytes(entry));
+    },
+    async loadRecipe(key) {
+      const { loadRecipeHdri } = await import('./io/env-export');
+      return loadRecipeHdri(key);
+    },
+    async environmentFile(env, width, format) {
+      const { environmentFile } = await import('./io/env-export');
+      return environmentFile(env, width, format);
+    },
+    async toHdr(exr) {
+      const { decodeExr, encodeHdr } = await import('./io/hdri');
+      return encodeHdr(await decodeExr(exr));
     },
   },
   // N7: media from outside for the Video workspace (it loads with the first file).

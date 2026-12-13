@@ -68,6 +68,9 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'traceWalk', label: 'action.traceWalk', keys: 'w', run: (ctx) => void toggleTracingWalk(ctx) },
   { id: 'walkAround', label: 'action.walkAround', run: (ctx) => void walkAroundSelection(ctx) },
   { id: 'frame', label: 'action.frame', keys: 'f', run: (ctx) => cmd.frameSelection(ctx) },
+  // L9: false colour by exposure zones, and the light meter.
+  { id: 'falseColour', label: 'action.falseColour', keys: 'x', run: (ctx) => cmd.toggleFalseColour(ctx) },
+  { id: 'lightMeter', label: 'action.lightMeter', keys: 'e', run: (ctx) => cmd.toggleLightMeter(ctx) },
   { id: 'tool.select', label: 'tool.select', keys: 'v', run: setTool('select') },
   { id: 'tool.orbit', label: 'tool.orbit', keys: 'o', run: setTool('orbit') },
   { id: 'tool.pan', label: 'tool.pan', keys: 'p', run: setTool('pan') },
@@ -143,6 +146,10 @@ export const ACTIONS: readonly AppAction[] = [
   // Add ▸ Primitive (phase U9), one entry per shape of the catalogue.
   ...PRIMITIVE_KINDS.map((k): AppAction => ({ id: `add.${k}`, label: `prim.add.${k}` as StringKey, run: (ctx) => cmd.addPrimitive(ctx, k) })),
   { id: 'convertMesh', label: 'primitive.convert', run: (ctx) => cmd.convertToMesh(ctx) },
+  // Add ▸ Room (phase K2).
+  { id: 'addRoom', label: 'action.addRoom', run: (ctx) => cmd.addRoom(ctx, 'ROOM') },
+  { id: 'addCyclorama', label: 'action.addCyclorama', run: (ctx) => cmd.addRoom(ctx, 'CYCLORAMA') },
+  { id: 'exampleRoom', label: 'action.room.example', run: (ctx) => cmd.addExampleRoom(ctx) },
   // Add light ▸ (phase L4), one entry per kind, and the Lights and cameras button of the view bar.
   ...NEW_LIGHT_KINDS.map((k): AppAction => ({ id: `addLight.${k}`, label: `lights.addAction.${k}` as StringKey, run: (ctx) => cmd.addLight(ctx, k) })),
   // L5: an IES profile asks for its file first.

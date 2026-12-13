@@ -237,7 +237,7 @@ function quarterSteps(m: number): [number, number][] {
 /** `centre + radius * k`, but exactly `rim` when k is 1 (no `h - b + b` drift at the end of a bevel). */
 const along = (centre: number, radius: number, k: number, rim: number): number => (k === 1 ? rim : centre + radius * k);
 
-class Builder {
+export class Builder {
   private readonly pos: number[] = [];
   private readonly nrm: number[] = [];
   private readonly tex: number[] = [];

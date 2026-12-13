@@ -883,6 +883,11 @@ function withMeshes(state: ProjectState, fn: (meshId: MeshId) => ((node: SceneNo
         next = { ...next };
         delete next.primitive;
       }
+      // The same for a surface of a room (K2): other geometry than the room makes, and it is a plain part.
+      if (next !== nodes[p] && next.roomPart && next.mesh?.id !== nodes[p].mesh?.id) {
+        next = { ...next };
+        delete next.roomPart;
+      }
       if (next !== nodes[p]) {
         nodes[p] = next;
         changed = true;

@@ -26,13 +26,14 @@ import type { RenderRegion } from '../core/region';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { ViewerLang } from '../core/viewer-output';
+import type { AreaReading } from '../core/zones';
 import type { NodeId } from '../core/scene';
 import type { BackupCopy } from '../core/backup';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
 import type { StackMergeKind, StackPlan } from '../core/focus-stack';
 import type { ViewObject } from '../core/view-objects';
-import type { ProjectState } from '../core/store';
+import type { EnvironmentState, ProjectState } from '../core/store';
 import type { GizmoDelta, GizmoHandle, Space } from '../core/transform';
 import type { HardwareInfo, ModelsService } from '../core/models';
 import type { ImageRef } from '../core/images';
@@ -201,6 +202,17 @@ export interface ViewportPort {
   thumbnailsPending(): number;
   setNavigation(nav: NavigationPrefs): void;
   setDisplay(display: DisplayPrefs): void;
+  /**
+   * L9: paints the exposure zones (core/zones.ts) instead of the picture on the path-traced view (the live view of a
+   * render too). The Fast preview has no linear image to read: it draws as it does.
+   */
+  setFalseColour?(on: boolean): void;
+  /**
+   * L9, the light meter: the luminance (linear, scene-referred, before the exposure) of a point (a spot) or of a
+   * rectangle (CSS pixels of the canvas) of the Full view, with the exposure the zones are of; null when the view
+   * has no full-resolution image to read (Fast mode, a gesture in progress, nothing rendered yet).
+   */
+  readLuminance?(rect: { x0: number; y0: number; x1: number; y1: number } | { x: number; y: number }): { area: AreaReading; exposureEv: number } | null;
 }
 
 /** The engine settings of Settings ▸ Render engine, as main.ts applies them. */
@@ -731,6 +743,12 @@ export interface ImagesPort {
    * rejects like `loadHdri`. The bytes ship with the app, so this needs no picker and no network.
    */
   loadLibraryHdri(key: string): Promise<ImageRef>;
+  /** W2: a recipe of the environment library (src/data/environments.ts) built into the image registry as an HDRI; rejects for a key the library does not have. */
+  loadRecipe(key: string): Promise<ImageRef>;
+  /** W2: the current environment as the bytes of a `.hdr` or `.exr` file at a width, with the name it is saved under. */
+  environmentFile(env: EnvironmentState, width: number, format: 'HDR' | 'EXR'): Promise<{ bytes: Uint8Array; name: string }>;
+  /** L9: an OpenEXR panorama (a bake's render) as a Radiance `.hdr` file's bytes, linear light unchanged. */
+  toHdr(exr: Uint8Array): Promise<Uint8Array>;
 }
 
 /** N7: why a file was not taken for the Video workspace. */

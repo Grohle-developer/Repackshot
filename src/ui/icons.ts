@@ -93,6 +93,8 @@ export const ICONS = {
   primTube: ['M5 6.5a7 2.5 0 1 0 14 0a7 2.5 0 1 0-14 0', 'M9.5 6.5a2.5 0.9 0 1 0 5 0a2.5 0.9 0 1 0-5 0', 'M5 6.5v11', 'M19 6.5v11', 'M5 17.5a7 2.5 0 0 0 14 0'],
   primSteps: ['M3 20v-4h5v-4h5V8h5V4h3v16z'],
   primSweep: ['M3 19h8a7 7 0 0 0 7-7V4', 'M3 21h18'],
+  // Add ▸ Room (K2): a room seen in section, with its window.
+  room: ['M3 20V4h18v16z', 'M8 9h8v5H8z', 'M3 17h18'],
   // Phase L4: the kinds of Add light ▸, the Lights and cameras button and Look through.
   lightRect: ['M4 7h16v10H4z', 'M12 17v4'],
   lightDisc: ['c:12,11,7', 'M12 18v3'],

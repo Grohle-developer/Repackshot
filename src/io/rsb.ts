@@ -55,6 +55,7 @@ import type { CoatingId, LensSurface } from '../data/lenses';
 import { composeLens, tracedLensTilts, type ComposedLens, type TracedLens } from '../core/traced-lens';
 import { polar, toWorldAzimuth } from '../core/light-math';
 import { allParts, hiddenToCamera, partsUnder, localMatrix, worldMatrix, type NodeId, type SceneNode } from '../core/scene';
+import { scenePortals } from '../core/portals';
 import type { ProjectState } from '../core/store';
 import { QUALITY_PRESETS } from '../data/quality';
 import { DOME_FLOOR, DOME_HORIZON, DOME_ZENITH } from '../data/environment';
@@ -90,6 +91,15 @@ export const TAG_SECT = 'SECT';
  * when one is above 0, for an engine with bit 14: render/engine.ts `readsNested`).
  */
 export const TAG_NEST = 'NEST';
+/**
+ * K2: the portals (INTERIORS.md §3.3): the rectangles of a room's windows the sun, the sky and the environment come in by
+ * (`u32 count; count x (f32 corner[3]; f32 u[3]; f32 v[3])`, world millimetres, `u × v` pointing into the room), written
+ * after LGRP and only when the scene has one: a scene without rooms is the bytes of before. An engine that does not know
+ * it skips the section; K4 samples them.
+ */
+export const TAG_PORT = 'PORT';
+/** Bytes of one portal of a `PORT` section. */
+export const PORT_BYTES = 36;
 const TAG_LGRP = 'LGRP';
 const TAG_LLNK = 'LLNK';
 /** `LLNK`: the id of the studio floor in a link's list (rt-core `LINK_FLOOR`). */
@@ -663,6 +673,15 @@ export interface RsbScene {
   priorities?: number[];
   /** K8: the light groups (LGRP, after NEST): the plane of every light, of every material's emission, of the environment and of the background. */
   lightGroups?: RsbLightGroups;
+  /** K2: the portals (PORT, after LGRP): the windows of the rooms of the scene; absent: none. */
+  portals?: RsbPortal[];
+}
+
+/** K2: a portal, a rectangle in world space (mm): its corner, its two sides; `u × v` faces into the room. */
+export interface RsbPortal {
+  corner: [number, number, number];
+  u: [number, number, number];
+  v: [number, number, number];
 }
 
 /** K8: the payload of an LGRP section (rt-core `scene::LightGroups`): groups below 8, the lights in the order of the LGHT sections. */
@@ -1099,6 +1118,8 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   const groupLights = groups ? scene.lights.flatMap((l, i) => (written.includes(l) ? [groups.lights[i] ?? 0] : [])) : [];
   if (groups) size += 8 + 16 + 4 * (groupLights.length + groups.materials.length);
   if (links.length > 0) size += 8 + llnkBytes();
+  const portals = scene.portals ?? [];
+  if (portals.length > 0) size += 8 + 4 + PORT_BYTES * portals.length;
 
   const w = new ByteWriter(size);
   w.tag(RSB_MAGIC);
@@ -1366,6 +1387,16 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
         w.u32(k.lit?.ids.length ?? 0);
         w.u32(k.shadow?.ids.length ?? 0);
         for (const id of [...(k.lit?.ids ?? []), ...(k.shadow?.ids ?? [])]) w.u32(id);
+      }
+    });
+  }
+  if (portals.length > 0) {
+    w.section(TAG_PORT, 4 + PORT_BYTES * portals.length, () => {
+      w.u32(portals.length);
+      for (const p of portals) {
+        w.vec(p.corner);
+        w.vec(p.u);
+        w.vec(p.v);
       }
     });
   }
@@ -2807,10 +2838,13 @@ export function projectScene(state: ProjectState, view: SceneView): ProjectScene
   // S7: the nested-dielectric priority of every material, for an engine that reads them (none above 0: no NEST).
   const priorities = view.nested ? materialOrder.map((key) => renderedPriority(state, key)) : [];
 
+  // K2: the windows of the scene's rooms (and the panes of an imported interior), for the engine of K4.
+  const portals: RsbPortal[] = scenePortals(state, worldOf).map((p) => ({ corner: p.corner, u: p.u, v: p.v }));
+
   const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
 
   return {
-    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
     meshKey: meshKeys.join(';') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),

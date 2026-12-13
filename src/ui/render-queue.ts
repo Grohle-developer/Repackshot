@@ -74,6 +74,7 @@
 // the view becomes the results viewer of that result.
 
 import { playheadPose, shotFadeAt, totalDuration } from '../core/animation';
+import { bakedFromOf, bakeState } from '../core/env-bake';
 import { focusStackOf, isStackPlan, shotName, stackPlan } from '../core/focus-stack';
 import { restoreStudio } from '../core/lighting';
 import { findItem, savedStudioOf } from '../core/library';
@@ -101,7 +102,7 @@ import type { FrameRequest, FrameResult, VideoWriterPort } from './ports';
 import { outputIssueText } from './output-text';
 import type { Ctx } from './reactive';
 import type { ViewerDone } from './ui-state';
-import { formatNumber, getLang, lbl, t, tIn } from './strings';
+import { formatNumber, getLang, L, lbl, t, tIn } from './strings';
 
 interface Runner {
   /** IDLE: not started; ALL: every waiting job; ONLY: Render's jobs; PAUSED: stopped by Pause, waiting for Resume. */
@@ -654,6 +655,8 @@ export function flushIdleZips(ctx: Ctx): Promise<void> {
  * says, the first image kept in the history. Throws an AbortError when stopped.
  */
 export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now: () => number = Date.now): Promise<{ resultIds: string[]; names: string[]; extras: number; shots: number; viewer?: ViewerDone }> {
+  // L9: a bake of the light setup to an environment is its own kind of job.
+  if (job.bake) return runBake(ctx, job, signal, now);
   const state = ctx.store.get();
   const s = job.settings;
   const cam = jobCamera(job, state);
@@ -1005,6 +1008,67 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     else if (s.viewer.single) ctx.ui.toast(t('render.viewerTooBig', { mb: formatNumber(p.singleBytes / (1024 * 1024), getLang(), 0), max: formatNumber(SINGLE_HTML_MAX / (1024 * 1024), getLang(), 0) }));
     return { zip: names[0], html: p.html ? `${base}.html` : null, saved: where === 'FOLDER' && s.destination.kind === 'FOLDER' ? s.destination.name : null, folder: p.folder, embed: p.embed, views: pictures.reduce((n, list) => n + list.length, 0) };
   }
+}
+
+/**
+ * L9: a job that bakes the light setup to an environment (core/env-bake.ts). It renders the bake's copy of the project (the
+ * equirectangular camera at the product's centre, the product hidden) like any render, on the processor or the card, saves
+ * the panorama as OpenEXR or Radiance HDR where the job's destination says, and keeps it as an environment: in the project
+ * when its environment is not an HDRI of the person's own, and always as the session's baked environment, which Environment
+ * offers to use in place of the lights (`useBakedEnvironment`). The setup it came from is recorded with it.
+ */
+async function runBake(ctx: Ctx, job: RenderJob, signal: AbortSignal, now: () => number): Promise<{ resultIds: string[]; names: string[]; extras: number; shots: number }> {
+  const bake = job.bake!;
+  const s = job.settings;
+  const state = ctx.store.get();
+  const date = new Date(now());
+  patchJob(ctx, job.id, { status: 'RUNNING', progress: 0, startedAt: now(), finishedAt: null, error: null, frame: 0, frames: 0 });
+  let lastTick = 0;
+  const cam = jobCamera(job, state);
+  const req: FrameRequest = {
+    width: bake.width,
+    height: bake.height,
+    finishBy: s.finishBy,
+    maxSamples: s.maxSamples,
+    maxSeconds: s.maxSeconds,
+    noiseThreshold: s.noiseThreshold,
+    transparent: false,
+    format: 'EXR',
+    bitDepth: 32,
+    jpegQuality: s.jpegQuality,
+    colourSpace: 'SRGB',
+    dpi: s.dpi,
+    advanced: { ...s.advanced, saveNoisy: false },
+    state: bakeState(state, bake),
+    signal,
+    onProgress: (p, samples, seconds, adaptive) => {
+      const at = now();
+      if (at - lastTick < 200) return;
+      lastTick = at;
+      ctx.store.dispatch({ type: 'render/running', running: { jobId: job.id, progress: p, samples, seconds, ...(adaptive ? { adaptive } : {}) } });
+      patchJob(ctx, job.id, { progress: p });
+    },
+    ...(cam ? { camera: cam } : {}),
+  };
+  const out = await ctx.services.renderFrame(req);
+  // Stopped: a half-baked panorama is of no use, so nothing is kept.
+  if (out.partial || signal.aborted) throw abortError();
+  const hdr = bake.format === 'HDR';
+  let file: Blob = out.file;
+  let name = jobFileNames(state, job, date)[0];
+  if (hdr) {
+    file = new Blob([(await ctx.services.images.toHdr(new Uint8Array(await out.file.arrayBuffer()))) as Uint8Array<ArrayBuffer>], { type: 'image/vnd.radiance' });
+    name = name.replace(/\.exr$/i, '.hdr');
+  }
+  await saveOutput(ctx, job, name, file);
+  const ref = await ctx.services.images.loadHdri(new File([file], name));
+  const from = bakedFromOf(bake, now());
+  ctx.ui.set({ bakedEnvironment: { ref, from } });
+  // In the project too, unless its environment is an HDRI of the person's own (that one is not replaced behind their back).
+  const env = ctx.store.get().environment;
+  if (!(env.kind === 'HDRI' && env.hdri)) ctx.store.dispatch({ type: 'env/set', patch: { hdri: ref, bakedFrom: from }, label: L('undo.envBake') });
+  if (out.seconds > 0 && out.samples > 0) ctx.ui.set({ throughput: (out.samples * out.width * out.height) / out.seconds });
+  return { resultIds: [], names: [name], extras: 0, shots: 0 };
 }
 
 function nextJob(ctx: Ctx, r: Runner): RenderJob | undefined {

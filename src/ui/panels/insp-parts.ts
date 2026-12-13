@@ -35,6 +35,8 @@ import { lightFineControl } from './light-control';
 import { clothMaterialBlock } from './insp-cloth-material';
 import { physicsPointer, physicsSection } from './insp-physics';
 import { liquidSection } from './insp-liquid';
+import { roomSection } from './insp-room';
+import { roomOf } from '../../core/room-ops';
 import * as phys from '../physics';
 import * as gc from '../graph-commands';
 
@@ -721,11 +723,13 @@ export function partsInspector(ctx: Ctx, scope: Scope, ids: string[], faces: boo
   const pattern = !faces && ids.length === 1 && s.scene.nodes[ids[0]]?.pattern ? patternSection(ctx, scope, ids[0]) : null;
   // A primitive's measures, until it is converted to a mesh (keyed on its shape: editing a measure does not rebuild).
   const primitive = !faces && ids.length === 1 ? dynamic(scope, (st) => st.scene.nodes[ids[0]]?.primitive?.kind ?? '', (sc, kind) => (kind ? primitiveSection(ctx, sc, ids[0]) : null)) : null;
+  // K2: a room, or one of its surfaces: its measures, openings, surfaces and exterior view (keyed on the room it is).
+  const room = !faces && ids.length === 1 ? dynamic(scope, (st) => roomOf(st, ids[0]) ?? '', (sc, rid) => (rid ? roomSection(ctx, sc, rid) : null)) : null;
   // Physics (S2) edits the nodes; at the Faces level, the part of the faces.
   const physTarget = faces && s.selection.faces ? [s.selection.faces.part] : ids;
   // S7: a liquid's preset and particles.
   const liquids = !faces && ids.length > 0 && ids.every((id) => s.scene.nodes[id]?.liquid) ? liquidSection(ctx, scope, ids) : null;
-  return h('div', null, pattern, primitive, liquids, materialSection(ctx, scope, ids, faces), texturesSection(ctx, scope, ids, faces), wearSection(ctx, scope, ids, faces), partSection(ctx, scope, ids, faces), physicsSection(ctx, scope, physTarget));
+  return h('div', null, room, pattern, primitive, liquids, materialSection(ctx, scope, ids, faces), texturesSection(ctx, scope, ids, faces), wearSection(ctx, scope, ids, faces), partSection(ctx, scope, ids, faces), physicsSection(ctx, scope, physTarget));
 }
 
 // --- Light -----------------------------------------------------------------------------

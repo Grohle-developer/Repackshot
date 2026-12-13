@@ -137,6 +137,16 @@ export class DualEngine implements RenderEngine {
     return this.front.meteredExposure();
   }
 
+  /** L9: both engines keep the switch, so the view that takes over paints the same. */
+  setFalseColour(on: boolean): void {
+    this.each((e) => e.setFalseColour(on));
+  }
+
+  /** L9, the light meter: what the view in front shows. */
+  readLuminance(rect: Parameters<PathTracerEngine['readLuminance']>[0]): ReturnType<PathTracerEngine['readLuminance']> {
+    return this.front.readLuminance(rect);
+  }
+
   capture(): Promise<Blob | null> {
     return this.front.capture();
   }

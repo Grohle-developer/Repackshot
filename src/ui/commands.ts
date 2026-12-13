@@ -7,6 +7,7 @@ import { makeLineDrawing } from './line-drawing-run';
 import { materialPreset } from '../data/materials';
 import { arParts, type ArFormat, type ArOptions } from '../core/ar-export';
 import { hdriLibrary } from '../data/hdris';
+import { envRecipe } from '../data/environments';
 import { STUDIO_PRESETS, studioPreset } from '../data/studios';
 import type { DoctorCheckKey, IesRef, Label, Lang, SceneType, StudioPreset } from '../data/types';
 import { sceneTypeEntry } from '../data/scene-types';
@@ -82,7 +83,8 @@ import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } 
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
 import { cadFaceRegion } from '../core/faces';
 import { getMesh, retainMeshes } from '../core/meshes';
-import { boundsOf, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
+import { planBake, useBakedPatch, type BakeRequest } from '../core/env-bake';
+import { boundsOf, hasProduct, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
 import {
   cameraLookAt,
   defaultPatternParams,
@@ -94,6 +96,9 @@ import {
   type Space,
 } from '../core/transform';
 import { fitSweep, placePrimitive, primitivesUnder } from '../core/primitive-ops';
+import { hiddenWall, placeRoom, wallToHide, type RoomAction, type RoomNames } from '../core/room-ops';
+import { normalizeRoom, ROOM_PIECES, type OpeningKind, type RoomOpening, type RoomSpec, type RoomStyle, type RoomSurface, type RoomView } from '../core/room';
+import { readTextureFile } from './texture-commands';
 import type { PrimitiveKind } from '../data/primitives';
 import type { Vec3 } from '../core/math';
 import { createInitialState, type EnvironmentState, type ProjectState, type ThemeSetting } from '../core/store';
@@ -1008,6 +1013,39 @@ export async function loadLibraryHdri(ctx: Ctx, key: string): Promise<boolean> {
   }
 }
 
+/**
+ * W2: Environment ▸ Environments ▸ a recipe: our own code builds the panorama (core/env-recipes.ts), it is registered as an
+ * HDRI under the name that identifies the recipe (`recipeFileName`), and lights the scene in one undoable step.
+ */
+export async function applyEnvironmentRecipe(ctx: Ctx, key: string): Promise<boolean> {
+  const recipe = envRecipe(key);
+  if (!recipe) return false;
+  try {
+    const ref = await ctx.services.images.loadRecipe(key);
+    const label = { en: tIn('en', 'undo.envRecipe', { name: recipe.label.en }), es: tIn('es', 'undo.envRecipe', { name: recipe.label.es }) };
+    ctx.store.dispatch({ type: 'env/set', patch: { kind: 'HDRI', hdri: ref, bakedFrom: undefined }, label });
+    return true;
+  } catch (err) {
+    console.warn(`environment recipe ${key}:`, err);
+    ctx.ui.toast(t('env.recipeFailed'));
+    return false;
+  }
+}
+
+/** W2: Environment ▸ Save the environment as a file: the current environment, as .hdr or .exr at the chosen width. */
+export async function exportEnvironment(ctx: Ctx, req: { width: number; format: 'HDR' | 'EXR' }): Promise<boolean> {
+  try {
+    const file = await ctx.services.images.environmentFile(ctx.store.get().environment, req.width, req.format);
+    const blob = new Blob([file.bytes as Uint8Array<ArrayBuffer>], { type: req.format === 'HDR' ? 'image/vnd.radiance' : 'image/x-exr' });
+    const written = await saveExport(ctx, blob, file.name, t('dialog.saveEnvironment'), { name: t('dialog.environmentFiles'), extensions: [req.format.toLowerCase()] });
+    if (written) ctx.ui.toast(t('env.export.saved', { name: written }));
+    return written !== null;
+  } catch (err) {
+    ctx.ui.toast(t('env.export.failed', { reason: err instanceof Error ? err.message : String(err) }));
+    return false;
+  }
+}
+
 /** Environment ▸ Background image ▸ Load image…: the picture behind the part (background BACKPLATE). */
 export async function loadBackplateImage(ctx: Ctx, file?: File): Promise<boolean> {
   const f = file ?? (await pickImage(ctx, 'dialog.loadPlate', 'dialog.images', PLATE_EXTENSIONS));
@@ -1690,6 +1728,68 @@ export function toggleViewportDenoise(ctx: Ctx): void {
   ctx.store.dispatch({ type: 'render/set', patch: { advanced: { ...advanced, denoise } }, label: L(denoiseIn(denoise, 'VIEWPORT') ? 'undo.denoiseOn' : 'undo.denoiseOff') });
 }
 
+/**
+ * L9: false colour by exposure zones on the viewport (core/zones.ts). It reads the path-traced image: in the Fast view
+ * there is no linear image, so it says so instead of turning on.
+ */
+export function toggleFalseColour(ctx: Ctx): void {
+  const on = !ctx.ui.get().falseColour;
+  if (on && ctx.services.viewport?.kind !== 'pathtracer') {
+    ctx.ui.toast(t('viewport.zonesFast'));
+    return;
+  }
+  ctx.ui.set({ falseColour: on });
+}
+
+/** L9: the light meter: a click reads a spot, a drag an area. It changes nothing in the project. */
+export function toggleLightMeter(ctx: Ctx): void {
+  const on = !ctx.ui.get().meterTool;
+  if (on && ctx.services.viewport?.kind !== 'pathtracer') ctx.ui.toast(t('viewport.zonesFast'));
+  ctx.ui.set({ meterTool: on });
+}
+
+/**
+ * L9: bakes the light setup to an environment: a job at the end of the render queue (core/env-bake.ts), which renders the
+ * lights and the set from the product's centre without the product, saves the panorama and keeps it as an environment.
+ * The queue starts if it is not running.
+ */
+export function bakeLights(ctx: Ctx, req: BakeRequest): boolean {
+  const state = ctx.store.get();
+  if (!hasProduct(state)) {
+    ctx.ui.toast(t('bake.noProduct'));
+    return false;
+  }
+  ctx.store.dispatch({ type: 'render/enqueueBake', at: Date.now(), bake: planBake(state, req), label: L('undo.envBake') });
+  ctx.ui.toast(t('bake.queued'));
+  startQueue(ctx);
+  return true;
+}
+
+/**
+ * L9: the baked environment in place of the lights, in one undo step: the panorama is the environment's HDRI (as it comes:
+ * rotation 0, strength 1) and every light that was on is switched off. The one the last bake made in this session, or the
+ * project's own (an environment that records the setup it was baked from).
+ */
+export function useBakedEnvironment(ctx: Ctx): boolean {
+  const state = ctx.store.get();
+  const env = state.environment;
+  const baked = ctx.ui.get().bakedEnvironment ?? (env.hdri && env.bakedFrom ? { ref: env.hdri, from: env.bakedFrom } : null);
+  if (!baked) return false;
+  const hidden = Object.values(state.scene.nodes)
+    .filter((n) => n.kind === 'PART' && n.visible && n.setPiece !== undefined && n.setPiece.kind !== 'FLOOR')
+    .map((n) => n.id);
+  ctx.store.transaction(L('undo.envBakeUse'), () => {
+    ctx.store.dispatch({ type: 'env/set', patch: { hdri: baked.ref, bakedFrom: baked.from, ...useBakedPatch() } });
+    for (const light of ctx.store.get().studio.lights) if (light.enabled) ctx.store.dispatch({ type: 'studio/setLight', id: light.id, patch: { enabled: false } });
+    // The panorama holds the set's cards and backdrop: standing in the scene too they would show twice, as geometry and
+    // in the light. The floor stays: it receives the product's shadow and reflection, which a panorama made without the
+    // product cannot hold (the shadow catcher, a plane of the engine, is not a node and stays as it is).
+    if (hidden.length > 0) ctx.store.dispatch({ type: 'scene/setVisible', ids: hidden, visible: false });
+  });
+  ctx.ui.toast(hidden.length > 0 ? t('bake.usedHidden', { n: hidden.length }) : t('bake.used'));
+  return true;
+}
+
 export function setSpace(ctx: Ctx, space: Space): void {
   ctx.ui.set({ space });
 }
@@ -1759,6 +1859,137 @@ export function convertToMesh(ctx: Ctx, ids?: NodeId[]): void {
   const target = primitivesUnder(s, targetsOf(ctx, ids));
   if (!target.length) return;
   ctx.store.dispatch({ type: 'scene/convertPrimitive', ids: target, label: L('undo.convertMesh', { target: targetLabel(s, target) }) });
+}
+
+// --- The room (phase K2) -----------------------------------------------------------------
+
+/** A history label that survives a language switch: the same sentence in both, each with its own words. */
+const both = (key: StringKey, params: (lang: Lang) => Record<string, string | number>): Label => ({ en: tIn('en', key, params('en')), es: tIn('es', key, params('es')) });
+
+/** The names a room's nodes take, in the interface's language. */
+export function roomNames(): RoomNames {
+  const pieces = Object.fromEntries(ROOM_PIECES.map((p) => [p, t(dyn(`room.piece.${p}`))])) as RoomNames['pieces'];
+  return { room: t('room.name'), pieces, glass: t('room.piece.GLASS') };
+}
+
+/** Add ▸ Room (or Cyclorama): around the product, or on the floor of an empty scene; one undo step. */
+export function addRoom(ctx: Ctx, style: RoomStyle = 'ROOM'): void {
+  const place = placeRoom(ctx.store.get());
+  const spec = normalizeRoom({ ...place.spec, style });
+  const key: StringKey = style === 'CYCLORAMA' ? 'room.cyclorama' : 'room.name';
+  const names = roomNames();
+  if (style === 'CYCLORAMA') names.room = t('room.cyclorama');
+  ctx.store.dispatch({ type: 'room/add', spec, position: place.position, names, label: both('undo.addRoom', (lang) => ({ name: tIn(lang, key) })) });
+}
+
+/** Load example room: the default room with a sofa and a floor lamp, one undo step. */
+export function addExampleRoom(ctx: Ctx): void {
+  ctx.store.dispatch({ type: 'room/addExample', names: roomNames(), sofa: t('room.example.sofa'), lamp: t('room.example.lamp'), label: L('undo.addExampleRoom') });
+}
+
+/** A measure of a room (the inspector): its surfaces are made again, and a drag of the field is one undo step. */
+export function setRoom(ctx: Ctx, id: NodeId, patch: Extract<RoomAction, { type: 'room/set' }>['patch'], param: StringKey, gesture?: string): void {
+  const s = ctx.store.get();
+  if (!s.scene.nodes[id]?.room) return;
+  const target = targetLabel(s, [id]);
+  ctx.store.dispatch({ type: 'room/set', id, patch, names: roomNames(), gesture, label: both('undo.roomSet', (lang) => ({ param: tIn(lang, param), target: target[lang] })) });
+}
+
+/** The name of an opening in a room: "Window 1", numbered among its kind. */
+export function openingName(room: RoomSpec, opening: string, lang: Lang = getLang()): string {
+  const o = room.openings.find((x) => x.id === opening);
+  if (!o) return opening;
+  const n = room.openings.filter((x) => x.kind === o.kind).indexOf(o) + 1;
+  return tIn(lang, 'room.opening.title', { kind: tIn(lang, dyn(`room.opening.${o.kind}`)), n });
+}
+
+/** One field of an opening, from the inspector or from a handle; a drag is one undo step (a gesture token). */
+export function setOpening(ctx: Ctx, id: NodeId, opening: string, patch: Partial<Omit<RoomOpening, 'id'>>, how: 'field' | 'move' | 'resize', param?: StringKey, gesture?: string): void {
+  const spec = ctx.store.get().scene.nodes[id]?.room;
+  if (!spec) return;
+  const who = (lang: Lang) => openingName(spec, opening, lang);
+  const label =
+    how === 'move'
+      ? both('undo.roomMoveOpening', (lang) => ({ opening: who(lang) }))
+      : how === 'resize'
+        ? both('undo.roomResizeOpening', (lang) => ({ opening: who(lang) }))
+        : both('undo.roomOpening', (lang) => ({ param: tIn(lang, param ?? 'room.opening.width'), opening: who(lang) }));
+  ctx.store.dispatch({ type: 'room/setOpening', id, opening, patch, names: roomNames(), gesture, label });
+}
+
+/** Add a window or a door to a room (a free place on a wall); a toast when no wall has room. */
+export function addOpening(ctx: Ctx, id: NodeId, kind: OpeningKind): void {
+  const s = ctx.store.get();
+  const before = s.scene.nodes[id]?.room?.openings.length;
+  if (before === undefined) return;
+  const target = targetLabel(s, [id]);
+  ctx.store.dispatch({ type: 'room/addOpening', id, kind, names: roomNames(), label: both('undo.roomAddOpening', (lang) => ({ kind: tIn(lang, dyn(`room.opening.${kind}`)).toLowerCase(), target: target[lang] })) });
+  if (ctx.store.get().scene.nodes[id]?.room?.openings.length === before) ctx.ui.toast(t('room.noRoom'));
+}
+
+export function removeOpening(ctx: Ctx, id: NodeId, opening: string): void {
+  const spec = ctx.store.get().scene.nodes[id]?.room;
+  if (!spec) return;
+  ctx.store.dispatch({ type: 'room/removeOpening', id, opening, names: roomNames(), label: both('undo.roomRemoveOpening', (lang) => ({ opening: openingName(spec, opening, lang) })) });
+}
+
+/** A catalogue finish for a surface of the room. */
+export function setRoomSurface(ctx: Ctx, id: NodeId, surface: RoomSurface, preset: string): void {
+  const s = ctx.store.get();
+  if (!s.scene.nodes[id]?.room) return;
+  const target = targetLabel(s, [id]);
+  const material = presetLabel(preset);
+  ctx.store.dispatch({
+    type: 'room/setSurface',
+    id,
+    surface,
+    preset,
+    names: roomNames(),
+    label: both('undo.roomSurface', (lang) => ({ surface: tIn(lang, dyn(`room.surface.${surface}`)).toLowerCase(), target: target[lang], material: material[lang] })),
+  });
+}
+
+/** Hide the wall on the camera side, or show every wall again when one is hidden. */
+export function toggleHideWall(ctx: Ctx, id: NodeId): void {
+  const s = ctx.store.get();
+  if (!s.scene.nodes[id]?.room) return;
+  const wall = hiddenWall(s, id) ? null : wallToHide(s, id);
+  if (!hiddenWall(s, id) && !wall) return;
+  const target = targetLabel(s, [id]);
+  const label = wall
+    ? both('undo.roomHideWall', (lang) => ({ wall: tIn(lang, dyn(`room.wall.${wall}`)).toLowerCase(), target: target[lang] }))
+    : both('undo.roomShowWalls', (lang) => ({ target: target[lang] }));
+  ctx.store.dispatch({ type: 'room/hideWall', id, wall, label });
+}
+
+/** The exterior view: on or off, parallax, distance; its picture is chosen with `loadViewImage`. */
+export function setRoomView(ctx: Ctx, id: NodeId, view: Partial<RoomView>, gesture?: string): void {
+  const s = ctx.store.get();
+  if (!s.scene.nodes[id]?.room) return;
+  const target = targetLabel(s, [id]);
+  ctx.store.dispatch({ type: 'room/set', id, patch: { view }, names: roomNames(), gesture, label: both('undo.roomView', (lang) => ({ target: target[lang] })) });
+}
+
+/** Choose the image of the exterior view (the system's dialog on the desktop, the file input in the browser). */
+export async function loadViewImage(ctx: Ctx, id: NodeId, file?: File): Promise<boolean> {
+  const ref = await readTextureFile(ctx, file);
+  if (!ref) return false;
+  const target = targetLabel(ctx.store.get(), [id]);
+  ctx.store.dispatch({ type: 'room/setViewImage', id, image: ref, names: roomNames(), label: both('undo.roomViewImage', (lang) => ({ target: target[lang], name: ref.name })) });
+  return true;
+}
+
+export function clearViewImage(ctx: Ctx, id: NodeId): void {
+  const target = targetLabel(ctx.store.get(), [id]);
+  ctx.store.dispatch({ type: 'room/setViewImage', id, image: null, names: roomNames(), label: both('undo.roomViewClear', (lang) => ({ target: target[lang] })) });
+}
+
+/** Convert to meshes: the surfaces keep their geometry and stop following the measures. */
+export function convertRoom(ctx: Ctx, id: NodeId): void {
+  const s = ctx.store.get();
+  if (!s.scene.nodes[id]?.room) return;
+  const target = targetLabel(s, [id]);
+  ctx.store.dispatch({ type: 'room/convert', ids: [id], label: both('undo.roomConvert', (lang) => ({ target: target[lang] })) });
 }
 
 /** The Scale tool (S): the gizmo with only its scale handles. */

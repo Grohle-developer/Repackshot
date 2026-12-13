@@ -8676,6 +8676,172 @@ only* and 400 × 225 with an alpha channel as *Whole frame*. Captures
   checked on the CPU engine only). A Fast capture and the thumbnails have no
   reflection.
 
+### L9 · False colour by zones, the light meter and baking the lights to an environment — **Sonnet** — done
+
+**What.** Three tools that measure the light instead of making it (STUDIO-TOOLS §3, *Measuring*): the Full view painted with the
+exposure zones, a meter that reads a spot or an area of that image in stops and zones, and the lights and the set baked to an HDR
+panorama from the product's centre, to export or to use in place of the lights.
+
+**Done.**
+
+- **False colour** (`core/zones.ts`, `render/false-colour.ts`). Eleven Ansel Adams zones, 0 to X, one stop apart, anchored on
+  middle grey: zone V is a scene luminance of 0.18 **after the exposure and before the view transform** (and before the image
+  adjustments, which the view skips while it is on), so a zone reads the same under Standard, Filmic and AgX. Zone *n* is centred
+  on 0.18 * 2^(n - 5) and covers half a stop either side. Display white, 1.0, is the clip: zones VIII to X are clipped; zone 0
+  (4.5 stops or more under grey) is crushed. The overlay is a `DisplayCurve` that paints the zone's colour where the view would
+  convert linear light to bytes (`FalseColourCurve`), so the CPU pool, the launcher's engine and the graphics card, the tiles, the
+  whole-image drawing and the live view of a job in the queue all show it with no other change (the engines carry a
+  `setFalseColour` and rebuild their curve when it flips). The legend (`panels/viewport-meter.ts`) lists the eight colours (0, I to
+  VII, VIII+) with *middle grey*, *crushed* and *clipped*, and says in its note what the values are: *linear light after the exposure,
+  before the view transform and the image adjustments*. Its frame is the overlay's, achromatic; the swatches are the palette.
+  Toggle: the view bar's *Zones* button and `X`.
+- **Light meter.** The view bar's *Meter* button and `E`: a click reads a spot (the mean of a 5 x 5 pixel square), a drag reads an
+  area. The chip shows, for a spot, EV from middle grey at the current exposure, the zone and the linear luminance; for an area, the
+  average (of the light, not of the stops), its zone, the darkest and brightest pixel in EV and the range in stops. It reads
+  the full-resolution accumulation the Full view holds (`Accumulator.luminanceAt`, the denoised image while one is shown), follows
+  it while it refines (four times a second at most) and the exposure when it moves, and never touches the project (no undo entry,
+  `Esc` clears it). In Fast there is no linear image: the chip says so, and false colour will not switch on there (a toast).
+- **Baking the lights** (`core/env-bake.ts`). *Environment ▸ Bake the lights to an environment…* (a size, 1024, 2048 or 4096 wide, and
+  EXR or HDR) adds a **bake job** to the render queue (`render/enqueueBake`, `RenderJob.bake`) and starts the queue. It renders a
+  copy of the project: the engine's equirectangular camera (K3) at the centre of the product's bounds, level, looking along +X,
+  which is where the engine's HDRI convention puts the middle of an image, so the panorama is used with a rotation of 0; the
+  product hidden (`productParts`) and the set's cards, backdrop and floor kept; every enabled light visible to the camera (a panel
+  the setup hides from the lens would otherwise be missing from the panorama); the contact shadow and floor reflection off; the
+  background the environment; exposure 0 and no image adjustments. It runs like any render, on the processor or the card, with its
+  progress in the queue and the Stop and Pause of any job (a stopped bake writes nothing). The result is a linear 32-bit OpenEXR
+  from the engine, or a Radiance `.hdr` written by the new `encodeHdr` (`io/hdri.ts`) from it, saved where the job's destination
+  says, and registered as an image. **It is kept as an environment in the project** (`environment.hdri` and the new
+  `environment.bakedFrom`: the product type and light setup keys, how many lights were on, the centre, the size, the format, the
+  time) unless the environment is an HDRI of the person's own, which is never replaced behind their back (then the bake lives in
+  the session, `ui.bakedEnvironment`). *Use it in place of the lights* sets the environment to that HDRI (rotation 0, strength 1)
+  and switches the lights off, in one undo step. **It also hides the set's cards and backdrop** (`isSetPiece` parts), which the
+  panorama already holds, so they do not show twice (as geometry and in the light) with doubled shadows and reflections; the toast
+  says how many. **The floor stays**: a set's floor sheet receives the product's shadow and reflection, which a panorama made
+  without the product cannot hold, and the engine's shadow catcher (`studio.floor` with `studio.shadow`, a plane of the engine, not
+  a node) is independent of the HDRI and untouched. One undo brings back the lights, the pieces and the environment.
+
+**Tests.** `tests/l9-meter.test.ts` (46): the zones (middle grey is V, +-1 stop the adjacent zones, the half-stop edges, clipped and
+crushed, black and NaN), the palette and the legend, the curve that paints them (same zone under any view transform), the meter's
+EV maths on known buffers (a spot, an area's mean of light and its range, pixels without samples, the exposure moving the zones),
+the accumulation as a source, the bake's plan (centre, equirectangular camera looking along +X, product hidden, lights in view,
+the size, the open project untouched), the environment record and its sanitising, the job in the queue (settings, undo, a project
+file round trip), a real `runJob` of a bake with a fake engine (file, environment, record, HDR format, a user's HDRI kept, stopped
+writes nothing, use-in-place-of-the-lights is one undo), the HDR writer, and the strings in both languages.
+`tools/l9-check.mjs` in the built app with the real engine (Chromium, serves `dist/` itself; needs `npm run engine:build`): the
+Zones button and `X` paint the view with the palette (every sampled pixel) and put the picture back, the legend, a spot and an area
+reading, a bake that runs in the queue and records its setup, and *Use it in place of the lights*. Captures
+`docs/ui/false-colour.png` and `docs/ui/light-meter.png`.
+
+**◆ For Fable** (rule 11):
+
+- **The palette** (`ZONE_PALETTE`, `CLIPPED_COLOUR`): purple for crushed, blues for the shadows, teal, green for middle grey,
+  yellow-green and amber for the highlights, red for clipped. Cold to warm with the exposure, close to what video monitors do. The
+  choice of colours and of one colour for all of VIII to X (instead of one each) is the judgement.
+- **The anchoring**: V = 0.18 after the exposure, display white = 1.0 = the clip (half a stop above the centre of VII), crush at 4.5
+  stops under grey (the lower edge of zone I). Whether the clip should instead follow the view transform's own shoulder (Filmic
+  and AgX reach white above 1.0) is open: it was kept before the transform so a zone does not depend on the curve.
+
+**What did not fit the plan.**
+
+- **False colour and the meter read the path-traced view and the live view of a job, not a finished result.** A result in the
+  results viewer is a display file (8-bit, or a linear EXR the page does not decode there), so it has no scene-referred buffer to
+  read; the finished render's numbers are in its EXR. Not done: reading a finished result.
+- **The Fast preview does not paint zones nor meter.** It draws through three.js's own tone mapping, with no linear luminance image
+  to read; the buttons say so rather than invent a number (rule 10).
+- **No incident reading for the selected part's surface.** The passes the engine gives (depth, normals, part id, albedo) do not
+  include the light arriving on a surface; getting it cheaply needs an irradiance pass in the engine. Left out.
+- **No first-use guide**: false colour and the meter are two buttons of the view bar, not a mode of their own.
+- **The baked panorama is from the product's centre only**: it holds no shadows of the product, no parallax and no near-field of lights close to the product.
+- **The baked panorama is rendered at the window's samples and quality** (it is a render job), not evaluated analytically as
+  STUDIO-TOOLS §3 imagines: noise-free emitters would need an evaluator in the engine. A small bright light shows in the panorama
+  as fireflies at low samples; the render window's quality applies.
+- **W2's library of environments did not exist yet**, so the bake is saved in the project and as a file, not in a library (W2 has since added the library, but a bake is still not put in it).
+
+### W2 · The library of environments — **Sonnet** — done
+
+**What.** The 39 recipes of `docs/research/hdri-library.md` §7 (STUDIO-TOOLS §2) as an environment library of our own: data, a builder
+that turns each into a panorama at any width, thumbnails rendered by the engine with their hashes pinned by the suite, a gallery
+in the Environment section next to the preloaded panoramas, and saving any environment as `.hdr` or `.exr`. No third-party HDRI
+(K7 and STUDIO-TOOLS §2): the library is our own recipes, the eight CC0 panoramas that already ship, and the person's own files.
+
+**Done.**
+
+- **The recipes** (`src/data/environments.ts`, 39, stable keys: 20 studio, 11 outdoor, 8 indoor). A recipe is data in three
+  shapes. *Studio*: fields (a uniform dome, a floor, a gradient, a cyclorama) and pins (rectangle, strip, disc, ring; a window's
+  panes and an umbrella's ribs), each pin given by the illuminance it makes on a card facing it in stops of E_ref = 20 000 lx and its
+  colour temperature, as in the research. *Outdoor*: a sky (clear, CIE overcast, twilight, night) with its sun, clouds, moon and
+  stars. *Indoor*: a room (a box with an albedo per face, emitters, windows that look at an outdoor recipe).
+- **The builder** (`core/env-recipes.ts`, `env-sky.ts`, `env-rooms.ts`), pure and deterministic, equirectangular in the engine's
+  convention, linear, in paper whites (1.0 = a perfect white card at E_ref, 6 366 cd/m^2). A pin is painted and then scaled so that a
+  card facing it gets exactly its illuminance whatever the feather and the width (research §4.1: `L = E / E_unit`); a test pins
+  it to 1.5 %. The sun, the moon and every disc are painted with their flux conserved, so a 256-wide map and a 4096-wide one carry
+  the same light. The clear sky is the physical sky of E5c scaled to a sky illuminance, plus a sun of Meinel's direct illuminance with
+  Preetham's transmittance for its colour; clouds are a fractal shell; the twilight and the night are builders of our own. A room is
+  baked by direct irradiance on a grid of cells (windows seen as the sky through the opening, emitters sampled, spheres in closed
+  form), the sun's patch per pixel, and the average interreflection of the closed room; the office is tuned to 500 lx at the working
+  plane. A 4096-wide map takes a few seconds.
+- **Hashes and thumbnails** (`tools/env-thumbs.mjs`, `tests/env-thumb-scene.ts`, `public/thumbs/environments/`). One 256 x 256
+  thumbnail per recipe: a chrome ball and an 18 % grey ball on the floor, no lights, only the recipe's panorama, rendered by the native
+  `rt` (128 samples, denoised, seed 1), exposed by an incident-meter reading of the map so a dusk room and a studio read alike. The
+  manifest pins, per recipe, the sha-256 of its data, of its map at 256 wide (each value quantised to 1/64 of a stop), of the RSB
+  and of the PNG. `tests/w2-environments.test.ts` recomputes the first three from the code and the PNG's from the file: a recipe, a
+  builder or the thumbnail scene that changes without the tool run again fails it (checked by changing a stop of one recipe).
+  The tool's PNG reader and writer moved to `tools/png-util.mjs`, shared with `setup-thumbs.mjs`.
+- **The gallery** (`core/env-library.ts`, the Environment section of `ui/panels/insp-scene.ts`). Recipes and the eight panoramas, in
+  four groups with a search that reads the names in both languages, the purpose, the key and the group's word. A click applies the
+  recipe (`applyEnvironmentRecipe`): it is built at 1024 wide, registered as an HDRI under `repackshot-env-<key>.hdr` (which is how
+  the frame and the export know it) and set as the environment in one undo step with a name in each language. The old *Library*
+  strip is now the *Panoramas* group, with its licence note.
+- **Save the environment as a file** (`io/env-export.ts`, `exportEnvironment`). *HDR* (L9's `encodeHdr`) or *EXR* (the application's 32-bit
+  float `encodeExr`), 512, 1024, 2048 or 4096 wide, for any environment: a recipe (built again at that width), a panorama or an HDRI of
+  the person's own (resampled: averaged down, bilinear up), an L9 bake, the studio dome, the sky or the flat colour. Strength and
+  rotation are scene settings and not in the file, except for the dome, the sky and the flat colour, which have no file.
+- **Baked interiors.** The eight indoor recipes, built by the application's own code from a room, with no path tracer: see below.
+
+**Tests.** `tests/w2-environments.test.ts` (30): keys and groups, finite non-negative maps of the right size for all 39 at two widths, the
+pin's illuminance, the sky's horizontal illuminance, the overcast, the office's lux, determinism, the pinned hashes, the thumbnail
+files and their scenes, a changed recipe changing its hash, the gallery's search and grouping, applying and undoing, saving HDR and EXR
+(Radiance header and pixel count, OpenEXR magic and a bit-exact round trip), resampling, a failed save, the strings.
+`tools/w2-check.mjs` in the built app (Chromium; serves `dist/` itself): four groups of 20, 11, 8 and 8, every thumbnail loaded, search in
+both languages, apply, undo and redo, the two downloads. Captures `docs/ui/environments.png`.
+
+**◆ For Fable** (rule 11). Every recipe's look is the research's numbers, not a judgement made here:
+
+- The stops, feathers, sizes and kelvins of the 20 studio recipes are §7's. Two readings were mine: the umbrella's *8 spokes* (the
+  research's feather slot) is eight ribs with an 8 % feather, and the cyclorama's front hemisphere (0.03) fades into the back wall
+  over 20 degrees of azimuth.
+- The outdoor recipes' numbers: the sky's illuminance (3 klx + 17 klx * sin(el)^1.2, a little more with haze), the sun's (Meinel's
+  126 klx * 0.7^(m^0.678), with the exponent times (T / 2.5)^0.5), the clouds' coverage, threshold and lighting, the blue hour's
+  30 lx and its warm glow, the night's sky luminance, stars and tint. They are recipe parameters chosen to land on the research's
+  figures (ground 8.4e3 cd/m^2 at 65 degrees, 12 klx overcast), not measurements.
+- The rooms: emitter luminances where the research gives none (the showroom's spots at 3e4 cd/m^2 so the room reads about 500 lx, the
+  dusk room's lamps), the windows' positions, and the probe's height.
+- The thumbnail: the two balls, the framing, the dark floor, the incident-meter exposure (clamped to -8..+18 stops, a moonlit night is
+  +17).
+
+**What did not fit the plan.**
+
+- **Nothing is evaluated by the engine.** STUDIO-TOOLS §2 imagines pins evaluated analytically by the engine with an importance
+  table, and an editor (W1). W2 builds the map in TypeScript and applies it as an ordinary HDRI at 1024 wide; the engine sees a bitmap.
+  A recipe is not editable once applied. W1 can reuse the pin data (`EnvPin`) and the calibration.
+- **The interiors are not path-traced.** The research bakes them offline with our tracer from an equirectangular camera (K3 has it, but
+  W2 was to do what fits without K4). The rooms are a closed box with no furniture: direct light plus one average interreflection,
+  so no colour bleeding between walls, no shadows of objects and no parallax (the probe is right where the room says it is). The
+  baked file is deterministic and has its hash, but it is built when needed, not published as an artefact.
+- **Absolute photometry is not reconciled with `photometry.ts`** (research §2: the engine's radiometry is not cd/m^2). The maps are in
+  paper whites and enter the engine at strength 1; a dim room is dim, and the product's auto exposure (the default) compensates. Applying a
+  recipe does not touch the exposure.
+- **Clouds and the twilight are tabulated at 256 x 128** and interpolated, so a 4096-wide partly cloudy sky has soft cloud edges; the
+  clouds are lit by a rule of thumb, not by the volume's scattering. A heavy overcast and a starry no-moon variant (parameter changes
+  of #27 and #31) are not in the library.
+- **The EXR and the HDR carry no photometric metadata.** No `whiteLuminance`, `chromaticities` or `envmap` attribute in the EXR and no `EXPOSURE` or
+  `PRIMARIES` in the HDR: the writers are the application's. The EXR is uncompressed (about 6 MB at 1024 wide).
+- **8k is not offered** (the engine keeps 4096), and the exports are of the panorama, not of the scene's rotation and strength.
+- **The recipe is known by its file name**, not by a field of the project: a project saved with a recipe applied keeps the HDRI and
+  the frame and the export still know it, but a person's file named like ours would be taken for it. A bake (L9) is still not saved into
+  the library.
+- **The old *HDRI library* check** (`tools/hdri-library-check.mjs`) opens the *Panoramas* group before it clicks.
+
 ### V1b · Variants: animations, pictures, the command line and the AI — **Opus** — done
 
 **What.** What V1 left out (owner's request, 2026-12-03: finish it for the
@@ -13709,7 +13875,7 @@ back to *Product*); capture `docs/ui/scene-type-interior.png`.
     on the windows and on the blue hour's lamps; those made only of panels add up to 1 like the others. It is the
     normaliser's usual scale, not a new one: it is explained in the comment.
 
-## K2 · Room, portals and exterior view — **Opus**
+## K2 · Room, portals and exterior view — **Opus** — done
 
 **What.** A parametric `ROOM` node from `INTERIORS.md` §3.2 (width, depth,
 height; openings with position, size and sill; material per surface;
@@ -13730,6 +13896,105 @@ triangles, portals with the exact area of each opening, wall
 hidden only in camera); the heuristic marks the glass of an imported-room fixture
 and does not mark a drinking glass; capture of the example room
 in the preview.
+
+**Done.**
+
+*Room.* A **parametric room** (`core/room.ts`, `core/room-ops.ts`): Add ▸ **Room**, **Cyclorama** and **Example room** (the menu in the
+header, the `+` of the Scene panel, the viewport's menu and the command palette). The room is a GROUP (`SceneNode.room`: style, width,
+depth, height, skirting, curve, openings, exterior view) whose children are its surfaces, each a part with its own mesh and material
+(`SceneNode.roomPart`): the floor, the ceiling, the four walls (front −Y, back +Y, left −X, right +X), the skirting, the window glass,
+the exterior view and, for the cyclorama, the infinity sweep (`generatePrimitive('SWEEP')`: the same profile as the primitive, one sheet
+of floor, curve and wall). Meshes are in the room's own space, centred on its bounds (the group's origin is the middle of the room, so
+the Doctor's origin check has nothing to say), one-sided with **inward normals**: seen from outside, the walls on the camera's side are
+simply not drawn, which is also the natural cutaway. **Openings** (window or door): wall, position along it, width, height and sill,
+each with a stable id (`o1`, `o2`…); they are kept inside their wall (20 mm off its ends), a door reaches the floor, and two openings
+never overlap (a drag onto another one is refused). The walls are cut in *columns*: a column that meets no opening is one quad from floor
+to ceiling, so the vertical corners are never split, and the sides of the columns beside an opening carry its sill and head as vertices;
+the floor and ceiling take the break points of the walls as vertices of their outline. The result has **no T-junctions**: with only
+windows (their panes counted) every edge of the room belongs to exactly two triangles, and a door leaves only its rim open (tested).
+Triangles: an empty wall 2; a wall with one window 16; with one door 12. **Material per surface**: new rooms start with Oak, Studio
+white and the glass; the inspector offers a short list of finishes for floor, walls (the four together), ceiling and skirting
+(`data/room.ts`) and any surface is an ordinary part, so the whole Material section works on it and survives an edit of the room.
+**Window glass** is the catalogue's clear glass set as a thin wall (`walls = THIN`: straight through, no refraction), named *Window
+glass*; it reaches the RSB as `MATL` flag bit 1. **Skirting** (height 0 to 500 mm, 15 mm thick) runs round the walls and is interrupted
+by doors and by windows whose sill is below its top. **Hide the wall on the camera side** (`room/hideWall`): the wall the active
+camera stands nearest to, in half-sizes of the room (`cameraSideWall`, in the room's own space, so a moved or turned room works),
+gets K3's *Visible to camera* off (`cameraHidden`: it still lights and casts its shadows); every other wall is shown; a second click
+shows all. **Exterior view**: **by default the exterior is the environment itself**, with no plane: the window shows the sky or the HDRI behind
+the glass and the sun and the sky light the room through it (checked in the real engine, below). *Exterior image (blocks direct
+light until K4)* is a deliberate option that adds a plane outside each window (60 mm behind it, a flat picture) or, with *Parallax*,
+one large plane per wall at a chosen distance (the view shifts as the camera moves), facing the room, with an emissive material whose
+emission slot takes the image (*Choose image…*, M2a's file path; one undo step); the inspector says in `en` and `es` that it blocks
+direct light, and the default sentence says what the windows show otherwise.
+
+*Sun through the window, in the engine.* `tests/k2-room.test.ts` (with `rt.wasm`, skipped without it) renders the default room lit
+only by a sun outside its back wall, seen from inside looking at the floor, at 16 samples: the brightest pixels are 0.195 against 0
+for the same room without a window (and well above the picture's mean, a patch, not a glow), so the thin-wall glass lets direct light
+through.
+
+*Window glass in Fast.* The cause was the three.js transmission pass: a thin-wall pane was a `transmission = 1` physical material,
+which samples a copy of the opaque scene and darkened what it showed (a pane over the preview's grey read 55 where the grey is 63),
+over a backdrop that is the studio dome, dark grey, because a room's exterior in Fast is whatever the environment is (the pane was
+clear all along; the outdoors behind it was dark). A thin wall now maps to a nearly clear sheet (`transmission 0`, transparent,
+opacity 0.06 plus the tint), as the engine lets everything straight through: the pane reads 72 over the same grey (its reflections
+added) and shows a Sky or HDRI environment as it is. `render/materials.ts`, unit-tested. Editing: the **Room section** of the
+inspector (kind, measures, the hide-wall button, a finish per surface, a block per opening with wall, position, width, height, sill and
+*Lets light in*, Add window and Add door, the exterior view, Convert to meshes) and, in the viewport, **handles on the openings of the
+selected room**: a round one at the middle moves the opening along its wall and up and down (position and sill), a square one at its
+upper far corner resizes it (`ui/panels/viewport-room.ts`, the pointer's ray against the wall's plane from `core/camera-walk.ts
+planePoint`). A drag is a stream of `room/setOpening` with one gesture token: **one undo entry**. Making the room taller keeps the floor.
+Changing a measure makes the surfaces again and keeps their materials, visibility and *Visible to camera*; a surface that stops existing
+(the glass of the last window) goes, one that starts is made with its catalogue material. Convert to meshes keeps the geometry and drops
+the parametric marks. **A room is not the product** (`isRoomPiece`: like a primitive, it does not size the rig, the part size or the
+framing; a room alone is its own product). **Add room** puts the room around the product with a metre of margin, its floor on the
+product's floor; in an empty scene it stands on the origin and the camera frames it. **Example room**: the default room with a velvet
+sofa (four boxes) and a floor lamp (brass pole and an emissive warm-LED shade) as primitives, one undo step.
+
+*Persistence.* The project keeps `room` and `roomPart` as measures: the surfaces' meshes are **not written**; on open they are made again
+from the room under the id they had (`room:<owner>:<PIECE>:<hash>`, the hash names the measures), a damaged spec is brought inside its
+limits, a project from before K2 has neither field and opens as it did (checked: no `room` in a plain project's file, a saved room opens
+and saves to the same bytes). The schema stays at 2.
+
+*Portals.* Every opening that lets light in (windows by default; a door is not unless switched on) is a **portal**: `roomPortals` gives
+its corner, its two sides and its normal into the room, and its area is exactly `width × height`. `core/portals.ts` adds them for the
+scene in world space (a hidden room has none) and, **in the Interior scene type only**, the **heuristic for imported rooms**: a visible
+part with glass or a transparent material that is a flat parallelogram (every triangle on one plane, together filling it once or twice,
+at least 100 mm on each side) lying on the envelope of everything else (nothing beyond its plane) and with something of the room in
+front of it. The fixture test marks the pane in the back wall of an imported box and not a twelve-sided drinking glass. The RSB gets an
+optional **`PORT`** section after `LGRP`: `u32 count; count × (f32 corner[3]; f32 u[3]; f32 v[3])`, world millimetres, `u × v` pointing
+into the room, written only when the scene has a portal (`rsb.ts` `TAG_PORT`, `PORT_BYTES = 36`); a project without a room, and an
+Interior project without glass, write the bytes they always did. The engine is **not changed**: `rt-core`'s reader already skips unknown
+sections (`_ => {}`, forward compatibility), so no feature bit moved and `engine/crates/rt-app/tests/server.rs` is untouched.
+
+*What waits for K4* (it needs the engine): reading `PORT`, sampling the portals (summed-area table per portal, MIS) and the Doctor's
+"sun or sky and no samplable opening" on that basis; **making the exterior view invisible to shadow and indirect rays** (the plane is an
+opaque emitter outside the window: in a render it blocks the sun and the sky from the room, so for now it is for stills of the view,
+and the option says so; K4 needs a "seen only by the camera" instance flag, the counterpart of K3's bit 2, or to sample the image as
+the environment behind the portal); the light of the sun and the sky *through* the thin glass without caustic noise; a `FEATURE_*` bit
+for the section if K4 wants one. Not tested: the engine with a `PORT` section in the file (no `cargo` run in this phase; the reader's
+skip is the `_ => {}` arm of `rt-core/src/scene/rsb.rs`, "Unknown section: skipped").
+
+*What did not fit the plan.* Walls are one-sided surfaces without thickness (no reveals, no door leaves, frames or mullions: an opening
+is a hole, a window a pane). **Hide the wall on the camera side** hides the wall nearest the camera *when it is clicked*; it does not
+follow the camera as it moves (click again; a per-camera automatic mode is a small follow-up). The heuristic recognises a pane that is
+one flat quadrilateral part; a pane cut into several quads in one mesh, or one with its frame in the same mesh, is not marked, and
+the envelope test uses the part boxes of the rest of the scene (a turned room is judged conservatively). A surface's per-face
+materials are dropped when an edit changes its triangle count (the part's own material stays). Duplicating one surface alone leaves a
+copy that is still marked as a surface (the room's next edit leaves it alone). The handles need a perspective camera. In Fast the
+window shows whatever the environment is, which with the studio dome is dark grey (see *Window glass in Fast*). No first-use guide: the room has a section, not a mode or a
+panel. The Interior Doctor is unchanged (its opening check already counts the room's glass). `tools/k2-check.mjs` is the browser
+check (it drives the real interface: Add ▸ Room, a drag of the move and resize handles, undo, Add door, hide wall, the example),
+run with `REPACKSHOT_CHROMIUM`; it records `docs/ui/room.png`.
+
+*Tests.* `tests/k2-room.test.ts`: the geometry (closed box, every edge two triangles; inward normals; a window 16 triangles with the
+sill and head kept and the area of the wall minus the hole; a door 12; the counts of two windows and a door; watertight with panes;
+limits and overlaps; skirting; the cyclorama's extent and faces), the room in the scene (materials, glass thin, not the product, a room
+around a product, live measures that keep materials and the floor, a surface that appears and disappears, material per surface, Convert),
+the wall on the camera side (the nearest wall for several positions; hiding only it; the RSB flag), the handles (a drag one undo entry,
+redo, resize, clamping, refusal), the portals (area exactly `width × height`, facing in; in world space and moved with the room; the
+heuristic with its two negatives), save and open (no meshes in the file, same room, same bytes, a damaged room repaired, a plain project
+without the fields), the RSB (the `PORT` section's contents, absent for a project without a room and for a switched-off portal, the same
+scene with and without it), the exterior view and the strings in `en` and `es`.
 
 ## K3 · Interiors camera — **Opus** — done
 
@@ -15341,11 +15606,11 @@ one*.
 | **O6** | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
-| **W2** | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
+| **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power |
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
 | **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
-| **L9** | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
+| **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
 | **N5** | Opus | Drawing and recording walk-throughs, target lock, motion blur |
 | **S0** | Fable | Particle decisions: where the simulator lives, cache format, RSB sections |
@@ -20995,10 +21260,10 @@ captures; `npm run qa` and the engine's gates green.
     5. **Studio and camera tools**, the rows of the *Studio tools* table that
        no phase delivered:
        - **W1**: pins on the environment, with their editor.
-       - **W2**: the library of environments, and HDR and EXR out.
+       - **W2** (done): the library of environments, and HDR and EXR out.
        - **L8** (done): diffuse and specular per light, light and shadow
          linking, solo and flicker.
-       - **L9**: false colour by zones, the light meter, and baking the
+       - **L9** (done): false colour by zones, the light meter, and baking the
          lights to an environment.
        - The table's light-shaping rows, which the L6 and L7 of their own
          sections did not cover, now numbered **L10** (*Direct* and *Orbit*

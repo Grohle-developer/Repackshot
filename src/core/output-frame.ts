@@ -32,7 +32,7 @@ export function productPoints(state: ProjectState, pose: Pose | null = playheadP
   // that are not a primitive; with only primitives, those that are not a flat or a backdrop; else whatever there is.
   const seen = allParts(state).filter((id) => !isSetPiece(state.scene.nodes[id]) && shown(id) && !hiddenToCamera(state, id));
   const standing = seen.filter((id) => !['FLOOR', 'BACKDROP'].includes(roleOf(state.scene.nodes[id])));
-  const parts = [seen.filter((id) => !state.scene.nodes[id].primitive), standing, seen].find((x) => x.length > 0) ?? [];
+  const parts = [seen.filter((id) => !state.scene.nodes[id].primitive && !state.scene.nodes[id].roomPart), standing, seen].find((x) => x.length > 0) ?? [];
   for (const id of parts) {
     const node = state.scene.nodes[id];
     if (!node.mesh) continue;

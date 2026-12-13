@@ -38,6 +38,7 @@ import { lightMenuItems, primitiveMenuItems } from './add-menu';
 import { openScalePanel } from './scale-panel';
 import { cameraMenuEntries } from '../camera-menu';
 import { guidesMenuEntries } from './viewport-guides';
+import { meterButtons } from './viewport-meter';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -142,7 +143,7 @@ function toolbar(ctx: Ctx, scope: Scope): HTMLElement {
     },
   );
   const frame = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('viewport.frameAll'), 'data-tip': t('viewport.frameAll'), 'data-kbd': kbdFor('frame'), 'data-guide': 'frame', onclick: () => cmd.frameSelection(ctx) }, icon('frame', 20));
-  return h('div', { class: 'ov ov-tl', role: 'toolbar', 'aria-label': t('viewport.views'), 'data-guide': 'tools' }, ...buttons, space, xray, look, h('span', { class: 'ov-sep' }), frame, views, guides, proj, h('span', { class: 'ov-sep' }), lock);
+  return h('div', { class: 'ov ov-tl', role: 'toolbar', 'aria-label': t('viewport.views'), 'data-guide': 'tools' }, ...buttons, space, xray, look, h('span', { class: 'ov-sep' }), frame, views, guides, proj, h('span', { class: 'ov-sep' }), ...meterButtons(ctx, scope), h('span', { class: 'ov-sep' }), lock);
 }
 
 function topRight(ctx: Ctx, scope: Scope): HTMLElement {
