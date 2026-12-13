@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 232 files: 230 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 233 files: 231 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,11 +22,16 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 106 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); motion blur (N5); scatter (S1).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); motion blur (N5); scatter (S1); volumes (S5).
+
+#### S5 · Volumes: haze, light shafts and ground fog
+
+<a id="c-s5-volumes"></a><img src="ui/s5-volumes.png" width="480" alt="Four renders in a two by two grid. Top left: the studio's parts (a cream cylinder on a pink box, a white ball and a glossy blue ball) in a soft haze that glows round the key light and fades the distance to grey. Top right: the same parts in ground fog, their bases lost in it and their tops clear. Bottom left: a dark room with the sun coming through a window on the right and lighting a beam of dusty air across it, and a bright patch on the far wall. Bottom right: the same room with a blind across the window: three separate beams with dark air between them."><br>
+`s5-volumes.png` · `<this commit>` · haze, ground fog and light shafts, rendered by the engine (`node tools/s5-sheet.mjs`, 640 x 480 at 512 samples, denoised): the gpu check's scenes `hazeStudio`, `groundFog`, `shaftsWindow` and `shaftsBlind`. The shafts are not a primitive: the haze of the room is lit where the sun gets through the window and dark behind what blocks it. The densities, the anisotropy and the heights are a first look (◆: the lead's call, rule 11).
 
 #### S1 · Scatter and instances
 
@@ -1239,6 +1244,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`s5-volumes.png`](#c-s5-volumes) · Unreleased · S5
 - [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1
 - [`presentation-mode.png`](#c-presentation-mode) · Unreleased · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides

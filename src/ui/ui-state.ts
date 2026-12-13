@@ -376,6 +376,11 @@ export interface EngineInfo {
    */
   nested?: boolean;
   /**
+   * S5: the engine reads the ambient volumes (bit 22, render/engine.ts `readsVolumes`): without it the render draws clear air, and
+   * the ambient section says so. Absent: not known.
+   */
+  volumes?: boolean;
+  /**
    * K8: the engine renders the shadow and reflection passes (bit 17, render/engine.ts `readsPathPasses`): without it the
    * render window does not offer them, and a render that asks for them says so instead of starting. Absent: not known.
    */

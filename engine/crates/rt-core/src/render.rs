@@ -948,6 +948,9 @@ mod n5_tests;
 mod s1_tests;
 
 #[cfg(test)]
+mod s5_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::color::Rgb;

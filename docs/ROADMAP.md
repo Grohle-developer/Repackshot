@@ -15831,7 +15831,8 @@ one*.
 | **S4a** — done | Opus | Ambient: stateless air particles (`rt-sim`, `FXAM`, spheres, discs and capsules, the *Ambient* section of *Scene*); preset values accepted; what follows, in S4b |
 | **S4b** — done | Opus | Particles: the cost at the presets' densities, measured (the screen grid for camera rays, because rain went over 1.3×); a forward lobe (Henyey–Greenstein) for dust, pollen and dust cloud; drops without caustics; the lobe's share and the rain's cost, for the verdict |
 | **S1** — done | Opus, Sonnet | Scattering and instances: the *Scatter* section (a part's copies over a surface or through a volume, as parameters), the `SCAT` section, the two-level BVH on the card |
-| **S2**–**S10** | Opus, Sonnet | Falling and resting; drops and condensation; stateless emitters; volumes; smoke; liquids; hair and grass; cloth; improvements (detail in `docs/research/particles.md` §6) |
+| **S5** — done | Opus, Sonnet | Volumes: haze, light shafts and ground fog (delta and ratio tracking, next-event estimation with MIS, the `VOLM` section, the same on the card) |
+| **S2**–**S10** (but S5) | Opus, Sonnet | Falling and resting; drops and condensation; stateless emitters; smoke; liquids; hair and grass; cloth; improvements (detail in `docs/research/particles.md` §6) |
 
 ### A6 · Assets without a new engine — **Sonnet** — done
 
@@ -16068,6 +16069,117 @@ page are mine too.
 - **The page keeps 100,000 copies at most** (the memory of the browser's workers); the engine reads
   `MAX_INSTANCES`, 268 million. In *Fast* the copies take no click and the status bar's triangle
   count is the parts', not the copies'.
+
+### S5 · Volumes v1: haze, light shafts and ground fog — **Opus** (engine, card), **Sonnet** (interface) — done
+
+**What.** The three *Ambient* effects that S4a listed as *coming soon* (`HAZE`, `LIGHT_SHAFTS`,
+`GROUND_FOG`) become real, in the engine and on the card: the air of the set as a participating
+medium that every light lights (`docs/research/particles.md` §2.1 and §4: homogeneous medium,
+Henyey-Greenstein, delta and ratio tracking, a majorant for the heterogeneous case).
+
+**Depends on.** E9/E9b (the phase function and the random-walk machinery of the scattering solids),
+G9 (their port), S1 (the card's traversal) and S4a (the Ambient section and its effects).
+
+**Done.**
+
+- **The medium** (`integrator/volume.rs`). A volume is a box, a grey extinction `σt`, an albedo per
+  channel and an anisotropy `g` (the solids' own `medium::phase` and `sample_phase`, clamped to ±0.9), of
+  two kinds: uniform (haze, light shafts) and ground fog, `σt(z) = σ0 exp(-(z - z0) / H)` above the floor
+  and nothing below. At most four act together; their free flights are independent Poisson processes, so
+  the first collision of the air is the nearest of theirs.
+- **Free flight: delta tracking.** The ray's segment to its next surface (or to the sky) is clipped to the
+  box; a tentative collision is drawn at `-ln ξ / σ̄` and is real with probability `σt(x) / σ̄`. A uniform
+  volume's majorant is its `σt` (no null collision ever); the fog's segment is cut into chunks over which
+  the density changes by a factor `e` at most (their length `H / |dz|`), each with the density at its lowest
+  point as its majorant, so the number of null collisions does not depend on the slope of the ray. The grey `σt`
+  makes the weight of a ray that goes through exactly one: it is *scattered* with probability `1 - T`, and a
+  scattering vertex keeps the albedo as a weight (the rest is absorbed), so a white medium conserves light.
+- **Next-event estimation and MIS.** At a scattering vertex a light is selected and sampled as at a
+  surface (`Lights::sample_selected`, every kind: sun, spot, area, mesh emitter, environment) and weighed
+  against the phase function's own sample with the power heuristic (`sampled_weight(ls.pdf, phase)`), the
+  phase function being the BSDF: a normalised density that the sampling inverts, so the sample's weight
+  is 1, and what the sampled ray finds is weighed with its density through the same `Scattered` the
+  surfaces use. The shadow ray's transmittance through the air is **ratio tracking** (a product of
+  `1 - σt(x)/σ̄`: unbiased, never zero; the analytic `exp(-σt d)` for the uniform kind), applied to
+  the vertex's own shadow rays and to every surface's. `bounce`, the depth cap and Russian roulette are the
+  surfaces'. The random numbers are hashed dimensions beyond the Sobol table (`sampler::volume_dim`), so a
+  scene without volumes draws what it drew before.
+- **What it works with.** Glass (the paths refract and scatter; `hazeGlass` is parity-checked), the nested media of
+  S7 (a solid's own medium acts inside it and the air does not; inside a *clear* solid with no absorption
+  the air still acts: see below), the shadow catcher (the air in front of it glows, its shadow is
+  unchanged, and a transparent background gets alpha 1 where the path scattered) and the photon map
+  (the photons land on surfaces; the air does not gather them). **Volume caustics are out of scope:** the light
+  that reaches the air only after refracting through a glass is the path tracer's, unweighted by the map.
+  Light links do not apply to the air (it is no part).
+- **Off costs nothing and changes nothing.** `Prepared::volumes` is `None`: one `Option` test per segment, no
+  random number drawn. Every pinned hash of the engine is unchanged, and a scene whose only volume has no
+  density, no box or no height renders the same bits as one without it (`render/s5_tests.rs`).
+- **Data.** A new optional RSB section `VOLM` (60 bytes a volume, after `MOTN`), written only when a volume is on
+  and the engine reads it (`SceneView.volumes`, `readsVolumes`), and `FEATURE_VOLUMES`, bit 22
+  (`4194304`; `FEATURES` is now `8388607`, pinned in `rt-app/tests/server.rs`). An engine without it renders
+  clear air and the Ambient section says so. In the project an effect of a volume preset has a `volume`
+  (`density` per metre, `albedo`, `anisotropy`, `heightMm`); nothing else of the effect is used (no particles,
+  no `FXAM`, no material).
+- **The card** (`render/gpu/wgsl-volumes.ts`, `override VOLUMES`, `sc.vol`, the numbers at the end of the
+  tables: `volumeBlock`, 16 floats each). The same functions in WGSL: the free flight, the transmittance, the
+  scattering vertex in `radiance` (NEE with the same MIS, the phase sample as the next direction) and the
+  surfaces' own shadow rays.
+- **The interface** (`insp-ambient.ts`). The three cards are enabled; a volume has its own controls (*Density*,
+  *Scatter colour*, *Forward glow*, and the fog's *Height*; *Where it fills* under *Advanced*), one undo step
+  each, saved with the project; its line in the list says *Volume · density N per metre*. *Fast* draws haze and fog as
+  three.js's exponential fog and no light shafts (`fastFog`), and the status bar says *Haze and fog:
+  approximation · light shafts: Full and Render only*. Strings in `en` and `es`.
+- **Checks.** `rt-core` `render/s5_tests.rs` (11): the free flight survives `d` as `exp(-σt d)` (20,000 rays, three
+  distances), the shadow rays' transmittance is that number, the fog's density at `0, H, 2H` and below the floor,
+  delta and ratio tracking against the closed form of the optical depth (flat, steep and floor-cut rays), a
+  furnace (white haze of `g` 0, 0.6, -0.5 shows the environment to 1.5 %; albedo 0 shows `l exp(-τ)`), a forward lobe
+  glows towards the light and not away from it (and the reverse), a shaft behind a gap (6 times the dark either
+  side; none behind the closed wall; none without the air), the bits of a volume that does nothing, the section's
+  round trip and what refuses it, determinism, and everything on at once (glass with a medium, catcher, transparent
+  background, photons). The page, `tests/s5-volumes.test.ts` (20): the catalogue without *coming soon*, the effect
+  through the store (undo, a drag is one step, ranges, the preset change), the file, the box and the numbers, the
+  section's bytes, the engines that read it, the card's packing and the strings.
+- **GPU parity** (`node tools/gpu-check.mjs --only hazeStudio,hazeWarm,shaftsWindow,shaftsBlind,groundFog,hazeGlass`).
+  4096 samples, 240 x 180, an NVIDIA card against `rt` (all six pass; means R, G, B / blocks RMS / p99 / card time / `rt`
+  time with every core): the haze through the studio `hazeStudio` (-0.01, -0.02, -0.03 % / 0.49 % / 1.38 % / 1.2 s / 43.7 s),
+  a warm absorbing haze scattering backward `hazeWarm` (-0.02, -0.02, -0.01 % / 0.42 % / 1.47 % / 1.2 s / 64.4 s), the sun
+  through a window into a hazy room `shaftsWindow` (+0.06, +0.06, +0.05 % / 1.04 % / 2.96 % / 1.8 s / 65.9 s), the same room
+  with a blind across the window, three shafts, `shaftsBlind` (+0.03, +0.02, +0.02 % / 1.21 % / 3.41 % / 1.8 s / 59.7 s), ground
+  fog `groundFog` (0.00, 0.00, -0.00 % / 0.34 % / 1.07 % / 1.2 s / 45.2 s) and haze and fog round a glass ball `hazeGlass`
+  (-0.02, -0.03, -0.03 % / 0.65 % / 1.86 % / 2.2 s / 59.4 s). The card is 27 to 54 times faster than the engine on them. The
+  check with `VOLUMES` switched off fails (`--controls`: -15.4, -19.0, -18.8 %, RMS 26.9 %).
+- **Breaks**, each caught: (1,024 samples; the file restored byte for byte after each)
+  a wrong sign in the phase function of the scattering vertex's next-event estimation (`phaseHG(-dot(d, ls.wi), g)`): `hazeStudio` +0.98, +1.80, +1.59 %
+  (RMS 11.0 %), `hazeWarm` +1.28, +0.47, +0.38 % (10.4 %), `shaftsWindow` -14.0, -13.4, -12.0 % (32.1 %); the transmittance
+  ignored at next-event estimation (`volThrough` returning 1 for the vertex's shadow rays and for the surfaces'): `hazeStudio`
+  +16.9, +17.0, +17.2 % (RMS 20.2 %), `groundFog` +17.3, +17.4, +17.6 % (21.2 %), `shaftsWindow` +116.5, +114.8, +110.1 % (164 %);
+  a wrong majorant (the fog's chunk bounded by the density at its *highest* point instead of its lowest, so below the
+  density): `groundFog` -11.9, -13.7, -13.3 % (RMS 15.5 %), `hazeGlass` -7.7, -8.7, -8.6 % (9.5 %).
+
+**Judgement calls ◆.** The look is Fable's (rule 11): the defaults of `src/data/effects.ts` are a first
+look, not a photographic decision: haze 0.35 per metre, white, `g` 0.35; light shafts 0.9 per metre, white,
+`g` 0.65 (denser and more forward, so that a beam glows when one looks into it); ground fog 2.2 per metre at the
+floor, `g` 0.2, a scale height of 250 mm. The default box (the scene's bounds with twice the part size of margin and
+the camera, from the floor up; the fog's up to eight scale heights) and the albedo's white are mine too.
+
+**What did not fit the plan** (rule 12):
+
+- **Light shafts are haze.** There is no separate primitive (the brief's own point); *Light shafts* is the haze
+  preset with a denser, more forward medium. **The option to limit the medium to a light's cone is not done**:
+  the spec did not ask for it and it would put a per-light test in the free flight (the card and the engine).
+- **No volume caustics, no emission, no textured or noise density, no `.vdb`.** The density of the fog is the
+  one analytic function; S6 (smoke) brings grids and the majorant grid with a DDA walk the research planned.
+- **The air acts inside a clear solid with no absorption** (a glass ball in the haze has haze in it): the path
+  does not know it is inside unless the solid has a medium (E9b) or an absorption (G6), and a nested scene's
+  list is not consulted for it. A scene with a thick haze and a big hollow glass shows it.
+- **The passes (albedo, normal, depth, the AI-POST inputs) look through the air**, and the catcher's shadow is not
+  attenuated by it.
+- **The transparent background keeps alpha 1 only where a path scattered**: no `1 - T` alpha for the rest (an
+  unbiased estimate of it: the coverage of the pixel is the share of its samples that scattered).
+- **Fast is an approximation**: three.js's `FogExp2` (the density as `exp(-(σ d)²)`, one colour, no light in it; the fog
+  by the share of the set's height it reaches), no shafts.
+- **The box has hard sides.** A dense haze shows its edge where the box ends (the density does not fade); the
+  default box takes in the camera and a generous margin, and *Where it fills* is the person's.
 
 ### S4a · Ambient: stateless air particles — **Opus**, verdict **Fable** — done
 
@@ -21611,7 +21723,7 @@ captures; `npm run qa` and the engine's gates green.
        (real fuzz, which needs them).
     8. **Physics:**
        - **S1**: scattering and instances.
-       - **S5**: volumes (haze, light shafts, ground fog).
+       - **S5**: volumes (haze, light shafts, ground fog): done.
        - **S6**: smoke and steam.
        - **S10**: the liquid's options.
     9. **E8**: `rt` renders whole projects (`.repack.json`). It is the base

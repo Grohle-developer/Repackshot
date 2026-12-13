@@ -11,7 +11,7 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { DOME_FLOOR, DOME_HORIZON, DOME_ZENITH } from '../data/environment';
 import { evaluate, playheadPose, poseActive, type Pose } from '../core/animation';
 import { posedLiquidMesh } from '../core/liquid';
-import { effectFxam, effectRegion, engineParticleCap, fxamPayload, heaviestShape, mixWeights, PREVIEW_PARTICLES, type AmbientEffect } from '../core/effects';
+import { effectFxam, effectRegion, engineParticleCap, fastFog, fxamPayload, heaviestShape, isVolumeEffect, mixWeights, PREVIEW_PARTICLES, type AmbientEffect } from '../core/effects';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
 import { materialPreset } from '../data/materials';
@@ -511,6 +511,8 @@ export class PreviewEngine implements RenderEngine {
   private readonly particleCache = new Map<string, { key: string; data: Float32Array | null; shapes?: Uint32Array | null }>();
   private selectedEffect: string | null = null;
   private particleStats: { shown: number; total: number; boxesOnly: boolean } | null = null;
+  /** S5: which volumes are on (the meter says what Fast does with them). */
+  private volumeStats: { haze: boolean; fog: boolean; shafts: boolean } | null = null;
 
   constructor() {
     this.modelRoot.matrixAutoUpdate = false;
@@ -2586,7 +2588,7 @@ export class PreviewEngine implements RenderEngine {
     const msaa = this.msaa();
     // K3: an automatic exposure draws with the path tracer's last reading of its image.
     const metered = this.state && autoExposure(this.state.image) ? { meteredEv: this.exposureMeter() } : {};
-    return { samples: 1, seconds: this.lastFrameMs / 1000, converged: true, device: this.device, ...metered, ...(msaa ? { msaa } : {}), ...(this.particleStats ? { particles: { ...this.particleStats } } : {}), ...(this.glassStats ? { glass: { ...this.glassStats } } : {}), ...(this.weather.shown ? { parts: { ...this.weather.shown } } : {}) };
+    return { samples: 1, seconds: this.lastFrameMs / 1000, converged: true, device: this.device, ...metered, ...(msaa ? { msaa } : {}), ...(this.particleStats ? { particles: { ...this.particleStats } } : {}), ...(this.volumeStats ? { volumes: { ...this.volumeStats } } : {}), ...(this.glassStats ? { glass: { ...this.glassStats } } : {}), ...(this.weather.shown ? { parts: { ...this.weather.shown } } : {}) };
   }
 
   // ------------------------------------------------------------------ ambient effects (S4a)
@@ -2651,10 +2653,27 @@ export class PreviewEngine implements RenderEngine {
   }
 
   /** The particles of every effect from the engine's own simulator, at most PREVIEW_PARTICLES of each. */
+  /**
+   * S5: haze and ground fog as three.js's exponential fog (an approximation: the fog is one colour, with no light in it, and ground fog
+   * is as thick everywhere as it is over the set's height share of the way); the light shafts are not drawn (they need the light's
+   * transport: Full and Render). The meter says so (`status.volumesApprox`).
+   */
+  private syncFog(state: ProjectState): void {
+    const f = fastFog(state);
+    this.volumeStats = f ? { haze: f.haze, fog: f.fog, shafts: f.shafts } : null;
+    if (!f || !(f.density > 0)) {
+      this.scene.fog = null;
+      return;
+    }
+    // A fog that is lit: a light grey that takes the scatter colour.
+    this.scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(f.color[0], f.color[1], f.color[2], THREE.LinearSRGBColorSpace), f.density);
+  }
+
   private syncEffects(state: ProjectState): void {
     this.clearEffects();
+    this.syncFog(state);
     const rt = this.particleEngine;
-    const enabled = state.effects.filter((e) => e.enabled);
+    const enabled = state.effects.filter((e) => e.enabled && !isVolumeEffect(e));
     if (enabled.length === 0) {
       this.particleStats = null;
       this.particleCache.clear();

@@ -223,6 +223,7 @@ pub fn scene() -> Scene {
         light_groups: None,
         light_links: None,
         motion: None,
+        volumes: Vec::new(),
     }
 }
 

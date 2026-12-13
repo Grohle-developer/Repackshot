@@ -80,6 +80,7 @@
 pub mod dispersion;
 pub mod medium;
 pub mod nested;
+pub mod volume;
 
 use crate::bevel::BevelSetup;
 use crate::bitmap::Image;
@@ -285,6 +286,9 @@ pub struct Prepared {
     /// S7: the nested-dielectric priority of every material; empty when none is above 0 (then
     /// every path follows the plain rule, [`nested`]).
     priorities: Vec<u32>,
+    /// S5: the ambient volumes ([`volume`]); `None` for a scene without any, which no path looks
+    /// at.
+    pub(crate) volumes: Option<volume::VolumeSet>,
 }
 
 /// True when a shadow ray from a medium's exit vertex may cross a solid of `m` (E9b): smooth,
@@ -439,6 +443,7 @@ impl Prepared {
             } else {
                 Vec::new()
             },
+            volumes: volume::VolumeSet::new(&scene.volumes),
         }
     }
 
@@ -1511,6 +1516,21 @@ pub fn radiance_split<T: Tracer, S: Split>(
             }
         }
 
+        // S5: the ambient volumes (haze, light shafts, ground fog): delta tracking along the
+        // segment decides whether the ray scatters in the air before it gets to the surface (or
+        // to the sky). A ray that does not carries on untouched. Inside a solid the air is
+        // absent (the solid's own medium acts).
+        let mut volume_event: Option<volume::Event> = None;
+        if let (Some(air), true) = (
+            &prepared.volumes,
+            medium.is_none() && scatter.is_none() && exit.is_none(),
+        ) {
+            let mut draws = volume::Draws::new(sampler, bounce, volume::DRAWS_FLIGHT);
+            volume_event = air.free_flight(&ray, t_nearest, &mut draws);
+        }
+        // The area lights the ray crosses count up to the scattering vertex.
+        let t_cut = volume_event.map_or(t_nearest, |e| e.t);
+
         let scattered = bsdf_pdf.map(|pdf| Scattered {
             pdf,
             from: &sampled_at,
@@ -1527,18 +1547,100 @@ pub fn radiance_split<T: Tracer, S: Split>(
             _ if exit.is_some() => Rgb::BLACK,
             Some(weight) if first && !dropped => {
                 let tell = &mut parts.tell::<S>();
-                lights.crossed_camera_telling(&ray, t_nearest, weight, tell)
+                lights.crossed_camera_telling(&ray, t_cut, weight, tell)
             }
             // Dropped: only the lights that send no photons (the spheres of point lights and spots).
             _ => {
                 let tell = &mut parts.tell::<S>();
-                lights.crossed_telling(&ray, t_nearest, scattered, offset, !dropped, tell)
+                lights.crossed_telling(&ray, t_cut, scattered, offset, !dropped, tell)
             }
         };
         first = false;
         let whole = throughput * crossed;
         let added = prepared.add(&mut sum, whole, bounce >= 2);
         parts.give(split, throughput, whole, added, reflected);
+
+        // S5: a real collision in the air: a scattering vertex (see [`volume`]).
+        if let (Some(event), Some(air)) = (volume_event, &prepared.volumes) {
+            if bounce >= prepared.max_depth {
+                break;
+            }
+            let point = ray.at(event.t);
+            // The albedo is what the vertex keeps: the rest is absorbed, as a weight, so a white
+            // medium loses nothing.
+            throughput = throughput * event.albedo;
+            let dims = bounce_dim(bounce);
+            // Next-event estimation, as at a surface: one light, the phase function for the BSDF.
+            let selection = lights.select(point);
+            let light_sample = lights.sample_selected(
+                &selection,
+                sampler.get1(dims + OFFSET_LIGHT_SELECT),
+                sampler.get2(dims + OFFSET_LIGHT),
+            );
+            let drop_nee = caustics.is_some() && state.photons_bring_it();
+            // (A light linked to some parts lights the air all the same: the air is no part.)
+            if let Some(ls) = light_sample.filter(|ls| !(drop_nee && ls.photon)) {
+                // The direction the path arrived along and the one it leaves along.
+                let phase = medium::phase(ray.dir.dot(ls.wi), event.g);
+                let arrives = if !ls.shadow {
+                    Some(Rgb::WHITE)
+                } else {
+                    *rays += 1;
+                    let shadow = shadow_ray(point, ls.wi, ls.distance);
+                    match lights.shadow_set(ls.link) {
+                        Some(set) => prepared.shadow_linked(scene, tracer, &shadow, set),
+                        None => prepared.shadow(scene, tracer, &shadow),
+                    }
+                };
+                if let Some(pass) = arrives {
+                    let mut draws = volume::Draws::new(sampler, bounce, volume::DRAWS_LIGHT);
+                    let through =
+                        air.transmittance(&Ray::new(point, ls.wi), ls.distance, &mut draws);
+                    let weight = if ls.delta || !ls.glossy {
+                        1.0
+                    } else {
+                        lights.sampled_weight(ls.pdf, phase)
+                    };
+                    let mut c = throughput * ls.radiance * (phase * weight * through / ls.pdf);
+                    if pass != Rgb::WHITE {
+                        c = c * pass;
+                    }
+                    let added = prepared.add(&mut sum, c, bounce >= 1);
+                    if S::ON {
+                        split.light(added, Rgb::BLACK, ls.group);
+                    }
+                }
+            }
+            // The next direction: the phase function's own, so its weight is one.
+            let (wi, pdf) =
+                medium::sample_phase(ray.dir, event.g, sampler.get2(dims + OFFSET_BSDF));
+            if !(pdf > 0.0 && pdf.is_finite()) {
+                break;
+            }
+            if bounce >= 2 {
+                let survive = peak(throughput).clamp(0.05, 1.0);
+                if sampler.get1(dims + OFFSET_ROULETTE) >= survive {
+                    break;
+                }
+                throughput = throughput / survive;
+            }
+            if !(peak(throughput) > 0.0 && peak(throughput).is_finite()) {
+                break;
+            }
+            cone_width += prepared.textures.camera().spread() * (offset + event.t);
+            bsdf_pdf = Some(pdf);
+            sampled_at = selection;
+            receiver = Receiver::UNKNOWN;
+            primary = false;
+            sharp = false;
+            crossings = 0;
+            offset = 0.0;
+            exit_pdf = None;
+            wall = None;
+            ray = Ray::new(point, wi);
+            bounce += 1;
+            continue;
+        }
 
         if t_nearest == f32::INFINITY {
             match (primary, prepared.background) {
@@ -2069,6 +2171,17 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     }
                 };
                 if let Some(pass) = arrives {
+                    // S5: what the air in between lets through (ratio tracking).
+                    let pass = match (&prepared.volumes, medium.is_none()) {
+                        (Some(air), true) => {
+                            let mut draws =
+                                volume::Draws::new(sampler, bounce, volume::DRAWS_SURFACE);
+                            let through =
+                                air.transmittance(&Ray::new(from, ls.wi), distance, &mut draws);
+                            pass * through
+                        }
+                        _ => pass,
+                    };
                     let weight = if ls.delta || !ls.glossy {
                         1.0
                     } else {

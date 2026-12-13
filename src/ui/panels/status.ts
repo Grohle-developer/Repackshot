@@ -346,7 +346,9 @@ export function statusBar(ctx: Ctx, scope: Scope): HTMLElement {
       // S3c: and the recorded rain, dust and snow on the parts (the simulation's numbers). S3d: what is there of it.
       const wp = port.kind !== 'pathtracer' ? st.parts : undefined;
       const partsApprox = wp ? ` · ${partsMeterText(wp, getLang())}` : '';
-      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox;
+      // S5: and the volumes: haze and fog as a plain fog, no light shafts.
+      const volumesApprox = port.kind !== 'pathtracer' && st.volumes ? ` · ${t('status.volumesApprox')}` : '';
+      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox;
       engine.textContent =
         port.kind !== 'pathtracer'
           ? t('status.engineFast', { device: st.device }) + approx

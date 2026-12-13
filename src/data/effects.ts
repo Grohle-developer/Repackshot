@@ -3,8 +3,10 @@
 // (rule 7: added, never renamed); `code` is the `kind` the RSB `FXAM` section carries.
 //
 // The values of `values` and of `material` were proposed with the contact sheet `out/ambient-sheet.html` and
-// accepted by the lead (rule 11, ROADMAP S4a verdict); changing them is the lead's call. The three S5 effects
-// (volumes: haze, light shafts, ground fog) are listed, greyed and marked "coming soon": they have no values yet.
+// accepted by the lead (rule 11, ROADMAP S4a verdict); changing them is the lead's call. The three S5 effects (volumes: haze,
+// light shafts, ground fog) are not particles: they carry a `volume` (density, albedo, anisotropy, the fog's height) that the
+// engine reads as a participating medium (the RSB `VOLM` section, rt-core integrator/volume.rs). Their defaults are this phase's
+// proposals for the lead's verdict (rule 11, ◆ in the ROADMAP's S5).
 //
 // S3 adds the drop shape (a round body and a tip trailing it), the mixes of shapes, the variation of the drops' and the
 // streaks' lengths, and the preset WATER_DROPS: its values, the drop's length and tip, and the mix's default weights are
@@ -46,6 +48,24 @@ export const DROP_TAIL = 1.6;
 export const DROP_TIP = 0.15;
 /** S3: the mix an effect starts from when Mix is chosen: every shape alike, drops twice (a proposal, rule 11). */
 export const DEFAULT_MIX: Readonly<ShapeMix> = { on: false, SPHERE: 1, DISC: 1, CAPSULE: 1, DROP: 2 };
+
+/**
+ * S5: what a volume effect is: a participating medium (the air), not particles. `density` is the extinction in 1/m (the light
+ * that goes a metre through it keeps `exp(-density)`; for ground fog, at the floor), `albedo` the share of it that is scattered
+ * rather than absorbed, per channel, `anisotropy` the Henyey–Greenstein asymmetry (0 even, + towards the light's way on,
+ * - back), `heightMm` the ground fog's scale height (the density has dropped by 1/e there; unused by the others).
+ */
+export interface EffectVolume {
+  density: number;
+  albedo: RGB;
+  anisotropy: number;
+  heightMm: number;
+}
+
+/** S5: the range of a volume's density (1/m), its anisotropy and its fog height (mm) the engine and the interface accept. */
+export const VOLUME_DENSITY_MAX = 20;
+export const VOLUME_ANISOTROPY_MAX = 0.9;
+export const VOLUME_HEIGHT_RANGE: readonly [number, number] = [10, 5_000];
 
 /**
  * The engine's material of an effect (the RSB `MATL` fields it uses): `GLASS` is a clear dielectric (`ior`,
@@ -116,11 +136,13 @@ export interface EffectPreset {
   label: Label;
   /** One line of what it is for. */
   intent: Label;
-  /** S5: listed, not available yet (a volume, after E9b). */
+  /** Listed, not available yet (none today: the S5 volumes came). */
   soon?: boolean;
-  /** The preset's values (accepted, see the file's head). Absent on the S5 effects. */
+  /** The preset's values (accepted, see the file's head). On a volume they are inert (it has no particles). */
   values?: EffectValues;
   material?: EffectMaterial;
+  /** S5: a volume preset: its medium. Absent on the particle presets. */
+  volume?: EffectVolume;
 }
 
 const surface = (baseColor: RGB, roughness: number, extra: Partial<EffectMaterial> = {}): EffectMaterial => ({
@@ -167,6 +189,10 @@ const BASE: Omit<EffectValues, 'density' | 'sizeMm' | 'shape'> = {
   reflections: true,
   shadows: true,
 };
+
+/** What a volume effect holds in the particle fields it does not use: nothing is evaluated (core/effects.ts `requestedParticles`). */
+const VOLUME_VALUES: EffectValues = { ...BASE, density: 0, sizeMm: 1, shape: 'SPHERE' };
+const VOLUME_MATERIAL: EffectMaterial = surface([1, 1, 1], 1);
 
 // The values below were accepted with the contact sheet (see the file's head). The densities are photographic, not
 // physical: the region is the product's box with its margin (or the cloud's sphere), a few litres around the product,
@@ -276,26 +302,40 @@ export const EFFECT_PRESETS: readonly EffectPreset[] = [
     key: 'HAZE',
     code: 9,
     label: { en: 'Haze', es: 'Calima' },
-    intent: { en: 'Air that glows where the light crosses it (a volume: phase S5).', es: 'Aire que brilla donde lo cruza la luz (un volumen: fase S5).' },
-    soon: true,
+    intent: { en: 'A thin haze through the whole set: the light glows in it and the distance fades.', es: 'Una calima fina por todo el set: la luz brilla en ella y la distancia se difumina.' },
+    values: VOLUME_VALUES,
+    material: VOLUME_MATERIAL,
+    // ◆ proposal: a studio haze you see only across a few metres, a little forward.
+    volume: { density: 0.35, albedo: [1, 1, 1], anisotropy: 0.35, heightMm: 0 },
   },
   {
     key: 'LIGHT_SHAFTS',
     code: 10,
     label: { en: 'Light shafts', es: 'Haces de luz' },
-    intent: { en: 'Visible beams of light through the air (a volume: phase S5).', es: 'Haces de luz visibles en el aire (un volumen: fase S5).' },
-    soon: true,
+    intent: { en: 'Visible beams of light: a denser haze that lights up where the light comes through a gap.', es: 'Haces de luz visibles: una calima más densa que se enciende donde la luz entra por un hueco.' },
+    values: VOLUME_VALUES,
+    material: VOLUME_MATERIAL,
+    // ◆ proposal: denser than haze and strongly forward, so a beam glows when you look into it.
+    volume: { density: 0.9, albedo: [1, 1, 1], anisotropy: 0.65, heightMm: 0 },
   },
   {
     key: 'GROUND_FOG',
     code: 11,
     label: { en: 'Ground fog', es: 'Niebla baja' },
-    intent: { en: 'A low, soft layer of fog over the floor (a volume: phase S5).', es: 'Una capa baja y suave de niebla sobre el suelo (un volumen: fase S5).' },
-    soon: true,
+    intent: { en: 'A low, soft layer of fog over the floor that thins out with height.', es: 'Una capa baja y suave de niebla sobre el suelo que se aclara con la altura.' },
+    values: VOLUME_VALUES,
+    material: VOLUME_MATERIAL,
+    // ◆ proposal: thick at the floor, gone by a few hands' height.
+    volume: { density: 2.2, albedo: [1, 1, 1], anisotropy: 0.2, heightMm: 250 },
   },
 ];
 
-/** The presets that can be added now (the S5 ones are listed as coming soon). */
+/** True when the preset is a volume (S5: haze, light shafts, ground fog), not particles. */
+export function isVolumeKind(key: unknown): boolean {
+  return typeof key === 'string' && EFFECT_PRESETS.some((p) => p.key === key && p.volume !== undefined);
+}
+
+/** The presets that can be added now. */
 export const AVAILABLE_EFFECTS: readonly EffectPreset[] = EFFECT_PRESETS.filter((p) => !p.soon);
 
 export function effectPreset(key: string): EffectPreset | undefined {
