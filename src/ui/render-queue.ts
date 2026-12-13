@@ -73,13 +73,12 @@
 // the page is visible), kept in `ui.liveFrame`; when it ends with a result,
 // the view becomes the results viewer of that result.
 
-import { playheadPose, shotFadeAt, totalDuration } from '../core/animation';
+import { playheadPose, shotFadeAt } from '../core/animation';
 import { bakedFromOf, bakeState } from '../core/env-bake';
 import { focusStackOf, isStackPlan, shotName, stackPlan } from '../core/focus-stack';
-import { restoreStudio } from '../core/lighting';
 import { findItem, savedStudioOf } from '../core/library';
-import { resolveStudio } from '../core/job-studios';
-import { activeVariant, applyVariant, variantById } from '../core/variants';
+import { coreNameValues, coreJobFileNames, isVideoJob, jobFrames, jobProjectOf, type Words } from '../core/render-jobs';
+import { applyVariant, variantById } from '../core/variants';
 import type { AiPostProgress, AiPostRequest } from '../core/ai';
 import { aiFileName, pipelineOf, variantSettings } from '../core/ai-post';
 import { FrameCadence, liveBox } from '../core/live-frame';
@@ -87,16 +86,16 @@ import { outputFileName, zipFileName, type NameValues } from '../core/name-templ
 import { fillOf, isCropped, projectForOutput, type OutputFraming } from '../core/output-frame';
 import { checkOutput, type OutputIssue } from '../core/outputs';
 import { regionActive } from '../core/region';
-import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, viewerPageVariants, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
+import { formatExtension, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoLabel, viewerPageVariants, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
 import { autoExposure } from '../core/image-passes';
 import { SINGLE_HTML_MAX } from '../core/viewer-output';
-import { isStillView, variantSwatch, viewerPlan } from '../core/viewer-page';
+import { isStillView, variantSwatch } from '../core/viewer-page';
 import { viewerStates, type ViewerView } from '../core/viewer-views';
 import { controlsFor, frameControls, seedProvenance, type PluginLabel, type PluginManifest, type PluginRenderSettings } from '../core/plugins';
 import type { AiResultInfo, ResultMeta } from '../core/results';
 import type { ProjectState } from '../core/store';
 import { promptContext } from './ai-query';
-import { cameraName, dyn, studioLabel } from './names';
+import { cameraName, dyn } from './names';
 import { pluginImageFile, recordPluginResult } from './plugin-results';
 import type { FrameRequest, FrameResult, VideoWriterPort } from './ports';
 import { outputIssueText } from './output-text';
@@ -136,58 +135,21 @@ export function queueMode(ctx: Ctx): Runner['mode'] {
   return runnerOf(ctx).mode;
 }
 
+/** The words core/render-jobs.ts needs, in the interface's strings. */
+const words: Words = (lang, key, params) => (lang ? tIn(lang, key, params) : t(key, params));
+
 /**
- * Values of the name tokens for a job, now. `{studio}` is the saved studio of a batch job (N2) and, for any other, the
- * product type's name, as before.
+ * Values of the name tokens for a job, now (core/render-jobs.ts, with the interface's words).
  */
 export function nameValues(state: ProjectState, job: Pick<RenderJob, 'seq' | 'settings' | 'output'>, cameraId: string | null, n = job.seq, date = new Date()): NameValues {
-  const lang = state.meta.lang;
-  const cam = cameraId ? state.camera.cameras[cameraId] : state.camera.cameras[state.camera.active];
-  return {
-    project: state.meta.name || tIn(lang, 'app.untitled'),
-    camera: cameraName(state, cam, lang),
-    studio: jobStudio(job)?.name ?? studioLabel(state.studio.preset, state.studio.customPreset)[lang],
-    // V1: the job's variant; for the scene as it is, the variant it shows, if it shows one.
-    variant: jobVariant(job)?.name ?? (job.settings.variant?.kind === 'ALL' ? tIn(lang, 'variants.allLooks') : null) ?? state.variants.list.find((v) => v.id === activeVariant(state))?.name ?? tIn(lang, 'variants.currentLook'),
-    // R1: the output template of the job; without one, its size.
-    output: job.output?.label[lang] ?? `${job.settings.width}x${job.settings.height}`,
-    date,
-    n,
-  };
+  return coreNameValues(state, job, cameraId, n, date, words);
 }
 
-/** The frames a job writes: one image, every frame of its range (1-based) with its instant, or (R2) every view of a viewer. */
-export function jobFrames(state: ProjectState, settings: RenderSettings): { n: number | null; time: number | undefined; view?: ViewerView; variant?: number }[] {
-  if (settings.mode === 'VIEWER') {
-    const c = settings.camera;
-    const cam = (c.kind === 'ONE' && state.camera.cameras[c.id]) || state.camera.cameras[state.camera.active];
-    // Y1: a product page has the views of each variant (its still is its first view's picture).
-    return viewerPlan(cam, settings.viewer, viewerPageVariants(state, settings)?.length ?? 0).map((it, k) => ({ n: k + 1, time: undefined, view: it.view, variant: it.variant }));
-  }
-  if (settings.mode !== 'ANIMATION') return [{ n: null, time: undefined }];
-  const a = settings.animation;
-  const range = frameRange(a, totalDuration(state));
-  const out: { n: number | null; time: number | undefined }[] = [];
-  for (let f = range.first; f <= range.last; f++) out.push({ n: f, time: frameTime(f, a.fps) });
-  return out;
-}
-
-/** N1: a job writes one encoded video (an animation output as video), not a frame sequence. */
-export function isVideoJob(s: Pick<RenderSettings, 'mode' | 'animation'>): boolean {
-  return s.mode === 'ANIMATION' && s.animation.output === 'VIDEO';
-}
+export { isVideoJob, jobFrames };
 
 /** The file names a job writes, in order (images: one; animations: `…_0001.png` and on; a video: one `.webm` or `.mp4`). */
 export function jobFileNames(state: ProjectState, job: RenderJob, date = new Date()): string[] {
-  const cam = jobCamera(job, state);
-  // N1: a video is one file, numbered like an image (its render number).
-  if (isVideoJob(job.settings)) return [outputFileName(job.settings.name, nameValues(state, job, cam, job.seq, date), videoExtension(job.settings.animation.video))];
-  // R2: a viewer is one package (its single HTML file, when there is one, has the same name).
-  if (job.settings.mode === 'VIEWER') return [outputFileName(`${job.settings.name}_360`, nameValues(state, job, cam, job.seq, date), 'zip')];
-  const ext = formatExtension(job.settings.format);
-  return jobFrames(state, job.settings).map((f) =>
-    f.n === null ? outputFileName(job.settings.name, nameValues(state, job, cam, job.seq, date), ext) : outputFileName(job.settings.name, nameValues(state, job, cam, f.n, date), ext, true),
-  );
+  return coreJobFileNames(state, job, date, words);
 }
 
 /** A small JPEG of an image for the queue and the history ('' when the browser cannot decode it). */
@@ -486,26 +448,13 @@ export function studiosForJobs(ctx: Ctx, settings: Pick<RenderSettings, 'studio'
 
 /**
  * The project a job renders: the open one, or, for a job with a saved studio, a copy with the studio on and the job's
- * camera kept. The studio is the project's copy of it (N2b), else the library's, else an older project's own. V1: and
- * for a job with a variant of the product, a copy with the variant applied (over the studio, when it has both).
+ * camera kept (core/render-jobs.ts `jobProjectOf`, with the library the interface holds).
  */
 export function jobProject(ctx: Ctx, job: RenderJob): ProjectState {
-  const look = jobStudio(job);
-  let state = ctx.store.get();
-  if (look) {
-    const found = resolveStudio(state, ctx.ui.get().library, look.id, look.hash);
-    if (!found) throw new Error(t('render.studioMissing', { name: look.name }));
-    state = restoreStudio(state, found.studio, { camera: false });
-  }
-  const variant = jobVariant(job);
-  if (variant) {
-    const v = variantById(state, variant.id);
-    // A variant deleted since the job was made: the job says so, it does not render another look in its name.
-    if (!v) throw new Error(t('render.variantMissing', { name: variant.name }));
-    state = applyVariant(state, v);
-  }
-  return state;
+  return jobProjectOf(ctx.store.get(), ctx.ui.get().library, job, words);
 }
+
+export { jobProjectOf };
 
 /**
  * R1: the project of a job and, when it has an output template, how the product stands in its image: the camera of the

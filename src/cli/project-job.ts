@@ -6,6 +6,9 @@
 // Images: the textures and backplates of the project are decoded with the own PNG reader (alpha kept); JPEG has no
 // decoder outside the browser yet, so a JPEG texture renders without its image and the result says so.
 
+import { evaluate } from '../core/animation';
+import type { AdvancedSettings } from '../core/render';
+import type { PassKey } from '../core/passes';
 import { activeCamera, type CameraId, type CameraState } from '../core/camera';
 import type { ColourSpace } from '../core/colour-space';
 import { finishOf } from '../core/image-finish';
@@ -15,7 +18,7 @@ import { applyVariant, showsVariant, type ProductVariant } from '../core/variant
 import { ImageFileError, type PixelDecoder } from '../io/hdri';
 import { decodePngRgba } from '../io/png-rgb';
 import { readProjectFile, type ProjectWarning } from '../io/project';
-import { projectScene, writeRsb } from '../io/rsb';
+import { projectScene, writeRsb, type ProjectScene } from '../io/rsb';
 import { decodeTexturePixels } from '../io/texture-pixels';
 import { textureImages } from '../core/textures';
 import { getImage } from '../core/images';
@@ -141,18 +144,28 @@ export interface SceneRequest {
   samples?: number;
   seconds?: number;
   transparent?: boolean;
+  /** E8: the instant of a frame of an animation: the scene is the pose of that time (the camera track's camera unless one is named). */
+  time?: number;
+  /** E8: the engine's passes to write beside the image (`RNDR.passes`). */
+  passes?: readonly PassKey[];
+  /** E8: the job's advanced settings, as the application hands them to the engine (bounces, clamp, seed). */
+  advanced?: Pick<AdvancedSettings, 'maxBounces' | 'clampIndirect' | 'seed'>;
 }
 
-/** The engine's scene of a camera, as Export scene writes it (the render settings of the project unless overridden). */
-export function sceneBytes(state: ProjectState, req: SceneRequest = {}): Uint8Array {
+/** The engine's scene of a camera as Export scene writes it (the render settings of the project unless overridden), with what it was made from. */
+export function projectSceneOf(state: ProjectState, req: SceneRequest = {}): ProjectScene {
   const r = state.render;
-  const { scene } = projectScene(state, {
+  return projectScene(state, {
     width: req.width ?? r.width,
     height: req.height ?? r.height,
     maxSamples: req.samples ?? r.maxSamples,
     maxSeconds: req.seconds ?? r.maxSeconds,
     transparent: req.transparent ?? (r.transparent && r.format === 'PNG'),
     ...(req.camera ? { camera: req.camera } : {}),
+    // A frame of an animation: the pose of that instant, as the application's scene source builds it (main.ts).
+    ...(req.time !== undefined ? { pose: evaluate(state, req.time) } : {}),
+    ...(req.advanced ? { maxDepth: req.advanced.maxBounces ?? undefined, clampIndirect: req.advanced.clampIndirect, seed: req.advanced.seed } : {}),
+    ...(req.passes && req.passes.length > 0 ? { passes: req.passes } : {}),
     textures: true,
     programs: true,
     ies: true,
@@ -163,7 +176,11 @@ export function sceneBytes(state: ProjectState, req: SceneRequest = {}): Uint8Ar
     wetShapes: true,
     nested: true,
   });
-  return writeRsb(scene);
+}
+
+/** The engine's scene of a camera, as Export scene writes it (the render settings of the project unless overridden). */
+export function sceneBytes(state: ProjectState, req: SceneRequest = {}): Uint8Array {
+  return writeRsb(projectSceneOf(state, req).scene);
 }
 
 export interface RenderRequest {
@@ -177,8 +194,10 @@ export interface RenderRequest {
   denoise?: boolean;
   /** E5b-2b: the project's image adjustments, which `rt` makes as the interface does (`finishArgument`). */
   finish?: string;
-  /** C3: the bits of the TIFF `rt` writes, for the conversion to another colour space (io/rt-output.ts). */
+  /** C3: the bits of the TIFF `rt` writes, for the conversion to another colour space (io/rt-output.ts); E8: or of a 16-bit file. */
   bits?: 16;
+  /** E8: a path without extension: `rt` also writes there the linear image (`.rpl`) and the passes (`.rpp`) it was asked for. */
+  aiInputs?: string;
 }
 
 /** E5b-2b: the project's image adjustments as `rt --finish` takes them; undefined without any on. */
@@ -197,6 +216,7 @@ export function rtArguments(scenePath: string, req: RenderRequest): string[] {
   if (req.denoise) args.push('--denoise');
   if (req.finish) args.push('--finish', req.finish);
   if (req.bits) args.push('--bits', String(req.bits));
+  if (req.aiInputs) args.push('--ai-inputs', req.aiInputs);
   return args;
 }
 

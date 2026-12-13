@@ -16,7 +16,9 @@ import type { MaterialId, MaterialInstance } from '../core/materials';
 import { allParts, effectiveVisible } from '../core/scene';
 import type { ProjectState } from '../core/store';
 import { lightSetup } from '../data/light-setups';
-import { materialPreset } from '../data/materials';
+import { materialName } from '../core/material-name';
+
+export { materialName };
 import { studioPreset } from '../data/studios';
 import type { MaterialCategory } from '../data/types';
 import { WEAR_FAMILY_TYPES } from '../data/wear';
@@ -89,13 +91,6 @@ export interface ScenePrompt {
 export interface PromptContext {
   system: string;
   caps: PromptCaps;
-}
-
-/** A material's name as the user sees it: its own name, else its catalogue label (in English). */
-export function materialName(m: MaterialInstance): string {
-  if (m.name && m.name.trim()) return m.name.trim();
-  const preset = m.origin ? materialPreset(m.origin) : undefined;
-  return preset?.label.en ?? 'material';
 }
 
 /**
