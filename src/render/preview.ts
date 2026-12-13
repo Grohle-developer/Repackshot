@@ -11,7 +11,8 @@ import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLigh
 import { DOME_FLOOR, DOME_HORIZON, DOME_ZENITH } from '../data/environment';
 import { evaluate, playheadPose, poseActive, type Pose } from '../core/animation';
 import { posedLiquidMesh } from '../core/liquid';
-import { effectFxam, effectRegion, engineParticleCap, fastFog, fxamPayload, heaviestShape, isVolumeEffect, mixWeights, PREVIEW_PARTICLES, type AmbientEffect } from '../core/effects';
+import { effectFxam, effectRegion, engineParticleCap, fastFog, fxamPayload, heaviestShape, isAirEffect, mixWeights, PREVIEW_PARTICLES, type AmbientEffect } from '../core/effects';
+import { activeSmoke, smokeSprites } from '../core/smoke';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
 import { materialPreset } from '../data/materials';
@@ -514,6 +515,9 @@ export class PreviewEngine implements RenderEngine {
   private particleStats: { shown: number; total: number; boxesOnly: boolean } | null = null;
   /** S5: which volumes are on (the meter says what Fast does with them). */
   private volumeStats: { haze: boolean; fog: boolean; shafts: boolean } | null = null;
+  /** S6: the baked smoke drawn as soft points (the meter says it is an approximation). */
+  private smokeStats: { shown: number; frame: number; frames: number } | null = null;
+  private smokeSprite: THREE.Texture | null = null;
 
   constructor() {
     this.modelRoot.matrixAutoUpdate = false;
@@ -865,7 +869,7 @@ export class PreviewEngine implements RenderEngine {
     if (full || state.image !== prev.image) this.syncImage(state);
     if (full || nodesChanged || state.studio !== prev.studio || state.environment !== prev.environment) this.syncFloor(state);
     if (full || nodesChanged || state.scene.partSizeMm !== prev.scene.partSizeMm) this.syncGrid(state);
-    if (full || nodesChanged || state.effects !== prev.effects || state.scene.partSizeMm !== prev.scene.partSizeMm || state.materials !== prev.materials) this.syncEffects(state);
+    if (full || nodesChanged || state.effects !== prev.effects || state.scene.partSizeMm !== prev.scene.partSizeMm || state.materials !== prev.materials || (state.animation.playhead !== prev.animation.playhead && state.effects.some((e) => e.smoke?.cache))) this.syncEffects(state);
     // Looking through a light (L4), the view follows it wherever it is moved from (the inspector, undo).
     const throughLight = this.glyphSpec.lookThrough?.kind === 'LIGHT' && state.studio !== prev?.studio;
     if (full || state.camera !== prev.camera || state.render.width !== prev.render.width || state.render.height !== prev.render.height || poseChanged || nodesChanged || throughLight) {
@@ -2592,7 +2596,7 @@ export class PreviewEngine implements RenderEngine {
     const msaa = this.msaa();
     // K3: an automatic exposure draws with the path tracer's last reading of its image.
     const metered = this.state && autoExposure(this.state.image) ? { meteredEv: this.exposureMeter() } : {};
-    return { samples: 1, seconds: this.lastFrameMs / 1000, converged: true, device: this.device, ...metered, ...(msaa ? { msaa } : {}), ...(this.particleStats ? { particles: { ...this.particleStats } } : {}), ...(this.volumeStats ? { volumes: { ...this.volumeStats } } : {}), ...(this.glassStats ? { glass: { ...this.glassStats } } : {}), ...(this.weather.shown ? { parts: { ...this.weather.shown } } : {}) };
+    return { samples: 1, seconds: this.lastFrameMs / 1000, converged: true, device: this.device, ...metered, ...(msaa ? { msaa } : {}), ...(this.particleStats ? { particles: { ...this.particleStats } } : {}), ...(this.volumeStats ? { volumes: { ...this.volumeStats } } : {}), ...(this.smokeStats ? { smoke: { ...this.smokeStats } } : {}), ...(this.glassStats ? { glass: { ...this.glassStats } } : {}), ...(this.weather.shown ? { parts: { ...this.weather.shown } } : {}) };
   }
 
   // ------------------------------------------------------------------ ambient effects (S4a)
@@ -2673,11 +2677,60 @@ export class PreviewEngine implements RenderEngine {
     this.scene.fog = new THREE.FogExp2(new THREE.Color().setRGB(f.color[0], f.color[1], f.color[2], THREE.LinearSRGBColorSpace), f.density);
   }
 
+  /**
+   * S6: the baked smoke and steam as soft points, one at the middle of every voxel dense enough (its opacity the voxel's density), from the same
+   * frame the engine renders: an approximation (no light in it, no shadow, no scattering), which the meter says (`status.smokeApprox`).
+   */
+  private syncSmoke(state: ProjectState): void {
+    this.smokeStats = null;
+    const grids = activeSmoke(state);
+    if (grids.length === 0) return;
+    let shown = 0;
+    for (const g of grids) {
+      const sprites = smokeSprites(g.frame, { min: g.min, max: g.max });
+      if (!sprites || sprites.count === 0) continue;
+      shown += sprites.count;
+      const centre: Vec3 = [(g.min[0] + g.max[0]) / 2, (g.min[1] + g.max[1]) / 2, (g.min[2] + g.max[2]) / 2];
+      const px = Math.min(96, Math.max(4, (sprites.cellMm * 2.4) / Math.max(1e-6, this.worldPerPixel(centre))));
+      const colors = new Float32Array(sprites.count * 4);
+      for (let i = 0; i < sprites.count; i++) {
+        colors[4 * i] = 0.8 * g.albedo[0];
+        colors[4 * i + 1] = 0.8 * g.albedo[1];
+        colors[4 * i + 2] = 0.8 * g.albedo[2];
+        colors[4 * i + 3] = Math.min(0.55, sprites.alpha[i] * 0.9);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(sprites.positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+      if (!this.smokeSprite && typeof document !== 'undefined') {
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 32;
+        const c = canvas.getContext('2d');
+        if (c) {
+          const grad = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+          grad.addColorStop(0, 'rgba(255,255,255,1)');
+          grad.addColorStop(1, 'rgba(255,255,255,0)');
+          c.fillStyle = grad;
+          c.fillRect(0, 0, 32, 32);
+          this.smokeSprite = new THREE.CanvasTexture(canvas);
+        }
+      }
+      const mat = new THREE.PointsMaterial({ size: px, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false, ...(this.smokeSprite ? { map: this.smokeSprite } : {}) });
+      const points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      this.effectsRoot.add(points);
+    }
+    const first = state.effects.find((e) => e.enabled && e.smoke?.cache);
+    const cache = first?.smoke?.cache;
+    this.smokeStats = { shown, frame: cache ? Math.min(cache.frames - 1, Math.round((Math.max(0, first.time) + Math.max(0, state.animation.playhead)) * cache.fps)) : 0, frames: cache?.frames ?? 0 };
+  }
+
   private syncEffects(state: ProjectState): void {
     this.clearEffects();
     this.syncFog(state);
+    this.syncSmoke(state);
     const rt = this.particleEngine;
-    const enabled = state.effects.filter((e) => e.enabled && !isVolumeEffect(e));
+    const enabled = state.effects.filter((e) => e.enabled && !isAirEffect(e));
     if (enabled.length === 0) {
       this.particleStats = null;
       this.particleCache.clear();

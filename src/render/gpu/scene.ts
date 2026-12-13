@@ -19,6 +19,7 @@ import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuP
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
 import { moveRecord, splitMotion, sweptBox } from './motion';
 import { poseRows } from '../../core/scatter';
+import { BRICK, densityOf, unpackFrame } from '../../core/smoke';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
 
@@ -81,6 +82,8 @@ export interface GpuScene {
   motion?: { cameraClose?: { position: Vec; target: Vec; up: Vec }; instances: { instance: number; transform: number[] }[] };
   /** S5: the ambient volumes (src/io/rsb.ts `RsbVolume`): haze, light shafts and ground fog, in the engine's units (mm). */
   volumes?: { kind: number; min: Vec; max: Vec; sigmaT: number; albedo: Vec; g: number; baseZ: number; height: number }[];
+  /** S6: the baked smoke and steam (src/io/rsb.ts `RsbSmoke`): a packed density grid each, in the engine's units (mm). */
+  smoke?: { min: Vec; max: Vec; sigmaMax: number; albedo: Vec; g: number; frame: Uint8Array }[];
   /** G14, K8: the light group of every light, of every material's emission, of the environment and of the background (src/io/rsb.ts `RsbLightGroups`); absent: all in group 0. */
   lightGroups?: { environment: number; backdrop: number; lights: number[]; materials: number[] };
 }
@@ -1554,6 +1557,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const causAt = FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? (clearTables?.length ?? 0) : 0);
   // S5: the ambient volumes' numbers after everything else in the tables.
   const volumes = volumeBlock(s);
+  const volumeCount = volumeEntries(s);
   const volAt = causAt + (causBlock?.length ?? 0);
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
@@ -1587,7 +1591,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     ...v3(c.target), 0, ...(cameraClose ? v3(cameraClose.target) : v3(c.target)), 0,
     ...v3(c.up), 0, ...(cameraClose ? v3(cameraClose.up) : v3(c.up)), 0,
     // S5: where the ambient volumes' numbers start in the tables (0: none), and how many.
-    volumes.length > 0 ? volAt : 0, volumes.length / VOLUME_FLOATS, 0, 0,
+    volumes.length > 0 ? volAt : 0, volumeCount, 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(volAt + volumes.length);
@@ -1607,21 +1611,108 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
 /** S5: floats of one ambient volume in the tables (wgsl-volumes.ts). */
 export const VOLUME_FLOATS = 16;
 
-/**
- * S5: the ambient volumes' numbers for the shader (integrator/volume.rs `VolumeSet::new`: the active ones, at most four, the albedo and the
- * anisotropy clamped), 16 floats each: kind, g, extinction, the fog's floor; the box's minimum and the fog's scale height; its maximum; the albedo.
- */
-export function volumeBlock(s: Pick<GpuScene, 'volumes'>): Float32Array {
-  const out: number[] = [];
+/** S6: the most smoke grids the shader walks (rt-core integrator/smoke.rs `MAX_GRIDS`). */
+const MAX_GRID_ENTRIES = 2;
+
+/** S5: the volumes of a scene the engine would use (`VolumeSet::new`: the active ones, at most four). */
+function activeVolumes(s: Pick<GpuScene, 'volumes'>): NonNullable<GpuScene['volumes']> {
+  const out: NonNullable<GpuScene['volumes']> = [];
   for (const v of s.volumes ?? []) {
     const finite = [...v.min, ...v.max, ...v.albedo, v.sigmaT, v.g, v.baseZ, v.height].every(Number.isFinite);
     const box = v.max[0] > v.min[0] && v.max[1] > v.min[1] && v.max[2] > v.min[2];
     if (!finite || !box || !(v.sigmaT > 0) || (v.kind !== 0 && !(v.kind === 1 && v.height > 0))) continue;
-    if (out.length >= 4 * VOLUME_FLOATS) break;
+    if (out.length >= 4) break;
+    out.push(v);
+  }
+  return out;
+}
+
+/** S6: a smoke grid as the shader reads it: its box and medium, its density (`(byte / 255)^2` of each voxel) and its majorant bricks. */
+interface GridBlock {
+  header: number[];
+  density: Float32Array;
+  majorant: Float32Array;
+}
+
+/** The largest density each brick's lookups can read: its voxels and one more on every side (rt-core `integrator::smoke` `brick_majorants`). */
+export function brickMajorants(density: Float32Array, dims: readonly [number, number, number]): Float32Array {
+  const b = dims.map((d) => Math.ceil(d / BRICK));
+  const out = new Float32Array(b[0] * b[1] * b[2]);
+  for (let bz = 0; bz < b[2]; bz++) {
+    for (let by = 0; by < b[1]; by++) {
+      for (let bx = 0; bx < b[0]; bx++) {
+        let m = 0;
+        for (let z = Math.max(0, bz * BRICK - 1); z <= Math.min(dims[2] - 1, (bz + 1) * BRICK); z++) {
+          for (let y = Math.max(0, by * BRICK - 1); y <= Math.min(dims[1] - 1, (by + 1) * BRICK); y++) {
+            for (let x = Math.max(0, bx * BRICK - 1); x <= Math.min(dims[0] - 1, (bx + 1) * BRICK); x++) m = Math.max(m, density[x + dims[0] * (y + dims[1] * z)]);
+          }
+        }
+        out[bx + b[0] * (by + b[1] * bz)] = m;
+      }
+    }
+  }
+  return out;
+}
+
+/** The smoke grids the engine would use (`Grid::new`: finite, a positive extinction, a box with volume, a frame that decodes; at most two). */
+function gridBlocks(s: Pick<GpuScene, 'smoke'>): GridBlock[] {
+  const out: GridBlock[] = [];
+  for (const g of s.smoke ?? []) {
+    if (out.length >= MAX_GRID_ENTRIES) break;
+    const finite = [...g.min, ...g.max, ...g.albedo, g.sigmaMax, g.g].every(Number.isFinite);
+    const box = g.max[0] > g.min[0] && g.max[1] > g.min[1] && g.max[2] > g.min[2];
+    if (!finite || !box || !(g.sigmaMax > 0)) continue;
+    const un = unpackFrame(g.frame);
+    if (!un) continue;
+    const density = Float32Array.from(un.voxels, (v) => densityOf(v));
+    const c = (x: number) => Math.min(1, Math.max(0, x));
+    out.push({
+      // The last number is where the density starts, from the start of the volumes' numbers: filled in by `volumeBlock`.
+      header: [2, Math.min(0.9, Math.max(-0.9, g.g)), g.sigmaMax, un.dims[0], ...g.min, un.dims[1], ...g.max, un.dims[2], c(g.albedo[0]), c(g.albedo[1]), c(g.albedo[2]), 0],
+      density,
+      majorant: brickMajorants(density, un.dims),
+    });
+  }
+  return out;
+}
+
+/** S6: how many volumes the shader loops over: the uniform and fog ones, then the grids. */
+export function volumeEntries(s: Pick<GpuScene, 'volumes' | 'smoke'>): number {
+  return activeVolumes(s).length + gridBlocks(s).length;
+}
+
+/**
+ * S5: the ambient volumes' numbers for the shader (integrator/volume.rs `VolumeSet::new`: the active ones, at most four, the albedo and the
+ * anisotropy clamped), 16 floats each: kind, g, extinction, the fog's floor; the box's minimum and the fog's scale height; its maximum; the albedo.
+ * S6: then the baked smoke (integrator/smoke.rs: at most two), kind 2: g, the extinction of a density of 1, the grid's x size, the box's minimum, the y
+ * size, its maximum, the z size, the albedo, and in the last float where its payload starts, from the start of these numbers; after the headers,
+ * each grid's payload: the density of every voxel, then the majorant of every brick (x fastest).
+ */
+export function volumeBlock(s: Pick<GpuScene, 'volumes' | 'smoke'>): Float32Array {
+  const out: number[] = [];
+  for (const v of activeVolumes(s)) {
     const c = (x: number) => Math.min(1, Math.max(0, x));
     out.push(v.kind, Math.min(0.9, Math.max(-0.9, v.g)), v.sigmaT, v.baseZ, ...v.min, v.height, ...v.max, 0, c(v.albedo[0]), c(v.albedo[1]), c(v.albedo[2]), 0);
   }
-  return Float32Array.from(out);
+  const grids = gridBlocks(s);
+  if (grids.length === 0) return Float32Array.from(out);
+  const heads = out.length + grids.length * VOLUME_FLOATS;
+  let at = heads;
+  for (const g of grids) {
+    g.header[15] = at;
+    out.push(...g.header);
+    at += g.density.length + g.majorant.length;
+  }
+  const all = new Float32Array(at);
+  all.set(out);
+  at = heads;
+  for (const g of grids) {
+    all.set(g.density, at);
+    at += g.density.length;
+    all.set(g.majorant, at);
+    at += g.majorant.length;
+  }
+  return all;
 }
 
 /** The head of the surfaces' buffer and its tail (G12), which starts on a vec4. */

@@ -221,6 +221,18 @@ export function readsVolumes(features: number | undefined): boolean {
 }
 
 /**
+ * S6: bit 23 of the engine's features (rt_core::FEATURE_SMOKE): it reads the baked smoke and steam (the SMOK section: a density grid
+ * as a heterogeneous medium). The page writes it only for it (io/rsb.ts `SceneView.smoke`); an engine without it renders clear air,
+ * which the Ambient section says.
+ */
+export const ENGINE_FEATURE_SMOKE = 8388608;
+
+/** True when an engine of `features` reads the baked smoke and steam (S6). */
+export function readsSmoke(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_SMOKE) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.
@@ -361,6 +373,8 @@ export interface EngineStatus {
    * all (Full and Render draw them); the meter says so. Absent: no volume.
    */
   volumes?: { haze: boolean; fog: boolean; shafts: boolean };
+  /** Preview (S6): the baked smoke and steam drawn as soft points (an approximation: no light in them, no shadow). Absent: none. */
+  smoke?: { shown: number; frame: number; frames: number };
 }
 
 export interface RenderOptions {
@@ -421,6 +435,12 @@ export interface RenderOptions {
    * Measure) an abort throws as before. Only the queue sets it.
    */
   partialOnAbort?: boolean;
+  /**
+   * Y13, the queue's renders on the desktop: let the launcher share the picture's tiles with the computers paired with
+   * this one (Settings ▸ Render engine ▸ Render across computers), when the person turned that on and the scene allows
+   * it; the picture is the same bits either way. The launcher ignores it without helpers, and other engines ignore it.
+   */
+  network?: boolean;
   /**
    * E10, Finish by Noise (core/render.ts `adaptiveOf`): sample adaptively to this noise target (a fraction), at most
    * `maxSamples` per pixel; with `finishBy` NOISE the render ends when every block is under it.

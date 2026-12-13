@@ -18,6 +18,10 @@
 //   cap       Settings ▸ Render engine ▸ Particles per effect below what the effect asks makes the Doctor warn and the
 //             list say what the engine evaluates; Automatic again, and the warning goes.
 //   boxes     without rt.wasm (its requests refused) the preview draws the region box only, and the meter says so.
+//   smoke     (S6) a gas: Steam from a cup added from the gallery has its knobs, says it is not baked and what to do first; Bake
+//             counts frames and ends as Baked (the real gas in rt.wasm, in its worker), one undo entry that names it; the Fast
+//             meter says the smoke is an approximation and the viewport draws it; Cancel bake keeps nothing; a changed Rise says
+//             the numbers moved since the bake and the old smoke stays; Undo takes the bake away; Save and Open keep the cache.
 //   chrome    the Ambient section and its gallery are achromatic (every computed colour of their elements has
 //             r = g = b), in both themes.
 //
@@ -211,8 +215,8 @@ async function sectionCheck(browser) {
   await settle(page, 150);
   const cards = await page.evaluate(() => [...document.querySelectorAll('[data-ambient="gallery"] [data-preset]')].map((c) => ({ key: c.getAttribute('data-preset'), disabled: c.disabled, text: c.textContent })));
   log.cards = cards.map((c) => `${c.key}${c.disabled ? ' (soon)' : ''}`);
-  // S3 adds the Water drops card; S5 the three volumes, which are no longer greyed: twelve cards, all enabled.
-  ok(cards.length === 12 && cards.filter((c) => !c.disabled).length === 12, `the gallery has ${cards.length} cards, ${cards.filter((c) => !c.disabled).length} enabled`, f);
+  // S3 adds the Water drops card; S5 the three volumes, which are no longer greyed; S6 the three gases: fifteen cards, all enabled.
+  ok(cards.length === 15 && cards.filter((c) => !c.disabled).length === 15, `the gallery has ${cards.length} cards, ${cards.filter((c) => !c.disabled).length} enabled`, f);
   ok(cards.every((c) => !/coming soon/i.test(c.text)) && ['HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG'].every((k) => cards.some((c) => c.key === k)), 'a volume card is missing or says coming soon', f);
   await page.locator(SECTION).screenshot({ path: join(SHOTS, 'ambient-gallery.png') });
 
@@ -336,6 +340,103 @@ async function saveCheck(browser) {
   await b.context.close();
   results.save = { ok: f.length === 0, failures: f, ...log };
   console.log(`save: ${f.length === 0 ? 'OK' : `FAILED\n  - ${f.join('\n  - ')}`}`);
+}
+
+/** The engine's line of the status bar (what the meter says of the viewport). */
+const engineLine = (page) => page.evaluate(() => document.body.innerText.split('\n').find((l) => /Smoke: approximation/.test(l)) ?? null);
+
+async function smokeCheck(browser) {
+  const f = [];
+  const log = {};
+  const { page, context, errors } = await open(browser, 'example=1&theme=dark&lang=en&mode=fast&tour=0');
+  await page.locator(SECTION).scrollIntoViewIfNeeded();
+  const before = await viewportPixels(page);
+  await addFromGallery(page, 'STEAM_CUP');
+  const knobs = await page.evaluate(() => [...document.querySelectorAll('[data-ambient="knobs"] [data-knob]')].map((k) => k.getAttribute('data-knob')));
+  log.knobs = knobs;
+  for (const k of ['ambient.smoke.amount', 'ambient.smoke.rise', 'ambient.smoke.swirl', 'ambient.smoke.fade', 'ambient.smoke.source', 'ambient.time']) ok(knobs.includes(k), `the knob ${k} is missing: ${knobs.join(', ')}`, f);
+  const status = page.locator('[data-smoke="status"]');
+  log.statusNone = await status.textContent();
+  ok(/Not baked yet/.test(log.statusNone ?? '') && (await status.getAttribute('data-state')) === 'none', `the status does not say it is not baked: ${log.statusNone}`, f);
+  ok(await page.locator('[data-smoke="first-use"]').isVisible(), 'the first-use note is not shown before the first bake', f);
+  ok(/Smoke · not baked/.test(await page.locator('[data-ambient="list"] [data-effect]').first().textContent()), 'the list does not say it is not baked', f);
+  await page.locator(`${SECTION}`).screenshot({ path: join(WORK, 'smoke-unbaked.png') });
+
+  // Cancel keeps nothing.
+  await page.locator('[data-smoke="bake"]').click();
+  await page.waitForSelector('[data-smoke="status"][data-state="baking"]', { timeout: 20000 });
+  await page.locator('[data-smoke="cancel"]').click();
+  ok(await until(async () => (await status.getAttribute('data-state')) === 'none', 20000), 'Cancel bake did not leave the effect unbaked', f);
+  const afterCancel = await undoTip(page);
+  ok(!/Bake/.test(afterCancel ?? ''), `a cancelled bake made an undo entry: ${afterCancel}`, f);
+
+  // A bake to the end.
+  await page.locator('[data-smoke="bake"]').click();
+  await page.waitForSelector('[data-smoke="status"][data-state="baking"]', { timeout: 20000 });
+  log.baking = await status.textContent();
+  ok(/Baking · frame \d+ of \d+/.test(log.baking ?? ''), `the status does not count the frames: ${log.baking}`, f);
+  ok(await until(async () => (await status.getAttribute('data-state')) === 'fresh', 180000), `the bake did not end: ${await status.textContent()}`, f);
+  log.statusFresh = await status.textContent();
+  ok(/Baked · \d+ frames at \d+ fps · grid 64³ · [\d,]+ KB · took [\d.,]+ s/.test(log.statusFresh ?? ''), `the status does not describe the bake: ${log.statusFresh}`, f);
+  const tip = await undoTip(page);
+  log.undoBake = tip;
+  ok(/Bake Steam from a cup/.test(tip ?? ''), `the undo does not name the bake: ${tip}`, f);
+  ok(/Smoke · \d+ frames/.test(await page.locator('[data-ambient="list"] [data-effect]').first().textContent()), 'the list does not say the frames', f);
+  await settle(page, 600);
+  log.meter = await engineLine(page);
+  ok(/Smoke: approximation \(soft points\)/.test(log.meter ?? ''), `the status bar does not say Fast's smoke is an approximation: ${log.meter}`, f);
+  log.pixelsChanged = changed(before, await viewportPixels(page));
+  ok(log.pixelsChanged > 150, `the preview did not draw the smoke: ${log.pixelsChanged} pixels changed`, f);
+
+  // A number the simulation reads goes stale, and the old smoke stays.
+  const rise = page.locator('[data-ambient="knobs"] [data-knob="ambient.smoke.rise"] [role="slider"], [data-ambient="knobs"] [data-knob="ambient.smoke.rise"] [role="spinbutton"]').first();
+  await rise.focus();
+  await page.keyboard.press('ArrowDown');
+  await settle(page, 700);
+  ok(await until(async () => (await status.getAttribute('data-state')) === 'stale'), `Rise did not make the bake stale: ${await status.textContent()}`, f);
+  ok(/bake again/.test((await status.textContent()) ?? ''), 'the stale line does not say to bake again', f);
+  ok(((await engineLine(page)) ?? '').length > 0, 'the old smoke is not shown while stale', f);
+  // Amount is the render's: no stale.
+  await page.locator('canvas[aria-label="viewport"]').focus();
+  await page.keyboard.press('Control+z');
+  ok(await until(async () => (await status.getAttribute('data-state')) === 'fresh'), 'Undo of Rise did not make the bake fresh again', f);
+  const amount = page.locator('[data-ambient="knobs"] [data-knob="ambient.smoke.amount"] [role="slider"], [data-ambient="knobs"] [data-knob="ambient.smoke.amount"] [role="spinbutton"]').first();
+  await amount.focus();
+  await page.keyboard.press('ArrowUp');
+  await settle(page, 700);
+  ok((await status.getAttribute('data-state')) === 'fresh', 'Amount made the bake stale', f);
+
+  // Save keeps the cache, Open brings it back.
+  const download = page.waitForEvent('download', { timeout: 60000 });
+  await page.locator('canvas[aria-label="viewport"]').focus();
+  await page.keyboard.press('Control+s');
+  const file = join(WORK, (await download).suggestedFilename());
+  await (await download).saveAs(file);
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  const fx = saved.effects ?? saved.state?.effects;
+  log.cache = fx?.[0]?.smoke?.cache ? { frames: fx[0].smoke.cache.frames, res: fx[0].smoke.cache.res, bytes: fx[0].smoke.cache.data.length } : null;
+  ok(!!log.cache && log.cache.frames > 10 && log.cache.res === 64, `the project file does not hold the cache: ${JSON.stringify(log.cache)}`, f);
+  await page.screenshot({ path: join(WORK, 'smoke-baked.png') });
+  const bad = await chromatic(page, SECTION);
+  ok(bad.length === 0, `chromatic colours in the section: ${bad.join(' | ')}`, f);
+  ok(errors.length === 0, `errors in the page: ${errors.join(' | ')}`, f);
+  await context.close();
+
+  const b = await open(browser, 'theme=dark&lang=en&mode=fast&tour=0');
+  const chooser = b.page.waitForEvent('filechooser', { timeout: 30000 });
+  await b.page.locator('canvas[aria-label="viewport"]').focus();
+  await b.page.keyboard.press('Control+o');
+  const dont = b.page.getByRole('button', { name: /Don.t save/ });
+  if (await dont.isVisible().catch(() => false)) await dont.click();
+  await (await chooser).setFiles(file);
+  await b.page.waitForSelector(`${SECTION} [data-ambient="list"] [data-effect]`, { timeout: 60000 });
+  await settle(b.page, 400);
+  log.opened = await b.page.locator('[data-smoke="status"]').textContent();
+  ok(/^Baked · /.test(log.opened ?? ''), `the opened project does not have the bake: ${log.opened}`, f);
+  ok(b.errors.length === 0, `errors in the opened page: ${b.errors.join(' | ')}`, f);
+  await b.context.close();
+  results.smoke = { ok: f.length === 0, failures: f, ...log };
+  console.log(`smoke: ${f.length === 0 ? 'OK' : `FAILED\n  - ${f.join('\n  - ')}`}`);
 }
 
 async function doctorWarnings(page) {
@@ -466,11 +567,12 @@ try {
   await waitFor(BASE_URL);
   const { chromium } = await import('playwright-core');
   browser = await chromium.launch({ executablePath: findChromium(), headless: true, args: ['--no-sandbox', '--disable-gpu', '--use-gl=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const only = opt('only', 'section,save,cap,boxes,chrome').split(',');
+  const only = opt('only', 'section,save,cap,boxes,smoke,chrome').split(',');
   if (only.includes('section')) await sectionCheck(browser);
   if (only.includes('save')) await saveCheck(browser);
   if (only.includes('cap')) await capCheck(browser);
   if (only.includes('boxes')) await boxesCheck(browser);
+  if (only.includes('smoke')) await smokeCheck(browser);
   if (only.includes('chrome')) await chromeCheck(browser);
   writeFileSync(join(OUT, 'ambient-check.json'), JSON.stringify(results, null, 2));
   const all = Object.values(results).every((r) => r.ok);

@@ -180,7 +180,9 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SCATTER, 2097152);
     // S5: and the ambient volumes (the `VOLM` section: haze, light shafts, ground fog).
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_VOLUMES, 4194304);
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(8388607.0));
+    // S6: and the baked smoke and steam (the `SMOK` section: a density grid).
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SMOKE, 8388608);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(16777215.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }
@@ -835,6 +837,7 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
         "updateApi",
         "automationApi",
         "linkApi",
+        "netApi",
     ] {
         assert!(info.contains(&format!("\"{key}\":1")), "{key}: {info}");
     }
@@ -856,6 +859,7 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
         "updateApi",
         "automationApi",
         "linkApi",
+        "netApi",
     ] {
         assert!(!info.contains(&format!("\"{key}\"")), "{key}: {info}");
     }

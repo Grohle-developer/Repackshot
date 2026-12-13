@@ -26,7 +26,12 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Scatter and instances (S1); volumes (S5).
+Scatter and instances (S1); volumes (S5); smoke and steam (S6); rendering across computers (Y13, no screenshot yet).
+
+#### S6 · Smoke and steam
+
+<a id="c-s6-smoke"></a><img src="ui/s6-smoke.png" width="480" alt="Three renders side by side of the example bottle (a dark blue glass bottle with a white label and a gold cap) on a dark grey floor, with a gas rising from the cap. Left: a soft, thin wisp of white steam that curls as it climbs and thins out. Centre: a slightly denser, greyer column of smoke that bends as it rises and breaks up at the top. Right: a wide, pale mist that spreads around the cap and up, much broader than the other two."><br>
+`s6-smoke.png` · `1e373918` · the three gas presets baked by the engine's own solver (rt.wasm, 64 cubed; 48 for the mist) and rendered by the engine at an instant of each (`node tools/s6-sheet.mjs`, 640 x 480 at 192 samples, denoised): *Steam from a cup*, *Rising smoke* and *Soft mist plume* over the example bottle, the source on top of its cap and *Amount* at 2 for the small picture. The looks (the densities, the colours, the forward glow, the rise, swirl and fade each knob stands for) are a first look (◆: the lead's call, rule 11). Not the interface: the controls of the new effect are in *Scene ▸ Ambient*, and no capture of them was taken in this phase.
 
 #### S5 · Volumes: haze, light shafts and ground fog
 
@@ -1289,6 +1294,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
 - [`s5-volumes.png`](#c-s5-volumes) · Unreleased · S5
+- [`s6-smoke.png`](#c-s6-smoke) · Unreleased · S6
 - [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1
 - [`presentation-mode.png`](#c-presentation-mode) · v0.2.7 · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
@@ -1625,6 +1631,7 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
+| Unreleased | Y13 | **Rendering across computers**: Settings ▸ Render engine ▸ *Render across computers* with its two rows (the helper's switch, address and pairing code; the paired helpers with *Check* and *Forget*, the pair form and the report of the last shared render): the rows exist only in the desktop window, which the capture tools do not drive, and need a second computer to show a pair. |
 | v0.2.7 | Y11 | **3D mouse**: Settings ▸ Preferences ▸ Input with its *Connect 3D mouse* row showing a connected device, the sensitivities and the buttons (it needs a real SpaceMouse: none was available, and the capture tools have no WebHID). |; | v0.2.7 | Y12 | **Live links**: the inspector's *Live link* section (a linked model with *Auto-update* and *Update now*, the models that arrived with *Replace <model> and link*, the switch, the pairing file and *Pair again*) and Blender's *Properties ▸ Scene ▸ Repackshot Link* panel: the section exists only in the desktop window, which the capture tools do not drive with a launcher and a modelling program. |.
 | v0.2.7 | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
 | v0.2.7 | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |

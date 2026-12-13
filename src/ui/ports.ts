@@ -20,6 +20,7 @@ import type { Program } from '../core/material-program';
 import type { FrameBox, LiveFrame } from '../core/live-frame';
 import type { LightGroup, LightMix } from '../core/light-mix';
 import type { LinkPort } from '../core/live-link';
+import type { NetPort } from '../core/net-render';
 import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
@@ -49,6 +50,7 @@ import type { InstallOutcome, PluginImageRequest, PluginPresets, PluginRunReques
 import type { PluginRegistryEntry } from '../data/plugins';
 import type { PerfResult, SoundSupportUi, Tool, VideoSupportUi } from './ui-state';
 import type { MediaItem } from '../core/media';
+import type { SmokeBakeHandle } from '../core/smoke';
 import type { PhysicsRunHandle, PhysicsRunOptions, PhysicsSpec, PhysicsUpdate } from '../core/physics';
 import type { EnginePane, PaneAxes, WetPaneSpec } from '../core/wet';
 import type { PartsShown } from '../core/wet-parts';
@@ -93,6 +95,8 @@ export interface EngineStatus {
   particles?: { shown: number; total: number; boxesOnly: boolean };
   /** Preview (S5): the ambient volumes that are on: haze and ground fog drawn as a plain fog, light shafts not at all. Absent: none. */
   volumes?: { haze: boolean; fog: boolean; shafts: boolean };
+  /** Preview (S6): the baked smoke and steam drawn as soft points (an approximation: no light, no shadow). Absent: none. */
+  smoke?: { shown: number; frame: number; frames: number };
   /**
    * Preview (S3b): its approximation of the camera's front glass, the engine's drops and motes it draws; `noEngine`
    * without rt.wasm. Absent: no front glass.
@@ -786,6 +790,15 @@ export interface PhysicsPort {
 }
 
 /**
+ * The gas simulator (phase S6): rt-sim's solver in a worker of its own (render/smoke-bake.ts), fed a `GAS1` block (core/smoke.ts). A bake
+ * reports each frame and can be cancelled; it gives the packed frames, or null when it was cancelled. `done` rejects with `NO_ENGINE` when
+ * rt.wasm is not there (npm run engine:build), or with the engine's message.
+ */
+export interface SmokePort {
+  bake(block: Uint8Array, frames: number, onProgress: (done: number, total: number) => void): SmokeBakeHandle;
+}
+
+/**
  * S3b: what the engine says of a camera's front glass (the page's rt.wasm, `rt_scene_glass`): where the pane is, the
  * square of it the render's rays cross (the square the simulation wets) and its axes. Null while the module is not
  * loaded, without one, or without a front glass switched on.
@@ -970,6 +983,8 @@ export interface AppServices {
   desktop: DesktopPort | null;
   /** Y12: the live link with modelling programs; absent outside the desktop application. */
   link?: LinkPort | null;
+  /** Y13: rendering across computers; absent outside the desktop application. */
+  net?: NetPort | null;
   /** Where new versions are published (Settings ▸ Updates). */
   updates: UpdatesPort;
   /**
@@ -991,6 +1006,8 @@ export interface AppServices {
   plugins?: PluginsPort | null;
   /** The rigid body simulator (S2); null or absent where it cannot run (no Web Workers). */
   physics?: PhysicsPort | null;
+  /** S6: the gas simulator that bakes smoke and steam; absent or null: no worker (the Ambient section says a bake is not possible). */
+  smoke?: SmokePort | null;
   /** S3b: the engine's front glass of a camera; absent or null where no engine is at hand. */
   glass?: GlassPort | null;
   /** The material editor's node previews (M3a); absent or null where no worker runs them (the editor draws no spheres). */

@@ -80,6 +80,7 @@
 pub mod dispersion;
 pub mod medium;
 pub mod nested;
+pub mod smoke;
 pub mod volume;
 
 use crate::bevel::BevelSetup;
@@ -443,7 +444,7 @@ impl Prepared {
             } else {
                 Vec::new()
             },
-            volumes: volume::VolumeSet::new(&scene.volumes),
+            volumes: volume::VolumeSet::build(&scene.volumes, &scene.smoke),
         }
     }
 

@@ -1030,6 +1030,9 @@ pub struct Scene {
     /// S5: the ambient volumes (`VOLM`, [`crate::integrator::volume`]): haze, light shafts and
     /// ground fog. A scene without any renders bit for bit as before S5.
     pub volumes: Vec<crate::integrator::volume::Volume>,
+    /// S6: the baked smoke and steam (`SMOK`, [`crate::integrator::smoke`]): a density grid each.
+    /// A scene without any renders bit for bit as before S6.
+    pub smoke: Vec<crate::integrator::smoke::GridVolume>,
 }
 
 /// L8: which parts a light acts on (or which parts cast its shadow): the parts it names are the

@@ -449,6 +449,30 @@ mode `0600` on Unix; removed when the launcher closes), in `X-Repackshot-Link-To
 - `POST /api/link/enabled` `{"enabled":bool}` (off: what waits is dropped; a marker file `<data>/link/off`, so it
   outlives a restart); `POST /api/link/rotate` a new link token, written to the pairing file (204).
 
+### Rendering across computers (Y13)
+
+Tiles of a still rendered by other launchers on the local network (`src/net/`; the design, the protocol and the threat
+model are in `docs/NETWORK-RENDER.md`). `/api/info` says `netApi: 1` (desktop only). **Off until the person switches
+*Help other computers render* on**, which opens a second listener on `0.0.0.0:<port>` (default 47870; the page's server
+stays on `127.0.0.1` and has no `/net/*`). The helper answers only `/net/*`, refuses `Origin`, `Referer` and
+`Sec-Fetch-*` (403), and everything but `GET /net/hello` and `POST /net/pair` must be **signed**:
+`X-RS-Peer`, `X-RS-Counter` (greater than the last taken from that pair: 401 `replay`), `X-RS-Digest` (SHA-256 of the
+body) and `X-RS-Mac` (HMAC-SHA-256 of method, target, counter and digest under the pair's key; 401 `signature`). The
+answers carry `X-RS-Digest` and `X-RS-Mac` too. Nothing is encrypted.
+
+- `POST /net/pair` `{"v":1,"name","nonce","proof"}` -> `{"id","name","nonce","confirm"}` while a code is open (403
+  `no-code`, `wrong-code`, `code-closed`).
+- `GET /net/status`, `PUT /net/scene?scene=<sha256>` (RSB, at most 512 MiB; 422 `unsupported` for caustics),
+  `POST /net/tiles?scene=&mask=&samples=&tiles=i,j` -> `RNT1` (404 `no-scene`).
+
+**The page's routes** take the launch token: `GET /api/net/status` (the helper's state, the code on offer, the paired
+computers, the last shared render; no key), `POST /api/net/helper` `{"enabled","port"?}`, `POST /api/net/code`,
+`POST /api/net/use` `{"enabled"}`, `POST /api/net/pair` `{"address","code"}` (422 `pairing` with the reason; only
+addresses on the local network), `DELETE /api/net/helpers/<id>`, `DELETE /api/net/clients/<id>`,
+`POST /api/net/helpers/<id>/check`. `POST /api/render?kind=final&network=1` shares the picture's tiles with the paired
+helpers when the scene allows it (a fixed number of samples, no adaptive sampling, no caustics) and renders as ever
+otherwise; the picture is the same bits. The state is in `<data>/net/` (`config.json`, `peers.json`).
+
 ### Page state
 
 On the desktop the page is only the interface (phase P3e): **everything it stores is written by the

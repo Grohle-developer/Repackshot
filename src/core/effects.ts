@@ -18,11 +18,12 @@
 // section, `volumeFields`), written only for an engine that reads it (rt_core::FEATURE_VOLUMES). A project saved before S5
 // has none, and a project without a volume is written exactly as before.
 
-import { AVAILABLE_EFFECTS, DEFAULT_MIX, DROP_TAIL, DROP_TIP, EFFECT_SHAPES, VOLUME_ANISOTROPY_MAX, VOLUME_DENSITY_MAX, VOLUME_HEIGHT_RANGE, effectPreset, isEffectKind, isVolumeKind, type EffectKind, type EffectMaterial, type EffectShape, type EffectValues, type EffectVolume, type ShapeMix } from '../data/effects';
+import { AVAILABLE_EFFECTS, DEFAULT_MIX, DROP_TAIL, DROP_TIP, EFFECT_SHAPES, SMOKE_LEVELS, SMOKE_RANGES, VOLUME_ANISOTROPY_MAX, VOLUME_DENSITY_MAX, VOLUME_HEIGHT_RANGE, effectPreset, isEffectKind, isSmokeKind, isVolumeKind, type EffectKind, type EffectMaterial, type EffectShape, type EffectSmoke, type EffectValues, type EffectVolume, type ShapeMix, type SmokeCache } from '../data/effects';
 import { materialPreset } from '../data/materials';
 import type { RGB } from '../data/types';
 import { isEmptyBox, type Box, type Vec3 } from './math';
 import { productBounds } from './scene';
+import { sanitizeCache } from './smoke';
 import type { ActionBase, ProjectState } from './store';
 
 /** The largest number of particles of one effect a browser evaluates unless Settings say otherwise. */
@@ -123,6 +124,8 @@ export interface AmbientEffect {
   seed: number;
   /** S5: the medium of a haze, light shafts or ground fog effect (absent on the others). */
   volume?: EffectVolume;
+  /** S6: the gas of a steam, smoke or mist effect and its baked cache (absent on the others). */
+  smoke?: EffectSmoke;
   /**
    * S3c: its particles fall on the parts when the physics bar runs (rain wets them, dust and snow pile on them;
    * core/wet-parts.ts). Absent: no (an effect of before S3c, and a new one until it is switched on).
@@ -137,7 +140,9 @@ export type EffectAction =
   | ({ type: 'effect/add'; preset: EffectKind } & ActionBase)
   | ({ type: 'effect/remove'; id: string } & ActionBase)
   | ({ type: 'effect/set'; id: string; patch: EffectPatch } & ActionBase)
-  | ({ type: 'effect/preset'; id: string; preset: EffectKind } & ActionBase);
+  | ({ type: 'effect/preset'; id: string; preset: EffectKind } & ActionBase)
+  /** S6: sets (or, with null, clears) the baked cache of a smoke effect: derived data, one undo step. */
+  | ({ type: 'effect/smoke-cache'; id: string; cache: SmokeCache | null } & ActionBase);
 
 // ------------------------------------------------------------------ the engine's cap
 
@@ -232,7 +237,62 @@ function presetFields(state: ProjectState, key: EffectKind): Omit<AmbientEffect,
     shadows: v.shadows,
     // S5: a volume preset's medium (an effect that changes to a particle preset loses it).
     ...(p?.volume ? { volume: { ...p.volume, albedo: [p.volume.albedo[0], p.volume.albedo[1], p.volume.albedo[2]] as RGB } } : {}),
+    // S6: a smoke preset's gas, its source on top of the product (an effect that changes to another preset loses it).
+    ...(p?.smoke ? { smoke: { ...p.smoke, albedo: [p.smoke.albedo[0], p.smoke.albedo[1], p.smoke.albedo[2]] as RGB, part: '', point: [Math.round((b.min[0] + b.max[0]) / 2), Math.round((b.min[1] + b.max[1]) / 2), Math.round(b.max[2])] as [number, number, number] } } : {}),
   };
+}
+
+/** S6: true when an effect is a gas (steam, smoke, mist): a baked grid, not particles. */
+export function isSmokeEffect(e: Pick<AmbientEffect, 'preset'>): boolean {
+  return isSmokeKind(e.preset);
+}
+
+/** True when an effect is air (S5 volumes, S6 gases) rather than particles: it has no particles, no material, no `FXAM`. */
+export function isAirEffect(e: Pick<AmbientEffect, 'preset'>): boolean {
+  return isVolumeKind(e.preset) || isSmokeKind(e.preset);
+}
+
+/** Caches that passed the checks: the same object is not checked again at every tick of a slider. */
+const checkedCaches = new WeakSet<object>();
+
+/** A cache checked (null when it is not one). */
+export function checkedCache(raw: unknown): SmokeCache | null {
+  if (typeof raw === 'object' && raw !== null && checkedCaches.has(raw)) return raw as SmokeCache;
+  const c = sanitizeCache(raw);
+  if (c) checkedCaches.add(c);
+  return c;
+}
+
+/** Marks a cache the page made itself as checked. */
+export function trustCache(c: SmokeCache): SmokeCache {
+  checkedCaches.add(c);
+  return c;
+}
+
+/** What a patch to a smoke is kept to: the ranges the interface offers (and the cache, if it is one). */
+export function cleanSmoke(v: Partial<EffectSmoke> | undefined, base: EffectSmoke): EffectSmoke {
+  const num = (x: unknown, fallback: number, r: readonly [number, number]) => clamp(finite(x, fallback), r[0], r[1]);
+  const rgb = Array.isArray(v?.albedo) && v.albedo.length === 3 && v.albedo.every((x) => typeof x === 'number' && Number.isFinite(x)) ? v.albedo : base.albedo;
+  const point = Array.isArray(v?.point) && v.point.length === 3 && v.point.every((x) => typeof x === 'number' && Number.isFinite(x)) ? v.point : base.point;
+  const res = typeof v?.res === 'number' ? SMOKE_LEVELS.reduce((best, l) => (Math.abs(l - v.res!) < Math.abs(best - v.res!) ? l : best), SMOKE_LEVELS[0]) : base.res;
+  const out: EffectSmoke = {
+    res,
+    sizeMm: num(v?.sizeMm, base.sizeMm, SMOKE_RANGES.sizeMm),
+    seconds: num(v?.seconds, base.seconds, SMOKE_RANGES.seconds),
+    amount: num(v?.amount, base.amount, SMOKE_RANGES.amount),
+    rise: num(v?.rise, base.rise, [0, 1]),
+    swirl: num(v?.swirl, base.swirl, [0, 1]),
+    fade: num(v?.fade, base.fade, [0, 1]),
+    radiusMm: num(v?.radiusMm, base.radiusMm, SMOKE_RANGES.radiusMm),
+    extinction: num(v?.extinction, base.extinction, SMOKE_RANGES.extinction),
+    albedo: [clamp(rgb[0], 0, 1), clamp(rgb[1], 0, 1), clamp(rgb[2], 0, 1)],
+    anisotropy: clamp(finite(v?.anisotropy, base.anisotropy), -VOLUME_ANISOTROPY_MAX, VOLUME_ANISOTROPY_MAX),
+    part: typeof v?.part === 'string' ? v.part : base.part,
+    point: [point[0], point[1], point[2]],
+  };
+  const cache = v?.cache === undefined ? null : checkedCache(v.cache);
+  if (cache) out.cache = cache;
+  return out;
 }
 
 /** S5: true when an effect is a volume (haze, light shafts, ground fog): air, not particles. */
@@ -272,7 +332,8 @@ export function makeEffect(state: ProjectState, key: EffectKind, id = nextEffect
     },
     band: { on: false, min: 0, max: Math.round(b.max[2] + margin) },
     material: '',
-    time: 0,
+    // S6: a gas starts empty: its still shows a moment after it began (a little over half of its bake).
+    time: isSmokeKind(key) ? Math.round((effectPreset(key)?.smoke?.seconds ?? 4) * 60) / 100 : 0,
     cap: 0,
     seed: n,
     ...presetFields(state, key),
@@ -312,8 +373,8 @@ export function effectVolumeM3(state: ProjectState, e: AmbientEffect): number {
 
 /** The particles an effect asks for: its count, or its density times its volume. */
 export function requestedParticles(state: ProjectState, e: AmbientEffect): number {
-  // A volume has no particles.
-  if (isVolumeEffect(e)) return 0;
+  // A volume, a smoke has no particles.
+  if (isAirEffect(e)) return 0;
   const n = e.amountMode === 'COUNT' ? e.count : e.density * effectVolumeM3(state, e);
   return Math.max(0, Math.min(MAX_PARTICLES, Math.round(finite(n, 0))));
 }
@@ -718,11 +779,21 @@ function cleanPatch(patch: EffectPatch): EffectPatch {
   if (out.wetParts !== undefined) out.wetParts = out.wetParts === true;
   // S5: a volume's numbers stay in range.
   if (out.volume !== undefined) out.volume = cleanVolume(out.volume, effectPreset('HAZE')!.volume!);
+  // S6: and a smoke's.
+  if (out.smoke !== undefined) out.smoke = cleanSmoke(out.smoke, effectPreset('STEAM_CUP')!.smoke!);
   return out;
 }
 
 function samePatch(e: AmbientEffect, patch: EffectPatch): boolean {
-  return (Object.keys(patch) as (keyof EffectPatch)[]).every((k) => JSON.stringify(e[k]) === JSON.stringify(patch[k]));
+  return (Object.keys(patch) as (keyof EffectPatch)[]).every((k) => {
+    // S6: a smoke's cache is megabytes of text: compared by identity, not by value.
+    if (k === 'smoke') {
+      const a = e.smoke;
+      const b = patch.smoke;
+      return !!a && !!b && a.cache === b.cache && JSON.stringify({ ...a, cache: undefined }) === JSON.stringify({ ...b, cache: undefined });
+    }
+    return JSON.stringify(e[k]) === JSON.stringify(patch[k]);
+  });
 }
 
 export function reduceEffects(state: ProjectState, action: EffectAction): ProjectState {
@@ -749,7 +820,21 @@ export function reduceEffects(state: ProjectState, action: EffectAction): Projec
         const next: AmbientEffect = { ...e, ...presetFields(state, action.preset) };
         // S5: a particle preset has no medium (the one a volume had goes).
         if (!effectPreset(action.preset)?.volume) delete next.volume;
+        // S6: a gas keeps where its source stands from one gas to another; any other preset has none.
+        if (!effectPreset(action.preset)?.smoke) delete next.smoke;
+        else if (e.smoke && next.smoke) next.smoke = { ...next.smoke, part: e.smoke.part, point: e.smoke.point };
         return next;
+      });
+    }
+    case 'effect/smoke-cache': {
+      const cache = action.cache === null ? null : checkedCache(action.cache);
+      if (action.cache !== null && !cache) return state;
+      return withEffect(state, action.id, (e) => {
+        if (!e.smoke || (cache ?? undefined) === e.smoke.cache) return e;
+        const smoke: EffectSmoke = { ...e.smoke };
+        if (cache) smoke.cache = cache;
+        else delete smoke.cache;
+        return { ...e, smoke };
       });
     }
     default:
@@ -795,6 +880,9 @@ export function normalizeEffects(raw: unknown, state: ProjectState): AmbientEffe
     // S5: a volume keeps its medium (checked against its preset's), a particle effect has none.
     if (base.volume) merged.volume = cleanVolume(typeof o.volume === 'object' && o.volume !== null ? (o.volume as Partial<EffectVolume>) : undefined, base.volume);
     else delete merged.volume;
+    // S6: and a gas its own, with its cache if it is a whole one.
+    if (base.smoke) merged.smoke = cleanSmoke(typeof o.smoke === 'object' && o.smoke !== null ? (o.smoke as Partial<EffectSmoke>) : undefined, base.smoke);
+    else delete merged.smoke;
     const vec = (v: unknown, fallback: Vec3): Vec3 => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? [v[0], v[1], v[2]] : fallback);
     merged.wind = vec(merged.wind, base.wind);
     merged.region = { ...merged.region, center: vec(merged.region.center, base.region.center), size: vec(merged.region.size, base.region.size) };
@@ -804,6 +892,7 @@ export function normalizeEffects(raw: unknown, state: ProjectState): AmbientEffe
     merged.ownMaterial = { ...base.ownMaterial, ...own, baseColor: vec(own.baseColor, base.ownMaterial.baseColor as Vec3) };
     const next: AmbientEffect = { ...merged, ...cleanPatch(merged), id: o.id, preset };
     if (!base.volume) delete next.volume;
+    if (!base.smoke) delete next.smoke;
     // S3c: falls on the parts (absent unless a file says so).
     if (o.wetParts === true) next.wetParts = true;
     else delete next.wetParts;

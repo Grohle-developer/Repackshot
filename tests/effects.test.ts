@@ -36,8 +36,8 @@ import { apply, exampleState } from './helpers';
 const added = (s: ProjectState, preset: EffectKind = 'DUST_MOTES') => apply(s, { type: 'effect/add', preset });
 
 describe('the catalogue of effects', () => {
-  it('has the eight presets of S4a, the drops of S3 and the three volumes of S5 with stable keys, none coming soon', () => {
-    expect(AVAILABLE_EFFECTS.map((p) => p.key)).toEqual(['DUST_MOTES', 'POLLEN', 'RAIN', 'SNOW', 'DUST_CLOUD', 'ASH', 'BUBBLES', 'CONFETTI', 'WATER_DROPS', 'HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG']);
+  it('has the eight presets of S4a, the drops of S3 and the three volumes of S5 and the three gases of S6 with stable keys, none coming soon', () => {
+    expect(AVAILABLE_EFFECTS.map((p) => p.key)).toEqual(['DUST_MOTES', 'POLLEN', 'RAIN', 'SNOW', 'DUST_CLOUD', 'ASH', 'BUBBLES', 'CONFETTI', 'WATER_DROPS', 'HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG', 'STEAM_CUP', 'RISING_SMOKE', 'MIST_PLUME']);
     expect(EFFECT_PRESETS.filter((p) => p.soon)).toEqual([]);
     // The FXAM kind codes are unique and never zero.
     const codes = EFFECT_PRESETS.map((p) => p.code);

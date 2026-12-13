@@ -74,6 +74,7 @@ fn desktop_only(parts: &[&str]) -> bool {
                 | "open-folder"
                 | "automation"
                 | "link"
+                | "net"
         )
     )
 }
@@ -120,6 +121,9 @@ pub struct App {
     pub update: Arc<crate::update::Updater>,
     /// Y12: live links, the models a modelling program sends (`/api/link/*`, `src/link.rs`).
     pub link: crate::link::Link,
+    /// Y13: rendering across computers, the helper's port and the paired computers (`/api/net/*`,
+    /// `src/net/`).
+    pub net: Arc<crate::net::Net>,
     /// The project file passed on the command line, until a window asks for it
     /// (`/api/startup-project`); None when no file was passed, and once it was given.
     open_file: Mutex<Option<std::path::PathBuf>>,
@@ -289,6 +293,10 @@ impl App {
         }
         // Y12: live links (link.rs).
         if let Some(r) = crate::link::route(self, req, &parts, body) {
+            return api(r);
+        }
+        // Y13: rendering across computers (net/mod.rs).
+        if let Some(r) = crate::net::route(self, req, &parts, body) {
             return api(r);
         }
         let m = req.method.as_str();
@@ -523,6 +531,8 @@ impl App {
         let o = desktop(o, "automationApi", 1.0);
         // Y12: live links from modelling programs (`/api/link/*`, version 1).
         let o = desktop(o, "linkApi", f64::from(crate::link::API));
+        // Y13: rendering across computers (`/api/net/*`, version 1).
+        let o = desktop(o, "netApi", f64::from(crate::net::API));
         Response::json(
             200,
             o.bool("afterUpdate", self.update.after_update()).build(),
@@ -621,10 +631,29 @@ impl App {
             live_denoise,
             stand_in_denoise: None,
         };
-        match self
-            .engine
-            .submit_with(kind, &rsb, whole, mesh, client, opts)
-        {
+        // Y13: `network=1` (the queue's renders): the paired helpers render tiles of it too, when the
+        // scene allows it; without helpers, or with a scene that does not, it is a plain render.
+        let helpers = if req.query("network") == Some("1") && kind == Kind::Final {
+            self.net.helpers_for_render()
+        } else {
+            Vec::new()
+        };
+        let submitted = if helpers.is_empty() {
+            self.engine
+                .submit_with(kind, &rsb, whole, mesh, client, opts)
+        } else {
+            let rsb = Arc::new(rsb);
+            self.engine.submit_net(
+                &rsb,
+                opts,
+                crate::render::NetPlan {
+                    links: helpers,
+                    rsb: Arc::clone(&rsb),
+                    net: Arc::clone(&self.net),
+                },
+            )
+        };
+        match submitted {
             Ok(job) => Response::json(
                 200,
                 json::Object::new()
@@ -1066,6 +1095,7 @@ impl Server {
             },
             update,
             link: crate::link::Link::new(&paths_data),
+            net: crate::net::Net::new(&paths_data, threads),
             open_file: Mutex::new(options.open_file.map(|p| crate::handoff::absolute(&p))),
             host: options.host,
             last_alive: Mutex::new(Instant::now()),
@@ -1080,6 +1110,8 @@ impl Server {
             app.ai.start_pending_runtime(&app.paths.pending_models());
             // Y12: the add-ons find the port and their token in the data folder.
             let _ = app.link.publish(app.port);
+            // Y13: a helper the person had turned on listens again.
+            app.net.start();
         }
         let shared = Arc::clone(&app);
         let handle = std::thread::spawn(move || {
@@ -1135,6 +1167,7 @@ impl Server {
         self.app.ai.shutdown();
         self.app.update.shutdown();
         self.app.link.close();
+        self.app.net.shutdown();
     }
 }
 

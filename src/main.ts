@@ -70,6 +70,7 @@ import { pingBackend } from './ai/api-ping';
 import { withApiConsent, withApiWords } from './ui/ai-api';
 import type { PendingModels } from './io/native';
 import { LauncherLink } from './io/native-link';
+import { LauncherNet } from './io/native-net';
 import { startLinkWatch } from './ui/link-commands';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
@@ -105,11 +106,12 @@ import { setFocusSolver } from './core/focus';
 import { parseLensInfo, type EngineLensInfo } from './core/traced-lens';
 import { engineParticleCap, particleCapFor, setEngineParticleCap } from './core/effects';
 import { PhysicsClient } from './render/physics';
+import { SmokeClient } from './render/smoke-bake';
 import { writePhysicsScene } from './io/phys';
 import { wetBytes } from './core/wet';
 import { engineGlassPane, hasGlassExports } from './render/glass-pane';
 import type { RenderOptions } from './render/engine';
-import { readsGlassLayout, readsLightGroups, readsNested, readsPathPasses, readsVolumes, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
+import { readsGlassLayout, readsLightGroups, readsNested, readsPathPasses, readsSmoke, readsVolumes, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes } from './render/engine';
 import { hasLiquidExports, liquidSurface } from './render/phys-wasm';
 import { setLiquidSurfacer, surfaceMesh } from './core/liquid';
 import { bakeLaneCount, GraphWorkers } from './render/graph-client';
@@ -368,6 +370,15 @@ const physicsClient = new PhysicsClient(
     return loaded.module;
   },
   () => new Worker(new URL('./render/physics-worker.ts', import.meta.url), { type: 'module' }),
+);
+// S6: the gas that bakes smoke and steam: its own worker with the scalar rt.wasm, started with the first bake.
+const smokeClient = new SmokeClient(
+  async () => {
+    const loaded = await loadEngineModule(base, { simd: false });
+    if ('error' in loaded) throw new Error('NO_ENGINE');
+    return loaded.module;
+  },
+  () => new Worker(new URL('./render/smoke-worker.ts', import.meta.url), { type: 'module' }),
 );
 /** The viewport shows the path tracer now. */
 let full = false;
@@ -649,6 +660,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
       wetMotes: readsWetMotes(i.features),
       nested: readsNested(i.features),
       volumes: readsVolumes(i.features),
+      smoke: readsSmoke(i.features),
       pathPasses: readsPathPasses(i.features),
       lightGroups: readsLightGroups(i.features),
       native: { threads: i.threads, isa: i.isa, simd: i.simd, os: i.os, arch: i.arch, engineVersion: i.engineVersion },
@@ -673,7 +685,7 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
     const t = new PathTracerEngine(pool, sceneSource, loaded.simd);
     poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd, gpu: false };
     void applyDevice(t, cfg.device);
-    useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), volumes: readsVolumes(t.features), pathPasses: readsPathPasses(t.features), lightGroups: readsLightGroups(t.features) });
+    useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), volumes: readsVolumes(t.features), smoke: readsSmoke(t.features), pathPasses: readsPathPasses(t.features), lightGroups: readsLightGroups(t.features) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     console.warn(`path tracer: ${reason}`);
@@ -1239,6 +1251,8 @@ const services: AppServices = {
       ...(req.frameBox && req.onFrame ? { frameBox: req.frameBox, onFrame: req.onFrame } : {}),
       // Stopped (Pause, Stop this job): the queue keeps the accumulation so far as a partial image.
       ...(req.partialOnAbort ? { partialOnAbort: true } : {}),
+      // Y13: and the queue's renders may share their tiles with the helpers the person paired.
+      ...(req.partialOnAbort ? { network: true } : {}),
       onProgress: (p) => req.onProgress?.(p.progress, p.samples, p.seconds, p.adaptive),
     };
     // The file in the job's format from the 8-bit pixels and, for 16 bits, EXR, the 32-bit TIFF and DNG, the linear sums.
@@ -1445,7 +1459,7 @@ const services: AppServices = {
   },
   exportScene(state) {
     // M2b: with the textures `rt` reads (the images decoded since the materials took them); M3b: and the programs; L5: and the IES lights.
-    const { scene } = projectScene(state, { width: state.render.width, height: state.render.height, maxSamples: state.render.maxSamples, maxSeconds: state.render.maxSeconds, transparent: state.render.transparent && state.render.format === 'PNG', textures: true, programs: true, ies: true, drops: true, glassLayout: true, wetParts: true, wetFlight: true, wetShapes: true, nested: true, motionBlur: true, scatter: true, volumes: true });
+    const { scene } = projectScene(state, { width: state.render.width, height: state.render.height, maxSamples: state.render.maxSamples, maxSeconds: state.render.maxSeconds, transparent: state.render.transparent && state.render.format === 'PNG', textures: true, programs: true, ies: true, drops: true, glassLayout: true, wetParts: true, wetFlight: true, wetShapes: true, nested: true, motionBlur: true, scatter: true, volumes: true, smoke: true });
     return new Blob([writeRsb(scene) as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' });
   },
   async importFile(file, options) {
@@ -1594,6 +1608,7 @@ const services: AppServices = {
       return physicsClient.run(spec.bodies.length > 0 ? writePhysicsScene(spec) : null, spec.bodies.length, options, onUpdate, wet ? wetBytes(wet) : null, parts ?? null, cloth ?? null, liquid ?? null);
     },
   },
+  smoke: typeof Worker === 'undefined' ? null : { bake: (block, frames, onProgress) => smokeClient.bake(block, frames, onProgress) },
   // S3b: the engine's front glass of a camera (the page's rt.wasm, once loaded).
   glass: {
     pane(state, cameraId) {
@@ -1678,6 +1693,8 @@ const desktopStart = nativeReady.then(async (native) => {
     services.link = new LauncherLink(native);
     startLinkWatch(app.ctx);
   }
+  // Rendering across computers (Y13): Settings ▸ Render engine ▸ Render across computers.
+  if ((native.info.netApi ?? 0) >= 1) services.net = new LauncherNet(native);
   const i = native.info;
   // The AI pipeline (X3c) asks the launcher with the active model, which, unless the person chose one, is the
   // recommendation for this computer: the hardware is detected now, not only when Settings opens.
