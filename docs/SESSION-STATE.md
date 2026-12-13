@@ -257,7 +257,7 @@ after each *commit* (or the lead does).
 
 4zb. **Release v0.1.34** (2026-12-03; the same six *assets*). The owner's request of that day: an effect's animation from Physics, and then what was half done or missing, in four phases:
    - **WS5**: the *Recording* row of the Physics workspace (`core/physics-recording.ts`): play what the runs recorded and render exactly that span.
-   - **E5b-2a**: glow, sharpen, saturation, contrast and vignette applied (`core/image-finish.ts`) in Full and in every render made by the interface; not in Fast, nor in `rt` (the command line warns). Floor reflection in Fast and the render region stay in E5b-2.
+   - **E5b-2a**: glow, sharpen, saturation, contrast and vignette applied (`core/image-finish.ts`) in Full and in every render made by the interface; not in Fast, nor in `rt` (the command line warns). Floor reflection in Fast and the render region: done in E5b-2c (the region is a window of the camera's sensor, so every engine traces only it).
    - **E7**: visible wear as a graph over the material (`core/wear-graph.ts`), run by the programs of M3b: no Rust changed. New materials are clean (`NEW_WEAR_AMOUNT`) and an untouched wear of before is settled on opening (`wear.drawn`). Still engine work: the curvature of the mesh itself and dirt between parts.
    - **V1**: product variants (`state.variants`, the *Variants* tab, cameras × studios × variants, `{variant}`).
    - The ◆ of the four phases (the numbers of `FINISH` and `WEAR_LOOK`, clean by default, the fifth tab) were reported to the owner, who asked for the merge and the release; none was changed.

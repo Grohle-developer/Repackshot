@@ -85,6 +85,7 @@ import { FrameCadence, liveBox } from '../core/live-frame';
 import { outputFileName, zipFileName, type NameValues } from '../core/name-template';
 import { fillOf, isCropped, projectForOutput, type OutputFraming } from '../core/output-frame';
 import { checkOutput, type OutputIssue } from '../core/outputs';
+import { regionActive } from '../core/region';
 import { formatExtension, frameRange, frameTime, jobCamera, jobStudio, jobVariant, needsDisplayCopy, videoExtension, videoLabel, viewerPageVariants, type Destination, type JobRuntime, type JobStatus, type RenderJob, type RenderProgress, type RenderSettings, type StudioRef } from '../core/render';
 import { autoExposure } from '../core/image-passes';
 import { SINGLE_HTML_MAX } from '../core/viewer-output';
@@ -737,7 +738,12 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
     // The launcher's AI works from the render it keeps, and a stack is made here: the AI does not run on it there.
     const stackNoAi = stack !== null && s.ai.enabled && !!ctx.services.ai && (await renderSource());
     if (stackNoAi) ctx.ui.toast(t('render.aiNoStack'));
-    const aiWanted = s.ai.enabled && !anim && !!ctx.services.ai && !stackNoAi;
+    // E5b-2: the render region: a plain image only (an output template frames its own, a stack makes whole shots).
+    const regionAsked = !many && regionActive(s.region);
+    const region = regionAsked && !stack && !framing ? s.region : null;
+    if (regionAsked && !region) ctx.ui.toast(t('render.regionNot'));
+    const aiWanted = s.ai.enabled && !anim && !!ctx.services.ai && !stackNoAi && !region;
+    if (region && s.ai.enabled && ctx.services.ai) ctx.ui.toast(t('render.aiNoRegion'));
     // V1b: a variant is posted where the launcher keeps the render with its own passes (desktop).
     // R1: nor is an output template: its white, its frame and its size limit are the engine image's.
     const withAi = aiWanted && !look && !framing && (!own || (await renderSource()));
@@ -768,6 +774,7 @@ export async function runJob(ctx: Ctx, job: RenderJob, signal: AbortSignal, now:
       const req: FrameRequest = {
         width: s.width,
         height: s.height,
+        ...(region ? { region } : {}),
         finishBy: s.finishBy,
         maxSamples: s.maxSamples,
         maxSeconds: s.maxSeconds,

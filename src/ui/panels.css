@@ -286,6 +286,83 @@
   stroke: var(--ink-2);
   stroke-width: 1.25;
 }
+/* E5b-2: the render region over the camera frame. Black and white only; the dimming outside is a shadow of the rectangle
+   itself, clipped by the layer (the frame), so it never reaches the render. */
+.vp-region {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.vp-region.is-drawing {
+  pointer-events: auto;
+  cursor: crosshair;
+}
+.vp-region-rect {
+  position: absolute;
+  pointer-events: auto;
+  cursor: move;
+  box-shadow: 0 0 0 1px var(--ink-0), 0 0 0 2px var(--overlay-line), 0 0 0 9999px rgba(0, 0, 0, 0.38);
+}
+.vp-region.is-drawing .vp-region-rect {
+  pointer-events: none;
+}
+.vp-region-handle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  background: var(--ink-0);
+  border: 1px solid var(--overlay-line);
+  border-radius: 2px;
+  box-sizing: border-box;
+}
+.vp-region-handle.h-nw { left: 0; top: 0; cursor: nwse-resize; }
+.vp-region-handle.h-n { left: 50%; top: 0; cursor: ns-resize; }
+.vp-region-handle.h-ne { left: 100%; top: 0; cursor: nesw-resize; }
+.vp-region-handle.h-e { left: 100%; top: 50%; cursor: ew-resize; }
+.vp-region-handle.h-se { left: 100%; top: 100%; cursor: nwse-resize; }
+.vp-region-handle.h-s { left: 50%; top: 100%; cursor: ns-resize; }
+.vp-region-handle.h-sw { left: 0; top: 100%; cursor: nesw-resize; }
+.vp-region-handle.h-w { left: 0; top: 50%; cursor: ew-resize; }
+.vp-region-chip {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  white-space: nowrap;
+  font-size: var(--fs-aux);
+  color: var(--ink-1);
+  background: var(--overlay);
+  border: 1px solid var(--overlay-line);
+  border-radius: var(--radius);
+  cursor: default;
+}
+.vp-region-btn {
+  padding: 0 4px;
+  font: inherit;
+  color: var(--ink-0);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.vp-region-hint {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  font-size: var(--fs-aux);
+  color: var(--ink-0);
+  background: var(--overlay);
+  border: 1px solid var(--overlay-line);
+  border-radius: var(--radius);
+  pointer-events: none;
+  white-space: nowrap;
+}
 .ov {
   position: absolute;
   display: flex;
