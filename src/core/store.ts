@@ -33,6 +33,8 @@ import { reducePrevious } from './previous-lights';
 import { reduceSet } from './sets';
 import { reduceTextures, type TextureAction } from './textures';
 import { reduceGraph, type GraphAction } from './material-graph';
+import { reducePaint, type PaintAction, type PartPaint } from './paint';
+import { reduceUv, type UvAction } from './uv-edit';
 import { reduceSection, type SectionAction, type SectionPlane } from './section';
 import { syncFocus } from './focus';
 import { syncFocusStack } from './focus-stack';
@@ -129,6 +131,11 @@ export interface ProjectState {
   };
   selection: Selection;
   materials: Record<MaterialId, MaterialInstance>;
+  /**
+   * E7c: what is painted on each part over its material (core/paint.ts): layers of an effect or of another material, each
+   * with a mask in the part's second UV set. Absent until something is painted (every project of before E7c).
+   */
+  paint?: Record<NodeId, PartPaint>;
   studio: {
     preset: string;
     lightSetup: string;
@@ -195,6 +202,8 @@ export type Action =
   | MaterialAction
   | TextureAction
   | GraphAction
+  | PaintAction
+  | UvAction
   | StudioAction
   | CameraAction
   | InteriorCameraAction
@@ -364,6 +373,12 @@ function reduceAny(state: ProjectState, action: Action): ProjectState {
     case 'graph':
       // A material as a graph of nodes (M3a).
       return reduceGraph(state, action as GraphAction);
+    case 'paint':
+      // E7c: the layers painted on a part and their masks.
+      return reducePaint(state, action as PaintAction);
+    case 'uv':
+      // Y10: a part's UV set edited.
+      return reduceUv(state, action as UvAction);
     case 'studio':
       // A set (L6) brings decoration and a look: core/sets.ts handles the actions it changes, the rest is the rig's. A
       // setup that keeps the lights there were (Hide, Add: L7) goes through core/previous-lights.ts first.

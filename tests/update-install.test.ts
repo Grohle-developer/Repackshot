@@ -407,6 +407,7 @@ describe('the launcher’s answers become the words of the row', () => {
       received: 3_200_000,
       total: 7_100_000,
       ready: false,
+      awaiting: false,
       error: null,
       message: null,
     });

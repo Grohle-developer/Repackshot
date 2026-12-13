@@ -4869,7 +4869,7 @@ decisions open (§7). They are taken as follows:
    a few-ray trace when the lens is loaded.
 5. **Flare ghosts**: not in this first delivery. *Coatings*
    enter only as per-surface transmission (T-stop and tint). Ghosts
-   and the diffraction star are left for O3.
+   and the diffraction star are left for O3 (they came with O6).
 6. **Names**: neutral, those of the A6 catalogue.
 
 And a cost rule: the traced camera cannot exceed 25 % of the
@@ -6056,6 +6056,189 @@ softening falls over the image, like the gold's core. (12) The Fast
 viewer draws the glimmer cloud as the Gaussian it comes from
 (its average); the grain belongs to the engine. (13) O3a's *hash* moved with
 the verdict (`0x715dc88e` → `0x625d565d`); the others did not. The merge with the session branch (E11, E12) moved it again, to `0x49938f3b`, and `o3a.rsb` grew to 9352 bytes with the 64 B `RNDR`.
+
+## O3 · Veiling glare — **Opus** — done
+
+What was left of O3 (the table's row *Three-band CA, coatings (transmission, tint, T-stop), veiling glare*): the CA and the
+coatings came with O2, and the ghosts and the diffraction star are O6. This phase is the veiling glare: the low-frequency
+haze that stray light adds inside a lens (scatter at the glass surfaces, the coatings and the barrel), which lifts the blacks
+and lowers the contrast, more with bright sources in or near the frame and more with uncoated or poorly coated lenses.
+
+**Decision: where it is computed.** In **image space** (option b), on the render's linear image, by the image adjustments
+of E5b-2a/2b, not in the tracer (option a).
+- The veil is a convolution with a PSF as wide as the picture whose weight is a few per cent. Tracing it would spend camera
+  paths on a smooth, deterministic term, and every sample redistributed to a wide lobe adds noise that no number of samples
+  removes cheaply; the convolution costs one blurred copy (45 ms at 1000 × 932, 176 ms at 4K), is exact and noiseless.
+- It is **the same everywhere** with no change to the engine, the shader or the scene file: the Full view of the CPU
+  (wasm) engine, of the native one and of the GPU path, every render and every file format already pass through
+  `finishLinear`, so the veil is part of that pipeline. The Rust `--finish` of `rt` does not carry it (see below).
+- What it gives up: light from **outside the frame**. The engine has no radiance for rays that miss the sensor, so the veil is
+  made from what the picture shows; past its edge the light is taken to continue with the average of its neighbourhood. A
+  window just out of frame does not veil. Doing it needs a guard band (a wider render) or the environment's luminance; see below.
+
+**Done.**
+- **Model** (`src/core/veiling-glare.ts`, `veil` in `src/core/image-finish.ts`). `I' = (1 − f) I + f (I ⊗ K)`, with `K`
+  normalised, and the result scaled so that the veil's total equals the image's total in every channel: the light is moved,
+  never added; a black frame stays black. `K` is three Gaussians whose standard deviations are 4 %, 12 % and 35 % of the
+  picture's height (shares 0.40, 0.35, 0.25): a core and a long tail, wide and smooth, made on a smaller copy and laid back
+  bilinearly as the glow is. The veil is made first, before the glow, since it happens inside the lens.
+- **Strength.** `f = control · 0.15 · Σ R_i` over the air–glass surfaces of the lens as the engine traces it (`composeLens`: the
+  person's coating, an edited lens's elements, an adapter and its master): `R_i` is the surface's reflectance at normal
+  incidence in the green band, the engine's own formulas (uncoated `((n−1)/(n+1))²`, a quarter-wave MgF₂ layer, multi-layer
+  0.0009: rt-core `optics::traced::reflectance`, with the glass's d-line index standing for the green band), i.e. the light each
+  surface does not transmit, the same per-surface data that makes the T-stop. So more surfaces and a poorer coating give more.
+  Capped at 0.5. A traced double Gauss: 7.65 % uncoated, 0.51 % single-layer, 0.11 % multi-layer (the catalogue's own).
+- **Control.** `TracedLens.glare` (0 to 2), *Camera ▸ Lens ▸ Veiling glare*, with a line that says the share of the light it
+  spreads (the model's own number). **Off for every project that exists**: the field is absent in their files, which means 0,
+  and the lens renders as before; a **new** traced lens starts at 1. The simple lens has no surfaces and no veil.
+- **Wiring.** `finishOf(image, veil)` takes the veil of the active camera (`veilOfProject`); `FinishView`, the live pictures
+  of both engines and `renderFrame` pass it, so the Full view, a render's every format, an animation's frames and the AI image
+  carry it. Fast does not draw it, as with the other adjustments.
+
+**Tests.** `tests/o3-veiling-glare.test.ts` (20): the reflectance formulas against their closed forms, the surfaces counted (cemented ones not), the
+strength ordered by coating and by surface count and equal to the model's formula, the knob's scale and cap, a lens saved before
+O3 and the simple lens at 0, the knob's range; **energy conserved** per channel (a bright window behind a dark product, and a
+coloured light that stays its colour), a black frame black, strength 0 untouched, the lift growing with the strength, the veil
+smooth and steady, the same spread at another picture size, deterministic bits, and the veil through `finishLinear`; the
+strings in both languages. Mutation checked: the veil without its energy normalisation fails three tests, a strength that
+ignores the coating fails three. `npm run engine:test` and the GPU parity check are not affected: nothing in `engine/`, the
+shader or the scene file changed (no new pinned feature). `tools/o3-sheet.mjs` makes `docs/ui/o3-veiling-glare.png`.
+
+**◆ For Fable** (rule 11; the data is prepared, not decided):
+1. The **default strength**: `scatter` 0.15 of the light each surface does not transmit, so an uncoated double Gauss veils 7.7 %,
+   a single-layer coated one 0.5 % and a modern multi-layer one 0.1 %; and the new traced lens starting at the knob's 1. With
+   the catalogue's own coatings most lenses veil under 0.3 %, so the haze shows with *Coating ▸ Uncoated* or a vintage lens
+   (the triplet, the rear-split, the fast asymmetric: 4 % to 5 % own).
+2. The **kernel shape**: three Gaussians of 4 %, 12 % and 35 % of the height. With a window filling a third of the frame the
+   product's face rises from 0.010 to 0.030 (three times) and a halo reaches about a window's width beyond its edge (the
+   sheet). A real glare PSF has a power-law tail; a wider or a narrower core is one line in `GLARE`.
+3. Whether the **knob** should be at 1 for new lenses at all, or the veil a separate switch that the person makes.
+
+**What did not fit the plan.**
+- **Light from outside the frame** (above): needs a guard band or the environment's luminance. Not done.
+- **`rt` and the MCP server do not apply it**, as they do not apply the other adjustments (`--finish` has five values and
+  the lens is in the scene file, not in the finish): bringing it into Rust means the same arithmetic in `rt-cli`'s
+  `finish.rs` with its twin hash. The command line's warning for a project with adjustments does not mention the veil.
+- **Fast does not draw it** (no traced lens there).
+- **The coating's tint** (the three bands differ in the engine) does not colour the veil: it is neutral, from the green band.
+- **No cost measurement inside a full render** beyond the function's: 45 ms at 1000 × 932, 52 ms at 1920 × 1080, 176 ms at 3840 × 2160
+  (Node, one thread), once per image.
+
+## O6 · Lens effects: ghosts, diffraction star, bloom and halation, dust and scratches — **Opus** — done
+
+What was left of the optics table after O2 (the traced lens, whose decision 5 left the ghosts and the star out), O3a (the
+filters) and O3 (the veiling glare). Four effects, each **off by default**: a project that exists, and a new one, renders as it
+did until the person turns one on (*Camera ▸ Lens ▸ Lens effects*).
+
+**Decision: where they are computed.** In **image space**, on the render's linear image, inside `finishLinear` right after the
+veil of O3 and before the glow, as O3 did and for the same reasons (`research/optics.md` §4.3 suggests exactly this: the main
+estimator stays ghost-free and a deterministic pass adds the flare of the brightest emitters). A ghost is a two-bounce path a
+path tracer finds with a probability near zero, so tracing it per sample would be costly and noisy; in image space it is
+the same on the CPU (wasm), native and GPU engines, in every render, format and animation frame, with no change to the engine,
+the shader or the scene file. **No Rust was added**: nothing in `engine/` changed (no new pinned feature in
+`rt-app/tests/server.rs`).
+
+**Done.**
+- **Ghosts** (`src/core/lens-effects.ts` `ghostList`). For a traced lens, once per lens and cached on it: for every pair of
+  coated air–glass surfaces `i < j` (`N` of them give `N (N − 1) / 2` ghosts; cemented interfaces and the stop have none), a
+  paraxial trace along the path *forward to `j`, reflect, back to `i`, reflect, forward to the sensor* (the textbook
+  paraxial equations with the reflection as a refraction into the negated index; the lens's own focus and chief ray through
+  the stop) gives the ghost's **position** `c + k (p − c)` (`k` the ratio of the ghost chief ray's height to the direct image's;
+  negative across the centre), its **size** (`|A|`, the height on the sensor per unit of height at the entrance, times the
+  entrance pupil `f / 2N`: the ghost is out of focus there), and its **strength per band**: the product of the two surfaces'
+  reflectances, band by band, with the engine's own coating curves (rt-core `optics::traced::reflectance`, the three-band
+  Cauchy index), so an uncoated lens gives white ghosts, a single layer violet and amber ones, and a multi-layer one ghosts
+  about 10³ times weaker (`R_i R_j` of 2 to 5 × 10⁻³ uncoated against 2.5 × 10⁻⁶ multi-layer). The list is sorted strongest
+  first (ties by the order of the surfaces). **Per band**: each ghost is traced three times, with the glass's index at the engine's
+  red, green and blue wavelengths (the same Cauchy as the three-band chromatic aberration, from the prescription's `nd` and `vd`),
+  so the bands of a ghost have their own place and size (`Ghost.bands`; the top-level `k` and `spread` are green's): apart for a
+  dispersive glass, identical for one without dispersion (`vd` 0). The sensor is the green focus, shared by the bands. The paraxial
+  numbers were checked against an **exact meridional ray trace** (real spheres, vector Snell and reflection, the green band's
+  indices) for twelve pairs of the double Gauss: position ratio and size agree to 10⁻³.
+  Lenses with mirrors or cylinders (the catadioptric and the anamorphic adapter) have none.
+  In the picture (`lens-effects-image.ts`): the brightest sources are found on the image (excess over an exposed 2, collected
+  in blocks of a 72nd of the height; the strongest block with its neighbours within two blocks is a source, at most 8, until
+  one a thousandth as strong as the first), and each source draws the strongest 12 ghosts, each band of each as its own
+  splat: the iris's shape (blades, roundness, rotation, turned half a turn when `k < 0`) at that band's place and size, scaled
+  by the band's reflectance product. **The edge is soft**: a ghost is a defocused image, so its rim is the circle of confusion,
+  a smoothstep of the iris metric whose width is `0.06 + 0.44 · spread / (spread + 1)` of the radius (`ghostEdge`: a nearly
+  focused ghost is crisp, a strongly defocused one has a rim up to half its radius wide). The weights sum to 1, so the energy is
+  as before, and **the light is only added** (tested: no pixel goes down, and the gain does not depend on what is behind). There
+  is **no inner ring in the model**: the lighter hexagon inside a larger one in the capture is two different ghosts (two surface
+  pairs) overlapping, a small bright one over a large faint one.
+  **Energy:** adds `R_i R_j × gain` of each source's excess light per band (tested to the pixel sum); a ghost whose brightest
+  pixel would be under 10⁻⁴, or wider than two picture heights, is not drawn.
+- **Diffraction star.** `n` spikes for `n` blades when `n` is even, `2n` when odd (the edges' normals and their opposites),
+  none for a round iris; perpendicular to the edges and turned with the iris. Each spike is a 1/r² falloff from a core a
+  sixth of its length, tapering to nothing, about two pixels wide, and **each band as long as its wavelength** (610, 545 and
+  465 nm over 545), which gives the fringe of colour at the tips. **Length** grows with the root of the f-number
+  (`0.2 H` at f/8); **strength** is `N² / (N² + 8²)` of `0.12` of the source's excess light: 3 % wide open at f/1.4, 50 % at
+  f/8, 89 % at f/22. **Energy:** adds exactly that share per channel (tested).
+- **Bloom** is not the Glow. The image adjustment *Glow* (`image.bloom`, E5b-2a) is the near, soft bleed of everything over white
+  (two Gaussians of 0.8 % and 4 % of the height, added: it makes light). The lens *Bloom* is the **far tail** of the very
+  bright lights: only what is over three times white (soft knee), a share moved out by Gaussians of 5 % and 16 % of the
+  height, **the light kept** per channel (the core loses what the far field gains: tested, and tested to reach more than four
+  times the Glow's tail past a quarter of the height). At 1 it moves half of the excess.
+- **Halation.** The luminance over an exposed 1.5, spread by Gaussians of 1.2 % and 4 % of the height (narrower than the
+  bloom: the film base) and **added** with a red tint `(1, 0.30, 0.08)`, 0.35 of that luminance at 1: it adds light, in the
+  tint's ratio per channel (tested), because the film is exposed twice.
+- **Dust and scratches.** Up to 70 specks and 10 fine lines per seed at 1, as a transmission `1 − a` with `a ≥ 0`: they **only
+  take light away** (tested). The opacity follows the local brightness (a blurred luminance, `b / (b + 0.15)`): seen against
+  bright, out-of-focus light, absent in the dark; and the **stop**, `N² / (N² + 8²)`: nearly nothing wide open (where a real
+  speck on the front element is a blur), more and with harder edges the further the lens is stopped down. Seeded
+  (`LensEffects.seed`, one per project): speck `i` is the same whatever the amount (the amount only says how many of the
+  same list), at the same place of every picture size and in every frame of an animation. There is no flicker.
+- **Controls and file.** `CameraOptics.effects` (`ghosts` 0–4, `star` 0–2, `bloom`, `halation`, `dust`, `scratches` 0–1, `seed`),
+  saved with the project, undoable through `camera/set`; absent or all at 0 means none, so every project of before O6
+  loads and renders as it did. *Camera ▸ Lens ▸ Lens effects* (`src/ui/panels/insp-lens-fx.ts`) says how many
+  ghosts are drawn of how many pairs, and how many spikes the iris makes (or that a round one makes none). 21 strings, `en` and `es`.
+- **Wiring.** `finishOfProject(state)` (`src/core/finish-project.ts`) is the one place that builds the adjustments (image state,
+  veil, lens effects); `main.ts`'s render, both engines' views and live pictures and `FinishView` use it, so the Full view, every
+  format, every animation frame and the AI image carry the effects. Fast does not draw them, as with the other adjustments.
+- **Measured** (Node, one thread, all six on, a lens of 12 ghosts, two sources): 103 ms at 1000 × 562, 190 ms at 1920 × 1080,
+  593 ms at 3840 × 2160 per image; the capture's panels at 480 × 270 take 3 to 23 ms each.
+- **This phase is stacked on O3**: it uses `finishOf`'s veil argument and the veil's place in `finishLinear`; the branch carries
+  O3's merge until O3 lands.
+
+**Tests.** `tests/o6-lens-effects.test.ts` (31): the ghost count `N (N − 1) / 2` for five lenses and none for the mirror and the
+adapter, the order, the strengths from the coatings (multi-layer's fixed curve, uncoated from the closed Fresnel form, single
+violet and amber, the ratios between coatings), the **exact-trace cross-check** of position and size; spikes `n`/`2n`, their
+directions, their count seen on a ring of pixels, the energy added at three f-numbers, the reach, the red tips longer than the
+blue; the ghosts at `c + k (p − c)` with the right energy and colour per band and the iris's hexagon not a disc; the bloom's
+energy kept and its reach against the Glow's; the halation's energy, tint and reach; the dust never adding light, bright against
+dark, the stop, the seed, the subset property, the same place at another size; **off by default** (a new project, an old one with a
+traced lens, zeros dropped, the ranges, the JSON round trip), the plan's key, `finishLinear` (alpha, bits, the same specks in
+another frame); the **soft rim** (no step across it over 0.2 of the ghost's level, monotone, wide enough, harder for a less defocused ghost), the ghosts **only adding light** over a varying background, the **per-band** traces (apart when dispersive, equal when not, red and blue ghosts drawn where their own trace puts them); the strings in both languages. Mutation checked (also: no soft edge fails the rim test): spikes without the odd doubling fail 2, ghost strength from a
+constant fails 2, dust without the brightness gate fails 1, the bloom without its energy normalisation fails 2.
+`tools/o6-sheet.mjs` makes `docs/ui/o6-lens-effects.png` (twelve panels; the third row is a sun for the light, with a single-layer and a multi-layer lens and the ghost control at its maximum, and a 4× crop of the scratches, whose seed is the one of the first 80 that puts them on the window).
+
+**◆ For Fable** (rule 11; the data is prepared, not decided), all in `LENS_FX`:
+1. The **default strengths**: ghosts at 1 (physical: `R_i R_j`, no artistic gain), star at 1 (0.12 of the source's light at f/∞).
+   Every control starts at 0 and nothing is on for a new project; the capture uses ghosts 1, star 1, bloom 0.6, halation 0.8,
+   dust 1, scratches 1.
+2. The **ghost count cap**: 12 per source, strongest first (a double Gauss has 28 pairs, a fast one 66, a fisheye 91), and
+   the floor below which a ghost is not drawn (10⁻⁴).
+3. The **halation colour** `(1, 0.30, 0.08)` and its gain 0.35 and kernel (1.2 % and 4 % of the height); the bloom's threshold
+   (3 × white), share (0.5) and kernel (5 % and 16 %).
+4. The **star**: its falloff (1/r² from a sixth of the length, deliberately wider than the physical core so a highlight 3000
+   times white carries it far), its length (0.2 H at f/8) and how it grows with the f-number.
+
+**What did not fit the plan.**
+- **Ghosts are drawn from the picture's bright pixels**, not from the lights' positions: a light outside the frame throws no ghost
+  (nor any veil, O3), and a source is a point (its own extent is not in the ghost's shape; an extended window gives several
+  overlapping ghosts). Ghosts from lights out of frame need a guard band.
+- **The ghost model is paraxial and for infinity focus** (the focus distance and the field angle are not in it), with the
+  stop clipping and the angle's effect on the coating ignored; the chief ray is the paraxial one. The exact check passes for
+  small angles; at the field's edge the real ghost deviates.
+- **`rt` and the MCP server do not apply them**, as O3's veil and the other adjustments (their `--finish` has five values):
+  bringing them into Rust means the same arithmetic in `rt-cli`'s `finish.rs`.
+- **The simple lens has no ghosts** (no surfaces); it has the star, bloom, halation, dust and scratches.
+- **The star is not the Airy ring.** The bokeh catalogue's *Diffraction ring* (`requires: 'wave'`, a bright fringe at the edge of
+  small discs) is a different thing, a wave effect on the out-of-focus discs themselves, so it **stays marked coming soon**.
+- **Dust is image-space and the S3 front glass is the engine's**: S3's pane (drops and dust drawn by the tracer, so they refract
+  and blur in the real way) is still there; O6's specks are the cheap, seeded, deterministic overlay. They are not linked.
+- **Coated lenses' ghosts are very faint**: even with a sun for the light and the control at 4, a multi-layer double Gauss gives a dim blue disc; the ghosts show with an uncoated or single-layer lens, as they do in life. The scratches are hairlines (a pixel wide): the capture magnifies them.
+- Fast does not draw any of it; there is no cost measurement inside a full render beyond the function's.
 
 ## O4 · Simple and traced lens: options for each — **Opus** — done
 
@@ -10239,9 +10422,9 @@ stands.
 | **Y7** — **done** | **The CAD detail says what it costs.** The import sheet and the part's tessellation quality give the number of triangles before they are applied (estimated from the faces' size and curvature), and the time and memory it means. | I2 | Sonnet |
 | **Y8** — **done** | **Placing a material's texture by dragging.** A key, then drag on the part to move, scale or turn the material's texture mapping (any map, not only labels), with the numbers in the inspector following. | M2a, U7 | Opus |
 | **Y9** — **done** | **Material sheet.** One picture with a ball of each material of the project, or of a library folder, with their names. The studio and the ball's shape are chosen. Out as PNG or PDF, for catalogues and approvals. | M3a, U4 | Sonnet |
-| **Y10** | **UV editor** (lower priority). Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
-| **Y11** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
-| **Y12** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
+| **Y10** — **done** | **UV editor.** Unwrap, islands (move, rotate, scale, cut, stitch, pin, relax, pack), a checker and a stretch heatmap, and the layout out as SVG or PNG. It shares the unwrap of the wear masks. | E7b, E7c | Opus |
+| **Y11** — **done** | **3D mouse** (lower priority). SpaceMouse and other 3Dconnexion devices through WebHID in the browser and the desktop window: orbit, pan and zoom the camera, and the gizmo when one is held. | U3 | Sonnet |
+| **Y12** — **done** | **Live links** (lower priority). An add-on for Blender, and the same idea for other modelling programs where they allow it: a save there updates the model here through Y2's matching. It goes through the desktop launcher's local port. | Y2, P2 | Opus |
 | **Y13** | **Rendering across computers** (lower priority). The desktop launcher on other computers of the network renders frames or tiles of a queue's job. It is deterministic, so the parts match. Found on the network only when the person allows it. | E8, N2 | Opus, security **Fable** |
 
 ### Y1 · The product page with its variants — done
@@ -10960,6 +11143,180 @@ the balls filling only 56% of their picture (a box fitted to a sphere); the
 framing now fits round shapes to a shrunk box, and the base of a ball on a base
 no longer sits cut at the foot of the picture.
 
+### Y10 · UV editor — done
+
+Built together with E7c (they share the unwrap and the canvas): the brush paints into the second UV set that the editor makes, and the editor is where that set is looked at and fixed.
+
+**Done.** A window, *UV editor* (the toolbar's UV button, the command palette), over the selected part. It shows the part's own UVs or the second set (the one the masks are painted in) as islands in the unit square, and edits them; every finished edit goes to the part as **one undo step** (a drag is one edit).
+- `core/uv-edit.ts`, pure. The surface is welded (`weldIds`) and a **UV vertex** is a welded vertex at one position in the layout, so a vertex where two islands meet has two and a vertex inside an island has one; an **island** is the triangles that share UV vertices. Everything below changes either the coordinates of UV vertices or which corners share one, never the triangles or their order, so face materials and CAD faces stay valid; `meshWithUvs` splits the mesh's vertices along the UV vertices and keeps every other attribute (the other set, normals, hard edges).
+- **Islands:** select (click, Shift adds, Ctrl+A), **move**, **rotate** (Shift snaps to 15°) and **scale** by dragging, about the selection's centre. **Cut** along chosen edges (a closed cut makes an island, an open one a slit; the cut-off side is moved apart 2% of its island so the cut shows and is still a cut after the mesh is written and read again, since UV vertices come from the positions in the UVs). **Stitch**: the smaller island is moved as one rigid piece (rotated and moved) so the edge lands on the other side's, and the two ends become one UV vertex at the average. **Pin** vertices (click). **Relax**: as rigid as possible (Liu, Zhang, Xu, Gotsman, Gortler 2008): each triangle is flattened by itself, the rotation that best takes it to its UVs is found, and the UVs that best follow the rotated triangles are solved for with cotangent weights by preconditioned conjugate gradients; pins stay, otherwise one vertex holds the island and it is brought back to its place and area. **Pack**: every island scaled by one factor (the texel density stays even), shelf-packed with a margin inside the square, optionally turned a quarter so a tall island lies down; none overlaps.
+- **Stretch** is Sander et al. 2001 (the singular values of the map from each triangle to its UVs, scale-free: a layout twice as big is not stretched), as `max(s1/g, g/s2) − 1` per triangle and an area-weighted mean that the panel prints; the **heatmap** paints the layout from blue (true) to red (pulled).
+- **Unwrap**, one click, two ways, **one unwrapper**: `core/uv-unwrap.ts`. *Smart, by angle* grows charts over neighbouring triangles while their normals stay within 66° of the chart's average and lays each on its plane; *Box* is Y4's rule, six charts by the dominant axis (`chartCoords` now lives there and `ar-bake.ts` imports it: the AR export keeps its own row layout for its bake with the same planar rule). E7b's automatic unwrap into a second UV set was never a separate piece of code (its plan only named it), so this is it, and **Make UVs for painting** in the brush is the same function.
+- **Export** the layout as **SVG** (the unit square, v up, one path per island, a title) or **PNG** (the checker and the heatmap if on) through the platform's save.
+- `tests/y10-uv-editor.test.ts` (27), no wasm and no DOM: islands (a grid, a cube by axis and by angle, a sphere, still islands after the mesh is written and read), move, rotate and scale keep triangles, corners and island numbering, cut and stitch (and a cut surviving write and read), nearest edge, the stretch measure, relax lowering it on a squeezed grid, with pins, on a sphere chart, and on a curved patch laid flat by a plane (a label on a bottle: it flips no triangle; this one failed with the first version's weights assigned to the wrong edges, and it still fails if that is put back), pack for a cube and a sphere (inside the square, no overlap, even density, a tall island turned), the unwrap's output accepted by the AR bake's `uvsUsable`, the SVG's well-formedness and the PNG's header, an edit as one undo step through the store, and the strings and the guide.
+
+**What did not fit the plan.**
+- **The checker is on the layout, not on the model.** It is drawn in the unit square of the editor and in the PNG; showing it on the part in the viewport would be a debug texture on the material, which the preview and the engine do not have a place for without a shader or a material change, and the brief was not to change the shader.
+- **No island select by box, no cut by loop or by seam angle, no live relax while dragging a pin.** One edge at a time (Shift-less clicks add and drop), then Cut or Stitch.
+- **Re-unwrapping the painting set moves the surface under the paint** (the masks are in texture space); the editor says so with a toast when there is paint. The masks are not remapped.
+- Pins live in the editor's session (kept with each version of the mesh it made), not in the project: they are not in the mesh.
+- The editor's canvas is 2D and redraws the whole layout on every move: comfortable to some tens of thousands of triangles.
+
+**Browser check.** `tools/uv-brush-check.mjs` (below, E7c) opens the editor on the example's label, on the painting set, packs, relaxes (the stretch goes from 0.27 to 0.01 there) and turns the heatmap on: `docs/ui/uv-editor.png`.
+
+### Y11 · 3D mouse — done
+
+**Done.** A SpaceMouse-style device moves the camera, or the selected parts,
+through WebHID in the browser.
+- `core/mouse3d.ts` is the part that needs no browser: the input reports' layouts
+  (report 1 with 6 bytes the translation, report 1 with 12 bytes the six axes in
+  one report on newer devices, report 2 the rotation, report 3 the buttons as a
+  little-endian bit mask; 16-bit little-endian axes, a full push about 350), the
+  filters of `requestDevice` (vendor `0x256f`, and Logitech's `0x046d` only with
+  the multi-axis usage, page 1 usage 8, so a keyboard is not taken for one), the
+  deadzone (cut out and the rest stretched back), the sensitivity (orbit, pan and
+  zoom, so each axis has its gain) and the inversion of each of the six axes, the
+  camera maths and the gizmo's, and the clock that makes a gesture of a motion.
+  Clean room: the layouts are the ones public documentation and open source
+  drivers describe; nothing comes from a vendor SDK.
+- Navigation has the object-mode feel (the puck moves the object, the camera goes
+  the other way). Twist and roll turn the camera about the vertical, tilt raises
+  or lowers it, slide pans, press down or lift pans up and down, push and pull
+  dolly (the width of an orthographic view). The whole camera rig turns about the
+  selection's centre (the camera's target when nothing is selected), so what is
+  selected keeps its place on the screen instead of jumping. The focus follows the
+  orbit distance as it does for the mouse. A locked camera, a camera looked
+  through (a light or a saved camera) and an open palette or Settings window are
+  left alone.
+- With the move tool active and something movable selected, the puck moves the
+  parts (slide in the screen's horizontal, pull toward the camera, press down) and
+  turns them (tilt about the screen's right, roll toward the camera, twist about
+  the vertical), in the global axes.
+- One undo entry per motion, as a mouse drag: the first motion starts a gesture
+  token, motion within 250 ms goes on with it, a pause starts the next. The
+  integration runs on animation frames while there is motion.
+- `ui/mouse3d.ts` is the controller over a `navigator.hid` port: *Connect 3D mouse*
+  (Settings ▸ Preferences ▸ Input, and the palette) calls `requestDevice` with the
+  filters; at start `getDevices` reconnects what was granted; a device plugged in
+  later that was granted connects, an unplugged one goes back to idle. The state is
+  shown on the Settings row (unsupported, idle, waiting, connected with the device's
+  name, no device chosen, failed with the reason).
+- Settings ▸ Input: use the 3D mouse, orbit, pan and zoom sensitivity (25 to 300 %),
+  deadzone (0 to 30 %), the six inversions, and what each of the two buttons does.
+  The buttons run actions of the shortcut map (first: *Frame selection or all*,
+  second: the new *Reset view*, the three-quarter view framed on the scene, or the
+  presentation mode's own reset while presenting; undo, redo or nothing are the other
+  choices), so the actions' own keys remain remappable through U8.
+- `tests/y11-3d-mouse.test.ts` (41): the report layouts from byte fixtures (all
+  three, a DataView, bad sizes, the combined one), the device filters, the buttons,
+  deadzone, sensitivity and inversion, the camera maths (orbit, pan, dolly, the
+  pivot keeping its place on the screen, orthographic, focus), the gizmo's, the
+  gesture clock, one undo per motion through the store, the gizmo mode, the
+  buttons, a fake `navigator.hid` (connect, cancel, failure, reconnect at start,
+  plug and unplug, close) and the strings.
+
+**What did not fit the plan.**
+- **No real device was tried.** There is none on the machine that built this: all
+  of it is checked with byte fixtures and a fake `navigator.hid`. The axis signs
+  (which way a tilt or a twist counts) and the full-scale value are the public
+  documentation's as the builder understood it; if a real puck disagrees, the
+  inversions in Settings are the first fix and a point of the Windows checklist
+  (282) asks for the check.
+- **The desktop window cannot do it yet.** The desktop window is a WebView2.
+  WebView2 is Chromium, so `navigator.hid` may exist in it, but WebView2 gives the
+  host no device chooser and no HID permission kind (`PermissionRequested` has
+  none: `platform/webview2.rs` lists the kinds, and `policy.rs` denies what it does
+  not know), so `requestDevice` has nothing to show and the person cannot grant a
+  device there. It was not possible to run it here to see exactly how it fails, so
+  this is a reading of the API, not a test. The row says WebHID is missing when
+  `navigator.hid` is absent and shows the failure when the call is refused. The
+  desktop needs a reader on the launcher's side (the launcher opens the HID device
+  itself and hands the reports to the page over the host channel the page already
+  has): **later work**, and nothing in the page changes then, because the reports
+  go into the same `Mouse3dController.report`. The Edge or Chromium app window
+  (`browser.rs`) is a real browser and does have WebHID. Firefox and Safari have none.
+- **The gizmo mode is the move tool with a selection**, not a "gizmo held" state:
+  the gizmo only exists while the move or scale tool is on, and holding a handle
+  with the mouse while pushing the puck is not combined. The scale tool is left to
+  the mouse. Lights and cameras selected as objects are not moved by the puck (the
+  parts are).
+- **Buttons beyond the first two** are not mapped; the layouts of the models with
+  many buttons (and the menu and view buttons' own meanings) are not read.
+- The speeds (90 degrees a second, 0.8 views a second to pan, 1.2 e-foldings a
+  second to dolly) are a first judgement for **Fable**. There is no response curve:
+  the push is linear after the deadzone.
+
+### Y12 · Live links — done
+
+**Done.** A modelling program on the same computer sends its model to the open project and the project's model is
+replaced through Y2's matching: matched parts keep their materials, labels, variants and moves, in one undo step.
+The whole design, the wire and the way to use it from another program are in `docs/LINKS.md`.
+
+- **The launcher** (`rt-app/src/link.rs`, `server.rs`). `POST /api/link/model?name=&program=&object=` takes a glTF
+  binary (`.glb`, or a self-contained `.gltf`) from a program on this computer; `GET /api/link/ping` is how an
+  add-on checks its key. They have their own **link token** (a second 128-bit token, made at each start) in
+  `X-Repackshot-Link-Token`, which opens nothing else, and the page's token does not open them. The token reaches
+  the add-on through `<data>/link/pairing.json` (port and token; mode `0600` on Unix, the person's profile on
+  Windows; removed when the launcher closes; rewritten with a new token by *Pair again*): no code to type. The two
+  routes refuse any request with an `Origin`, `Referer` or `Sec-Fetch-*` header (a browser, always), never grant
+  CORS, go through the Host check like every route, take at most 256 MiB (413 before reading), require the bytes to be
+  a valid glb (magic, version 2, the length it says) and keep at most eight waiting models in
+  `<data>/link/incoming/`. A marker file switches the link off across restarts. The page follows what arrives with a
+  long poll (`GET /api/link/events?after=`, the render's pattern), fetches the file (`GET /api/link/incoming/<n>`)
+  and drops it (`DELETE`). `/api/info` says `linkApi: 1` (desktop only; not on the Android app).
+- **The page** (`core/live-link.ts`, `ui/link-commands.ts`, `ui/panels/insp-link.ts`, `io/native-link.ts`). A model
+  that arrives goes through the same import path and replace as *File ▸ Replace model…* (`replaceFromLink` in
+  `ui/commands.ts`), so the options it was imported with are used again. A model remembers its link
+  (`ModelSource.link`: program, object, *Auto-update*, last file and time; it is in the project file and survives
+  Replace model) and a new `scene/setLink` action changes it (undoable). A model whose link names the program (and
+  the object, when it names one) is the target of an arrival. With *Auto-update* on it is replaced on its own
+  and the Y2 sheet opens only when the matcher is unsure: a match to confirm, or parts lost while others appeared
+  (`isUnsure`); *Preferences ▸ Import defaults ▸ Linked models: open the replace sheet* (`link.sheet`, *Only when
+  unsure* by default) can ask for it every time. With *Auto-update* off the arrival waits and the inspector's
+  **Live link** section offers *Update now*; an arrival no model is linked to waits too, with *Replace <model> and
+  link* for each model, which makes the first link. A model that arrives while a sheet is open waits and is taken
+  when the person is done. The section also has the switch for the whole link, when an add-on last connected, the
+  pairing file's path and *Pair again*. Every string is in `en` and `es`.
+- **The Blender add-on** (`tools/blender/repackshot_link/`, Python, Blender 4.0 and later, PolyForm Noncommercial
+  1.0.0 like the project, its own `LICENSE` inside). *Properties ▸ Scene ▸ Repackshot Link*: the collection to send,
+  *Send on save*, *Send to Repackshot* and *Pair*; the add-on's preferences hold the data folder (for a portable
+  Repackshot). It exports the visible objects of the collection with Blender's own glTF exporter (selection only,
+  modifiers applied, Y up) to a temporary `.glb` and posts it; a save never fails because of the link.
+  `link_core.py` is the part that needs no Blender (pairing file, request, errors; standard library only, no proxy).
+- **Packaging.** The add-on ships **in the desktop packages**, zipped by `packaging/release.mjs` (`stage()`) as
+  `addons/blender/repackshot_link.zip` next to the program, in the Windows portables and installers, the Linux
+  tarballs and the `.deb`. Not a download from Settings.
+- **Other programs.** `docs/LINKS.md`: the wire, a client in a few lines, a `curl` line, and **watch a file**
+  (`watch.py`, in the add-on's folder and its zip): it posts a `.glb` every time it changes on disk, once the
+  exporter has stopped writing, for any program that exports glTF on save.
+- **Tests.** `rt-app/tests/link.rs` (7) and the unit tests of `link.rs` (4): missing, wrong and the page's token,
+  foreign Host and Origin, `Referer` and `Sec-Fetch-*`, no preflight, oversize, empty, malformed and wrong-extension
+  bodies, a valid post queued and numbered, the long poll woken, the page taking and dropping a model, the pairing
+  file, *Pair again*, the off switch, no link on Android, the file removed on stop.
+  `tests/y12-live-links.test.ts` (18): which model an arrival belongs to, one undo step with materials kept, the link
+  remembered with the project and across a manual replace, *Auto-update* on and off, *Update now*, the sheet only
+  when unsure or when asked, an arrival waiting while a sheet is open, the loop, the strings.
+  `tools/blender/tests/test_repackshot_link.py` (18, `python -m unittest discover -s tools/blender/tests`): the pairing
+  file, the request, a fake launcher over a socket, watch mode, registration and the save handler with `bpy`
+  replaced. A real Python client was also run against the real launcher by hand.
+
+**What did not fit the plan.**
+- **USD.** The endpoint takes glTF only; Repackshot's USD reader exists, but Blender's USD export is a second path to
+  test and glTF carries the names the matcher reads.
+- **Blender itself.** The add-on was not run inside Blender in this environment: the exporter call, the selection
+  handling and the panel are written against the 4.x API and checked only with `bpy` replaced. A point of
+  `docs/testing/windows-checklist.md` tries it for real.
+- **A download from Settings** is not there; the zip is in the packages (a Settings row with its path is easy to add).
+- **A cancelled sheet loses the update.** An arrival is dropped from the launcher once it has been read and handed
+  to Y2; if the person cancels the sheet, the next save sends it again.
+- **One model per link, one program name per project.** Two collections of Blender are two links (two models);
+  nothing merges several collections into one model, and no collection is created for a collection that is new
+  in Blender: the first arrival is linked by hand.
+- **No Mac.** The launcher is Windows and Linux; the add-on's default data folder is the Linux one on other systems.
+- The size limit (256 MiB), the eight waiting models and the `link.sheet` default (*Only when unsure*) are first
+  judgements for **Fable** to confirm; so is the rule for "unsure" (a low match, or parts lost while others
+  appeared).
+
 ## O5 · Focus stacking — **Opus** — done
 
 **What.** What a product photographer does with a macro lens: several shots at
@@ -11575,7 +11932,7 @@ noises.
 at product scale (`tyre-materials.png`) and from close
 (`tyre-materials-close.png`); the numbers to change are in `TYRE_LOOKS`.
 
-## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — planned, not started
+## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — done
 
 **What** (the owner's request, 2026-12-04, with the tyres; written down and
 left for later by their order). A **brush mode** in the style of Blender's
@@ -11653,6 +12010,29 @@ are painted apart; the masks export as PNG with the part's textures; every
 string in English and Spanish, the chrome achromatic.
 
 **Depends on.** E7b (the wear's recipes), M2b (images in the engine).
+
+**Done.** (Built together with Y10.) A **brush mode** (`B`, the brush button of the viewport's toolbar) paints effects and materials over the selected part, on its second UV set.
+
+- **Where it is painted.** `core/paint.ts`: a part carries a stack of **layers** (`ProjectState.paint`, absent until something is painted: every older project opens as it was), each an *effect* (`data/paint-effects.ts`: wet, dust, snow, mud and earth, frost, scuffs, rust) or *another material* laid over the part's own, with an opacity and an eye, a colour or roughness of its own for an effect, and a **mask at 1K, 2K (the default) or 4K** in the part's second UV set (`uvs2`). The layers belong to the part: two parts with one material carry different paint. A mask is a grid of tiles of 256 × 256 bytes; the state keeps the id of each tile's content (a hash) and the bytes live in a registry beside the meshes and images, so **a stroke is one undo step** that changes a few ids, and an all-zero tile is not kept. Up to 8 layers a part.
+- **The brush.** `core/paint-brush.ts`: size, hardness (the toolbar's *softness*), strength, erase, fill, **symmetry** (mirror across X, Y or Z of the part) and **pen pressure** on size and strength (a mouse is a steady 1; Ctrl or the pen's eraser erases while held; middle and right buttons and the wheel still move the camera). A dab on the surface is a ball of the part's own space: every triangle it touches is rasterised through its UVs and each texel is weighted by the distance of the surface point it stands for, so the brush is round whatever the UV stretch and **a stroke crosses a UV seam with no mark**; a texel of margin outside each triangle is covered too, so the filter never reads an unpainted texel at a seam. Dabs are spaced a fraction of the radius along the path, so the stroke is even whatever the hand's speed. The UV canvas painting (a disc of texels) is in the core and tested; the interface paints in the viewport.
+- **How a layer is drawn: the existing path, no shader change.** `core/paint-graph.ts` lays each layer over the part's material **as nodes**, as the wear does: the mask is an image node (the mask in the alpha channel of an image of the registry) read through a mapping on the second UV set, and the layer moves the material's colour, roughness, metal, clear coat, relief (and, for another material, every output of its graph, copied in) by it. `paintedState(state)` gives every painted part a copy of its material (`<material>~p<part>`) with that graph, and `projectScene` (the engine, so Full, the renders, `rt` and the GPU's programs), the Fast preview's `sync` and the AR export read that state: they see an ordinary node material and an image texture. A project with no paint is returned as it is. The meter says nothing new: the GPU draws what its programs draw, and a painted part is a node material to it like any other.
+- **Saved.** The project file gets a `paintTiles` block, each tile **packed** (a delta against the texel to the left, then PackBits) and written once: a mask nobody painted costs nothing, and a 1K mask with one dab is a few hundred bytes. A tile damaged in the file leaves its layer unpainted there and the project opens; paint of a part or a material that is gone is not written.
+- **Parts without a second UV set** (most CAD imports): the bar says so and offers **Make UVs for painting**, the editor's smart unwrap into the second set (one undo step); the first set, and the textures on it, are not touched.
+- **The toolbar**: the layer (a list, with *Effect* and *Material* menus to add one), paint or erase, radius, softness, strength, symmetry, the two pressure switches, the layer's opacity and eye, fill, clear, delete, undo and redo, done; `[` `]` the radius, `Shift+[` `]` the strength, `E` erase, `X` swaps, `P` paint, `Esc` leaves. Strokes are committed as they go, with one gesture, so the viewport shows the stroke while it is made and it is still one undo step.
+- `tests/e7c-brush.test.ts` (29), no wasm: the falloff; strokes on the canvas at the mask's resolution (the disc, row 0 at the top, even spacing, build-up to 255, pressure, erase, mirror); strokes on the surface (round on the surface, **across the edge of a cube with no mark** and the margin there, equal on both sides of a seam, symmetry, fill and erase); the store (one undo per stroke, many commits and one gesture; erase leaving no tile; a tile the registry does not know refused; layers added, patched, moved and removed; a layer of a missing material refused); the file (packing, a round trip of masks, an old project, an orphan part, a damaged tile); and the path to the engine: the painted part draws through a copy of its material whose graph reads the mask on the second UV set, the scene's `IMGS` holds the mask with alpha equal to the paint at its resolution, **the program the engine runs** (the reference interpreter the preview and the GPU cross-checks use) gives the effect's colour and roughness where the mask is painted and the material's own where it is not, a layer of another material gives that material's values there, two parts with one material carry different paint, and the AR export bakes the painted state. The seam test fails without the margin, the scene test fails without `paintedState`, and both were checked.
+
+**What did not fit the plan.**
+- **No Smooth, no spray, no tip textures, no layer drag-reorder, no `F`-drag radius.** The proposal's *Smooth* (blur the mask), *Spray* (noise-broken stroke) and textured tips are not built; the layer order is changed through the store (`paint/moveLayer`) but the toolbar has no drag handle for it yet. ◆ for the lead.
+- **Radius is in screen pixels**, converted to the part's units at the pointer by a second pick a radius away (the proposal left px or mm open ◆).
+- **The numbers of each effect** (`data/paint-effects.ts`) are a first judgement, from the wear's recipes (dust, patina, dirt, edges), for **Fable** to look at; *snow* and *frost* have a little relief and a roughness, not a translucent look (no subsurface, as the wear has none).
+- **A layer lives on the part, not on the material** (the proposal's ◆ open question).
+- **Another material's image maps are not carried** into a material layer (its Textures section): its nodes and parameters are. The part's own image maps stay as they are.
+- **A painted part and the GPU:** it draws as a node material does (programs and images), which the GPU's phases G7 to G14 make; until a scene is on the GPU a painted part renders on the CPU like any node material, with the meter's usual note. Nothing was measured on the GPU here.
+- **The pen's tilt** is not read (pressure only).
+- The masks are saved in the project; **exporting them as PNG with the part's textures** is not built (the acceptance line asked for it).
+- Painting on the UV canvas (the core has it) is not wired in the editor's window.
+
+**Browser check.** `tools/uv-brush-check.mjs` opens the example, selects the label, `B`, *Make UVs for painting*, adds *Rust*, drags a stroke over the label (the history says *Paint on Label*, one undo takes it back) and screenshots the mode: `docs/ui/brush.png`; then the editor: `docs/ui/uv-editor.png`.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
@@ -14356,7 +14736,7 @@ reference) with at least 1.5× fewer samples than K4; no loss on the
 product bottle (±2 % of time); tree memory below the
 budget in the three test scenes.
 
-## K6 · Furniture deliverables — **Sonnet**
+## K6 · Furniture deliverables — **Sonnet** — done
 
 **What.** `INTERIORS.md` §3.7 on top of N2: silhouette on white with alpha and with
 dimensions (the bounding box's dimensions drawn on a layer), a sheet of
@@ -14371,7 +14751,47 @@ correct names; the 4096 × 2048 panorama is assembled without seams
 (continuity test at the strip edges); capture of a variants
 sheet.
 
-## K7 · Sample assets and interiors in CI — **Sonnet**
+**Done (2026-12-13).** *File ▸ Export ▸ Furniture deliverables…* (also in the palette) opens one dialog with four outputs, all in
+`core/deliverables.ts` (pure) and `ui/deliverables-run.ts` (the engine and the canvas):
+
+- **Silhouette with dimensions.** The product is rendered with alpha from the chosen camera, reframed with room for the lines
+  (`silhouetteCamera`), over white or kept transparent. Width, depth and height come from `productBounds` (nothing typed in);
+  `dimensionLines` projects the three edges that meet at the lowest bottom corner with the camera (`lineView`, Y6) and offsets
+  each outwards; `dimensionLayerSvg` writes the layer as an SVG (extension lines, arrowheads, the value in mm or inches). Files:
+  the composite, the product apart, the layer as SVG and as PNG (a transparent canvas): composited, apart or both. An edge with
+  no length on the picture (the depth, from the front) is left out.
+- **Variant sheet.** One tile per saved variant (V1) or per colourway (a material on chosen parts, added in the dialog from the
+  project's or the library's materials), labelled with its name. It reuses Y9's layout, tile request and compositor
+  (`runMaterialSheet`; `SheetTile.entry` is now `SheetLabelled`, so a tile needs no material of its own); the tiles share one
+  framing on a square picture so they compare.
+- **Elevations and plan.** Front, side, back and top as orthographic, axis-aligned cameras framed on the product
+  (`elevationCamera`), for each chosen variant: V variants × W views is V × W images, each named by the template (`{variant}`,
+  `{camera}` = the view's name; a repeated name gets `-2`, `-3`).
+- **Panorama by strips.** The camera becomes equirectangular 2:1 and `stripPlan` cuts the image into bands of whole rows (at most
+  4 Mpx each, none under 16 rows); each band is rendered as an E5b-2 region (`region.output = CROP`, one at a time) and drawn
+  at its rows on one canvas (`stitchStrips` is the same placement, pure, and refuses a gap or an overlap).
+- **`{variant}`** already worked in every template (V1, `core/name-template.ts`); the batch, the silhouette and the panorama use it.
+
+`tests/k6-furniture.test.ts` (23 tests): dimensions and units, the SVG (well-formed, labels, inches, empty cases), N variants
+give N tiles, the elevation cameras are orthographic and axis-aligned, 3 variants × 2 views give 6 images with the expected
+names, the strips cover 4096 × 2048 exactly once and are exact regions, the stitch reproduces a synthetic image bit for bit and
+is continuous at every edge, the strings. `tools/k6-check.mjs` runs it end to end in the built app with the real engine
+(captures `docs/ui/k6-dimensions.png` and `docs/ui/k6-variant-sheet.png`).
+
+**What did not fit the plan** (rule 12):
+
+- **Not queue jobs.** The spec says "as batch jobs" and "one queue job"; like Y9's sheet, these run from their dialog with their
+  own progress and Stop, take the engine as the queue does (refusing while it renders) and put their images in the results
+  box and the render window's destination. Putting them in the queue means a new job kind in `RenderSettings`, its UI and
+  its persistence; the pure plans (`elevationBatch`, `variantSheetPlan`, `stripPlan`) are ready for that.
+- **No line-drawing versions** of the elevations (Y6 is not wired into the batch); the dimension layer is the only vector output.
+- **Panorama seams rest on the engine's region guarantee** (E5b-2: a region renders the pixels the frame would have); the unit
+  test proves the strip plan and the stitch, and `tools/k6-check.mjs` the 2:1 result through the real engine, but there is no
+  test comparing a strip render with a full panorama render.
+- The dimension lines are drawn on the three edges of the bounding box, not of the product's silhouette; a rotated product's
+  box is its world box. The elevations keep the project's lights and studio (exposure as the project has it).
+
+## K7 · Sample assets and interiors in CI — **Sonnet** — done
 
 **What.** A procedural example room with a sofa and a lamp (K2) and, as
 assets downloadable on demand and never in the base package, a
@@ -14389,6 +14809,22 @@ with `rt`.
 **Acceptance.** A test that fails if an asset has no recorded licence or
 if its licence is not on the allowed list; the contact sheet comes out
 in CI.
+
+**Done (2026-12-13).**
+
+- **The catalogue.** `src/data/assets.json` (typed by `src/data/assets.ts`, generated by `tools/assets/interior-assets.mjs`, never edited by hand): eight Poly Haven models (Sofa 01, Arm Chair 01, Wooden Chair 01, Coffee Table 01, Wooden Table 01, Shelf 01, Modern Ceiling Lamp 01, Potted Plant 02; glTF at 1K) and eight ambientCG materials (Wood Floor 064 and 043, Painted Plaster 017, Plaster 001, Fabric 026, Carpet 016, Tiles 141, Marble 012; 1K-JPG zips). Per file: the exact URL, the size and the sha256 (the generator downloaded every file and hashed it: nothing is copied from the sites' own md5); per asset: the licence (CC0-1.0, with the text's address), the authors, the asset's page, the formats and `checked`. **All sixteen were verified on 2026-12-13** against the source sites: the licence pages (`polyhaven.com/license`, `docs.ambientcg.com/license`) say CC0 1.0, and each asset's id, authors and download links came from the sites' own APIs (`api.polyhaven.com`, `ambientcg.com/api/v2`) in that run. Nothing is marked ◆. Poly Haven's URLs are not versioned, so the sha256 is the pin: a file that changes upstream fails the check in the app instead of being used.
+- **The downloader** (`src/io/assets.ts`, port in `src/core/assets.ts`): each file from its pinned https URL (no cookies, no referrer, a plain `Accept`; no user agent of ours), exact size and sha256 checked before anything is used or cached, progress per byte, cancel, cache by content (`assets-opfs.ts`: the OPFS, which on the desktop is the window's own profile inside the data folder; memory where there is no OPFS), a cache hit hashed again (a damaged entry is a miss), and offline: what is cached opens, the rest says so without a request. A small zip reader (`zip-read.ts`, deflate through `DecompressionStream`) takes the colour, normal and roughness maps out of an ambientCG zip.
+- **The browser** (`ui/panels/assets-browser.ts`, commands in `ui/asset-commands.ts`): *Add ▸ Sample furniture ▸ Browse sample furniture…* and *Textures ▸ Sample textures…* in the part inspector. Each card shows the author, the source page, the licence, the day it was checked and the size. A model goes through the normal importers (the glTF reader with its buffer and images, then the import sheet and its undo); a texture puts the three maps in the material's slots in one undo entry. *Settings ▸ About ▸ Third-party licences* lists every item with author, source and licence. Chrome checked in a real browser (`tools/k7-check.mjs`): the sofa downloads from Poly Haven, opens the import sheet, is "on this computer" the next time and opens with the network cut; another card says "no network connection".
+- **Nothing in the package.** `tests/k7-assets.test.ts` fails if a file of the catalogue (by name, or by the size and sha256 it pins) is in `dist/`, `public/` or any tracked file, or if a `.gltf`, `.glb` or `.zip` is in `dist/` or `public/`; and the catalogue itself must stay under 64 kB.
+- **Interiors in CI.** The interiors test scene is the procedural example room of K2 (no download: the CI stays offline-capable) in the Interior scene type, seen from a 24 mm camera at eye height (`tests/interiors-scene.ts`). `tests/k7-interiors.test.ts` pins the RSB's sha256 (`tests/fixtures/interiors-pins.json`) in the normal suite, in milliseconds; `tools/interiors-sheet.mjs` renders it with the native `rt` (640 × 400, 64 spp, denoised, 2 s on a desktop) and checks the render statistics (the number of rays traced) and the PNG's sha256 against the same pins; the engine workflow runs it after the contact sheet and uploads `interiors-contact-sheet`. The engine is deterministic, so the pins hold with any number of threads (checked: 20 and 3 give the same rays and the same PNG).
+- Strings in `en` and `es` (`assets.*`, `add.sample*`, `texture.sample*`, `set.ab.assets*`); the chrome stays achromatic (`src/ui/assets.css`); no new npm dependency.
+
+**What did not fit the plan.**
+
+- **ambientCG does not allow downloads from a page.** `ambientcg.com/get?file=…` answers with a redirect that carries no `Access-Control-Allow-Origin`, so a browser's `fetch` from any origin fails (checked in Chrome on 2026-12-13); Poly Haven's CDN allows it. The texture card therefore says so and offers *Use the zip I downloaded…*: the person downloads the 1K-JPG zip from the asset's page and picks it; it goes through the same size and sha256 checks and is cached, so the second use needs nothing. The desktop window has the same limit (the launcher has no download proxy yet). A launcher endpoint that fetches a pinned URL and verifies it would remove the manual step: not done, it needs Rust and a decision about what the launcher may fetch (◆ owner).
+- **The desktop cache is the window's OPFS**, not a folder the launcher lists under `models/`; Settings ▸ Storage counts it as the window's profile, and it cannot be opened from the file manager as its own folder.
+- **The contact sheet is one scene**, not a sheet of several rooms: K4 (the light tree and portals in the engine) is not done, and the window-lit variants it enables are not rendered yet.
+- The Poly Haven models are placed by the normal import sheet (glTF: metres, Y up); they are not snapped to the floor of a room or sized to it.
 
 ## K8 · Light groups after the render — **Opus** — done
 
@@ -15816,8 +16252,8 @@ one*.
 | **A6** — done | Sonnet | Assets without a new engine: `lenses.json` (16 prescriptions with a paraxial test), `bokeh.json` (20 types), generated aperture masks and gobos, `camera-moves.json` |
 | **O1** | Opus | Improved thin lens: polygonal and mask aperture, pupil profiles, obstruction, approximate cat's eye, anamorphic, *tilt-shift*, *split diopter*, per-channel CA; bokeh selector |
 | **O2** | Opus | Traced lens: prescriptions, stable intersection, pupil limits, autofocus, breathing; the 16 lenses |
-| **O3** | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
-| **O6** | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
+| **O3** — done (CA and coatings in O2, the veiling glare here) | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
+| **O6** — done | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
@@ -21707,8 +22143,8 @@ captures; `npm run qa` and the engine's gates green.
          sections did not cover, now numbered **L10** (*Direct* and *Orbit*
          placement, obstacles, automatic power) and **L11** (emitters with a
          profile, gobos, flags and reflectors).
-       - **O3**: the veiling glare.
-       - **O6**: ghosts, the diffraction star, bloom and halation, dust and
+       - **O3** (done): the veiling glare.
+       - **O6** (done): ghosts, the diffraction star, bloom and halation, dust and
          scratches.
        - **N3**: the camera walk.
        - **N4** (done): the panel that applies the moves, the handheld

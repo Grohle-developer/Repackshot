@@ -16,8 +16,10 @@ import { openMaterialEditor } from './graph-commands';
 import { flipSection, toggleSection } from './section-commands';
 import type { Tool } from './ui-state';
 import { toggleFocusStack } from './stack-commands';
-import { PRESENT_SHORTCUT, togglePresentation } from './presentation';
+import { PRESENT_SHORTCUT, resetView, togglePresentation } from './presentation';
+import { connectMouse3d } from './mouse3d';
 import { togglePlacingTexture } from './texture-commands';
+import { openUvEditor, toggleBrush } from './paint-commands';
 import { toggleRecordingCamera } from './motion-commands';
 import { toggleTracingWalk, walkAroundSelection } from './walk-commands';
 
@@ -65,9 +67,16 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'present', label: 'action.present', keys: PRESENT_SHORTCUT, run: (ctx) => togglePresentation(ctx) },
   // Y8: drag the selected part's texture mapping (T is free: the presentation mode's own T is read only there).
   { id: 'placeTexture', label: 'action.placeTexture', keys: 't', run: (ctx) => void togglePlacingTexture(ctx) },
+  // E7c: paint effects and materials on the selected part with the brush (B, as Blender's texture paint has it).
+  { id: 'brush', label: 'action.brush', keys: 'b', run: (ctx) => void toggleBrush(ctx) },
+  // Y10: the UV editor.
+  { id: 'uvEditor', label: 'action.uvEditor', run: (ctx) => void openUvEditor(ctx) },
   // N3: trace a camera walk on the floor (W for walk), and the one-click walk around the selection.
   { id: 'traceWalk', label: 'action.traceWalk', keys: 'w', run: (ctx) => void toggleTracingWalk(ctx) },
   { id: 'walkAround', label: 'action.walkAround', run: (ctx) => void walkAroundSelection(ctx) },
+  // Y11: the 3D mouse's buttons run these two (Settings ▸ Input), so their keys remap like any other.
+  { id: 'resetView', label: 'action.resetView', run: (ctx) => (ctx.ui.get().presenting ? resetView(ctx) : cmd.resetCameraView(ctx)) },
+  { id: 'connectMouse3d', label: 'action.connectMouse3d', run: () => connectMouse3d() },
   // N5: record what is done with the viewport's camera into a camera bar (press again to stop).
   { id: 'recordCamera', label: 'action.recordCamera', run: (ctx) => toggleRecordingCamera(ctx) },
   { id: 'frame', label: 'action.frame', keys: 'f', run: (ctx) => cmd.frameSelection(ctx) },

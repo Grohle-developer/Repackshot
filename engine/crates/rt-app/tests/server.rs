@@ -834,6 +834,7 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
         "aiRemote",
         "updateApi",
         "automationApi",
+        "linkApi",
     ] {
         assert!(info.contains(&format!("\"{key}\":1")), "{key}: {info}");
     }
@@ -854,6 +855,7 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
         "aiRemote",
         "updateApi",
         "automationApi",
+        "linkApi",
     ] {
         assert!(!info.contains(&format!("\"{key}\"")), "{key}: {info}");
     }

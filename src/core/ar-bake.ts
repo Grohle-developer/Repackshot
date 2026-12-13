@@ -29,6 +29,7 @@ import { drawnGraph, wearVariant } from './wear-graph';
 import { fabricRecipe } from './pattern-recipe';
 import { getImage } from './images';
 import { cross, dot, normalize, type Box, type Vec3 } from './math';
+import { chartCoords } from './uv-unwrap';
 import type { MaterialInstance } from './materials';
 import {
   hasTextures,
@@ -205,14 +206,6 @@ export function uvsUsable(uvs: ArrayLike<number> | null | undefined, indices: Ar
   // No area at all (every UV the same): nothing to bake into.
   if (covered === 0 || area < 4) return false;
   return twice <= covered * 0.01;
-}
-
-/** The faces' planar chart: which two coordinates a triangle of dominant axis `axis` is laid out by. */
-function chartCoords(axis: number, sign: number, p: ArrayLike<number>, o: number): [number, number] {
-  // Seen from outside, right-handed: the chart is never mirrored.
-  if (axis === 0) return sign > 0 ? [p[o + 1], p[o + 2]] : [-p[o + 1], p[o + 2]];
-  if (axis === 1) return sign > 0 ? [-p[o], p[o + 2]] : [p[o], p[o + 2]];
-  return sign > 0 ? [p[o], p[o + 1]] : [p[o], -p[o + 1]];
 }
 
 /**

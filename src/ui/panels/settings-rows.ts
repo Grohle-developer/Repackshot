@@ -32,7 +32,7 @@ let rowSeq = 0;
  * U15 (UI.md §4.4): the number settings drawn as a slider with its field, the percentages with a natural range. Not
  * the interface and text sizes: they rescale the window under the thumb while it is dragged (◆ Fable: the list).
  */
-export const SLIDER_SETTINGS: ReadonlySet<SettingKey> = new Set<SettingKey>(['viewport.orbitSpeed', 'viewport.zoomSpeed', 'viewport.gizmoSize', 'ai.intervention']);
+export const SLIDER_SETTINGS: ReadonlySet<SettingKey> = new Set<SettingKey>(['viewport.orbitSpeed', 'viewport.zoomSpeed', 'viewport.gizmoSize', 'ai.intervention', 'input.mouse3d.orbit', 'input.mouse3d.pan', 'input.mouse3d.zoom']);
 
 export interface RowParts {
   el: HTMLElement;

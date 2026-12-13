@@ -48,14 +48,14 @@ function make(opts: { ui?: Partial<UiState>; layout?: Layout } = {}): Made {
 }
 
 const USER = { automated: false, param: null } as const;
-const IDS: GuideId[] = ['physics', 'video', 'animation', 'queue', 'render-window', 'node-editor', 'lens-editor', 'variants', 'light-placement', 'ambient', 'presentation', 'texture-drag', 'camera-walk', 'camera-moves'];
+const IDS: GuideId[] = ['physics', 'video', 'animation', 'queue', 'render-window', 'node-editor', 'lens-editor', 'variants', 'light-placement', 'ambient', 'presentation', 'texture-drag', 'camera-walk', 'camera-moves', 'uv-editor', 'brush'];
 
 afterEach(() => setLang('en'));
 
 // ------------------------------------------------------------------ the guides
 
 describe('the guides', () => {
-  it('are the fourteen features of the request, each with 3 to 6 steps', () => {
+  it('are the sixteen features of the request, each with 3 to 6 steps', () => {
     expect(GUIDES.map((g) => g.id)).toEqual(IDS);
     for (const g of GUIDES) {
       expect(g.steps.length, g.id).toBeGreaterThanOrEqual(3);
@@ -273,7 +273,7 @@ describe('the trigger', () => {
     expect(ctx.ui.get().firstUse?.id).toBe('video');
   });
 
-  it('is per feature: each of the fourteen starts its own guide, from its own state', () => {
+  it('is per feature: each of the sixteen starts its own guide, from its own state', () => {
     const entries: [GuideId, Partial<UiState>][] = [
       ['physics', { workspace: 'physics' }],
       ['video', { workspace: 'video' }],
@@ -290,6 +290,9 @@ describe('the trigger', () => {
       ['camera-walk', { workspace: 'render', walkTool: { points: [] } }],
       // N4: the library's section unfolded in the Animation workspace (whose own guide was seen).
       ['camera-moves', { workspace: 'animation', guidesSeen: ['animation'], sections: { 'camera-moves': false } }],
+      // Y10 and E7c: the UV editor's window, and the brush mode.
+      ['uv-editor', { workspace: 'render', uvEditor: { part: 'p1', set: 0 } }],
+      ['brush', { workspace: 'render', brushTool: { part: 'p1', layer: null, mode: 'paint', radiusPx: 36, hardness: 0.5, strength: 0.6, symmetry: 'none', pressureSize: true, pressureStrength: true } }],
     ];
     expect(entries.map((e) => e[0])).toEqual(IDS);
     for (const [id, patch] of entries) {

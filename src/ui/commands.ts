@@ -83,6 +83,7 @@ import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } 
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
 import { cadFaceRegion } from '../core/faces';
 import { getMesh, retainMeshes } from '../core/meshes';
+import { retainTiles, tilesInUse } from '../core/paint';
 import { planBake, useBakedPatch, type BakeRequest } from '../core/env-bake';
 import { boundsOf, hasProduct, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
 import {
@@ -128,6 +129,7 @@ import { isRendering, pauseQueue, queueMode, runOnly, startQueue, stopJob, studi
 import { effectiveMode, type CadReadState, type PendingImport, type Tool, type ViewportMode } from './ui-state';
 import { L, formatClock, formatNumber, getLang, t, tIn, type StringKey } from './strings';
 import { freeName, VARIANT_LIMITS, variantById } from '../core/variants';
+import { needsSheet, type ModelLink } from '../core/live-link';
 import { modelsOf, recordOptions, replaceModel, replaceOptions, planReplace, type ReplaceChoice } from '../core/reimport';
 
 export type { ConfirmSpec };
@@ -231,6 +233,8 @@ export function nativeFormatAdvice(name: string): string | null {
 const companionsOf = new WeakMap<File, ReadonlyMap<string, Blob>>();
 /** Y2: the model a queued file replaces (File ▸ Replace model…). */
 const replaceOf = new WeakMap<File, NodeId>();
+/** Y12: the link a queued file came through (a modelling program sent it): it replaces on its own when the matcher is sure. */
+const linkOf = new WeakMap<File, ModelLink>();
 
 /** The sentence for a note or warning an importer attached. */
 export function importMessageText(name: string, m: ImportMessage): string {
@@ -314,13 +318,15 @@ async function readNext(ctx: Ctx, q: ImportQueue): Promise<void> {
     const read = await ctx.services.importFile(file, companions ? { companions } : undefined);
     const settings = ctx.ui.get().settings;
     const replace = replaceOf.get(file);
+    const linked = replace ? linkOf.get(file) : undefined;
     const defaults = withImportDefaults(defaultImportOptions(read.detected, ctx.store.get().scene.roots.length > 0), read.detected, settings);
     // Y2: a replacement is read as the model was (when it was recorded), the sheet's values otherwise.
     const options = replace ? replaceOptions(defaults, ctx.store.get(), replace) : defaults;
     const id = ++sheetCounter;
-    const importSheet: PendingImport = { id, name: file.name, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, queued: q.waiting.length, ...(replace ? { replace } : {}) };
+    const importSheet: PendingImport = { id, name: file.name, format: read.format, payload: read, warnings: read.warnings, notes: read.notes, options, queued: q.waiting.length, ...(replace ? { replace } : {}), ...(linked ? { link: linked } : {}) };
     // A model that names files it did not come with is not sure: the sheet stays, to find them or go on without them.
-    const sure = settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings) && missingFiles(importSheet).length === 0 && !replace;
+    // Y12: what a modelling program sent has no import sheet of its own: the replace sheet (or no sheet at all) is the question.
+    const sure = !!linked || (settings['import.sheet'] === 'UNSURE' && importIsSure(read.detected, read.warnings) && missingFiles(importSheet).length === 0 && !replace);
     sheetSources.set(ctx.ui, { sheet: id, file });
     ctx.ui.set({
       importMessage: t('import.sheetHint', { name: file.name }),
@@ -597,10 +603,10 @@ export function confirmImport(ctx: Ctx): void {
   const rootId = placed.roots[0];
   const rootNode = rootId ? placed.nodes[rootId] : undefined;
   const named = Object.fromEntries(Object.entries(placed.nodes).map(([id, n]) => [id, { ...n, fileName: n.fileName ?? n.name }]));
-  const nodes = rootNode?.source ? { ...named, [rootId]: { ...named[rootId], source: { ...rootNode.source, importOptions: recordOptions(options) } } } : named;
+  const nodes = rootNode?.source ? { ...named, [rootId]: { ...named[rootId], source: { ...rootNode.source, importOptions: recordOptions(options), ...(sheet.link ? { link: sheet.link } : {}) } } } : named;
   const model = { nodes, roots: placed.roots, materials: withoutImages(placed.materials, gone) };
   if (sheet.replace) {
-    openReplaceSheet(ctx, sheet.replace, model, name);
+    openReplaceSheet(ctx, sheet.replace, model, name, !!sheet.link);
     closeSheet(ctx);
     return;
   }
@@ -678,11 +684,12 @@ function replaceProject(ctx: Ctx, state: ProjectState): void {
   ctx.store.reset(state);
   // History is gone with the old project, and so are the geometry and the images only it used.
   retainMeshes(meshIdsInUse(state));
+  retainTiles(tilesInUse(state));
   // N2b: the images of the studios its jobs keep a copy of, too.
   retainImages([...imageIdsInUse(state.environment), ...textureImages(state).keys(), ...embeddedImageIds(state.render.studios)]);
   // N7: and the media of the Video workspace.
   retainMedia(state.video.media.map((m) => m.id));
-  ctx.ui.set({ labelTool: null, textureTool: null, walkTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
+  ctx.ui.set({ labelTool: null, textureTool: null, walkTool: null, brushTool: null, uvEditor: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
 }
 
 export function newProject(ctx: Ctx): void {
@@ -1390,6 +1397,11 @@ function selectionOrAll(ctx: Ctx): NodeId[] {
 export function frameSelection(ctx: Ctx, ids?: NodeId[]): void {
   const target = ids ?? selectionOrAll(ctx);
   ctx.store.dispatch({ type: 'camera/frame', ids: target, label: L('undo.frame') });
+}
+
+/** Reset view (the 3D mouse's second button, and the palette): the camera's three-quarter view, framed on the scene. */
+export function resetCameraView(ctx: Ctx): void {
+  ctx.store.dispatch({ type: 'camera/view', view: 'THREE_QUARTER', label: L('undo.resetView') });
 }
 
 export function hideSelection(ctx: Ctx, ids?: NodeId[], visible = false): void {
@@ -3290,7 +3302,7 @@ export async function replaceModelDialog(ctx: Ctx, model?: NodeId): Promise<void
 }
 
 /** The new version's model is read: the sheet opens over the project, nothing has changed yet. */
-function openReplaceSheet(ctx: Ctx, model: NodeId, payload: ModelPayload, file: string): void {
+function openReplaceSheet(ctx: Ctx, model: NodeId, payload: ModelPayload, file: string, fromLink = false): void {
   const state = ctx.store.get();
   if (!state.scene.nodes[model]) {
     releaseImport(payload);
@@ -3303,6 +3315,20 @@ function openReplaceSheet(ctx: Ctx, model: NodeId, payload: ModelPayload, file: 
     importMessage: null,
     replaceSheet: { id: ++sheetCounter, stage: 'plan', model, file, payload, plan, choices: { ...plan.choices } },
   });
+  // Y12: a model a modelling program sent applies at once when the matcher is sure and Preferences do not ask for the sheet.
+  if (fromLink && !needsSheet(plan, ctx.ui.get().settings['link.sheet'])) applyReplace(ctx);
+  else if (fromLink) ctx.ui.toast(t('link.sheetOpen', { name: file }));
+}
+
+/**
+ * Y12: replaces `model` with a file a modelling program sent, as File ▸ Replace model… does with a file the person
+ * chose: the same import path, one undo step, and the model remembers `link`. Resolves when the file has been read and
+ * either applied or handed to the replace sheet.
+ */
+export async function replaceFromLink(ctx: Ctx, file: File, model: NodeId, link: ModelLink): Promise<void> {
+  replaceOf.set(file, model);
+  linkOf.set(file, link);
+  await importFiles(ctx, [file]);
 }
 
 /** What becomes of one part of the project, from the sheet's lists. */

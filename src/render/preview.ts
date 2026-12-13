@@ -69,6 +69,7 @@ import type { EngineLensInfo } from '../core/traced-lens';
 import { GraphBakes } from './graph-preview';
 import type { MaterialGraph } from '../core/material-graph';
 import { wearGraph, wearVariant, wornVariants } from '../core/wear-graph';
+import { paintedState } from '../core/paint-graph';
 import { BAKE_SIZE, fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
 import type { MaterialInstance } from '../core/materials';
 import { poseRows, visibleScatters } from '../core/scatter';
@@ -797,7 +798,10 @@ export class PreviewEngine implements RenderEngine {
 
   // ------------------------------------------------------------------ sync
 
-  sync(state: ProjectState, prev: ProjectState | null): void {
+  sync(project: ProjectState, previous: ProjectState | null): void {
+    // E7c: the paint on the parts is laid over their materials as nodes (core/paint-graph.ts); the same objects while it does not change.
+    const state = paintedState(project);
+    const prev = previous ? paintedState(previous) : null;
     this.state = state;
     const full = prev === null;
     const nodesChanged = full || state.scene.nodes !== prev.scene.nodes || state.scene.roots !== prev.scene.roots;

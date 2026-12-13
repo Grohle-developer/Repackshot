@@ -1,0 +1,759 @@
+{
+  "schema": 1,
+  "checked": "2026-12-13",
+  "note": "Downloaded on demand, never part of the package. Poly Haven and ambientCG assets are CC0 1.0: commercial use and redistribution are allowed, no attribution is required (it is given anyway, in Settings > About). The sha256 of every file is what the app checks after the download; the licence and the URL of each asset were checked against the source site on the date in `checked`.",
+  "sources": {
+    "polyhaven": {
+      "name": "Poly Haven",
+      "url": "https://polyhaven.com",
+      "licenceUrl": "https://polyhaven.com/license"
+    },
+    "ambientcg": {
+      "name": "ambientCG",
+      "url": "https://ambientcg.com",
+      "licenceUrl": "https://docs.ambientcg.com/license/"
+    }
+  },
+  "models": [
+    {
+      "key": "SOFA_01",
+      "label": {
+        "en": "Sofa 01",
+        "es": "Sofá 01"
+      },
+      "kind": "SEATING",
+      "source": "polyhaven",
+      "sourceId": "Sofa_01",
+      "sourceUrl": "https://polyhaven.com/a/Sofa_01",
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "Sofa_01_1k.gltf",
+      "files": [
+        {
+          "path": "Sofa_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/Sofa_01/Sofa_01_1k.gltf",
+          "bytes": 2636,
+          "sha256": "dc9d331a24fc8994606ae5a283826cb28feb3166782f59d006d0f10cc92cc830"
+        },
+        {
+          "path": "textures/Sofa_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/Sofa_01/Sofa_01_diff_1k.jpg",
+          "bytes": 134925,
+          "sha256": "1772047e7887a9ec44878e0720eda0829abfa744dec6ca03b492a31c4dc51cab"
+        },
+        {
+          "path": "textures/Sofa_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/Sofa_01/Sofa_01_nor_gl_1k.jpg",
+          "bytes": 154517,
+          "sha256": "1d89009f9fba3b6967d63cb718606b3049d2423bc031da12ee228718a0571e84"
+        },
+        {
+          "path": "Sofa_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/Sofa_01/Sofa_01.bin",
+          "bytes": 111264,
+          "sha256": "c8af86de6db09a6d49703e0e51cf8acafa23fb2ee945e66a48225dced3a154e1"
+        },
+        {
+          "path": "textures/Sofa_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/Sofa_01/Sofa_01_arm_1k.jpg",
+          "bytes": 114593,
+          "sha256": "fc5db69e4cf5cf9f881b2d134fae69c4e3b1a96378f131752ef48060bf0c5e39"
+        }
+      ],
+      "totalBytes": 517935
+    },
+    {
+      "key": "ARMCHAIR_01",
+      "label": {
+        "en": "Arm Chair 01",
+        "es": "Sillón 01"
+      },
+      "kind": "SEATING",
+      "source": "polyhaven",
+      "sourceId": "ArmChair_01",
+      "sourceUrl": "https://polyhaven.com/a/ArmChair_01",
+      "authors": [
+        "Kirill Sannikov"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "ArmChair_01_1k.gltf",
+      "files": [
+        {
+          "path": "ArmChair_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/ArmChair_01/ArmChair_01_1k.gltf",
+          "bytes": 2643,
+          "sha256": "91e39d5b35f36c8074b7b6432f6fd77f5f1a257c4d6af3924c0b263eb674286b"
+        },
+        {
+          "path": "textures/Armchair_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/ArmChair_01/Armchair_01_diff_1k.jpg",
+          "bytes": 184246,
+          "sha256": "db30fc9ab61ac50c91ab7573583d2855a2910df1ecade02b89e3e8ab8d4e4c2d"
+        },
+        {
+          "path": "ArmChair_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/ArmChair_01/ArmChair_01.bin",
+          "bytes": 154012,
+          "sha256": "42a4206ea8bb3f7c3c1500ca3e408e084e8687cd3cc9cbf095b3344e215e0db6"
+        },
+        {
+          "path": "textures/Armchair_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/ArmChair_01/Armchair_01_nor_gl_1k.jpg",
+          "bytes": 289916,
+          "sha256": "f5e4a43a12e79537e53e27c2bd4c5296b3e191cd6b301afce9fafd9d38238dde"
+        },
+        {
+          "path": "textures/Armchair_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/ArmChair_01/Armchair_01_arm_1k.jpg",
+          "bytes": 138327,
+          "sha256": "d272c68e8180f2a381314ac0cef5a9165d15d951a0558cb40a17af71cf6a51c6"
+        }
+      ],
+      "totalBytes": 769144
+    },
+    {
+      "key": "WOODEN_CHAIR_01",
+      "label": {
+        "en": "Wooden Chair 01",
+        "es": "Silla de madera 01"
+      },
+      "kind": "SEATING",
+      "source": "polyhaven",
+      "sourceId": "WoodenChair_01",
+      "sourceUrl": "https://polyhaven.com/a/WoodenChair_01",
+      "authors": [
+        "Jake Mobley"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "WoodenChair_01_1k.gltf",
+      "files": [
+        {
+          "path": "WoodenChair_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/WoodenChair_01/WoodenChair_01_1k.gltf",
+          "bytes": 2705,
+          "sha256": "d7139c63be77bb91ceb25cb38733008156bf93d2299a6ca4673ea3c49f5fdec6"
+        },
+        {
+          "path": "textures/WoodenChair_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenChair_01/WoodenChair_01_nor_gl_1k.jpg",
+          "bytes": 213336,
+          "sha256": "ddf8d239f1381a8c9407b1af5508b8b9b178b72228ff39f8dcc2feae5cb47e66"
+        },
+        {
+          "path": "textures/WoodenChair_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenChair_01/WoodenChair_01_arm_1k.jpg",
+          "bytes": 169084,
+          "sha256": "ab1ef5b47cfe96cb11f380310d9b6efe458f14bccf4540a45c350919c0c1232c"
+        },
+        {
+          "path": "WoodenChair_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/WoodenChair_01/WoodenChair_01.bin",
+          "bytes": 546416,
+          "sha256": "d36a4fb77139769e17301904dd9fe45a19e29f01273e587bf4e7478d687a016e"
+        },
+        {
+          "path": "textures/WoodenChair_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenChair_01/WoodenChair_01_diff_1k.jpg",
+          "bytes": 147990,
+          "sha256": "4deb2125ad6e7dc17597db40be4f01c09a4d7c3b991ea0c269836f864aa67301"
+        }
+      ],
+      "totalBytes": 1079531
+    },
+    {
+      "key": "COFFEE_TABLE_01",
+      "label": {
+        "en": "Coffee Table 01",
+        "es": "Mesa de centro 01"
+      },
+      "kind": "TABLE",
+      "source": "polyhaven",
+      "sourceId": "CoffeeTable_01",
+      "sourceUrl": "https://polyhaven.com/a/CoffeeTable_01",
+      "authors": [
+        "Fernando Quinn"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "CoffeeTable_01_1k.gltf",
+      "files": [
+        {
+          "path": "CoffeeTable_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/CoffeeTable_01/CoffeeTable_01_1k.gltf",
+          "bytes": 3182,
+          "sha256": "c0b7ce378fc13886c220236941b4d258389d252e337297dc89505b80e43617fb"
+        },
+        {
+          "path": "textures/CoffeeTable_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/CoffeeTable_01/CoffeeTable_01_nor_gl_1k.jpg",
+          "bytes": 168414,
+          "sha256": "0aa55f510be698c7c0e2c0c2deff2a4e892a9343da98bb901daa84e104883de7"
+        },
+        {
+          "path": "textures/CoffeeTable_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/CoffeeTable_01/CoffeeTable_01_diff_1k.jpg",
+          "bytes": 196775,
+          "sha256": "170967df5c50342bb5f0273d1fb99f22cef80a0e7f50264e16dec75d1b2830ba"
+        },
+        {
+          "path": "textures/CoffeeTable_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/CoffeeTable_01/CoffeeTable_01_arm_1k.jpg",
+          "bytes": 194521,
+          "sha256": "b8d7dfe15a11ba361919840f00f360d1133f985ff4321b2e891cf941eb5b51c0"
+        },
+        {
+          "path": "CoffeeTable_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/CoffeeTable_01/CoffeeTable_01.bin",
+          "bytes": 394920,
+          "sha256": "1b047e37723ad62b6a204465b22b9fd40936957cee255f20ee65312db227fb11"
+        }
+      ],
+      "totalBytes": 957812
+    },
+    {
+      "key": "WOODEN_TABLE_01",
+      "label": {
+        "en": "Wooden Table 01",
+        "es": "Mesa de madera 01"
+      },
+      "kind": "TABLE",
+      "source": "polyhaven",
+      "sourceId": "WoodenTable_01",
+      "sourceUrl": "https://polyhaven.com/a/WoodenTable_01",
+      "authors": [
+        "Ethan Place"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "WoodenTable_01_1k.gltf",
+      "files": [
+        {
+          "path": "WoodenTable_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/WoodenTable_01/WoodenTable_01_1k.gltf",
+          "bytes": 2688,
+          "sha256": "413804e054055c397b4cfbd0916027097d2a20853b165b533007a46d131e1d17"
+        },
+        {
+          "path": "WoodenTable_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/WoodenTable_01/WoodenTable_01.bin",
+          "bytes": 42064,
+          "sha256": "1083a3442969d27e18e6a7a454bc164407439e3908bf8f17f5fb24d58cd0172e"
+        },
+        {
+          "path": "textures/WoodenTable_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenTable_01/WoodenTable_01_nor_gl_1k.jpg",
+          "bytes": 151350,
+          "sha256": "330655534ea1fc7c7387b5d2ba5ca3231711a9fa680b980933a3a9c82cdb1c67"
+        },
+        {
+          "path": "textures/WoodenTable_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenTable_01/WoodenTable_01_diff_1k.jpg",
+          "bytes": 160147,
+          "sha256": "9535de577ad6b64deb68457af14240dd9b6d82143da0b6d2bf337660ebd855f3"
+        },
+        {
+          "path": "textures/WoodenTable_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/WoodenTable_01/WoodenTable_01_arm_1k.jpg",
+          "bytes": 198099,
+          "sha256": "ad876f814215006d35f74670d4fc14a9f6eab386a9307764521449464a1cd6ef"
+        }
+      ],
+      "totalBytes": 554348
+    },
+    {
+      "key": "SHELF_01",
+      "label": {
+        "en": "Shelf 01",
+        "es": "Estantería 01"
+      },
+      "kind": "STORAGE",
+      "source": "polyhaven",
+      "sourceId": "Shelf_01",
+      "sourceUrl": "https://polyhaven.com/a/Shelf_01",
+      "authors": [
+        "Gabriel Radić"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "Shelf_01_1k.gltf",
+      "files": [
+        {
+          "path": "Shelf_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/Shelf_01/Shelf_01_1k.gltf",
+          "bytes": 2617,
+          "sha256": "715bce6ff1886eccdd43d558f5cf9242a24396e0eb9e8ae391905186bb339e52"
+        },
+        {
+          "path": "textures/Shelf_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/Shelf_01/Shelf_01_diff_1k.jpg",
+          "bytes": 153220,
+          "sha256": "875bb8110dec4f409d9127cba95f7c0ead02bdfeef6dd47232df939e4de35a5c"
+        },
+        {
+          "path": "Shelf_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/Shelf_01/Shelf_01.bin",
+          "bytes": 12676,
+          "sha256": "21ee76dda6320ba423e76d192cfd38885e334ae394c03978d092f96b508f175b"
+        },
+        {
+          "path": "textures/Shelf_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/Shelf_01/Shelf_01_nor_gl_1k.jpg",
+          "bytes": 231393,
+          "sha256": "c817d7966974be2da13e4b0a57918e8e142edc50eb41d438229c3bad70df0f91"
+        },
+        {
+          "path": "textures/Shelf_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/Shelf_01/Shelf_01_arm_1k.jpg",
+          "bytes": 205542,
+          "sha256": "d5d180b15c48ed6ab7b27a663de8f399f813ed0c32ff2706520d677a1e387cdc"
+        }
+      ],
+      "totalBytes": 605448
+    },
+    {
+      "key": "CEILING_LAMP_01",
+      "label": {
+        "en": "Modern Ceiling Lamp 01",
+        "es": "Lámpara de techo moderna 01"
+      },
+      "kind": "LIGHTING",
+      "source": "polyhaven",
+      "sourceId": "modern_ceiling_lamp_01",
+      "sourceUrl": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+      "authors": [
+        "James Ray Cock"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "modern_ceiling_lamp_01_1k.gltf",
+      "files": [
+        {
+          "path": "modern_ceiling_lamp_01_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/modern_ceiling_lamp_01/modern_ceiling_lamp_01_1k.gltf",
+          "bytes": 6177,
+          "sha256": "f88b5d0a81fa813457a77474e7e4e812f97ad5fac2109ba03ddb183274be3f8c"
+        },
+        {
+          "path": "textures/modern_ceiling_lamp_01_arm_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_ceiling_lamp_01/modern_ceiling_lamp_01_arm_1k.jpg",
+          "bytes": 124022,
+          "sha256": "f4c6a8e7c86b1deaaf0f74099539ff635063b63f594b0fadfc3ec8fac805df4e"
+        },
+        {
+          "path": "textures/modern_ceiling_lamp_01_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_ceiling_lamp_01/modern_ceiling_lamp_01_diff_1k.jpg",
+          "bytes": 79705,
+          "sha256": "c08bfbf7576a86a4a09d386ae9f0a92965fc652bf82f3a8dba1c796b1aa9e535"
+        },
+        {
+          "path": "modern_ceiling_lamp_01.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/modern_ceiling_lamp_01/modern_ceiling_lamp_01.bin",
+          "bytes": 146828,
+          "sha256": "ae5140a64e12e639554158901a5e92340bb37c706096ff255804e3220fb96367"
+        },
+        {
+          "path": "textures/modern_ceiling_lamp_01_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/modern_ceiling_lamp_01/modern_ceiling_lamp_01_nor_gl_1k.jpg",
+          "bytes": 79333,
+          "sha256": "dd75bd21a901581325f5c363bd89b45430b8531cb27dead314cd087196a33c27"
+        }
+      ],
+      "totalBytes": 436065
+    },
+    {
+      "key": "POTTED_PLANT_02",
+      "label": {
+        "en": "Potted Plant 02",
+        "es": "Planta en maceta 02"
+      },
+      "kind": "DECOR",
+      "source": "polyhaven",
+      "sourceId": "potted_plant_02",
+      "sourceUrl": "https://polyhaven.com/a/potted_plant_02",
+      "authors": [
+        "Rico Cilliers"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "gltf"
+      ],
+      "resolution": "1k",
+      "main": "potted_plant_02_1k.gltf",
+      "files": [
+        {
+          "path": "potted_plant_02_1k.gltf",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/1k/potted_plant_02/potted_plant_02_1k.gltf",
+          "bytes": 6653,
+          "sha256": "c533dcce0d1aa4379eb7db04601a04983f8df2422b28578de922655a416e64a9"
+        },
+        {
+          "path": "textures/potted_plant_02_leaves_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_diff_1k.jpg",
+          "bytes": 167700,
+          "sha256": "3643dce6e6c0a9f40129bd837ec1a11802e8f43ea43cb29e58219d82e0ac632b"
+        },
+        {
+          "path": "potted_plant_02.bin",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/potted_plant_02/potted_plant_02.bin",
+          "bytes": 1852244,
+          "sha256": "9c9812482c78a59789ed32fa842b4cbd9365e09c900c31ebb998e5efe627fe97"
+        },
+        {
+          "path": "textures/potted_plant_02_pot_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_rough_1k.jpg",
+          "bytes": 114886,
+          "sha256": "4e92ad8ee0f098050785d9a025e2c5a7d55bc7a7f7e1916cc7627fc7824a938f"
+        },
+        {
+          "path": "textures/potted_plant_02_leaves_rough_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_rough_1k.jpg",
+          "bytes": 102396,
+          "sha256": "ac8959f70c0e91e77f3cd6fd3f73578b8aed64ac6c33fc34ac027a4e88276960"
+        },
+        {
+          "path": "textures/potted_plant_02_pot_diff_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_diff_1k.jpg",
+          "bytes": 155244,
+          "sha256": "684949bf24821d7e951d46915366b5a388d2e4ccaaa9d5284e718c83604705e9"
+        },
+        {
+          "path": "textures/potted_plant_02_leaves_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_leaves_nor_gl_1k.jpg",
+          "bytes": 127232,
+          "sha256": "e0fe090ff7a511729c9bbe59df7288b400430fdab178529443dec75e0f06007d"
+        },
+        {
+          "path": "textures/potted_plant_02_pot_nor_gl_1k.jpg",
+          "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/potted_plant_02/potted_plant_02_pot_nor_gl_1k.jpg",
+          "bytes": 108343,
+          "sha256": "981a68721c8b7b9ac26b96d0210334599d5e8f529362f505082c071a0a58e86c"
+        }
+      ],
+      "totalBytes": 2634698
+    }
+  ],
+  "textures": [
+    {
+      "key": "WOOD_FLOOR_064",
+      "label": {
+        "en": "Wood Floor 064",
+        "es": "Suelo de madera 064"
+      },
+      "kind": "FLOOR",
+      "source": "ambientcg",
+      "sourceId": "WoodFloor064",
+      "sourceUrl": "https://ambientcg.com/view?id=WoodFloor064",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "WoodFloor064_1K-JPG_Color.jpg",
+        "normal": "WoodFloor064_1K-JPG_NormalGL.jpg",
+        "roughness": "WoodFloor064_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "WoodFloor064_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=WoodFloor064_1K-JPG.zip",
+          "bytes": 4002335,
+          "sha256": "edd177798c9fa641531ef32970418ff9781e3bf3ceb7808257d2b6c09d7d3cc1"
+        }
+      ],
+      "totalBytes": 4002335
+    },
+    {
+      "key": "WOOD_FLOOR_043",
+      "label": {
+        "en": "Wood Floor 043",
+        "es": "Suelo de madera 043"
+      },
+      "kind": "FLOOR",
+      "source": "ambientcg",
+      "sourceId": "WoodFloor043",
+      "sourceUrl": "https://ambientcg.com/view?id=WoodFloor043",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "WoodFloor043_1K-JPG_Color.jpg",
+        "normal": "WoodFloor043_1K-JPG_NormalGL.jpg",
+        "roughness": "WoodFloor043_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "WoodFloor043_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=WoodFloor043_1K-JPG.zip",
+          "bytes": 3438476,
+          "sha256": "0bd1309b36c9a0add6fd9b4108f8cba73ba475afb6fb824c42bb05080c01403b"
+        }
+      ],
+      "totalBytes": 3438476
+    },
+    {
+      "key": "PAINTED_PLASTER_017",
+      "label": {
+        "en": "Painted Plaster 017",
+        "es": "Yeso pintado 017"
+      },
+      "kind": "WALL",
+      "source": "ambientcg",
+      "sourceId": "PaintedPlaster017",
+      "sourceUrl": "https://ambientcg.com/view?id=PaintedPlaster017",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "PaintedPlaster017_1K-JPG_Color.jpg",
+        "normal": "PaintedPlaster017_1K-JPG_NormalGL.jpg",
+        "roughness": "PaintedPlaster017_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "PaintedPlaster017_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=PaintedPlaster017_1K-JPG.zip",
+          "bytes": 4721132,
+          "sha256": "bae0380d82b6ccac8943b4980417cb3c9de5c896218339c108056f1dfb8e886c"
+        }
+      ],
+      "totalBytes": 4721132
+    },
+    {
+      "key": "PLASTER_001",
+      "label": {
+        "en": "Plaster 001",
+        "es": "Yeso 001"
+      },
+      "kind": "WALL",
+      "source": "ambientcg",
+      "sourceId": "Plaster001",
+      "sourceUrl": "https://ambientcg.com/view?id=Plaster001",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "Plaster001_1K-JPG_Color.jpg",
+        "normal": "Plaster001_1K-JPG_NormalGL.jpg",
+        "roughness": "Plaster001_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "Plaster001_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=Plaster001_1K-JPG.zip",
+          "bytes": 7414156,
+          "sha256": "944b4831016e42ace4a89422e4e7190912ca2f7fed6f561354c48ec7bb54d3a4"
+        }
+      ],
+      "totalBytes": 7414156
+    },
+    {
+      "key": "FABRIC_026",
+      "label": {
+        "en": "Fabric 026",
+        "es": "Tela 026"
+      },
+      "kind": "FABRIC",
+      "source": "ambientcg",
+      "sourceId": "Fabric026",
+      "sourceUrl": "https://ambientcg.com/view?id=Fabric026",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "Fabric026_1K-JPG_Color.jpg",
+        "normal": "Fabric026_1K-JPG_NormalGL.jpg",
+        "roughness": "Fabric026_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "Fabric026_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=Fabric026_1K-JPG.zip",
+          "bytes": 8021292,
+          "sha256": "b47a2965c035772400524000926be3afe2dd9afc2fff052346e1c264476afd1b"
+        }
+      ],
+      "totalBytes": 8021292
+    },
+    {
+      "key": "CARPET_016",
+      "label": {
+        "en": "Carpet 016",
+        "es": "Alfombra 016"
+      },
+      "kind": "FABRIC",
+      "source": "ambientcg",
+      "sourceId": "Carpet016",
+      "sourceUrl": "https://ambientcg.com/view?id=Carpet016",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "Carpet016_1K-JPG_Color.jpg",
+        "normal": "Carpet016_1K-JPG_NormalGL.jpg",
+        "roughness": "Carpet016_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "Carpet016_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=Carpet016_1K-JPG.zip",
+          "bytes": 9371762,
+          "sha256": "b9e67b5d42cb47cead082dedae3767ae228175c857b6b3af6fe7bd4e69237b81"
+        }
+      ],
+      "totalBytes": 9371762
+    },
+    {
+      "key": "TILES_141",
+      "label": {
+        "en": "Tiles 141",
+        "es": "Baldosas 141"
+      },
+      "kind": "TILES",
+      "source": "ambientcg",
+      "sourceId": "Tiles141",
+      "sourceUrl": "https://ambientcg.com/view?id=Tiles141",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "Tiles141_1K-JPG_Color.jpg",
+        "normal": "Tiles141_1K-JPG_NormalGL.jpg",
+        "roughness": "Tiles141_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "Tiles141_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=Tiles141_1K-JPG.zip",
+          "bytes": 4974199,
+          "sha256": "6ee56eba21592b9c02c6ee78dd93c6b585b62a2558d143d53e19457c82379d52"
+        }
+      ],
+      "totalBytes": 4974199
+    },
+    {
+      "key": "MARBLE_012",
+      "label": {
+        "en": "Marble 012",
+        "es": "Mármol 012"
+      },
+      "kind": "STONE",
+      "source": "ambientcg",
+      "sourceId": "Marble012",
+      "sourceUrl": "https://ambientcg.com/view?id=Marble012",
+      "authors": [
+        "ambientCG"
+      ],
+      "licence": "CC0-1.0",
+      "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "checked": "2026-12-13",
+      "formats": [
+        "jpg"
+      ],
+      "resolution": "1k",
+      "maps": {
+        "color": "Marble012_1K-JPG_Color.jpg",
+        "normal": "Marble012_1K-JPG_NormalGL.jpg",
+        "roughness": "Marble012_1K-JPG_Roughness.jpg"
+      },
+      "files": [
+        {
+          "path": "Marble012_1K-JPG.zip",
+          "url": "https://ambientcg.com/get?file=Marble012_1K-JPG.zip",
+          "bytes": 4672904,
+          "sha256": "b04384c6d49ce73baeb70db7ea4abfe9948fc9b74b9fd92c3766970662bf2c43"
+        }
+      ],
+      "totalBytes": 4672904
+    }
+  ]
+}
