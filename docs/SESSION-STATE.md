@@ -321,6 +321,18 @@ after each *commit* (or the lead does).
    - `scripts-parse`: 126 `node --check` starts one after another (7 s alone, 30 s or more where every process start is scanned, and 120 s under load). They now run six at a time.
    - `fabric-fast-browser` and `wood-fast-browser`: the `afterAll` that closes Chromium had the default 10 s hook timeout, while closing a Chromium on a saturated CPU took 25 s (0.1 s on a free one). `hookTimeout` is 120 s in `vite.config.ts`, as `testTimeout` is 30 s, and `tests/vitest-config.test.ts` keeps it at least as long as a test.
 
+4zk. **Release v0.2.7** (2026-12-13), on the owner's request ("when Y11 and Y10 are in"), held back for the Android update fix the owner reported meanwhile:
+   - **GPU:** G13 caustics and G14 Finish by Noise, passes and light groups. With them, everything renders on the card.
+   - **Deliverables:** Y1–Y9 (product page, replace model, presentation, USDZ/GLB, guides, line drawing, CAD cost, texture drag, material sheet), K6 furniture deliverables, and E8 batches, animations and passes from the command line.
+   - **Camera:** N3 walk, N4 moves and handheld, N5 motion blur, lock and recording.
+   - **Light:** L1 clear field, L8 fine control and linking, L9 zones, meter and bake, W2 environments.
+   - **Materials and lens:** M4 metals, O3 veiling glare, O6 lens effects.
+   - **Interiors:** K2 room, K7 sample assets and interiors in CI.
+   - **Tools:** E5b-2 floor reflection and region, Y10 and E7c UV editor and brush, Y11 3D mouse, Y12 live links.
+   - **Fixes:** H1 contrast, the flaky tests (a real focus bug among them), a CSS brace that hid N4's styles (with its test), and the Android in-app update (resume, keep what was downloaded, the confirmation kept for the foreground).
+   - **Who did it:** built by Sonnet agents and reviewed by the lead, each merged on green local CI under the owner's standing permission.
+   - **Docs:** public notes in `docs/release-notes/v0.2.7.md`. The Windows checklist is points 281 to 291 (**the next one starts at 292**).
+
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload
@@ -331,6 +343,10 @@ after each *commit* (or the lead does).
    repository). The first update from the app is from this version to the
    next.
 6. `docs/TODO.md` keeps two of the owner's documents as they were: the deferred specification (Room Builder, walkthroughs, canvas panels, ambient physics and wind, MCP server, liquid emitter/drain, video with consistent AI and Open Gate; wood knots) and, since 2026-10-16, the **serious bug report** (mapping, size and offset of textures in the material editor; drop and varied geometries in Ambient; lens choice with visible distortion and bokeh, element window on hovering the lens and lens editor; woods and nodes that do not drive the material; focal length as a camera/object *toggle*; focus on the exact pixel of the click; AI Render that hardly does anything and gets stuck in a loop of attempts; live preview in the queue; `.repack` extension; denoise that washes out lights and colours; materials that do not adjust to the size of the solid; studio presets inside Studios with their lights as switchable-off additions; and, aside, a double bar in the LUT carousel of aintfilm). **The report goes before the specification**: they are regressions and gaps in what was published; it becomes phases of `ROADMAP.md` (brief and lead's verdicts) as soon as E6 and O2 finish.
+
+## Android update fix (2026-12-13)
+
+Branch `Grohle/android-update-fix`, not pushed. The owner reported that updating the Android app from inside needs several taps and sometimes stops. Fixed in `Updater.java` and the new `Download.java`: resumable, retried download (Range, growing pauses, partial kept for the next tap), a verified package is not downloaded again, Android's confirmation waits for the foreground and can be shown again (`awaiting` in the status, *Show the confirmation* in the three update panels), and answers of a stale session are ignored. The Java has a local compile check and tests: `node tools/android-javac.mjs` (downloads the pinned `android.jar` of platform 35 once into `~/.repackshot-ci/android`; not part of `npm run ci`, which runs on a clean WSL copy; run it when `packaging/android` changes). What needs a tablet: checklist point 283.
 
 ## To resume a phase
 

@@ -1,0 +1,99 @@
+/* Phase K7: the sample assets browser. Achromatic like all the chrome (tests/ui-achromatic.test.ts): the colours come
+   from the theme's variables, the progress bar is a grey bar and not the browser's own control. The backdrop is the
+   Settings window's (.sw-backdrop). */
+
+.ab {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 81;
+  display: flex;
+  flex-direction: column;
+  width: min(720px, calc((100vw - 32px) / var(--ui-zoom)));
+  max-height: min(680px, calc((100vh - 32px) / var(--ui-zoom)));
+  background: var(--bg-1);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  outline: none;
+}
+.ab-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 46px;
+  flex: none;
+  padding: 0 8px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.ab-title {
+  margin: 0;
+  font-size: var(--fs-title);
+  font-weight: 600;
+}
+.ab-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px 16px;
+}
+.ab-body p {
+  margin: 0;
+}
+.ab-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 10px;
+}
+.ab-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.ab-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ab-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ab-meta {
+  overflow-wrap: anywhere;
+}
+.ab-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.ab-bar[hidden] {
+  display: none;
+}
+.ab-bar-fill {
+  height: 100%;
+  width: 0;
+  background: var(--ink-2);
+}
+.ab-status:empty {
+  display: none;
+}
+.ab-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.ab-actions [hidden] {
+  display: none;
+}

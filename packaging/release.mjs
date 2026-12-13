@@ -58,6 +58,8 @@ const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).ver
 const NAME = `Repackshot-${VERSION}`;
 /** The command line (P8), built by `npm run cli:build`. */
 const CLI = join(ROOT, 'dist-cli', 'repackshot-cli.mjs');
+/** Y12: the Blender add-on's folder (tools/blender/repackshot_link), zipped into every package under addons/blender/. */
+const BLENDER_ADDON = join(ROOT, 'tools', 'blender', 'repackshot_link');
 /** The command line's launcher beside a portable's program: `cli/repackshot-cli.mjs` finds `rt` one folder up. */
 const cliFiles = (win) =>
   win
@@ -241,6 +243,10 @@ function stage(dir, files, mtime, withCli = true) {
     mkdirSync(join(dir, 'cli'), { recursive: true });
     copyFileSync(CLI, join(dir, 'cli', 'repackshot-cli.mjs'));
   }
+  // Y12: the Blender add-on (and the watch-a-file script inside it), as the zip Blender installs from disk.
+  mkdirSync(join(dir, 'addons', 'blender'), { recursive: true });
+  const link = collect(BLENDER_ADDON, 'repackshot_link').filter((e) => !e.name.includes('__pycache__'));
+  writeFileSync(join(dir, 'addons', 'blender', 'repackshot_link.zip'), zip(link, mtime));
   touchAll(dir, mtime);
 }
 

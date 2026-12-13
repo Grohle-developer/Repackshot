@@ -29,6 +29,7 @@ import { ambientSection } from './insp-ambient';
 import { sectionSection } from './insp-section';
 import { opticsFields } from './insp-lens';
 import { motionRows } from './insp-motion';
+import { linkSection } from './insp-link';
 import { soloBar, soloToggle } from './light-control';
 import { confirmBox, openMenu, showConfirmIn, thumb, type ConfirmSpec } from '../components/widgets';
 import { BAKE_FORMATS, BAKE_WIDTHS, bakeSize } from '../../core/env-bake';
@@ -974,7 +975,7 @@ function imageSection(ctx: Ctx, scope: Scope): HTMLElement {
 }
 
 export function sceneInspector(ctx: Ctx, scope: Scope): HTMLElement {
-  return h('div', null, productSection(ctx, scope), lightSection(ctx, scope), envSection(ctx, scope), ambientSection(ctx, scope), sectionSection(ctx, scope), cameraSection(ctx, scope), imageSection(ctx, scope));
+  return h('div', null, productSection(ctx, scope), linkSection(ctx, scope), lightSection(ctx, scope), envSection(ctx, scope), ambientSection(ctx, scope), sectionSection(ctx, scope), cameraSection(ctx, scope), imageSection(ctx, scope));
 }
 
 export { confirmBox, formatNumber, setupLabel };

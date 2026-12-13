@@ -22,6 +22,7 @@ import { flattenGraph } from '../core/material-preview';
 import { compileGraph, encodeProgram, OUTPUT_KEYS, withoutSurroundings, withSceneUp, type Program } from '../core/material-program';
 import type { MaterialGraph } from '../core/material-graph';
 import { drawnGraph, wearGraph, wearVariant } from '../core/wear-graph';
+import { paintedState } from '../core/paint-graph';
 import { activeCamera, cameraPosition, isPanoramic, outputFrameRect, SENSOR_MM, type CameraId, type CameraState } from '../core/camera';
 import { exteriorOf, renderedCamera } from '../core/interior-camera';
 import { panoramaFov, projectionCode } from '../core/panorama';
@@ -2542,7 +2543,10 @@ export function glassFrameRsb(state: ProjectState, cameraId: string): { rsb: Uin
 }
 
 /** The engine's scene for a project state and a view. */
-export function projectScene(state: ProjectState, view: SceneView): ProjectScene {
+export function projectScene(project: ProjectState, view: SceneView): ProjectScene {
+  // E7c: what is painted on the parts is laid over their materials as nodes (core/paint-graph.ts), so that it is drawn by the
+  // programs and the images the engine already reads.
+  const state = paintedState(project);
   const pose = view.pose === undefined ? currentPose(state) : view.pose;
   const width = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.width)));
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));

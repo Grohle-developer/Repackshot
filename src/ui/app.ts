@@ -11,10 +11,13 @@ import { h, isTyping } from './dom';
 import { header } from './panels/header';
 import { inspectorPanel } from './panels/inspector';
 import { exportArSheet } from './panels/export-ar';
+import { deliverablesDialog } from './panels/deliverables';
 import { materialSheetDialog } from './panels/material-sheet';
+import { uvEditorWindow } from './panels/uv-editor';
 import { lightMixWindow } from './panels/light-mix';
 import { renderWindow } from './panels/render-window';
 import { viewerDone } from './panels/viewer-done';
+import { assetsBrowser } from './panels/assets-browser';
 import { settingsWindow } from './panels/settings-window';
 import { materialEditor } from './panels/material-editor';
 import { lensEditor } from './panels/lens-editor';
@@ -36,6 +39,7 @@ import { cameraName } from './names';
 import { t } from './strings';
 import { cssZoom } from './dom';
 import { installSettingsEffects } from './settings-effects';
+import { installMouse3d } from './mouse3d';
 import { setLang } from './strings';
 import { PANEL_MAX, PANEL_MIN, type UiStore } from './ui-state';
 import { installCloseGuard, installWindowHost } from './window-host';
@@ -96,6 +100,8 @@ function onKey(ctx: Ctx, e: KeyboardEvent): boolean {
   // Y3: the presentation shows the product and edits nothing: its own listener (ui/presentation.ts) took the keys it
   // uses; no shortcut of the editor runs under it.
   if (u.presenting) return true;
+  // Y10: the UV editor is a window of its own: its listener took the keys it uses, and no shortcut of the editor runs under it.
+  if (u.uvEditor) return true;
   if (e.key === 'Escape' && !typing) {
     if (u.pickMode) {
       ctx.ui.set({ pickMode: null });
@@ -178,6 +184,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const mixHost = dynamic(sc, (_s, u) => (u.lightMix ? 'open' : null), (msc, key) => (key ? lightMixWindow(ctx, msc) : null), undefined, 'div', 'rw-mount');
     // The Settings window (UI.md §2.9).
     const settingsHost = dynamic(sc, (_s, u) => (u.settingsWindow ? 'open' : null), (wsc, key) => (key ? settingsWindow(ctx, wsc) : null), undefined, 'div', 'sw-mount');
+    // K7: the sample assets browser, over the application like the Settings window.
+    const assetsHost = dynamic(sc, (_s, u) => (u.assetsBrowser ? `${u.assetsBrowser.kind}:${u.assetsBrowser.material ?? ''}` : null), (asc, key) => (key ? assetsBrowser(ctx, asc) : null), undefined, 'div', 'sw-mount');
     // The material editor (UI.md §2.10, M3a): over the application without dimming it, one material at a time.
     const editorHost = dynamic(sc, (_s, u) => u.materialEditor?.material ?? null, (esc, key) => (key ? materialEditor(ctx, esc) : null), undefined, 'div', 'me-mount');
     // The lens editor (UI.md §2.11, O2c): over the application without dimming it, one camera's lens at a time.
@@ -194,9 +202,13 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const exportArHost = dynamic(sc, (_s, u) => u.exportAr, (asc, key) => (key ? exportArSheet(ctx, asc) : null), undefined, 'div', 'ar-mount');
     // Y9: the material sheet's dialog (one picture with a ball of each material).
     const sheetHost = dynamic(sc, (_s, u) => (u.materialSheet ? 'open' : null), (ssc, key) => (key ? materialSheetDialog(ctx, ssc) : null), undefined, 'div', 'ar-mount');
+    // Y10: the UV editor's window.
+    const uvHost = dynamic(sc, (_s, u) => (u.uvEditor ? `${u.uvEditor.part}|${u.uvEditor.set}` : null), (usc, key) => (key ? uvEditorWindow(ctx, usc) : null), undefined, 'div', 'ar-mount');
     // Y3: the presentation mode's layer (the strips and the way out) over the viewport, which fills the screen.
     const presentHost = dynamic(sc, (_s, u) => (u.presenting ? 'on' : null), (psc, key) => (key ? presentationLayer(ctx, psc) : null), undefined, 'div', 'pres-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, viewerDoneHost, exportArHost, sheetHost, presentHost, tourHost, guideHost, updateHost);
+    // K6: the furniture deliverables' dialog.
+    const deliverHost = dynamic(sc, (_s, u) => (u.deliverables ? 'open' : null), (dsc, key) => (key ? deliverablesDialog(ctx, dsc) : null), undefined, 'div', 'ar-mount');
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, uvHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
     sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null] as const,
       ([lc, rc, lw, rw, narrow, workspace, presenting]) => {
@@ -235,6 +247,8 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     }
   });
   installSettingsEffects(ctx);
+  // Y11: a 3D mouse, when the browser has WebHID; its buttons run actions of the shortcut map.
+  installMouse3d(ctx, { run: (id) => void ACTIONS.find((a) => a.id === id)?.run(ctx) });
 
   // Theme, live.
   let theme = store.get().meta.theme;

@@ -7,6 +7,7 @@
 //
 // What stays behind is listed before the export (`arNotes`) and again in the result: the formats have no place for it.
 
+import { paintedState } from './paint-graph';
 import { materialPreset } from '../data/materials';
 import { applyVariant, variantById } from './variants';
 import { bakeChunk, chunkArea, fabricThreadTexelsOn, programOf, textureProblems, type ArBaked, type ArChunk, type ArMaterial } from './ar-bake';
@@ -51,10 +52,10 @@ export const AR_NOTE_ORDER: readonly ArNoteCode[] = ['glass', 'scatter', 'disper
 
 // --- Which parts, which materials ------------------------------------------------------------------------------
 
-/** The project with the chosen variant applied (the same state for none). */
+/** The project with the chosen variant applied (the same state for none), and what is painted on the parts laid over their materials (E7c). */
 export function arState(state: ProjectState, opts: Pick<ArOptions, 'variant'>): ProjectState {
   const v = opts.variant ? variantById(state, opts.variant) : undefined;
-  return v ? applyVariant(state, v) : state;
+  return paintedState(v ? applyVariant(state, v) : state);
 }
 
 /** The parts that go out: visible, with geometry, not the decoration of a set; all, or the selection's. */

@@ -19,6 +19,7 @@ import './ui/components.css';
 import './ui/panels.css';
 import './ui/render.css';
 import './ui/settings.css';
+import './ui/assets.css';
 import './ui/material-editor.css';
 import './ui/lens-editor.css';
 import './ui/guards.css';
@@ -44,6 +45,9 @@ import { historyLimits, startViewportMode, withProjectDefaults, type Layout, typ
 import { createInitialState, createStore, reduce, type ProjectState } from './core/store';
 import { autoExposure } from './core/image-passes';
 import { fitQuality, offWhiteShare, overWhite } from './core/outputs';
+import type { AssetsPort } from './core/assets';
+import { createAssetsService, memoryCache } from './io/assets';
+import { opfsAssetCache } from './io/assets-opfs';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
@@ -65,6 +69,8 @@ import { ApiCallError, hostOf, type ApiErrorCode } from './core/ai-remote';
 import { pingBackend } from './ai/api-ping';
 import { withApiConsent, withApiWords } from './ui/ai-api';
 import type { PendingModels } from './io/native';
+import { LauncherLink } from './io/native-link';
+import { startLinkWatch } from './ui/link-commands';
 import { choosePlatform } from './io/platform';
 import { readPref, writePref } from './io/prefs';
 import { backupStore } from './io/backup';
@@ -111,7 +117,8 @@ import { ThumbnailRenderer } from './render/thumbs';
 import { exactBytes, exactWords16 as exactWords16Of, linearRgba, poolSize, rgbWords16, straightBytes, straightDisplay, straightExr, straightLinear, straightLinearRgba as straightLinearRgbaOf, straightOf, straightWords16 } from './render/tiles';
 import { exposureGain } from './render/tonemap';
 import { fadeDisplay, fadeDisplayLight, fadeLinear } from './core/fade';
-import { finishLinear, finishOf } from './core/image-finish';
+import { finishLinear } from './core/image-finish';
+import { finishOfProject } from './core/finish-project';
 import { mountApp } from './ui/app';
 import { watchReset as watchPhysicsReset } from './ui/physics';
 import { cameraLabel, lightName } from './ui/names';
@@ -1142,6 +1149,19 @@ function partLegendOf(project: ProjectState, camera?: string): LegendPart[] {
 /** K8: how a render of this exposure and curve shows a plane of light (its reflection pass). */
 const passLight = (ev: number, tonemap: number) => ({ gain: exposureGain(ev), words: (rgb: Float32Array) => rgbWords16(rgb, ev, tonemap) });
 
+/** K7: the downloader of the sample assets; the cache is opened at the first use. */
+function assetsService(): AssetsPort {
+  const cache = opfsAssetCache().then((c) => c ?? memoryCache());
+  return createAssetsService({
+    fetch: (url, init) => fetch(url, init),
+    cache: {
+      get: async (sha) => (await cache).get(sha),
+      put: async (sha, bytes) => (await cache).put(sha, bytes),
+      remove: async (sha) => (await cache).remove(sha),
+    },
+  });
+}
+
 const LAST_PROJECT_HANDLE = 'project:last';
 const services: AppServices = {
   viewport,
@@ -1177,7 +1197,7 @@ const services: AppServices = {
     const linear = needsLinearSums(req.format, req.bitDepth, space);
     // E5b-2a: the image adjustments (glow, sharpen, saturation, contrast, vignette) are made here, on the render's
     // linear image, for every format; with none on, nothing below changes.
-    const fin = finishOf(project.image);
+    const fin = finishOfProject(project);
     // The AI step of a Render on the desktop: the launcher keeps the image with the guard's passes (X3c).
     const kept = req.aiPasses === true && nativeOf(tracer) !== null;
     // N2: the pass files asked for. With the AI step beside them the launcher renders both sets (and keeps them for the
@@ -1523,6 +1543,8 @@ const services: AppServices = {
       return null;
     }
   },
+  // K7: the sample furniture and textures, downloaded on demand into the OPFS (memory where there is none).
+  assets: assetsService(),
   images: {
     async loadHdri(file) {
       const { loadHdri } = await import('./io/hdri');
@@ -1649,6 +1671,11 @@ const desktopStart = nativeReady.then(async (native) => {
     void syncInstall(app.ctx);
   }
   if (native.info.afterUpdate) ui.toast(t('up.updated', { version: native.info.version }));
+  // Live links (Y12): models a modelling program sends to the launcher replace the linked model through Y2's matching.
+  if ((native.info.linkApi ?? 0) >= 1) {
+    services.link = new LauncherLink(native);
+    startLinkWatch(app.ctx);
+  }
   const i = native.info;
   // The AI pipeline (X3c) asks the launcher with the active model, which, unless the person chose one, is the
   // recommendation for this computer: the hardware is detected now, not only when Settings opens.

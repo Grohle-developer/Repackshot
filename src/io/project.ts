@@ -145,6 +145,7 @@ import { getImage, nextImageId, type ImageData, type ImageId, type ImageRef } fr
 import { checkTextureFile, registerTextureImage, textureImageId } from '../core/texture-images';
 import { normalizeTextures, TEXTURE_SLOTS, textureImages, type MaterialTextures } from '../core/textures';
 import { mapGraphImages, normalizeGraph } from '../core/material-graph';
+import { livingPaint, placePaint, tilesToSave } from '../core/paint';
 import type { MaterialInstance } from '../core/materials';
 import { settleWear } from '../core/wear';
 import { CAMERA_PROJECTIONS, withCameraAspects, type CameraState } from '../core/camera';
@@ -207,6 +208,15 @@ function stateJson(state: ProjectState): string {
   return JSON.stringify(state, (_key, v: unknown) => (v === 0 && 1 / v < 0 ? NEGATIVE_ZERO : v), 1).replaceAll(`"${NEGATIVE_ZERO}"`, '-0');
 }
 
+/** The state with the paint that points at nothing taken out (a part that is gone, a material that is gone). */
+function withLivingPaint(state: ProjectState): ProjectState {
+  if (!state.paint) return state;
+  const living = livingPaint(state);
+  const { paint: _gone, ...rest } = state;
+  void _gone;
+  return living ? { ...rest, paint: living } : (rest as ProjectState);
+}
+
 /** One entry of the `meshes` block, as a line of JSON. */
 function meshEntry(id: MeshId, data: MeshData): string {
   const entry: Record<string, string> = { id, glb: bytesToBase64(meshToGlb(id, data)) };
@@ -237,7 +247,8 @@ function imageEntry(ref: ImageRef, data: ImageData): string {
  */
 export function serializeProject(state: ProjectState): Blob {
   // A file on disk is by definition the saved state: the flag is written clean.
-  const clean: ProjectState = state.meta.dirty ? { ...state, meta: { ...state.meta, dirty: false } } : state;
+  const livingState = withLivingPaint(state);
+  const clean: ProjectState = state.meta.dirty ? { ...livingState, meta: { ...state.meta, dirty: false } } : livingState;
   const made = madeFromMeasures(state);
   const parts: (string | Blob)[] = [
     `{\n "format": ${JSON.stringify(PROJECT_FORMAT)},\n "schema": ${PROJECT_SCHEMA},\n "state": `,
@@ -280,6 +291,13 @@ export function serializeProject(state: ProjectState): Blob {
         throw err;
       }
     });
+    parts.push('\n ]');
+  }
+  // E7c: the tiles of the painted masks, packed, once each.
+  const tiles = tilesToSave(livingPaint(state));
+  if (tiles.length > 0) {
+    parts.push(',\n "paintTiles": [');
+    tiles.forEach((t, i) => parts.push(`${i === 0 ? '' : ','}\n  ${JSON.stringify({ id: t.id, data: bytesToBase64(t.data) })}`));
     parts.push('\n ]');
   }
   // N7: the media of the Video workspace the project carries, with the base64 made when each came in.
@@ -740,7 +758,7 @@ function withReadableProfile(l: LightInstance): LightInstance {
 }
 
 /** The envelope of a parsed file and the state it holds, migrated to the current schema and checked. */
-function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; images: unknown; media: unknown } {
+function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; images: unknown; media: unknown; paintTiles: unknown } {
   if (!isObject(body) || body.format !== PROJECT_FORMAT) throw new ProjectError('NOT_A_PROJECT', 'not a Repackshot project');
   // A file without `schema` is a hand-made one; the first schema is the oldest there is.
   const schema = body.schema === undefined ? 1 : body.schema;
@@ -757,7 +775,7 @@ function readEnvelope(body: unknown): { state: ProjectState; meshes: unknown; im
     meta: cleanMeta(checked.meta),
     animation: { ...checked.animation, playing: false },
   };
-  return { state: loaded, meshes: body.meshes, images: body.images, media: body.media };
+  return { state: loaded, meshes: body.meshes, images: body.images, media: body.media, paintTiles: body.paintTiles };
 }
 
 /**
@@ -1010,6 +1028,21 @@ export async function placeMedia(state: ProjectState, saved: readonly SavedMedia
   return missing;
 }
 
+/** The well-formed entries of a `paintTiles` block. */
+function savedTiles(block: unknown): { id: string; data: Uint8Array }[] {
+  if (!Array.isArray(block)) return [];
+  const out: { id: string; data: Uint8Array }[] = [];
+  for (const e of block) {
+    if (!isObject(e) || typeof e.id !== 'string' || typeof e.data !== 'string') continue;
+    try {
+      out.push({ id: e.id, data: base64ToBytes(e.data) });
+    } catch {
+      // Not base64: as if it were not there.
+    }
+  }
+  return out;
+}
+
 /** The well-formed entries of an `images` block. */
 function savedImages(block: unknown): SavedImage[] {
   if (!Array.isArray(block)) return [];
@@ -1166,9 +1199,11 @@ export function placeTextureImages(state: ProjectState, saved: readonly SavedIma
 export function loadProject(text: string): LoadedProject {
   const registered: MeshId[] = [];
   try {
-    const { state, meshes, images, media } = readEnvelope(parseText(text));
+    const { state, meshes, images, media, paintTiles } = readEnvelope(parseText(text));
     const placed = placeMeshes(state, decodeMeshes(meshes), registered);
-    const checked = cleanSelection(placed.state);
+    // E7c: the painted masks; a project of before it has none.
+    const painted = placePaint(placed.state, savedTiles(paintTiles));
+    const checked = cleanSelection(painted.state);
     // The Doctor's findings follow the model and the catalogue of this version, not the file's.
     const withDoctor: ProjectState = { ...checked, doctor: { results: runDoctor(checked), stamp: checked.doctor.stamp } };
     return { state: withDoctor, warnings: placed.missing > 0 ? [{ code: 'MISSING_MESHES', count: placed.missing }] : [], images: savedImages(images), media: savedMedia(media) };

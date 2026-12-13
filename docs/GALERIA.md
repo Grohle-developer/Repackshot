@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 232 files: 230 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 235 files: 233 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,27 +22,71 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 43 versions, 34 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 107 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); motion blur (N5); scatter (S1).
+Scatter and instances (S1).
 
 #### S1 · Scatter and instances
 
 <a id="c-s1-scatter"></a><img src="ui/s1-scatter.png" width="480" alt="The application with a flat grey plane seen from a low angle, covered edge to edge by ten thousand small white pebbles of different sizes, piled a little over the plane's edge on the far side. On the left, the parts tree with a Sphere and a Plane, the Plane selected. On the right, the inspector's Primitive section (a 300 by 300 millimetre plane) and under it the open Scatter section: the part to scatter (Sphere), a preset list, Surface chosen, faces up, density 50, limit 10,000, minimum distance 0, sizes 0.6 to 1.4, stretch 0.35 and the other fields."><br>
 `s1-scatter.png` · `3b43d733` · the Scatter section on a plane (*Scatter this part*: a 1.6 mm ball; the *Pebbles* preset with the density raised to 50 per cm² and the limit to 10,000), in *Fast* (`tools/s1-check.mjs --copies 10000 --gpu`: the browser's own graphics, ANGLE on the card; the earlier captures are SwiftShader's). The ten thousand copies are one instanced mesh, one draw call; the project saves the numbers and makes the same copies again on open. The defaults and the presets' numbers are a first look (◆: the lead's call, rule 11).
 
+### v0.2.7 · 2026-12-13
+
+The graphics card renders everything: caustics, Finish by Noise, the passes and the light groups (G13, G14); deliverables: presentation mode (Y3), USDZ and glTF (Y4), line drawing (Y6), material sheet (Y9), furniture deliverables (K6); camera walk, moves, handheld and motion blur (N3, N4, N5); light: the clear field (L1), fine control and linking (L8), false colour, meter and bake (L9), the library of environments (W2); metals with their edge (M4); the floor reflection and the render region (E5b-2); veiling glare and lens effects (O3, O6); the room and sample furniture (K2, K7); texture drag, UV editor and brush (Y8, Y10, E7c); the 3D mouse (Y11), live links (Y12); the tertiary greys (H1).
+
+#### E7c · Brush mode
+
+<a id="c-brush"></a><img src="ui/brush.png" width="480" alt="The example bottle in the viewport with its label selected and a toolbar over the top of the viewport: the layer Rust, Effect and Material buttons, opacity, fill, clear and delete; Paint and Erase, radius, softness, strength, symmetry and the two pressure switches, undo, redo and Done. A round brush outline sits on the label, which has a speckled grey-brown stroke across it."><br>
+`brush.png` · `7233fa38` · `B` on the selected label (`tools/uv-brush-check.mjs`, Fast, 1500 × 900 shown at 480 px wide): the part's second set of UVs made by *Make UVs for painting*, a *Rust* layer, and one stroke dragged over the label (the history says *Paint on Label*; one undo takes it back).
+
+#### Y10 · UV editor
+
+<a id="c-uv-editor"></a><img src="ui/uv-editor.png" width="480" alt="A window titled UV editor with the label part: on the left the unit square with two islands, a thin one over a wide one, drawn in blue with the stretch heatmap; on the right the tools, Unwrap with its mode, Cut, Stitch, Relax, Pack, Unpin all, the Checker and Stretch switches with a colour ramp, Export SVG and Export PNG, and a line saying 2 islands, 128 triangles, stretch 0.01."><br>
+`uv-editor.png` · `7233fa38` · the editor on the painting set of the example's label (`tools/uv-brush-check.mjs`): *Relax* took the planar chart's stretch from 0.27 to 0.01 and *Pack* fitted the two islands in the square; the Stretch switch paints the layout from blue (true) to red (pulled).
+
+
 #### N5 · Motion blur
 
 <a id="c-n5-motion-blur"></a><img src="ui/n5-motion-blur.png" width="480" alt="A sheet of four renders of the same still life, a gold cylinder on a red box with a white ball and a large blue ball in front, under a soft grey studio. Top left, shutter closed: everything is sharp. Top right, the box has turned 52 degrees while the shutter was open: its corners are smeared into arcs while the cylinder, the balls and the floor stay sharp. Bottom left, the blue ball slid 90 millimetres to the right: it is a pale blue streak with a bright highlight line running to the edge of the frame, the rest sharp. Bottom right, the camera moved 90 millimetres to the right: everything is smeared sideways, the cylinder, the box, the white ball and the blue ball, the nearest ones the most."><br>
 `n5-motion-blur.png` · `15614bf1` · The GPU check's scenes (`motionSharp`, `motionSpin`, `motionSlide`, `motionCamera`) as the engine renders them at 512 samples, denoised, 640 × 480 shown at half size (`tools/n5-sheet.mjs`): the shutter closed, the box turning 52°, the large ball sliding 90 mm, the camera moving 90 mm. Every sample of a pixel draws its own time inside the exposure; the card gives the same pictures (means within 0.02 %, blocks 0.2 % RMS at 4096 samples). For the verdict on how the blur reads: the 180° default shutter angle is the lead's (◆).
 
+
+#### K6 · Furniture deliverables
+
+<a id="c-k6-dimensions"></a><img src="ui/k6-dimensions.png" width="480" alt="The example bottle seen at three quarters on a pure white ground, with three black dimension lines drawn over it: a vertical one to the left of the bottle labelled 121 mm with an arrowhead at each end, and two along the base edges labelled 63 mm each, with extension lines."><br>
+`k6-dimensions.png` · `81bc91e5` · File ▸ Export ▸ Furniture deliverables…, *Silhouette with dimensions* (`tools/k6-check.mjs`, engine at the Fast quality, 1600 × 1200 shown at 480 px wide): the product rendered with its background hidden and put over white, with the dimension layer drawn from the model's own bounds (width, depth and height in millimetres) as an SVG that is also written apart and as a transparent PNG.
+
+<a id="c-k6-variant-sheet"></a><img src="ui/k6-variant-sheet.png" width="480" alt="A white sheet with three square renders in a row of the example bottle in a studio, each in a different material (dark grey gloss, blue-grey metallic paint, white paper), with its name in bold under it: Gloss ABS, Metallic paint and Paper, each followed by All parts."><br>
+`k6-variant-sheet.png` · `81bc91e5` · *Variant sheet* with three colourways (a material on all the parts), made by `tools/k6-check.mjs` with the engine: one square tile per variant, all lit and framed alike, labelled; it reuses the material sheet's layout and compositor.
+
+#### O6 · Lens effects
+
+<a id="c-o6-lens-effects"></a><img src="ui/o6-lens-effects.png" width="480" alt="A grid of twelve panels, four across and three down, of one scene: a dark product in front of a bright window on a dark floor, with a small very bright light at the window's upper right. Row one: the render as it is; with ghost flare only, soft-edged grey hexagons, a large faint one over the product and a smaller pair at the lower left with a faint coloured fringe, and a small one beside the light; with the diffraction star only, six thin spikes with coloured tips; with bloom only, a wide soft glow at the upper right. Row two: halation only, an orange glow around the light; dust only, faint grey specks on the window; scratches only, almost nothing visible; all effects together. Row three, with a sun for the light: the render; ghosts through a single-layer coated lens, soft lavender hexagons; ghosts through a multi-layer coated lens, a dim blue disc and a blue dot; and a four times crop of the window where the scratches fall, two faint diagonal lines.">
+`o6-lens-effects.png` · `7d95b701` · A dark product in front of a bright window, with a small light far brighter than white (about 1200 times; a sun, about 100 000, in the third row), through a traced double Gauss, a six-blade iris at f/16 (`tools/o6-sheet.mjs`, the engine at 256 samples, 480 × 270 each, the effects made by the application on the linear image): the render, each effect alone and all together. The ghosts are the iris's hexagon as a defocused image: soft edges (the circle of confusion), each colour band traced with its own glass index so the rims are fringed, added to the scene so it shows through; the large faint one with the smaller bright one inside it at the lower left are two different ghosts overlapping, not a ring. A multi-layer coated lens gives ghosts about a thousand times fainter than the uncoated one: the third row has the single-layer and multi-layer lens with the ghost control at its maximum (4) and a sun for the light, and the multi-layer one is still a dim blue. The star, bloom and halation read as intended; the dust is subtle. The scratches panel uses the seed (of the first 80) whose scratches fall on the window, and the crop magnifies them: at 1:1 they are hairlines. For the verdict on the default strengths.
+#### O3 · Veiling glare
+
+<a id="c-o3-veiling-glare"></a><img src="ui/o3-veiling-glare.png" width="480" alt="Two renders of the same scene side by side. A tall, dark rectangular product stands on a dark floor in front of a bright rectangular window that fills the middle of the frame, on a black wall. On the left, without the veil: the product is near black, the wall around the window is black and the floor is dark grey. On the right, with the veil of an uncoated lens: a soft halo of light spreads from the window's edges over the wall, the product's face is lifted to a dark grey and the wall and floor are grey, so the blacks are raised and the contrast between window and product is lower.">
+`o3-veiling-glare.png` · `170911a8` · A dark product in front of a bright window through a traced double Gauss with uncoated glass, before and after the veiling glare (`tools/o3-sheet.mjs`, the engine at 1024 samples, 640 × 360 each, the veil made by the application on the linear image, 7.7 % of the light with the lens's own knob at 1): the halo around the window, the product's face lifted about three times and the black wall raised. For the verdict on the strength and the kernel.
+
+.
 #### H1 · The tertiary greys, before and after
 
 <a id="c-h1-contrast"></a><img src="ui/h1-contrast.png" width="480" alt="Four crops of the part inspector, Material section, side by side: light theme before and after, then dark theme before and after. In the after crops the slider handles, the unit marks and the empty-state marks, drawn in the tertiary grey, are slightly darker on the light panel and slightly lighter on the dark panel; the text is the same.">
 
 `h1-contrast.png` · `8e330a98` · the inspector of a part (*Material*), the same panel in the light and dark themes, before and after the tertiary grey (`ink-3`) was raised to 3:1 on every surface (light `#9a9a9a` to `#7a7a7a`, dark `#6b6b6b` to `#787878`). The secondary text (`ink-2`) and the primary one did not change.
+#### K7 · Sample furniture and the interiors scene of the CI
+
+<a id="c-k7-assets"></a><img src="ui/sample-furniture.png" width="480" alt="The Sample furniture window over the application: eight cards (sofa, arm chair, wooden chair, coffee table, wooden table, shelf, ceiling lamp, potted plant), each with its author, source page, CC0-1.0 licence, size and a Download and add button.">
+
+`sample-furniture.png` · `e7ff5cb2` · *Add ▸ Sample furniture ▸ Browse sample furniture…* (`tools/k7-check.mjs`): the eight Poly Haven models, each with its author, source page, licence, the day it was checked and its size; nothing is downloaded until a button is pressed.
+
+<a id="c-k7-interiors"></a><img src="ui/interiors-ci.png" width="480" alt="A dim living room seen from a corner at eye height: a dark velvet sofa under a window on the back wall, a brass floor lamp with a glowing white globe on the right, a wooden floor.">
+
+`interiors-ci.png` · `e7ff5cb2` · the interiors scene of the CI (`tools/interiors-sheet.mjs`): the procedural example room in the Interior scene type, 640 × 400, 64 samples, denoised, rendered by the native `rt`; the file, the number of rays and this picture are pinned.
+
 #### W2 · The library of environments
 
 <a id="c-environments"></a><img src="ui/environments.png" width="480" alt="The whole window, dark theme, with the Environment section open in the inspector at the right. Under the heading Environments is a search field and the group Studio with 20 thumbnails in three columns, each a grey ball and a chrome ball on a floor lit by that environment, with its name under it (Single softbox, Softbox pair at 45 degrees, Three-point, Edge strips and so on); Three-point has a white frame as the one applied. Below, the closed groups Outdoor 11, Indoor 8 and Panoramas 8. In the viewport the example bottle is lit by the three-point environment."><br>
@@ -1240,7 +1284,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
 - [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1
-- [`presentation-mode.png`](#c-presentation-mode) · Unreleased · Y3
+- [`presentation-mode.png`](#c-presentation-mode) · v0.2.7 · Y3
 - [`first-use-physics.png`](#c-first-use-physics) · v0.2.6 · First-use guides
 - [`u15-light-fields.png`](#c-u15-light-fields) · v0.1.17 · U15
 - [`u15-part-triplets.png`](#c-u15-part-triplets) · v0.1.17 · U15
@@ -1270,7 +1314,9 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
-- [`m4-metals.png`](#c-m4-metals) · Unreleased · M4
+- [`brush.png`](#c-brush) · v0.2.7 · E7c
+- [`uv-editor.png`](#c-uv-editor) · v0.2.7 · Y10
+- [`m4-metals.png`](#c-m4-metals) · v0.2.7 · M4
 - [`tyre-materials.png`](#c-tyre-materials) · v0.2.1 · M6
 - [`tyre-materials-close.png`](#c-tyre-materials-close) · v0.2.1 · M6
 - [`m3b-graphs.png`](#c-m3b-graphs) · v0.1.12 · M3b
@@ -1296,7 +1342,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
-- [`environments.png`](#c-environments) · Unreleased · W2
+- [`environments.png`](#c-environments) · v0.2.7 · W2
 - [`light-mix.png`](#c-light-mix) · v0.2.0 · K8
 - [`light-mix-evening.png`](#c-light-mix-evening) · v0.2.0 · K8
 - [`light-sets.png`](#c-light-sets) · v0.1.17 · L7
@@ -1319,6 +1365,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o6-lens-effects.png`](#c-o6-lens-effects) · v0.2.7 · O6
+- [`o3-veiling-glare.png`](#c-o3-veiling-glare) · v0.2.7 · O3
 - [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
 - [`o5-stack-compare.png`](#c-o5-stack-compare) · v0.2.0 · O5
 - [`o5-stack-inspector.png`](#c-o5-stack-inspector) · v0.2.0 · O5
@@ -1353,13 +1401,15 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
-- [`render-region.png`](#c-render-region) · Unreleased · E5b-2
-- [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
-- [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
-- [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
-- [`n5-motion-blur.png`](#c-n5-motion-blur) · Unreleased · N5
-- [`l8-light-linking.png`](#c-l8-light-linking) · Unreleased · L8
-- [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9
+- [`k6-dimensions.png`](#c-k6-dimensions) · v0.2.7 · K6
+- [`k6-variant-sheet.png`](#c-k6-variant-sheet) · v0.2.7 · K6
+- [`render-region.png`](#c-render-region) · v0.2.7 · E5b-2
+- [`fast-floor-reflection.png`](#c-fast-floor-reflection) · v0.2.7 · E5b-2
+- [`line-drawing.png`](#c-line-drawing) · v0.2.7 · Y6
+- [`material-sheet.png`](#c-material-sheet) · v0.2.7 · Y9
+- [`n5-motion-blur.png`](#c-n5-motion-blur) · v0.2.7 · N5
+- [`l8-light-linking.png`](#c-l8-light-linking) · v0.2.7 · L8
+- [`material-sheet-result.png`](#c-material-sheet-result) · v0.2.7 · Y9
 - [`shadow-reflection-window.png`](#c-shadow-reflection-window) · v0.2.0 · K8
 - [`shadow-reflection-layers.png`](#c-shadow-reflection-layers) · v0.2.0 · K8
 - [`output-templates.png`](#c-output-templates) · v0.2.0 · R1
@@ -1401,8 +1451,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`gpu-project-wear.png`](#c-gpu-project-wear) · v0.2.2 · G7
 - [`gpu-patterns.png`](#c-gpu-patterns) · v0.2.2 · G8
 - [`gpu-project-wood.png`](#c-gpu-project-wood) · v0.2.2 · G8
-- [`gpu-caustics.png`](#c-gpu-caustics) · Unreleased · G13
-- [`gpu-passes.png`](#c-gpu-passes) · Unreleased · G14
+- [`gpu-caustics.png`](#c-gpu-caustics) · v0.2.7 · G13
+- [`gpu-passes.png`](#c-gpu-passes) · v0.2.7 · G14
 - [`gpu-effects.png`](#c-gpu-effects) · v0.2.6 · G12
 - [`gpu-camera.png`](#c-gpu-camera) · v0.2.6 · G11
 - [`gpu-lights.png`](#c-gpu-lights) · v0.2.6 · G10
@@ -1464,8 +1514,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`cloth-material.png`](#c-cloth-material) · v0.1.32 · S9c
 - [`workspaces.png`](#c-workspaces) · v0.1.33 · WS1
 - [`animator.png`](#c-animator) · v0.1.33 · WS2
-- [`camera-moves.png`](#c-camera-moves) · Unreleased · N4
-- [`camera-walk.png`](#c-camera-walk) · Unreleased · N3
+- [`camera-moves.png`](#c-camera-moves) · v0.2.7 · N4
+- [`camera-walk.png`](#c-camera-walk) · v0.2.7 · N3
 - [`project-results.png`](#c-project-results) · v0.1.33 · WS2
 - [`video-workspace.png`](#c-video-workspace) · v0.1.33 · WS3
 - [`video-media.png`](#c-video-media) · v0.2.0 · N7
@@ -1569,8 +1619,9 @@ Features from `CHANGELOG.md` that have no screenshot in `docs/ui/`, or only a pa
 
 | Version | Phase | What is missing |
 | --- | --- | --- |
-| Unreleased | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
-| Unreleased | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |
+| v0.2.7 | Y11 | **3D mouse**: Settings ▸ Preferences ▸ Input with its *Connect 3D mouse* row showing a connected device, the sensitivities and the buttons (it needs a real SpaceMouse: none was available, and the capture tools have no WebHID). |; | v0.2.7 | Y12 | **Live links**: the inspector's *Live link* section (a linked model with *Auto-update* and *Update now*, the models that arrived with *Replace <model> and link*, the switch, the pairing file and *Pair again*) and Blender's *Properties ▸ Scene ▸ Repackshot Link* panel: the section exists only in the desktop window, which the capture tools do not drive with a launcher and a modelling program. |.
+| v0.2.7 | Y8 | **Placing a texture by dragging**: the viewport in the mode with its chip ("Placing Colour of ... · drag moves, Shift+drag or wheel scales, Ctrl+drag turns") over a part, and the inspector's offset, repeat and rotation after a drag (the capture tools do not drive a drag on a part). |
+| v0.2.7 | Y4 | The **export sheet** of *Export ▸ USDZ (AR)…* (the parts, the look, the texture size, the floor and the list of what the file leaves out), and a model open in AR on a phone: the capture tools do not open the sheet, and no device is at hand. |
 | v0.2.6 | Y7 | The **cost line** of the import sheet's CAD quality ("≈ 1.2 M triangles · ≈ 41 MB · about 14 s"): one line of text under the chord and angle fields, which needs a STEP file read in the browser (the capture tools do not drive a file drop). |
 | v0.2.6 | U8 | The three rows the phase turned on: **Automatic recovery** (the copies are invisible until a close with unsaved changes; the recovery question could be captured with a seeded storage), **access letters** (a menu with its letters underlined and the application menu's word beside the mark — a capture needs the setting on) and **changing shortcuts** (the list with a shortcut being changed, and a conflict's *Swap*). |
 | v0.1.29 | I4 | **Faces of a 3DM**: a Rhino brep's faces selected one by one with *Faces*, and *Separate parts ▸ By CAD face* on a 3DM; and the sheet's note on **vertex colours**. |

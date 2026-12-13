@@ -14,6 +14,7 @@ import type { RenderSettings } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { ModelPayload, NodeId } from '../core/scene';
 import type { ReplaceChoices, ReplacePlan } from '../core/reimport';
+import type { IncomingModel, LinkStatus, ModelLink } from '../core/live-link';
 import type { CameraId } from '../core/camera';
 import type { StackEnd } from '../core/focus-stack';
 import type { BakedFrom } from '../core/env-bake';
@@ -141,6 +142,26 @@ export type TextureTool = { material: string; slot: TextureSlotKey } | null;
  */
 export type WalkTool = { points: Vec3[] } | null;
 
+/**
+ * The brush mode (E7c): painting effects and materials over the selected part on its second UV set. `layer` is the layer
+ * being painted (null: the first press makes one); the rest are the brush's own settings, kept between uses.
+ */
+export interface BrushSettings {
+  mode: 'paint' | 'erase';
+  /** Radius in screen pixels. */
+  radiusPx: number;
+  /** 0 soft to 1 hard. */
+  hardness: number;
+  strength: number;
+  symmetry: 'none' | 'X' | 'Y' | 'Z';
+  pressureSize: boolean;
+  pressureStrength: boolean;
+}
+export type BrushTool = ({ part: string; layer: string | null } & BrushSettings) | null;
+
+/** The UV editor (Y10): the part and the UV set it shows (0 its own, 1 the one kept for the masks). */
+export type UvEditorState = { part: string; set: 0 | 1 } | null;
+
 export interface Toast {
   id: number;
   text: string;
@@ -203,6 +224,8 @@ export interface PendingImport {
   missingIgnored?: boolean;
   /** Y2: the sheet is for replacing this model (File ▸ Replace model…): Import opens the replace sheet instead of adding. */
   replace?: NodeId;
+  /** Y12: the model came from a modelling program through the link: it goes to the replace sheet with this link, and applies on its own when the matcher is sure. */
+  link?: ModelLink;
 }
 
 /**
@@ -255,6 +278,12 @@ export interface LiveViewState {
 }
 
 /** The Settings window (UI.md §2.9): the section shown, a row to bring into view, the first-run chooser. */
+/** K7: the browser of the downloadable sample assets; `material` is the one a texture goes to. */
+export interface AssetsBrowserState {
+  kind: 'models' | 'textures';
+  material?: string;
+}
+
 export interface SettingsWindowState {
   section: SectionId;
   /** A row id (`engine.threads`) or a part of a section (`ai.models`) to scroll to and highlight. */
@@ -511,6 +540,10 @@ export interface UiState {
   textureTool: TextureTool;
   /** N3: tracing a camera walk on the floor. */
   walkTool: WalkTool;
+  /** E7c: painting on the selected part. */
+  brushTool: BrushTool;
+  /** Y10: the UV editor's window. */
+  uvEditor: UvEditorState;
   doctorOpen: boolean;
   menuOpen: boolean;
   /** Collapsed inspector sections, by id. */
@@ -559,6 +592,12 @@ export interface UiState {
   importSheet: PendingImport | null;
   /** Y2: the replace sheet, in the inspector, while a new version of a model waits for its matches to be confirmed. */
   replaceSheet: ReplaceSheet | null;
+  /**
+   * Y12: the live link with modelling programs (the desktop launcher's `/api/link`): what the launcher says of it
+   * (null until asked, and in the browser) and the models that arrived and wait (no model of the project takes them,
+   * or its link is not on Auto-update).
+   */
+  link: { status: LinkStatus | null; waiting: IncomingModel[] };
   /** Axes of the move tool. */
   space: Space;
   /** Scale fields keep their proportions. */
@@ -624,6 +663,8 @@ export interface UiState {
   exportAr: ArFormat | null;
   /** Y9: the material sheet's dialog, open on a source of materials; null: closed. */
   materialSheet: { source: SheetSource } | null;
+  /** K6: the furniture deliverables' dialog (silhouette with dimensions, variant sheet, elevations, panorama by strips). */
+  deliverables: boolean;
   /** U14: the newest picture of the job in the live view, as the engine made it at the queue's cadence; null: none yet. */
   liveFrame: { jobId: string; frame: LiveFrame } | null;
   /** The results history, newest first (main.ts loads it from the browser's storage). */
@@ -655,6 +696,8 @@ export interface UiState {
   /** The application settings (core/settings.ts): not the project's, not undone. */
   settings: Settings;
   settingsWindow: SettingsWindowState | null;
+  /** K7: the sample assets browser (Add ▸ Sample furniture…, Textures ▸ Sample textures…); null when closed. */
+  assetsBrowser: AssetsBrowserState | null;
   /** Where the Settings window was dragged to; null: centred. */
   settingsPos: { x: number; y: number } | null;
   /** The section of the Settings window opened last (remembered). */
@@ -801,6 +844,8 @@ export function defaultUiState(): UiState {
     labelTool: null,
     textureTool: null,
     walkTool: null,
+    brushTool: null,
+    uvEditor: null,
     doctorOpen: false,
     menuOpen: false,
     sections: {},
@@ -826,6 +871,7 @@ export function defaultUiState(): UiState {
     importMessage: null,
     importSheet: null,
     replaceSheet: null,
+    link: { status: null, waiting: [] },
     space: 'GLOBAL',
     scaleLock: true,
     boxXray: false,
@@ -853,6 +899,7 @@ export function defaultUiState(): UiState {
     viewerDone: null,
     exportAr: null,
     materialSheet: null,
+    deliverables: false,
     liveFrame: null,
     results: [],
     resultsStorage: 'LOADING',
@@ -865,6 +912,7 @@ export function defaultUiState(): UiState {
     queueRun: 'IDLE',
     settings: defaultSettings(),
     settingsWindow: null,
+    assetsBrowser: null,
     settingsPos: null,
     settingsSection: 'general',
     chooserShown: false,

@@ -88,6 +88,8 @@ export interface NativeInfo {
   updateApi?: number;
   /** P8: `GET /api/automation` (where this copy keeps the command line and `rt`, and its Node.js), version 1. */
   automationApi?: number;
+  /** Y12: live links from modelling programs (`/api/link/*`, rt-app/src/link.rs), version 1; absent in a launcher without them. */
+  linkApi?: number;
   /** This launcher was started by an update (`--after-update`): the page says so once. */
   afterUpdate?: boolean;
 }
