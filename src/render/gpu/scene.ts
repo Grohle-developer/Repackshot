@@ -7,6 +7,7 @@
 
 import { FX_PARTICLE_WORDS, type FxMesh, type FxSet, type GpuEffects } from './effects';
 import { Words, instanceBox, packFloor, packPart, packSection, sectionPlane, type SectionBox, type WetFloor, type WetPart } from './effects-pack';
+import { artistToNk, conductorAverage } from '../../core/conductor';
 import { iesEfficiency, iesIntensityDir, iesProfileOf, type IesProfile } from '../../core/ies';
 import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
@@ -36,7 +37,7 @@ export interface GpuScene {
     fovXDeg?: number; fovYDeg?: number;
     /** G11: the camera prepared by the engine for the card (rt-core `optics::gpu_camera_block`, read by camera.ts): the traced lens's focusing and pupil bounds, the pupil, the filters' tables, the front glass's drops. Absent: not asked of the engine (a lens or a pane is then `LENS`); empty: the camera has none of it. */
     gpu?: Float32Array };
-  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
+  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; edgeTint?: Vec; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
   /** G10: an IES light (kind 5) carries its profile's file, one character per byte (src/io/rsb.ts `RsbLight.ies`). */
@@ -362,7 +363,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 26;
+export const SURFACE_VEC4 = 27;
 
 interface Axes {
   centre: Vec;
@@ -389,6 +390,9 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
   const coatRough = clamp(m.coatRoughness, 0, 1);
   const coatAlpha = Math.max(MIN_ALPHA, coatRough * coatRough);
   const metalF90 = base.map((v) => Math.min(1, 50 * v)) as V3;
+  // M4: a metal with an edge tint has the conductor's Fresnel, and its average (not Schlick's) in the extra lobe of multiple scattering.
+  const edge = m.edgeTint && metallic > 0 ? (v3(m.edgeTint).map((v) => clamp(v, 0, 1)) as V3) : null;
+  const conductorAvg = edge ? base.map((r, c) => conductorAverage(...artistToNk(r, edge[c]))) : null;
   const diffuse = base.map((v) => v * dielectric) as V3;
   const mean = anisotropy > 0 ? Math.sqrt(ax * ay) : ax;
   // The extra lobes of multiple scattering.
@@ -398,7 +402,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
   if (lobe) {
     const of = (a: number, b: number) => multipleFresnel(schlickAverage(a, b), lobe.eAvg);
     const d = dielectric > 0 ? dielectric * of(f0, f90) : 0;
-    ms = [0, 1, 2].map((c) => d + (metallic > 0 ? metallic * of(base[c], metalF90[c]) : 0)) as V3;
+    ms = [0, 1, 2].map((c) => d + (metallic > 0 ? metallic * (conductorAvg ? multipleFresnel(conductorAvg[c], lobe.eAvg) : of(base[c], metalF90[c])) : 0)) as V3;
   }
   const specMs = lobe && Math.max(...ms) > 0 ? lobe : null;
   const coatLobe = coat > 0 ? lobeOf(coatAlpha) : null;
@@ -426,6 +430,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     0, 0, 0, 0, // G12: its section flags, its particle set's flags, where its weather is, its drops' tip: packScene
     0, 0, 0, 0, // G12: its particles' forward lobe (share, asymmetry), its porosity: packScene
     0, 0, 0, 0, // G14: the light group of its emission: packScene
+    ...(edge ?? [0, 0, 0]), edge ? 1 : 0, // M4: the edge tint of its metal, and that it has one
   ];
 }
 

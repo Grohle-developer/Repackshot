@@ -232,6 +232,18 @@
 //! engine with [`crate::FEATURE_NESTED_DIELECTRICS`]). An update replaces the priorities (a file
 //! without `NEST` has none). More priorities than materials make the file invalid.
 //!
+//! **Edge tints** (M4). `MEDG` (`u32 count; count × (u32 material; f32 edge_tint[3])`, after
+//! the `PATN` sections, written only when a material has one) gives metals Gulbrandsen's conductor Fresnel
+//! ([`crate::bsdf::conductor`]): for each material it names, `MATL.base_color` is the metal's
+//! *reflectivity* (its reflectance at normal incidence) and `edge_tint` the colour of its edge
+//! (`1`: the brightest edge, `0`: the darkest), and the material gets the bit
+//! [`crate::scene::MATERIAL_FLAG_EDGE_TINT`] in memory. A material not named, and a file without
+//! `MEDG`, keep Schlick between the colour and `min(1, 50 colour)`: they render bit for bit as
+//! before M4; an engine of before skips the section and draws the metal with Schlick between its
+//! colour (then the reflectivity) and white, which the page does not warn of (a harmless
+//! difference at the edge; [`crate::FEATURE_CONDUCTOR_FRESNEL`] says which engine reads it). A
+//! second `MEDG`, or a material that is not there, make the file invalid.
+//!
 //! **Light groups** (K8). `LGRP` says which of the eight `light` passes
 //! ([`crate::passes::PASS_LIGHTS`]) the light of every light, of every material's emission, of the
 //! environment and of the background colour or image goes to. It changes no pixel of the image. A
@@ -437,7 +449,7 @@ use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, Environment, Floor, FloorMode, Geometry,
     Instance, Lens, LensParams, Light, LightGroups, LightKind, Material, MaterialTextures, Mesh,
     PixelFootprint, Projection, RenderSettings, Scene, SectionPlane, SkyModel, TextureImage,
-    Transform, LIGHT_GROUPS, NO_BITMAP,
+    Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT, NO_BITMAP,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;
@@ -494,6 +506,8 @@ pub const TAG_WTP2: [u8; 4] = *b"WTP2";
 pub const TAG_WETG: [u8; 4] = *b"WETG";
 /// The nested-dielectric priorities of the materials (S7).
 pub const TAG_NEST: [u8; 4] = *b"NEST";
+/// The edge tints of the metals (M4).
+pub const TAG_MEDG: [u8; 4] = *b"MEDG";
 /// The light groups (K8).
 pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 
@@ -865,7 +879,8 @@ fn parse_material(r: &mut Reader) -> Result<(Material, Option<MaterialTextures>)
         coat_roughness: r.f32()?,
         emission: r.rgb()?,
         emission_power: r.f32()?,
-        flags: r.opt_u32(0)?,
+        // Bit 2 is the memory's: only `MEDG` sets it.
+        flags: r.opt_u32(0)? & !MATERIAL_FLAG_EDGE_TINT,
         opacity: r.opt_f32(1.0)?,
         anisotropy: r.opt_f32(0.0)?,
         absorption_mm: r.opt_f32(0.0)?,
@@ -874,6 +889,8 @@ fn parse_material(r: &mut Reader) -> Result<(Material, Option<MaterialTextures>)
         scatter_color: Rgb::new(r.opt_f32(1.0)?, r.opt_f32(1.0)?, r.opt_f32(1.0)?),
         scatter_g: r.opt_f32(0.0)?,
         abbe: r.opt_f32(0.0)?,
+        // M4: from the `MEDG` section.
+        edge_tint: Rgb::WHITE,
     };
     // M2b: the texture block from byte 100; a block of another version is a newer file's.
     if r.remaining() < 4 || r.pos != crate::texture::TEXTURE_BLOCK_OFFSET {
@@ -1237,6 +1254,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut falling: Option<Vec<crate::weather::FallingDrop>> = None;
     let mut wet_floor: Option<crate::weather::FloorWeather> = None;
     let mut priorities: Option<Vec<u32>> = None;
+    let mut edge_tints: Option<Vec<(u32, Rgb)>> = None;
     let mut light_groups: Option<LightGroups> = None;
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
@@ -1359,6 +1377,16 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                 }
                 let list = (0..count).map(|_| r.u32()).collect::<Result<Vec<_>, _>>()?;
                 set_once(&mut priorities, tag, list)?;
+            }
+            TAG_MEDG => {
+                let count = r.u32()? as usize;
+                if count.saturating_mul(16) > payload.len() - 4 {
+                    return Err(RsbError::SectionTooShort { tag });
+                }
+                let list = (0..count)
+                    .map(|_| Ok((r.u32()?, r.rgb()?)))
+                    .collect::<Result<Vec<_>, RsbError>>()?;
+                set_once(&mut edge_tints, tag, list)?;
             }
             TAG_LGRP => {
                 let (environment, backdrop) = (r.u32()?, r.u32()?);
@@ -1541,6 +1569,17 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             reason,
         }
     })?;
+    // M4: the edge tints name materials that are there, and switch their conductor Fresnel on.
+    for (id, tint) in edge_tints.unwrap_or_default() {
+        let Some(m) = scene.materials.get_mut(id as usize) else {
+            return Err(RsbError::Invalid {
+                tag: TAG_MEDG,
+                reason: "an edge tint names a material that is not there",
+            });
+        };
+        m.edge_tint = tint;
+        m.flags |= MATERIAL_FLAG_EDGE_TINT;
+    }
     // S7: a priority for each material at most.
     let priorities = priorities.unwrap_or_default();
     if priorities.len() > materials {
@@ -1802,7 +1841,7 @@ impl Scene {
                 }
                 w.rgb(m.emission);
                 w.f32(m.emission_power);
-                w.u32(m.flags);
+                w.u32(m.flags & !MATERIAL_FLAG_EDGE_TINT);
                 w.f32(m.opacity);
                 w.f32(m.anisotropy);
                 w.f32(m.absorption_mm);
@@ -1828,6 +1867,23 @@ impl Scene {
                 }
                 w.u32(p.variant);
                 w.u32(p.seed);
+            });
+        }
+        // M4: the edge tints of the metals, only for the materials that have one.
+        let tinted: Vec<(u32, Rgb)> = self
+            .file_materials()
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.flags & MATERIAL_FLAG_EDGE_TINT != 0)
+            .map(|(i, m)| (i as u32, m.edge_tint))
+            .collect();
+        if !tinted.is_empty() {
+            w.section(TAG_MEDG, |w| {
+                w.u32(tinted.len() as u32);
+                for &(id, tint) in &tinted {
+                    w.u32(id);
+                    w.rgb(tint);
+                }
             });
         }
         for mesh in self.file_meshes() {
@@ -2176,6 +2232,7 @@ mod tests {
                     scatter_color: Rgb::new(0.9, 0.8, 0.7),
                     scatter_g: -0.3,
                     abbe: 42.0,
+                    edge_tint: Rgb::WHITE,
                 },
             ],
             geometry: Geometry::from_meshes(vec![
@@ -2411,6 +2468,49 @@ mod tests {
             ]
         );
         assert_eq!(Scene::from_rsb(&bytes), Ok(scene));
+    }
+
+    #[test]
+    fn edge_tints_travel_in_medg_and_only_for_the_materials_that_have_one() {
+        // M4: without an edge tint the file has no MEDG (the bytes of before M4).
+        let plain = full_scene();
+        let bytes = plain.to_rsb();
+        assert!(sections(&bytes).iter().all(|(t, _)| t != b"MEDG"));
+        // With one: MATL keeps its flags without bit 2, MEDG names the material.
+        let mut scene = full_scene();
+        scene.materials[1].flags |= MATERIAL_FLAG_EDGE_TINT;
+        scene.materials[1].edge_tint = Rgb::new(1.0, 0.8, 0.5);
+        let bytes = scene.to_rsb();
+        let parts = sections(&bytes);
+        let medg: Vec<_> = parts.iter().filter(|(t, _)| t == b"MEDG").collect();
+        assert_eq!(medg.len(), 1);
+        assert_eq!(medg[0].1.len(), 4 + 16);
+        let matl: Vec<_> = parts.iter().filter(|(t, _)| t == b"MATL").collect();
+        let flags = |p: &[u8]| u32::from_le_bytes([p[56], p[57], p[58], p[59]]);
+        assert_eq!(flags(&matl[1].1) & MATERIAL_FLAG_EDGE_TINT, 0);
+        assert_eq!(Scene::from_rsb(&bytes), Ok(scene.clone()));
+        // A material that is not there, or a second MEDG, make the file invalid.
+        let append = |base: &[u8], id: u32| {
+            let mut file = base.to_vec();
+            file.extend(b"MEDG");
+            file.extend(20u32.to_le_bytes());
+            file.extend(1u32.to_le_bytes());
+            file.extend(id.to_le_bytes());
+            file.extend([0u8; 12]);
+            Scene::from_rsb(&file)
+        };
+        assert!(append(&plain.to_rsb(), 1).is_ok());
+        assert!(matches!(
+            append(&plain.to_rsb(), 9),
+            Err(RsbError::Invalid { tag: TAG_MEDG, .. })
+        ));
+        assert!(append(&bytes, 1).is_err());
+        // An engine of before skips the unknown section: only the flag's absence differs.
+        let skipped = sections(&bytes)
+            .into_iter()
+            .filter(|(t, _)| t != b"MEDG")
+            .count();
+        assert_eq!(skipped, sections(&plain.to_rsb()).len());
     }
 
     #[test]

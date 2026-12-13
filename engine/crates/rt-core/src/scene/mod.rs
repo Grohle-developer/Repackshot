@@ -371,6 +371,11 @@ pub const MATERIAL_FLAG_LIGHT: u32 = 1;
 /// `MATL.flags` bit 1: the transmissive part is a thin wall (a sheet with no inside): light goes
 /// straight through it without refraction, so it also lets shadow rays through.
 pub const MATERIAL_FLAG_THIN: u32 = 2;
+/// `MATL.flags` bit 2 (M4): the metal part has an edge tint. `base_color` is then the metal's
+/// reflectivity (its reflectance at normal incidence) and `edge_tint` the colour of its edge, and
+/// the metal's Fresnel is Gulbrandsen's conductor curve ([`crate::bsdf::conductor`]); without it
+/// the metal is Schlick between `base_color` and `min(1, 50 base_color)`, as it always was.
+pub const MATERIAL_FLAG_EDGE_TINT: u32 = 4;
 
 /// A surface material. See the [`rsb`] module documentation for the meaning of every field.
 #[derive(Clone, Debug, PartialEq)]
@@ -422,6 +427,9 @@ pub struct Material {
     /// Abbe number of a solid clear material (E9c, `integrator::dispersion`): its index
     /// changes with the wavelength; 0: no dispersion.
     pub abbe: f32,
+    /// Edge tint of the metal part (M4, per channel in `[0, 1]`); read only with
+    /// [`MATERIAL_FLAG_EDGE_TINT`].
+    pub edge_tint: Rgb,
 }
 
 impl Default for Material {
@@ -446,6 +454,7 @@ impl Default for Material {
             scatter_color: Rgb::WHITE,
             scatter_g: 0.0,
             abbe: 0.0,
+            edge_tint: Rgb::WHITE,
         }
     }
 }

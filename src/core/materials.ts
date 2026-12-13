@@ -113,6 +113,8 @@ export const FAMILY_PARAMS: Readonly<Record<MaterialFamily, readonly ParamSpec[]
   SIMPLE: [
     { key: 'baseColor', kind: 'color', fallback: [0.8, 0.8, 0.8, 1], preview: true },
     { key: 'metallic', kind: 'number', ...unit(0, 1), fallback: 0, preview: true },
+    // M4: the edge tint of a metal. Once set, the colour above is the metal's reflectivity (head on) and the edge is this colour.
+    { key: 'edgeTint', kind: 'color', fallback: [1, 1, 1, 1], preview: true, tip: 'param.edgeTint.tip' },
     { key: 'roughness', kind: 'number', ...unit(0, 1), fallback: 0.5, preview: true },
     { key: 'coat', kind: 'number', ...unit(0, 1), fallback: 0, preview: true },
     { key: 'coatRoughness', kind: 'number', ...unit(0, 1), fallback: 0.03, preview: true },

@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::rng::Pcg32;
-use crate::scene::Material;
+use crate::scene::{Material, MATERIAL_FLAG_EDGE_TINT};
 
 fn dir(theta_deg: f32, phi_deg: f32) -> Vec3 {
     let (st, ct) = fmath::sin_cos(theta_deg * fmath::DEG_TO_RAD);
@@ -40,6 +40,19 @@ fn materials() -> Vec<Material> {
             coat_roughness: 0.6,
             ..Material::default()
         });
+        // M4: a metal with an edge tint (gold's), whole and half metal, bare and under a coat.
+        for (metallic, coat) in [(1.0, 0.0), (0.5, 0.0), (1.0, 1.0)] {
+            out.push(Material {
+                base_color: Rgb::new(0.96, 0.78, 0.32),
+                edge_tint: Rgb::new(1.0, 0.92, 0.7),
+                flags: MATERIAL_FLAG_EDGE_TINT,
+                metallic,
+                roughness,
+                coat,
+                coat_roughness: 0.1,
+                ..Material::default()
+            });
+        }
     }
     out
 }
@@ -883,4 +896,65 @@ fn layers_pass_what_they_do_not_reflect() {
         (clear.passes(0.3), clear.norm(), joint_norm(&clear, &clear)),
         (1.0, 1.0, 1.0)
     );
+}
+
+#[test]
+fn a_metal_without_an_edge_tint_keeps_schlick_and_one_with_it_follows_the_conductor() {
+    let plain = Material {
+        base_color: Rgb::new(0.96, 0.78, 0.32),
+        metallic: 1.0,
+        roughness: 0.2,
+        ..Material::default()
+    };
+    // The edge tint without its flag is ignored: the bits of before M4.
+    let ignored = Material {
+        edge_tint: Rgb::new(0.1, 0.2, 0.3),
+        ..plain.clone()
+    };
+    assert_eq!(Bsdf::principled(&plain), Bsdf::principled(&ignored));
+    assert!(Bsdf::principled(&plain).conductor.is_none());
+    let tinted = Material {
+        edge_tint: Rgb::new(1.0, 0.92, 0.7),
+        flags: MATERIAL_FLAG_EDGE_TINT,
+        ..plain.clone()
+    };
+    let (a, b) = (Bsdf::principled(&plain), Bsdf::principled(&tinted));
+    assert!(b.conductor.is_some());
+    // The same colour head on, a different edge.
+    let head = b.specular_fresnel(1.0);
+    for (got, want) in [(head.r, 0.96), (head.g, 0.78), (head.b, 0.32)] {
+        assert!((got - want).abs() < 2.0e-4, "{got} vs {want}");
+    }
+    assert_ne!(a.specular_fresnel(0.15), b.specular_fresnel(0.15));
+    // A dielectric ignores the flag.
+    let dielectric = Bsdf::principled(&Material {
+        flags: MATERIAL_FLAG_EDGE_TINT,
+        ..Material::default()
+    });
+    assert!(dielectric.conductor.is_none());
+}
+
+#[test]
+fn an_edge_tinted_white_metal_still_reflects_everything_once_compensated() {
+    // With reflectivity 1 the curve is flat at 1 whatever the edge: the compensation of M4's
+    // averaged Fresnel must give back what a rough GGX loses, as Schlick's did.
+    for roughness in [0.2f32, 0.5, 1.0] {
+        for edge in [0.0f32, 0.5, 1.0] {
+            let b = Bsdf::principled(&Material {
+                base_color: Rgb::splat(0.9999),
+                edge_tint: Rgb::splat(edge),
+                flags: MATERIAL_FLAG_EDGE_TINT,
+                metallic: 1.0,
+                roughness,
+                ..Material::default()
+            });
+            for theta in [0.0, 45.0, 80.0] {
+                let a = albedo(&b, dir(theta, 0.0), 40_000);
+                assert!(
+                    a.g > 0.97 && a.g <= 1.01,
+                    "rough {roughness} edge {edge} {theta}: {a:?}"
+                );
+            }
+        }
+    }
 }

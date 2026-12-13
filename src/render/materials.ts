@@ -12,6 +12,7 @@
 
 import * as THREE from 'three';
 import { kelvinToRgb } from '../core/light-math';
+import { schlickColourOf } from '../core/conductor';
 import { fabricMeanColor, type MaterialInstance } from '../core/materials';
 import { EMIT_RADIANCE_PER_WATT } from '../core/photometry';
 
@@ -61,6 +62,16 @@ export function applyFuzz(m: THREE.MeshPhysicalMaterial, p: MaterialInstance['pa
   setLinear(m.sheenColor, [Math.min(1, a[0] * 1.4), Math.min(1, a[1] * 1.4), Math.min(1, a[2] * 1.4)]);
 }
 
+/**
+ * M4: the colour Fast gives a metal: its reflectivity as it is without an edge tint, and with one the closest Schlick colour
+ * (`schlickColourOf`). The base colour of a metal with an edge tint is its reflectivity, which the engine reads that way.
+ */
+export function fastMetalColour(p: MaterialInstance['params']): readonly number[] {
+  const base = rgbOf(p.baseColor, [0.8, 0.8, 0.8]);
+  if (!Array.isArray(p.edgeTint) || p.edgeTint.length < 3) return base;
+  return schlickColourOf({ reflectivity: base, edgeTint: p.edgeTint as number[] });
+}
+
 /** Writes an instance into a physical material (in place; three bumps versions when needed). */
 export function applyMaterial(m: THREE.MeshPhysicalMaterial, inst: MaterialInstance, partSizeMm: number): void {
   const p = inst.params;
@@ -89,6 +100,9 @@ export function applyMaterial(m: THREE.MeshPhysicalMaterial, inst: MaterialInsta
       const base = rgbOf(p.baseColor, [0.8, 0.8, 0.8]);
       setLinear(m.color, base);
       m.metalness = num(p.metallic, 0);
+      // M4: a metal with an edge tint. three.js shades a metal as Schlick from its colour up to white, with no edge tint to give:
+      // the colour it gets is the Schlick F0 whose curve has the same hemispherical average as the metal's own (core/conductor.ts).
+      if (m.metalness > 0) setLinear(m.color, fastMetalColour(p));
       m.roughness = num(p.roughness, 0.5);
       m.clearcoat = num(p.coat, 0);
       m.clearcoatRoughness = num(p.coatRoughness, 0.03);

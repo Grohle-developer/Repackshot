@@ -411,6 +411,7 @@ export function readRsb(bytes: Uint8Array): Partial<RsbScene> & { materials: Rsb
     tags: [],
   };
   const profiles: string[] = [];
+  const edges: [number, RsbVec][] = [];
   for (const s of sections(bytes)) {
     out.tags.push(s.tag);
     switch (s.tag) {
@@ -460,6 +461,13 @@ export function readRsb(bytes: Uint8Array): Partial<RsbScene> & { materials: Rsb
         out.images = readImages(s.payload);
         out.textures = true;
         break;
+      case 'MEDG':
+        // M4: the edge tints of the metals, by material.
+        for (let i = 0; i < s.payload.getUint32(0, true); i++) {
+          const at = 4 + 16 * i;
+          edges.push([s.payload.getUint32(at, true), [0, 1, 2].map((c) => s.payload.getFloat32(at + 4 + 4 * c, true)) as RsbVec]);
+        }
+        break;
       case 'PROG':
         // M3b: a material's program, its bytes as written (core/material-program.ts `decodeProgram` reads them).
         (out.programs ??= []).push({ material: s.payload.getUint32(0, true), bytes: new Uint8Array(s.payload.buffer, s.payload.byteOffset + 4, s.payload.byteLength - 4).slice() });
@@ -467,6 +475,7 @@ export function readRsb(bytes: Uint8Array): Partial<RsbScene> & { materials: Rsb
     }
     if ((s.tag === 'MESH' && meshHasUvWord(s.payload)) || (s.tag === 'MATL' && s.payload.byteLength > 100)) out.textures = true;
   }
+  for (const [id, tint] of edges) out.materials[id].edgeTint = tint;
   // L5: each IES light with the text of the profile it names.
   out.lights = out.lights.map((l) => {
     const { profile, ...rest } = l as RsbLight & { profile?: number };

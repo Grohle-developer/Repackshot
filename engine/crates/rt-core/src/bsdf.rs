@@ -71,9 +71,10 @@
 use crate::color::Rgb;
 use crate::fmath;
 use crate::math::Vec3;
-use crate::scene::{Material, MATERIAL_FLAG_THIN, MATERIAL_GLASS};
+use crate::scene::{Material, MATERIAL_FLAG_EDGE_TINT, MATERIAL_FLAG_THIN, MATERIAL_GLASS};
 use crate::warp;
 
+pub mod conductor;
 pub mod energy;
 pub mod energy_table;
 pub mod forward;
@@ -317,6 +318,9 @@ pub struct Bsdf {
     metal_f0: Rgb,
     /// Metal reflectance at grazing incidence.
     metal_f90: Rgb,
+    /// M4: the metal's complex index, when the material has an edge tint: its Fresnel is then
+    /// Gulbrandsen's conductor curve instead of Schlick between `metal_f0` and `metal_f90`.
+    conductor: Option<conductor::Conductor>,
     /// Weight of the metal Fresnel in the specular lobe.
     metallic: f32,
     /// Weight of the opaque dielectric's Fresnel in the specular lobe:
@@ -414,6 +418,9 @@ impl Bsdf {
             diffuse: base * ((1.0 - metallic) * (1.0 - transmission)),
             metal_f0: base,
             metal_f90: base.map(|v| (50.0 * v).min(1.0)),
+            conductor: (m.flags & MATERIAL_FLAG_EDGE_TINT != 0 && metallic > 0.0).then(|| {
+                conductor::Conductor::from_artist(base, m.edge_tint.map(|v| v.clamp(0.0, 1.0)))
+            }),
             metallic,
             dielectric: (1.0 - metallic) * (1.0 - transmission),
             f0,
@@ -480,12 +487,23 @@ impl Bsdf {
                     0.0
                 };
                 let colour = if self.metallic > 0.0 {
-                    Rgb::new(
-                        ms(self.metal_f0.r, self.metal_f90.r),
-                        ms(self.metal_f0.g, self.metal_f90.g),
-                        ms(self.metal_f0.b, self.metal_f90.b),
-                    ) * self.metallic
-                        + Rgb::splat(dielectric)
+                    let metal = match &self.conductor {
+                        // M4: the conductor curve's own average, not Schlick's.
+                        Some(c) => {
+                            let avg = c.average();
+                            Rgb::new(
+                                energy::multiple_fresnel(avg.r, lobe.e_avg),
+                                energy::multiple_fresnel(avg.g, lobe.e_avg),
+                                energy::multiple_fresnel(avg.b, lobe.e_avg),
+                            )
+                        }
+                        None => Rgb::new(
+                            ms(self.metal_f0.r, self.metal_f90.r),
+                            ms(self.metal_f0.g, self.metal_f90.g),
+                            ms(self.metal_f0.b, self.metal_f90.b),
+                        ),
+                    };
+                    metal * self.metallic + Rgb::splat(dielectric)
                 } else {
                     Rgb::splat(dielectric)
                 };
@@ -521,6 +539,7 @@ impl Bsdf {
             diffuse: albedo.map(|v| v.clamp(0.0, 1.0)),
             metal_f0: Rgb::BLACK,
             metal_f90: Rgb::BLACK,
+            conductor: None,
             metallic: 0.0,
             dielectric: 1.0,
             f0: 0.0,
@@ -604,11 +623,14 @@ impl Bsdf {
         if self.metallic <= 0.0 && self.clear <= 0.0 {
             return Rgb::splat(d);
         }
-        let metal = Rgb::new(
-            schlick(self.metal_f0.r, self.metal_f90.r, cos),
-            schlick(self.metal_f0.g, self.metal_f90.g, cos),
-            schlick(self.metal_f0.b, self.metal_f90.b, cos),
-        );
+        let metal = match &self.conductor {
+            Some(c) => c.fresnel(cos),
+            None => Rgb::new(
+                schlick(self.metal_f0.r, self.metal_f90.r, cos),
+                schlick(self.metal_f0.g, self.metal_f90.g, cos),
+                schlick(self.metal_f0.b, self.metal_f90.b, cos),
+            ),
+        };
         Rgb::splat(d) * self.dielectric + metal * self.metallic
     }
 

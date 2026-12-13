@@ -454,13 +454,15 @@ struct Surface {
   base: vec4f, baseMs: f32, coatLA: f32, coatLMs: f32, coatLS: f32, centre: vec3f, norm: f32, axis: vec3f, xAxis: vec3f,
   // G6, the clear part: its weight, the index across it, the width whose energy is given back (below 0: none), a thin wall; its colour.
   clear: f32, eta: f32, clearA: f32, thin: f32, tint: vec3f,
+  // M4: the edge tint of its metal and whether the metal has one (its Fresnel is then the conductor's, \`f0m\` is its reflectivity).
+  edge: vec3f, conductor: f32,
 }
 fn load(i: u32) -> Surface {
   let b = i * ${SURFACE_VEC4}u;
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v4 = surfaces[b + 4u]; let v5 = surfaces[b + 5u];
   let v6 = surfaces[b + 6u]; let v7 = surfaces[b + 7u]; let v8 = surfaces[b + 8u]; let v9 = surfaces[b + 9u];
   return Surface(v0.xyz, v0.w, v1.xyz, v1.w, v2.xyz, v2.w, v3.x, v3.y, v3.z, v3.w, v4.x, v4.y, v4.z, v4.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w,
-    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0));
+    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0), surfaces[b + 26u].xyz, surfaces[b + 26u].w);
 }
 fn basePasses(s: Surface, mu: f32) -> f32 { return passes(s.base.x, s.base.y, s.base.z, s.base.w, s.baseMs, mu); }
 fn coatPasses(s: Surface, mu: f32) -> f32 { return passes(0.04, 1.0, s.coatLS, s.coatLA, s.coatLMs, mu); }
@@ -486,11 +488,40 @@ fn vndf(wo: vec3f, ax: f32, ay: f32, u: vec2f) -> vec3f {
   let n = t1 * p1 + t2 * p2 + v * sqrt(max(0.0, 1.0 - p1 * p1 - p2 * p2));
   return normalize(vec3f(ax * n.x, ay * n.y, max(n.z, 1e-7)));
 }
+// M4: Gulbrandsen's artist-friendly conductor (bsdf/conductor.rs): (n, k) of a channel from its reflectivity and edge tint, and the
+// Fresnel equations for an absorbing medium, averaged over the two polarisations.
+fn artistNk(reflectivity: f32, edge: f32) -> vec2f {
+  let r = clamp(reflectivity, 0.0, 0.9999); let g = clamp(edge, 0.0, 1.0); let sr = sqrt(r);
+  let n = g * ((1.0 - r) / (1.0 + r)) + (1.0 - g) * ((1.0 + sr) / (1.0 - sr));
+  let k2 = max(0.0, ((n + 1.0) * (n + 1.0) * r - (n - 1.0) * (n - 1.0)) / (1.0 - r));
+  return vec2f(n, sqrt(k2));
+}
+fn conductorFresnel(cosI: f32, nk: vec2f) -> f32 {
+  let c = clamp(cosI, 0.0, 1.0); let c2 = c * c; let s2 = 1.0 - c2;
+  let t = nk.x * nk.x - nk.y * nk.y - s2;
+  let w2 = sqrt(t * t + 4.0 * nk.x * nk.x * nk.y * nk.y);
+  let a = sqrt(max(0.0, 0.5 * (w2 + t)));
+  let rs = (w2 - 2.0 * a * c + c2) / max(1e-12, w2 + 2.0 * a * c + c2);
+  let up = c2 * w2 + s2 * s2; let cross = 2.0 * a * c * s2;
+  let rp = rs * (up - cross) / max(1e-12, up + cross);
+  return clamp(0.5 * (rs + rp), 0.0, 1.0);
+}
+fn conductor3(reflectivity: vec3f, edge: vec3f, c: f32) -> vec3f {
+  return vec3f(conductorFresnel(c, artistNk(reflectivity.x, edge.x)), conductorFresnel(c, artistNk(reflectivity.y, edge.y)), conductorFresnel(c, artistNk(reflectivity.z, edge.z)));
+}
+/// The hemispherical average of the conductor's Fresnel, \`2 ∫ F(μ) μ dμ\`, by the same 8 nodes as the engine's.
+fn conductorAverage3(reflectivity: vec3f, edge: vec3f) -> vec3f {
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < 8u; i++) { let g = GAUSS[i]; sum += conductor3(reflectivity, edge, g.x) * (2.0 * g.x * g.y); }
+  return sum;
+}
 fn fresnel(s: Surface, c: f32) -> vec3f {
   let m = fifth(c);
   let d = vec3f(s.f0 + (s.f90 - s.f0) * m);
   if (!GLASS && s.metallic <= 0.0) { return d; }
-  return d * s.dielectric + mix(s.f0m, s.f90m, m) * s.metallic;
+  var metal = mix(s.f0m, s.f90m, m);
+  if (s.conductor > 0.5) { metal = conductor3(s.f0m, s.edge, c); }
+  return d * s.dielectric + metal * s.metallic;
 }
 fn coatFresnel(s: Surface, c: f32) -> f32 { return s.coat * (0.04 + 0.96 * fifth(c)); }
 fn lost(alpha: f32, mu: f32) -> f32 { return max(0.0, 1.0 - look(0u, mu, alpha)); }
@@ -634,10 +665,11 @@ fn average(base: u32, alpha: f32) -> f32 {
   let t = clamp(sqrt(max(0.0, alpha)), 0.0, 1.0) * 31.0; let i = min(u32(t), 30u);
   return mix(tables[base + i], tables[base + i + 1u], t - f32(i));
 }
-fn multiple(f0: f32, f90: f32, e: f32) -> f32 {
-  let f = f0 + (f90 - f0) / 21.0; let d = 1.0 - f * (1.0 - e);
+fn multipleAverage(f: f32, e: f32) -> f32 {
+  let d = 1.0 - f * (1.0 - e);
   return select(0.0, f * f * e / d, d > 0.0);
 }
+fn multiple(f0: f32, f90: f32, e: f32) -> f32 { return multipleAverage(f0 + (f90 - f0) / 21.0, e); }
 /// Layer::new: its norm (alpha < 0: smooth).
 fn layerNorm(f0: f32, f90: f32, strength: f32, alpha: f32, ms: f32) -> f32 {
   var a = f0 + (f90 - f0) / 21.0;
@@ -682,7 +714,10 @@ fn principled(m: Mat, was: Surface, outside: bool) -> Surface {
     if (1.0 - e > 1e-6) {
       under = multiple(s.f0, s.f90, e);
       if (opaque > 0.0) { s.ms = vec3f(opaque * under); }
-      if (s.metallic > 0.0) { s.ms += s.metallic * vec3f(multiple(base.x, s.f90m.x, e), multiple(base.y, s.f90m.y, e), multiple(base.z, s.f90m.z, e)); }
+      if (s.metallic > 0.0) {
+        if (s.conductor > 0.5) { let avg = conductorAverage3(base, s.edge); s.ms += s.metallic * vec3f(multipleAverage(avg.x, e), multipleAverage(avg.y, e), multipleAverage(avg.z, e)); }
+        else { s.ms += s.metallic * vec3f(multiple(base.x, s.f90m.x, e), multiple(base.y, s.f90m.y, e), multiple(base.z, s.f90m.z, e)); }
+      }
       if (peak(s.ms) > 0.0) { s.msNorm = 1.0 / (PI * (1.0 - e)); } else { s.ms = vec3f(0.0); under = 0.0; }
     }
   }
