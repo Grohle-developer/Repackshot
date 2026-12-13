@@ -11,6 +11,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Interface
 
+- **3D mouse (Y11).** *Connect 3D mouse* (Settings ▸ Preferences ▸ Input, and the command palette) reads a SpaceMouse or another 3Dconnexion device through WebHID in Chrome and Edge and remembers it for the next start. With nothing held the puck orbits (tilt, roll, twist, about the selection when there is one), pans (slide) and dollies (push and pull); with the move tool and a selection it moves and turns the selected parts. Each motion is one undo step. Sensitivity for orbit, pan and zoom, the deadzone, the inversion of each axis and what the two buttons do (frame, the new *Reset view*, undo, redo) are in Settings. The desktop window cannot choose a device yet (WebView2 has no device chooser): it needs a reader in the launcher.
 - **The tertiary grey reaches 3:1 on every surface (H1).** `ink-3`, the grey of disabled controls, separators and handles, goes from `#9a9a9a` to `#7a7a7a` in the light theme (1.99:1 to 3.04:1 on the darkest panel) and from `#6b6b6b` to `#787878` in the dark one (2.69:1 to 3.25:1); still achromatic, and still below the secondary text. The contrast test now measures it, and a browser test checks that the render window and the material editor close with Escape from their own controls.
 - **A menu keeps the keyboard inside from the moment it opens.** A Tab pressed right after a menu opened could leave it and move the focus behind it; the menu now takes Tab and Escape at once.
 
