@@ -565,6 +565,8 @@ export interface UiState {
   boxXray: boolean;
   /** L4: the viewport draws every light's and saved camera's glyph (Lights and cameras in the view bar; remembered). */
   showGlyphs: boolean;
+  /** E5b-2: the viewport is waiting for the render region to be dragged out (not remembered). */
+  regionDraw: boolean;
   /**
    * Y5: the composition guides the viewport draws inside the camera frame (remembered; interface state, so never
    * undone and never in the render).
@@ -810,6 +812,7 @@ export function defaultUiState(): UiState {
     scaleLock: true,
     boxXray: false,
     showGlyphs: true,
+    regionDraw: false,
     guides: defaultGuides(),
     lookThrough: null,
     materialClipboard: null,

@@ -60,6 +60,8 @@ import { finishOf } from '../core/image-finish';
 import { dropTransmittance, footprintRadiusMm, paneGrid, paneMapping, seenRect, type PaneGrid, type PaneLayout } from './glass-overlay';
 import { frontGlassOf, glassFromScene } from '../core/optics';
 import { WeatherPreview } from './weather-preview';
+import { FloorMirror } from './floor-mirror';
+import { floorReflection, mirrorScale } from '../core/floor-reflection';
 import { recordedGlass, type EnginePane } from '../core/wet';
 import { lensProfileTable, PROFILE_GLSL, ProfileUniformSet, shownOfSource, sourceOfShown, type LensProfile, type ProfileView } from './lens-profile';
 import type { EngineLensInfo } from '../core/traced-lens';
@@ -367,6 +369,9 @@ export class PreviewEngine implements RenderEngine {
   );
   private readonly floor: THREE.Mesh<THREE.PlaneGeometry, THREE.ShadowMaterial>;
   private readonly shadowLight = new THREE.DirectionalLight(0xffffff, 0);
+  /** E5b-2: the studio floor's reflection of the product (render/floor-mirror.ts), and the floor it is for (null: the floor does not reflect). */
+  private readonly mirror = new FloorMirror();
+  private mirrorSpec: { y: number; node: NodeId; piece: 'FLOOR' | 'BACKDROP'; roughness: number } | null = null;
   private envKey = '';
   private envTexture: THREE.Texture | null = null;
   private envMap: THREE.Texture | null = null;
@@ -515,6 +520,7 @@ export class PreviewEngine implements RenderEngine {
     this.shadowLight.shadow.radius = 8;
     this.shadowLight.shadow.bias = -0.0005;
     this.scene.add(this.shadowLight, this.shadowLight.target);
+    this.scene.add(this.mirror.sheet);
     this.maskSelected.color.setRGB(1, 0, 0);
     this.maskHover.color.setRGB(0, 1, 0);
     // Q1: what draws the model for the outline and for depth is cut like the model (both sides while it cuts, so the
@@ -796,6 +802,8 @@ export class PreviewEngine implements RenderEngine {
     if (matsChanged || fadesChanged) this.fades.applyMaterials(state, this.materials, pose, (m, inst, posed) => this.resetMaterial(m, inst, posed, state), (id) => [...this.wornMaterials.values()].filter((w) => w.id === id).map((w) => w.m));
     if (nodesChanged) this.syncNodes(state, prev);
     if (nodesChanged || matsChanged || fadesChanged) this.assignMaterials(state);
+    // E5b-2: a glossy or mirror floor of a set reflects the product in Fast too.
+    if (full || nodesChanged || matsChanged) this.syncMirror(state);
     const anim = state.animation;
     // A reversed clip holds its end state from the first frame (an explode that assembles starts apart).
     const posed = poseActive(state);
@@ -1575,6 +1583,37 @@ export class PreviewEngine implements RenderEngine {
     this.shadowLight.castShadow = state.studio.floor && state.studio.shadow;
   }
 
+  /**
+   * E5b-2: the floor that reflects (core/floor-reflection.ts) and where it is: the sheet that shows the mirror is laid on it
+   * (render/floor-mirror.ts). Without one, nothing is drawn and nothing is rendered twice.
+   */
+  private syncMirror(state: ProjectState): void {
+    const floor = floorReflection(state);
+    const obj = floor ? this.objects.get(floor.node) : undefined;
+    this.mirrorSpec = null;
+    if (!floor || !obj) return;
+    // The model root has no automatic matrix: its basis change reaches the parts only once the world matrices are made.
+    this.modelRoot.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return;
+    // A sheet's top is its plane; a sweep's floor is the bottom of its box.
+    const y = floor.piece === 'FLOOR' ? box.max.y : box.min.y;
+    this.mirror.place(box, y, Math.max(0.05, (state.scene.partSizeMm || 200) * 0.0004), { f0: floor.f0, roughness: floor.roughness });
+    this.mirrorSpec = { y, node: floor.node, piece: floor.piece, roughness: floor.roughness };
+  }
+
+  /** E5b-2: the scene reflected in the floor, into the mirror's target; false: nothing to show (no reflecting floor, a panorama, a camera without perspective). */
+  private drawMirror(cam: THREE.Camera): boolean {
+    const spec = this.mirrorSpec;
+    if (!spec || this.panoramaOf()) return false;
+    const hide: THREE.Object3D[] = [this.floor, this.mirror.sheet];
+    if (this.grid) hide.push(this.grid);
+    // A sheet lies on the mirror plane (it would cut it); a sweep's floor is seen from below, a back face.
+    const own = spec.piece === 'FLOOR' ? this.objects.get(spec.node) : undefined;
+    if (own) hide.push(own);
+    return this.mirror.render(this.renderer, this.scene, cam, spec.y, mirrorScale(spec.roughness, this.interacting), hide);
+  }
+
   private syncCamera(state: ProjectState, pose: Pose | null): void {
     // Looking through a light or a saved camera (L4): its view, and the navigation moves it (main.ts).
     const through = this.glyphSpec.lookThrough ? lookThroughCamera(state, this.glyphSpec.lookThrough) : null;
@@ -1873,7 +1912,19 @@ export class PreviewEngine implements RenderEngine {
     if (this.overlayClear || !this.overlayOnly) this.renderer.domElement.style.opacity = '';
     this.overlayClear = false;
     if (this.overlayOnly) this.drawOverlayBase(cam);
-    else this.drawScene(cam, activeCamera(this.state));
+    else {
+      // E5b-2: the sheet that shows the floor's reflection is part of the picture, not of anything drawn aside (outline, depth, capture).
+      const mirrored = this.drawMirror(cam);
+      this.mirror.sheet.visible = mirrored;
+      // The browser checks read whether this frame has the floor's reflection.
+      this.renderer.domElement.dataset.floorMirror = mirrored ? '1' : '0';
+      // The mirror's pass drew the shadow maps, which do not depend on the camera: the frame does not draw them again.
+      const shadows = this.renderer.shadowMap.autoUpdate;
+      if (mirrored) this.renderer.shadowMap.autoUpdate = false;
+      this.drawScene(cam, activeCamera(this.state));
+      this.renderer.shadowMap.autoUpdate = shadows;
+      this.mirror.sheet.visible = false;
+    }
     this.drawOutline(cam);
     this.drawGizmo(cam);
     this.lastFrameMs = performance.now() - t0;
@@ -3080,6 +3131,7 @@ export class PreviewEngine implements RenderEngine {
     this.controls?.dispose();
     this.clearEffects();
     this.gizmo.dispose();
+    this.mirror.dispose();
     for (const g of this.geometries.values()) g.dispose();
     for (const m of this.allMaterials()) m.dispose();
     for (const m of this.knotMaterials.values()) m.dispose();

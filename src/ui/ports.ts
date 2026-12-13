@@ -22,6 +22,7 @@ import type { FrameBox01 } from '../core/outputs';
 import type { PassesOutput } from '../core/pass-files';
 import type { RenderPasses } from '../core/passes';
 import type { ColourSpace } from '../core/colour-space';
+import type { RenderRegion } from '../core/region';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
 import type { ResultMeta } from '../core/results';
 import type { ViewerLang } from '../core/viewer-output';
@@ -327,6 +328,11 @@ export interface RenderRequest {
 export interface FrameRequest {
   width: number;
   height: number;
+  /**
+   * E5b-2: render only this region of the `width × height` frame (core/region.ts): the file holds the region or the frame with
+   * the rest transparent, as `output` says. Plain images only (the queue leaves it out of a stack, an output template and the AI).
+   */
+  region?: RenderRegion;
   finishBy: FinishBy;
   maxSamples: number;
   maxSeconds: number;

@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 229 files: 227 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 231 files: 229 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,15 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2).
+
+#### E5b-2 · The floor's reflection in Fast, and the render region
+
+<a id="c-fast-floor-reflection"></a><img src="ui/fast-floor-reflection.png" width="480" alt="The example bottle in Fast mode on a black mirror floor, the camera low. Under the bottle a faint, softly blurred upside-down image of it, its gold cap and its pale label, fades into the black floor."><br>
+`fast-floor-reflection.png` · `7096b233` · The bottle on the mirror-floor set in Fast mode (`tools/region-check.mjs`): the scene drawn once more from the camera reflected about the floor, blurred by the floor's roughness and faded by its reflectance.
+
+<a id="c-render-region"></a><img src="ui/render-region.png" width="480" alt="The example bottle in Fast mode with a white-edged rectangle over its body, with a handle at each corner and side midpoint. A small chip inside it at the bottom reads Region 678 × 364 px, Redraw, Whole frame."><br>
+`render-region.png` · `7096b233` · The render region drawn on the viewport (`tools/region-check.mjs`): the rectangle with its eight handles and its chip, after dragging it out, moving it and resizing it.
 
 #### M4 · The metals' edge tint
 
@@ -1295,6 +1303,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`queue-live-dark.png`](#c-queue-live-dark) (v0.1.9): the queue with the live view of the job being rendered.
 
+- [`render-region.png`](#c-render-region) · Unreleased · E5b-2
+- [`fast-floor-reflection.png`](#c-fast-floor-reflection) · Unreleased · E5b-2
 - [`line-drawing.png`](#c-line-drawing) · Unreleased · Y6
 - [`material-sheet.png`](#c-material-sheet) · Unreleased · Y9
 - [`material-sheet-result.png`](#c-material-sheet-result) · Unreleased · Y9

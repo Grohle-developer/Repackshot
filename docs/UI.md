@@ -1281,6 +1281,24 @@ except the two that build things: *Create studio* and *Render*.
    into every render. Fast mode draws them on its own approximate picture,
    and not on a panorama.*
    ![the image adjustments in Full](ui/image-adjustments.png)
+   E5b-2c: **the render region** (*Render window ▸ Size ▸ Region*). The
+   switch turns on a rectangle of the frame that the render traces alone;
+   *Draw on the viewport* closes the window and waits for a drag over the
+   frame (Esc cancels), after which the rectangle has eight handles, moves by
+   its body and says its size in a chip with *Redraw* and *Whole frame*; the
+   outside is dimmed. It is a render setting (fractions of the frame): one
+   undo step per drag, saved with the project, kept when the size changes.
+   *File* chooses *Region only* (the default: the traced pixels) or *Whole
+   frame* (the rest transparent, on the same grid as a full render).
+   *Refine only the region in the viewport* does the same for the Full view
+   (CPU engine, plain passes). Animations, the 360° viewer and the line
+   drawing render the whole frame; an output template and a focus stack make
+   whole frames; the AI step does not run on a region.
+   ![the render region on the viewport](ui/render-region.png)
+   And in *Fast* mode a glossy or mirror floor of a set shows the product
+   reflected in it (blurred by its roughness, faded by its reflectance and
+   the viewing angle).
+   ![the floor's reflection in Fast](ui/fast-floor-reflection.png)
    K3: **Exposure mode**, segmented *By hand · Automatic*; in
    automatic the field is renamed **Brightness (EV)** (the compensation
    over what is metered, 0 when switched on) and a note says what was metered (*Metered
