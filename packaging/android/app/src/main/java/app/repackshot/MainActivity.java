@@ -130,7 +130,21 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Android's confirmation of an update that came while the app was behind is shown now (Updater.onForeground).
+        updater.onForeground();
+    }
+
+    @Override
+    protected void onPause() {
+        updater.onBackground();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        updater.detach();
         engine.stop();
         super.onDestroy();
     }

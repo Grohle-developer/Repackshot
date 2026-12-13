@@ -90,6 +90,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Composition guides in the viewport.** The view bar gains a *Composition guides* menu: thirds, the golden ratio, the golden spiral (four turns, mirrored horizontally and vertically so its eye lands where the subject goes), diagonals, triangles, a centre cross and the safe areas (90 % and 80 %), several at once, drawn as thin grey lines over the frame the camera renders. They belong to the interface alone: no render, capture, thumbnail or export contains them, and the choice is remembered between sessions (Y5).
 
+### Android
+
+- **Updating from inside the app no longer needs several taps.** The download of the new version now goes on after a network blip: it retries with growing pauses and asks the server for the rest of the file instead of starting again, and what was downloaded stays for the next tap. A package already downloaded and checked is installed without downloading it again. Android's confirmation, which Android does not let an app in the background open, now waits for the app to come forward and can be shown again (*Show the confirmation*) if you left it with Back. The row says *Waiting for your confirmation in Android* while it waits (P5, P9).
+
 ## v0.2.5 — 2026-12-12
 
 ### Android

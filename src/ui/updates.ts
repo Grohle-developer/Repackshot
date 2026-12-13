@@ -284,6 +284,25 @@ function askThenInstall(ctx: Ctx, request: InstallRequest, show?: ShowQuestion):
   if (q) show(q.spec);
 }
 
+/**
+ * Android's confirmation was left (Back) or never came forward (the app was behind): asks the app to show it again. It is
+ * the same install request, answered by the app as "the same update" and not as "busy"; nothing is asked of the person
+ * about the project (that was answered when the update began).
+ */
+export async function showConfirmation(ctx: Ctx, release: ReleaseInfo): Promise<void> {
+  const installer = ctx.services.updates.installer;
+  const request = ctx.ui.get().updates.install.request ?? installRequestFor(ctx, release);
+  if (!installer || !request) return;
+  try {
+    setInstall(ctx, { status: await installer.install(request) });
+  } catch (err) {
+    const code = err && typeof err === 'object' && 'code' in err ? (err as { code: unknown }).code : null;
+    failed(ctx, installErrorCode(code), err instanceof Error ? err.message : String(err), request.tag);
+    return;
+  }
+  follow(ctx);
+}
+
 /** Stops the download or the check, and clears a failure (the launcher keeps nothing of either). */
 export async function cancelInstall(ctx: Ctx): Promise<void> {
   const installer = ctx.services.updates.installer;
@@ -326,7 +345,7 @@ export function installText(status: InstallStatus, android = false): string {
     case 'VERIFYING':
       return t('up.verifying');
     case 'INSTALLING':
-      return t(android ? 'up.installingAndroid' : 'up.installing');
+      return t(android ? (status.awaiting ? 'up.awaitingAndroid' : 'up.installingAndroid') : 'up.installing');
     default:
       return '';
   }
