@@ -70,6 +70,8 @@ import { Accumulator, assignTiles, chooseScale, Generations, gpuPassCap, LIVE_AL
 import { AdaptiveState, BLOCK, rescaledPlane, rescaledSums, rescaledSumsTiles, type BlockWork } from './adaptive';
 import type { ViewportLimit } from '../core/settings';
 import { DisplayCurve } from './tonemap';
+import { makeCurve } from './false-colour';
+import { readArea, spotRect, type AreaReading, type PixelRect } from '../core/zones';
 import { finishOf } from '../core/image-finish';
 import { FinishView, frameInImage } from './finish-view';
 import { bytesKey, Watchdog, WATCHDOG, type ViewportIssue } from './watchdog';
@@ -647,6 +649,8 @@ export class PathTracerEngine implements RenderEngine {
   private accKey = '';
   private firstPassDone = false;
   private curve: DisplayCurve | null = null;
+  /** L9: the view paints the exposure zones instead of the picture (render/false-colour.ts). */
+  private falseColour = false;
   private readonly dirty = new Set<number>();
   private presentAll = false;
   /** E5b-2a: the image adjustments of the view (render/finish-view.ts). */
@@ -1413,11 +1417,36 @@ export class PathTracerEngine implements RenderEngine {
     return this.meter.last;
   }
 
+  /** L9: the view paints the exposure zones (true) or the picture; every tile is drawn again. */
+  setFalseColour(on: boolean): void {
+    if (on === this.falseColour) return;
+    this.falseColour = on;
+    this.curve = null;
+    this.presentAll = true;
+    const acc = this.acc;
+    if (acc && this.accScale === 1) for (const t of acc.tiles) if (acc.samples[t.index] > 0) this.dirty.add(t.index);
+  }
+
+  /**
+   * L9, the light meter: the luminance (linear, before the exposure) of a rectangle of the view (CSS pixels of the canvas;
+   * a point is a spot) and the exposure the zones are of; null while the full-resolution image is not there.
+   */
+  readLuminance(rect: { x0: number; y0: number; x1: number; y1: number } | { x: number; y: number }): { area: AreaReading; exposureEv: number } | null {
+    const acc = this.acc;
+    if (!acc || this.accScale !== 1 || this.viewW <= 0 || !this.state) return null;
+    const kx = acc.width / this.viewW;
+    const ky = acc.height / this.viewH;
+    const px: PixelRect = 'x' in rect ? spotRect(rect.x * kx, rect.y * ky, acc.width, acc.height) : { x0: rect.x0 * kx, y0: rect.y0 * ky, x1: rect.x1 * kx, y1: rect.y1 * ky };
+    const exposureEv = this.displayCurve().ev;
+    const area = readArea(acc, px, exposureEv);
+    return area ? { area, exposureEv } : null;
+  }
+
   private displayCurve(): DisplayCurve {
     const tone = this.source.tone(this.state!);
     const ev = tone.auto ? tone.exposureEv + (this.meteredExposure() ?? 0) : tone.exposureEv;
-    if (!this.curve || this.curve.ev !== ev || this.curve.curve !== tone.tonemap) {
-      this.curve = new DisplayCurve(ev, tone.tonemap);
+    if (!this.curve || !this.curve.same(ev, tone.tonemap, this.falseColour)) {
+      this.curve = makeCurve(ev, tone.tonemap, this.falseColour);
       if (this.acc && this.accScale === 1) for (const t of this.acc.tiles) if (this.acc.samples[t.index] > 0) this.dirty.add(t.index);
       this.presentAll = true;
     }
@@ -1434,7 +1463,8 @@ export class PathTracerEngine implements RenderEngine {
       if (this.accScale === 1) for (const t of acc.tiles) if (acc.samples[t.index] > 0) this.dirty.add(t.index);
       this.presentAll = true;
     }
-    const fin = this.finish.settings;
+    // L9: the zones are painted over the image as it is, without the adjustments.
+    const fin = this.falseColour ? null : this.finish.settings;
     // The output frame inside the view: the glow's sizes and the vignette's shape are the picture's, not the canvas's.
     const frame = fin ? frameInImage(this.viewCamera?.(this.state!) ?? activeCamera(this.state!), this.viewW, this.viewH, acc.width, acc.height) : null;
     if (this.accScale > 1) {
@@ -1680,6 +1710,7 @@ export class PathTracerEngine implements RenderEngine {
       // over the tiles that came back since the last one are done again. Nothing is made while it wants none.
       let liveCurve: DisplayCurve | null = null;
       let livePic: LivePicture | null = null;
+      let liveZones = this.falseColour;
       const liveMeter = new ExposureMeter();
       const live = () => {
         const box = opts.frameBox?.();
@@ -1687,10 +1718,14 @@ export class PathTracerEngine implements RenderEngine {
         // K3: an automatic exposure is metered from the accumulation as it doubles its samples.
         const tone = this.source.tone(state);
         const ev = tone.auto ? tone.exposureEv + (acc.complete ? (liveMeter.read(acc, acc.minSamples, () => meterExposure(acc)) ?? 0) : 0) : tone.exposureEv;
-        if (!liveCurve || liveCurve.ev !== ev) liveCurve = new DisplayCurve(ev, tone.tonemap);
+        const zones = this.falseColour;
+        if (!liveCurve || !liveCurve.same(ev, tone.tonemap, zones)) liveCurve = makeCurve(ev, tone.tonemap, zones);
         const k = fitFactor(acc.width, acc.height, box);
         // E10: an adaptive accumulation counts its samples per block.
-        if (livePic?.k !== k) livePic = new LivePicture(acc.width, acc.height, k, acc.adaptive ? BLOCK : TILE, finishOf(state.image));
+        if (livePic?.k !== k || liveZones !== zones) {
+          liveZones = zones;
+          livePic = new LivePicture(acc.width, acc.height, k, acc.adaptive ? BLOCK : TILE, zones ? null : finishOf(state.image));
+        }
         livePic.update(acc.sum, acc.adaptive ? acc.blockSamples : acc.samples, liveCurve);
         const seconds = (performance.now() - t0) / 1000;
         opts.onFrame({ width: livePic.width, height: livePic.height, rgba: livePic.rgba.slice(), renderWidth: opts.width, renderHeight: opts.height, samples: acc.adaptive ? acc.sampleRange.max : acc.minSamples, seconds, ...(acc.adaptive ? { minSamples: acc.sampleRange.min } : {}) });

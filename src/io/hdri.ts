@@ -53,6 +53,39 @@ function rgbe(r: number, g: number, b: number, e: number, out: Float32Array, at:
   out[at + 2] = b * f;
 }
 
+/**
+ * L9: linear RGB floats as a Radiance file: `-Y h +X w`, 32-bit RGBE, flat (a reader that takes any file takes this one;
+ * the engine's and ours read it). The exponent is the largest channel's, so a pixel keeps eight bits of mantissa.
+ */
+export function encodeHdr(px: HdrPixels): Uint8Array {
+  const head = new TextEncoder().encode(['#?RADIANCE', 'FORMAT=32-bit_rle_rgbe', '', `-Y ${px.height} +X ${px.width}`, ''].join('\n'));
+  const out = new Uint8Array(head.length + 4 * px.width * px.height);
+  out.set(head);
+  let at = head.length;
+  for (let i = 0; i < px.width * px.height; i++) {
+    const r = Math.max(0, px.rgb[3 * i]);
+    const g = Math.max(0, px.rgb[3 * i + 1]);
+    const b = Math.max(0, px.rgb[3 * i + 2]);
+    const v = Math.max(r, g, b);
+    if (!(v > 1e-32) || !Number.isFinite(v)) {
+      at += 4;
+      continue;
+    }
+    // v = m * 2^e with m in [0.5, 1)
+    let e = Math.floor(Math.log2(v)) + 1;
+    let k = 256 / 2 ** e;
+    if (v * k >= 256) {
+      e++;
+      k /= 2;
+    }
+    out[at++] = Math.floor(r * k);
+    out[at++] = Math.floor(g * k);
+    out[at++] = Math.floor(b * k);
+    out[at++] = e + 128;
+  }
+  return out;
+}
+
 /** The size and orientation of a Radiance file, and where its pixels start. */
 function hdrHeader(bytes: Uint8Array): { width: number; height: number; topDown: boolean; start: number } {
   const text = (a: number, b: number) => String.fromCharCode(...bytes.subarray(a, b));

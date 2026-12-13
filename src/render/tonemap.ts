@@ -406,6 +406,16 @@ export class DisplayCurve {
     }
   }
 
+  /** L9: true for the false-colour curve (render/false-colour.ts), which paints zones instead of a picture. */
+  get falseColour(): boolean {
+    return false;
+  }
+
+  /** Whether this curve is the one for `ev`, a tone curve and the false-colour switch (the views rebuild it when not). */
+  same(ev: number, tonemap: number, falseColour = false): boolean {
+    return this.ev === ev && this.curve === tonemap && this.falseColour === falseColour;
+  }
+
   /** The AgX S-curve of one inset channel, from the table. */
   private agxCurve(v: number): number {
     const x = ((Math.log2(Math.max(v, 1e-10)) - SHAPER_MIN_EV) / (SHAPER_MAX_EV - SHAPER_MIN_EV)) * AGX_LUT_SIZE;

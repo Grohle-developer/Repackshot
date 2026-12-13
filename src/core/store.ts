@@ -34,6 +34,7 @@ import { reduceGraph, type GraphAction } from './material-graph';
 import { reduceSection, type SectionAction, type SectionPlane } from './section';
 import { syncFocus } from './focus';
 import { syncFocusStack } from './focus-stack';
+import type { BakedFrom } from './env-bake';
 
 /** A history label: plain text, or one text per language (shown in the current one). */
 export type ActionLabel = string | Label;
@@ -84,6 +85,11 @@ export interface EnvironmentState {
    * Absent: 1, every project of before K3.
    */
   exterior?: number;
+  /**
+   * L9: the light setup this environment was baked from (core/env-bake.ts): the HDRI is the panorama those lights gave
+   * seen from the product's centre. Absent: an environment that is not a bake (every project of before L9).
+   */
+  bakedFrom?: BakedFrom;
 }
 
 /** Image settings applied after the render (SPEC §3.6). All zero = unchanged. */
