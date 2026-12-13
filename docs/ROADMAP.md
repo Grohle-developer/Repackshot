@@ -4869,7 +4869,7 @@ decisions open (§7). They are taken as follows:
    a few-ray trace when the lens is loaded.
 5. **Flare ghosts**: not in this first delivery. *Coatings*
    enter only as per-surface transmission (T-stop and tint). Ghosts
-   and the diffraction star are left for O3.
+   and the diffraction star are left for O3 (they came with O6).
 6. **Names**: neutral, those of the A6 catalogue.
 
 And a cost rule: the traced camera cannot exceed 25 % of the
@@ -6123,6 +6123,122 @@ shader or the scene file changed (no new pinned feature). `tools/o3-sheet.mjs` m
 - **The coating's tint** (the three bands differ in the engine) does not colour the veil: it is neutral, from the green band.
 - **No cost measurement inside a full render** beyond the function's: 45 ms at 1000 × 932, 52 ms at 1920 × 1080, 176 ms at 3840 × 2160
   (Node, one thread), once per image.
+
+## O6 · Lens effects: ghosts, diffraction star, bloom and halation, dust and scratches — **Opus** — done
+
+What was left of the optics table after O2 (the traced lens, whose decision 5 left the ghosts and the star out), O3a (the
+filters) and O3 (the veiling glare). Four effects, each **off by default**: a project that exists, and a new one, renders as it
+did until the person turns one on (*Camera ▸ Lens ▸ Lens effects*).
+
+**Decision: where they are computed.** In **image space**, on the render's linear image, inside `finishLinear` right after the
+veil of O3 and before the glow, as O3 did and for the same reasons (`research/optics.md` §4.3 suggests exactly this: the main
+estimator stays ghost-free and a deterministic pass adds the flare of the brightest emitters). A ghost is a two-bounce path a
+path tracer finds with a probability near zero, so tracing it per sample would be costly and noisy; in image space it is
+the same on the CPU (wasm), native and GPU engines, in every render, format and animation frame, with no change to the engine,
+the shader or the scene file. **No Rust was added**: nothing in `engine/` changed (no new pinned feature in
+`rt-app/tests/server.rs`).
+
+**Done.**
+- **Ghosts** (`src/core/lens-effects.ts` `ghostList`). For a traced lens, once per lens and cached on it: for every pair of
+  coated air–glass surfaces `i < j` (`N` of them give `N (N − 1) / 2` ghosts; cemented interfaces and the stop have none), a
+  paraxial trace along the path *forward to `j`, reflect, back to `i`, reflect, forward to the sensor* (the textbook
+  paraxial equations with the reflection as a refraction into the negated index; the lens's own focus and chief ray through
+  the stop) gives the ghost's **position** `c + k (p − c)` (`k` the ratio of the ghost chief ray's height to the direct image's;
+  negative across the centre), its **size** (`|A|`, the height on the sensor per unit of height at the entrance, times the
+  entrance pupil `f / 2N`: the ghost is out of focus there), and its **strength per band**: the product of the two surfaces'
+  reflectances, band by band, with the engine's own coating curves (rt-core `optics::traced::reflectance`, the three-band
+  Cauchy index), so an uncoated lens gives white ghosts, a single layer violet and amber ones, and a multi-layer one ghosts
+  about 10³ times weaker (`R_i R_j` of 2 to 5 × 10⁻³ uncoated against 2.5 × 10⁻⁶ multi-layer). The list is sorted strongest
+  first (ties by the order of the surfaces). **Per band**: each ghost is traced three times, with the glass's index at the engine's
+  red, green and blue wavelengths (the same Cauchy as the three-band chromatic aberration, from the prescription's `nd` and `vd`),
+  so the bands of a ghost have their own place and size (`Ghost.bands`; the top-level `k` and `spread` are green's): apart for a
+  dispersive glass, identical for one without dispersion (`vd` 0). The sensor is the green focus, shared by the bands. The paraxial
+  numbers were checked against an **exact meridional ray trace** (real spheres, vector Snell and reflection, the green band's
+  indices) for twelve pairs of the double Gauss: position ratio and size agree to 10⁻³.
+  Lenses with mirrors or cylinders (the catadioptric and the anamorphic adapter) have none.
+  In the picture (`lens-effects-image.ts`): the brightest sources are found on the image (excess over an exposed 2, collected
+  in blocks of a 72nd of the height; the strongest block with its neighbours within two blocks is a source, at most 8, until
+  one a thousandth as strong as the first), and each source draws the strongest 12 ghosts, each band of each as its own
+  splat: the iris's shape (blades, roundness, rotation, turned half a turn when `k < 0`) at that band's place and size, scaled
+  by the band's reflectance product. **The edge is soft**: a ghost is a defocused image, so its rim is the circle of confusion,
+  a smoothstep of the iris metric whose width is `0.06 + 0.44 · spread / (spread + 1)` of the radius (`ghostEdge`: a nearly
+  focused ghost is crisp, a strongly defocused one has a rim up to half its radius wide). The weights sum to 1, so the energy is
+  as before, and **the light is only added** (tested: no pixel goes down, and the gain does not depend on what is behind). There
+  is **no inner ring in the model**: the lighter hexagon inside a larger one in the capture is two different ghosts (two surface
+  pairs) overlapping, a small bright one over a large faint one.
+  **Energy:** adds `R_i R_j × gain` of each source's excess light per band (tested to the pixel sum); a ghost whose brightest
+  pixel would be under 10⁻⁴, or wider than two picture heights, is not drawn.
+- **Diffraction star.** `n` spikes for `n` blades when `n` is even, `2n` when odd (the edges' normals and their opposites),
+  none for a round iris; perpendicular to the edges and turned with the iris. Each spike is a 1/r² falloff from a core a
+  sixth of its length, tapering to nothing, about two pixels wide, and **each band as long as its wavelength** (610, 545 and
+  465 nm over 545), which gives the fringe of colour at the tips. **Length** grows with the root of the f-number
+  (`0.2 H` at f/8); **strength** is `N² / (N² + 8²)` of `0.12` of the source's excess light: 3 % wide open at f/1.4, 50 % at
+  f/8, 89 % at f/22. **Energy:** adds exactly that share per channel (tested).
+- **Bloom** is not the Glow. The image adjustment *Glow* (`image.bloom`, E5b-2a) is the near, soft bleed of everything over white
+  (two Gaussians of 0.8 % and 4 % of the height, added: it makes light). The lens *Bloom* is the **far tail** of the very
+  bright lights: only what is over three times white (soft knee), a share moved out by Gaussians of 5 % and 16 % of the
+  height, **the light kept** per channel (the core loses what the far field gains: tested, and tested to reach more than four
+  times the Glow's tail past a quarter of the height). At 1 it moves half of the excess.
+- **Halation.** The luminance over an exposed 1.5, spread by Gaussians of 1.2 % and 4 % of the height (narrower than the
+  bloom: the film base) and **added** with a red tint `(1, 0.30, 0.08)`, 0.35 of that luminance at 1: it adds light, in the
+  tint's ratio per channel (tested), because the film is exposed twice.
+- **Dust and scratches.** Up to 70 specks and 10 fine lines per seed at 1, as a transmission `1 − a` with `a ≥ 0`: they **only
+  take light away** (tested). The opacity follows the local brightness (a blurred luminance, `b / (b + 0.15)`): seen against
+  bright, out-of-focus light, absent in the dark; and the **stop**, `N² / (N² + 8²)`: nearly nothing wide open (where a real
+  speck on the front element is a blur), more and with harder edges the further the lens is stopped down. Seeded
+  (`LensEffects.seed`, one per project): speck `i` is the same whatever the amount (the amount only says how many of the
+  same list), at the same place of every picture size and in every frame of an animation. There is no flicker.
+- **Controls and file.** `CameraOptics.effects` (`ghosts` 0–4, `star` 0–2, `bloom`, `halation`, `dust`, `scratches` 0–1, `seed`),
+  saved with the project, undoable through `camera/set`; absent or all at 0 means none, so every project of before O6
+  loads and renders as it did. *Camera ▸ Lens ▸ Lens effects* (`src/ui/panels/insp-lens-fx.ts`) says how many
+  ghosts are drawn of how many pairs, and how many spikes the iris makes (or that a round one makes none). 21 strings, `en` and `es`.
+- **Wiring.** `finishOfProject(state)` (`src/core/finish-project.ts`) is the one place that builds the adjustments (image state,
+  veil, lens effects); `main.ts`'s render, both engines' views and live pictures and `FinishView` use it, so the Full view, every
+  format, every animation frame and the AI image carry the effects. Fast does not draw them, as with the other adjustments.
+- **Measured** (Node, one thread, all six on, a lens of 12 ghosts, two sources): 103 ms at 1000 × 562, 190 ms at 1920 × 1080,
+  593 ms at 3840 × 2160 per image; the capture's panels at 480 × 270 take 3 to 23 ms each.
+- **This phase is stacked on O3**: it uses `finishOf`'s veil argument and the veil's place in `finishLinear`; the branch carries
+  O3's merge until O3 lands.
+
+**Tests.** `tests/o6-lens-effects.test.ts` (31): the ghost count `N (N − 1) / 2` for five lenses and none for the mirror and the
+adapter, the order, the strengths from the coatings (multi-layer's fixed curve, uncoated from the closed Fresnel form, single
+violet and amber, the ratios between coatings), the **exact-trace cross-check** of position and size; spikes `n`/`2n`, their
+directions, their count seen on a ring of pixels, the energy added at three f-numbers, the reach, the red tips longer than the
+blue; the ghosts at `c + k (p − c)` with the right energy and colour per band and the iris's hexagon not a disc; the bloom's
+energy kept and its reach against the Glow's; the halation's energy, tint and reach; the dust never adding light, bright against
+dark, the stop, the seed, the subset property, the same place at another size; **off by default** (a new project, an old one with a
+traced lens, zeros dropped, the ranges, the JSON round trip), the plan's key, `finishLinear` (alpha, bits, the same specks in
+another frame); the **soft rim** (no step across it over 0.2 of the ghost's level, monotone, wide enough, harder for a less defocused ghost), the ghosts **only adding light** over a varying background, the **per-band** traces (apart when dispersive, equal when not, red and blue ghosts drawn where their own trace puts them); the strings in both languages. Mutation checked (also: no soft edge fails the rim test): spikes without the odd doubling fail 2, ghost strength from a
+constant fails 2, dust without the brightness gate fails 1, the bloom without its energy normalisation fails 2.
+`tools/o6-sheet.mjs` makes `docs/ui/o6-lens-effects.png` (twelve panels; the third row is a sun for the light, with a single-layer and a multi-layer lens and the ghost control at its maximum, and a 4× crop of the scratches, whose seed is the one of the first 80 that puts them on the window).
+
+**◆ For Fable** (rule 11; the data is prepared, not decided), all in `LENS_FX`:
+1. The **default strengths**: ghosts at 1 (physical: `R_i R_j`, no artistic gain), star at 1 (0.12 of the source's light at f/∞).
+   Every control starts at 0 and nothing is on for a new project; the capture uses ghosts 1, star 1, bloom 0.6, halation 0.8,
+   dust 1, scratches 1.
+2. The **ghost count cap**: 12 per source, strongest first (a double Gauss has 28 pairs, a fast one 66, a fisheye 91), and
+   the floor below which a ghost is not drawn (10⁻⁴).
+3. The **halation colour** `(1, 0.30, 0.08)` and its gain 0.35 and kernel (1.2 % and 4 % of the height); the bloom's threshold
+   (3 × white), share (0.5) and kernel (5 % and 16 %).
+4. The **star**: its falloff (1/r² from a sixth of the length, deliberately wider than the physical core so a highlight 3000
+   times white carries it far), its length (0.2 H at f/8) and how it grows with the f-number.
+
+**What did not fit the plan.**
+- **Ghosts are drawn from the picture's bright pixels**, not from the lights' positions: a light outside the frame throws no ghost
+  (nor any veil, O3), and a source is a point (its own extent is not in the ghost's shape; an extended window gives several
+  overlapping ghosts). Ghosts from lights out of frame need a guard band.
+- **The ghost model is paraxial and for infinity focus** (the focus distance and the field angle are not in it), with the
+  stop clipping and the angle's effect on the coating ignored; the chief ray is the paraxial one. The exact check passes for
+  small angles; at the field's edge the real ghost deviates.
+- **`rt` and the MCP server do not apply them**, as O3's veil and the other adjustments (their `--finish` has five values):
+  bringing them into Rust means the same arithmetic in `rt-cli`'s `finish.rs`.
+- **The simple lens has no ghosts** (no surfaces); it has the star, bloom, halation, dust and scratches.
+- **The star is not the Airy ring.** The bokeh catalogue's *Diffraction ring* (`requires: 'wave'`, a bright fringe at the edge of
+  small discs) is a different thing, a wave effect on the out-of-focus discs themselves, so it **stays marked coming soon**.
+- **Dust is image-space and the S3 front glass is the engine's**: S3's pane (drops and dust drawn by the tracer, so they refract
+  and blur in the real way) is still there; O6's specks are the cheap, seeded, deterministic overlay. They are not linked.
+- **Coated lenses' ghosts are very faint**: even with a sun for the light and the control at 4, a multi-layer double Gauss gives a dim blue disc; the ghosts show with an uncoated or single-layer lens, as they do in life. The scratches are hairlines (a pixel wide): the capture magnifies them.
+- Fast does not draw any of it; there is no cost measurement inside a full render beyond the function's.
 
 ## O4 · Simple and traced lens: options for each — **Opus** — done
 
@@ -15701,7 +15817,7 @@ one*.
 | **O1** | Opus | Improved thin lens: polygonal and mask aperture, pupil profiles, obstruction, approximate cat's eye, anamorphic, *tilt-shift*, *split diopter*, per-channel CA; bokeh selector |
 | **O2** | Opus | Traced lens: prescriptions, stable intersection, pupil limits, autofocus, breathing; the 16 lenses |
 | **O3** — done (CA and coatings in O2, the veiling glare here) | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
-| **O6** | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
+| **O6** — done | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
@@ -21374,7 +21490,7 @@ captures; `npm run qa` and the engine's gates green.
          placement, obstacles, automatic power) and **L11** (emitters with a
          profile, gobos, flags and reflectors).
        - **O3** (done): the veiling glare.
-       - **O6**: ghosts, the diffraction star, bloom and halation, dust and
+       - **O6** (done): ghosts, the diffraction star, bloom and halation, dust and
          scratches.
        - **N3**: the camera walk.
        - **N4** (done): the panel that applies the moves, the handheld
