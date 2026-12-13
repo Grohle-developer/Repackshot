@@ -118,7 +118,10 @@ def main():
     logs = HOME / 'logs' / sha[:12]
     root.mkdir(parents=True)
     logs.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['tar', 'xf', tar, '-C', str(root)], check=True)
+    # `git archive` stamps every file with its commit's time, and the engine's build cache below is shared: a commit
+    # older than the last one built looks already built to cargo (its sources older than the fingerprints), and the
+    # other commit's crates are what gets tested. `m` gives every file the time it is unpacked instead.
+    subprocess.run(['tar', 'xmf', tar, '-C', str(root)], check=True)
     # The engine's build cache stays between runs, for the engine's workflow only: the tests of qa look for a built
     # rt.wasm in engine/target too (tests/wasm-engine.ts), and there it would be another commit's (on GitHub qa has
     # none, and those tests are skipped).
