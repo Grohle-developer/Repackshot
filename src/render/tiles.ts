@@ -11,7 +11,10 @@
 // `Film::resolve` computes. So the pool's image equals `rt`'s bit for bit.
 
 import { luminance } from '../core/zones';
-import { applyCurve, exactPixel, exposureGain, srgbEncode, toneCurve, type DisplayCurve } from './tonemap';
+import { applyCurve, exactPixel, exposureGain, toneCurve, type DisplayCurve } from './tonemap';
+import { OPAQUE, rgbWords16, straightExr, toWord } from '../core/linear-image';
+
+export { rgbWords16, straightExr, toWord };
 import { BLOCK } from './adaptive';
 
 /** Edge of the square tiles (rt-cli's TILE_SIZE). */
@@ -145,9 +148,6 @@ export interface TileResult {
   /** K8: `count` samples of the passes of the image's paths (`PassAccumulator.addPaths`). */
   paths?: Float32Array;
 }
-
-/** Opaque coverage, give or take the rounding of `n * (1 / n)`. */
-const OPAQUE = 1 - 1e-6;
 
 /** Rec. 709 luminance in f32, as `rt_core::color::Rgb::luminance` computes it (the same order, the same constants). */
 const LUMA_R = Math.fround(0.2126);
@@ -487,13 +487,6 @@ export function exactBytes(sum: Float32Array, samples: number, ev: number, tonem
   return out;
 }
 
-/** `(srgb_encode(v) × 65535 + 0.5)` as a 16-bit word: the 8-bit rule of the engine, at 16 bits. */
-export function toWord(display: number): number {
-  const v = Math.fround(Math.fround(srgbEncode(display) * 65535) + 0.5);
-  if (!(v > 0)) return 0;
-  return v >= 65535 ? 65535 : Math.floor(v);
-}
-
 /** Coverage to a 16-bit alpha. */
 export function alphaWord(a: number): number {
   return a >= OPAQUE ? 65535 : a > 0 ? Math.round(a * 65535) : 0;
@@ -526,22 +519,6 @@ export function exactWords16(sum: Float32Array, samples: number, ev: number, ton
     out[i + 1] = toWord(tmp[1]);
     out[i + 2] = toWord(tmp[2]);
     out[i + 3] = alphaWord(a);
-  }
-  return out;
-}
-
-/** K8: the 16-bit picture of an opaque linear RGB plane (a pass of light): the exposure, curve and encoding of `exactWords16`. RGB words out. */
-export function rgbWords16(rgb: Float32Array, ev: number, tonemap: number): Uint16Array {
-  const gain = exposureGain(ev);
-  const curve = toneCurve(tonemap);
-  const out = new Uint16Array(rgb.length);
-  const tmp = [0, 0, 0];
-  const f = Math.fround;
-  for (let i = 0; i < rgb.length; i += 3) {
-    applyCurve(curve, f(rgb[i] * gain), f(rgb[i + 1] * gain), f(rgb[i + 2] * gain), tmp);
-    out[i] = toWord(tmp[0]);
-    out[i + 1] = toWord(tmp[1]);
-    out[i + 2] = toWord(tmp[2]);
   }
   return out;
 }
@@ -614,19 +591,6 @@ export function straightDisplay(rgba: Float32Array, ev: number, tonemap: number,
     applyCurve(curve, f(rgba[i] * gain), f(rgba[i + 1] * gain), f(rgba[i + 2] * gain), tmp);
     for (let c = 0; c < 3; c++) out[i + c] = tmp[c] > 0 ? Math.min(1, tmp[c]) : 0;
     out[i + 3] = rgba[i + 3] >= OPAQUE ? 1 : rgba[i + 3];
-  }
-  return out;
-}
-
-/** EXR data (premultiplied, with the exposure) of a straight-alpha linear image, as `linearRgba`. */
-export function straightExr(rgba: Float32Array, ev: number, out: Float32Array = new Float32Array(rgba.length)): Float32Array {
-  const gain = Math.fround(exposureGain(ev));
-  const f = Math.fround;
-  for (let i = 0; i < rgba.length; i += 4) {
-    const a = rgba[i + 3];
-    const opaque = a >= OPAQUE;
-    for (let c = 0; c < 3; c++) out[i + c] = f((opaque ? rgba[i + c] : f(rgba[i + c] * a)) * gain);
-    out[i + 3] = opaque ? 1 : a;
   }
   return out;
 }

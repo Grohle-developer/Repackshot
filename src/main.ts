@@ -275,8 +275,11 @@ thumbs.setGraphWorkers(graphWorkers);
 // The project to the engine's scene (io/rsb.ts); the path tracer only sees this interface.
 const sceneSource: SceneSource = {
   build(state, view) {
+    // L8: the solo of the viewport; a render takes it only when the person chose to (`soloInRender`).
+    const solo = ui.get().solo;
     const { scene, meshKey } = projectScene(state, {
       ...view,
+      ...(solo && (view.viewport || ui.get().soloInRender) ? { solo } : {}),
       // A frame of an animation: the pose of that instant (the camera track's camera unless one is named).
       ...(view.time !== undefined ? { pose: evaluate(state, view.time) } : {}),
       ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed } : {}),
@@ -295,6 +298,13 @@ const sceneSource: SceneSource = {
   // K3: the exposure pass of the image state: by hand, or (auto) the compensation over what the engine's image meters.
   tone: (state) => ({ exposureEv: state.image.exposureEv, tonemap: tonemapFor(state.image.viewTransform), ...(autoExposure(state.image) ? { auto: true } : {}) }),
 };
+
+// L8: the solo of the viewport, in both of its views; a view state, so the project does not hear of it.
+ui.subscribe((u, prev) => {
+  if (u.solo === prev.solo && u.soloInRender === prev.soloInRender) return;
+  preview?.setSolo(u.solo);
+  tracer?.sceneChanged();
+});
 
 const effectsBlock = effectsBlockCache();
 /** G11: the camera's optics prepared for the card by the page's rt.wasm, the last answer kept. */

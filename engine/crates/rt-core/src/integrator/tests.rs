@@ -15,7 +15,7 @@ use crate::scene::{
 };
 
 /// Renders samples `0..spp` of the whole image (one thread, one prepared scene).
-fn render(scene: &Scene, spp: u32) -> Film {
+pub(super) fn render(scene: &Scene, spp: u32) -> Film {
     render_samples(scene, 0, spp)
 }
 
@@ -50,7 +50,7 @@ fn relative_variance(scene: &Scene, prepared: &Prepared, half: u32) -> f64 {
 }
 
 /// Mean of one channel over the pixels selected by `keep(x, y)`.
-fn mean_where(film: &Film, channel: usize, keep: impl Fn(u32, u32) -> bool) -> f64 {
+pub(super) fn mean_where(film: &Film, channel: usize, keep: impl Fn(u32, u32) -> bool) -> f64 {
     let pixels = film.resolve();
     let (mut sum, mut n) = (0.0f64, 0usize);
     for y in 0..film.height {
@@ -76,7 +76,7 @@ fn alpha(film: &Film, x: u32, y: u32) -> f32 {
 }
 
 /// A Lambertian material (index-matched: no specular lobe).
-fn lambert(albedo: f32) -> Material {
+pub(super) fn lambert(albedo: f32) -> Material {
     Material {
         base_color: Rgb::splat(albedo),
         ior: 1.0,
@@ -105,7 +105,7 @@ fn uniform_world(value: f32) -> Environment {
 }
 
 /// A black world with a black background colour.
-fn black_world() -> Environment {
+pub(super) fn black_world() -> Environment {
     Environment {
         strength: 0.0,
         background_color: Rgb::BLACK,
@@ -127,7 +127,7 @@ fn ortho_front(width: f32) -> Camera {
 }
 
 /// Orthographic camera looking straight down at `(x, y)` from z = 2000, `width` wide.
-fn ortho_down(x: f32, y: f32, width: f32) -> Camera {
+pub(super) fn ortho_down(x: f32, y: f32, width: f32) -> Camera {
     Camera {
         position: Vec3::new(x, y, 2000.0),
         target: Vec3::new(x, y, 0.0),
@@ -138,7 +138,7 @@ fn ortho_down(x: f32, y: f32, width: f32) -> Camera {
     }
 }
 
-fn settings(width: u32, height: u32) -> RenderSettings {
+pub(super) fn settings(width: u32, height: u32) -> RenderSettings {
     RenderSettings {
         width,
         height,
@@ -234,7 +234,7 @@ fn rect_irradiance_factor(a: f64, b: f64, h: f64) -> f64 {
 }
 
 /// A square floor of half-size `half` at z = 0 facing up.
-fn floor_quad(half: f32) -> Mesh {
+pub(super) fn floor_quad(half: f32) -> Mesh {
     Mesh::new(
         &[
             Vec3::new(-half, -half, 0.0),
@@ -913,7 +913,7 @@ fn rays_leave_coarse_smooth_meshes_from_the_smooth_surface() {
 // ------------------------------------------------------------------ E5: glass, cut-outs, maps
 
 /// A closed box from `min` to `max`, wound counter-clockwise seen from outside, no normals.
-fn box_mesh(min: Vec3, max: Vec3) -> Mesh {
+pub(super) fn box_mesh(min: Vec3, max: Vec3) -> Mesh {
     let p = |x: bool, y: bool, z: bool| {
         Vec3::new(
             if x { max.x } else { min.x },
@@ -2571,7 +2571,12 @@ fn a_crystal_in_a_furnace_comes_out_white_in_every_channel() {
 
 /// Renders samples `0..spp` of the image's region `tile` with the prepared lights changed by
 /// `tweak` first (the techniques of the estimators, the selection by flux).
-fn render_tweaked(scene: &Scene, tile: TileRect, spp: u32, tweak: impl Fn(&mut Lights)) -> Film {
+pub(super) fn render_tweaked(
+    scene: &Scene,
+    tile: TileRect,
+    spp: u32,
+    tweak: impl Fn(&mut Lights),
+) -> Film {
     let mut prepared = Prepared::new(scene);
     tweak(&mut prepared.lights);
     let mut film = Film::region(tile.x, tile.y, tile.w, tile.h);
@@ -2582,7 +2587,7 @@ fn render_tweaked(scene: &Scene, tile: TileRect, spp: u32, tweak: impl Fn(&mut L
 }
 
 /// Mean of the green channel over the whole film.
-fn film_mean(film: &Film) -> f64 {
+pub(super) fn film_mean(film: &Film) -> f64 {
     let pixels = film.resolve();
     pixels
         .iter()

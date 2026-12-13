@@ -4,6 +4,7 @@
 
 import type { ArFormat } from '../core/ar-export';
 import type { SheetSource } from '../core/material-sheet';
+import type { Solo } from '../core/light-links';
 import type { LightStyle, MaterialCategory } from '../data/types';
 import type { ImportMessage, ImportOptions, ImportPayload, ImportProgress, TessellationParams } from '../core/import-options';
 import { emptyLibrary, type Library } from '../core/library';
@@ -585,6 +586,12 @@ export interface UiState {
   guides: CompositionGuides;
   /** L4: the light or saved camera the viewport looks through (Look through), or null: the active camera. */
   lookThrough: ViewObject | null;
+  /**
+   * L8: the lights alone in the viewport (and the environment, or not): a view state, never project state, never
+   * undone, never saved. `soloInRender` makes the final renders take it too (off: the render has every light).
+   */
+  solo: Solo | null;
+  soloInRender: boolean;
   /** Copy material / Paste material: a snapshot of the copied instance. */
   materialClipboard: MaterialInstance | null;
   /**
@@ -829,6 +836,8 @@ export function defaultUiState(): UiState {
     bakedEnvironment: null,
     guides: defaultGuides(),
     lookThrough: null,
+    solo: null,
+    soloInRender: false,
     materialClipboard: null,
     library: emptyLibrary(),
     viewportMode: 'FULL',

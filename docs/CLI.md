@@ -44,13 +44,23 @@ repackshot-cli render *.repack -o renders/ --camera all
 ```
 
 The output's extension chooses the format: `.png` (default), `.tif`/`.tiff`
-(TIFF) or `.dng`.
+(TIFF), `.dng` or `.exr` (OpenEXR: 32-bit linear light with the render's exposure and
+the project's image adjustments, the colour space's primaries in the file; it is the film
+as `rt` hands it over, so it is not denoised).
 
 | Option | Meaning |
 | --- | --- |
 | `-o, --output <path>` | the image (or the folder, for several) |
 | `--camera <name\|id\|all>` | the camera; default the project's active one |
 | `--variant <name\|id\|all>` | the variant of the product; default the look the project was saved with. With `all`, `-o` is a folder: `<project>-<camera>-<variant>.png` |
+| `--studio <name\|id\|all>` | a studio saved inside the project (the copies the application's queue kept in it), or `all` of them: one image each. With `--camera all` and `--variant all`, cameras × studios × variants, as the queue makes them |
+| `--animation` | render the frames of the project's timeline (its camera track and clips decide the camera and the motion), one image each |
+| `--frames <A-B>` | the frames of an animation, 1-based and inclusive: `10-20`, `5` or `30-` (to the end); default all |
+| `--fps <N>` | frames per second of the animation (default: the project's) |
+| `--name <template>` | the name template: `{project}`, `{camera}`, `{studio}`, `{variant}`, `{output}`, `{date}`, `{n}` (default: the project's own) |
+| `--first-number <N>` | the render number `{n}` of the first image (default: the project's next one) |
+| `--passes <list>` | pass files beside each image: `alpha`, `depth`, `normal`, `id`, `shadow`, `reflection`, `albedo`, `lightgroups`, or `all` |
+| `--pass-format <exr\|png16>` | the format of the passes (default `exr`) |
 | `--size <WxH>` | image size in pixels |
 | `--samples <N>` | samples per pixel |
 | `--max-seconds <S>` | stop after S seconds |
@@ -59,15 +69,45 @@ The output's extension chooses the format: `.png` (default), `.tif`/`.tiff`
 | `--transparent` | transparent background (PNG) |
 | `--colour-space <name>` | `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)) or `linear` (linear sRGB, 16 bits); default the project's. The image carries its ICC profile; a DNG carries its own colour matrix and takes no other space. `rt` run by itself writes sRGB without a profile |
 
+### Batches and animations
+
+`--studio`, `--animation`, `--name` and `--first-number` render as the application's render queue does: `-o` is a
+folder, and each image is named by the project's name template, as the queue names it (`Bottle_Camera 1_0001.png`; the
+format's extension is the project's, and JPEG is written as PNG). A 2 × 2 batch gives four images:
+
+```bash
+repackshot-cli render bottle.repack --camera all --studio all --name "{project}_{camera}_{studio}" -o renders/
+# renders/Bottle_Camera 1_Warm.png, Bottle_Camera 1_Cool.png, Bottle_Detail_Warm.png, Bottle_Detail_Cool.png
+```
+
+An animation writes one numbered image per frame (`Bottle_Detail_0001.png`, ...):
+
+```bash
+repackshot-cli render bottle.repack --animation --frames 1-120 --fps 30 -o frames/
+```
+
+Each frame's scene is the application's own for that instant (the same `evaluate`: camera walks, camera moves, handheld,
+physics recordings, effects), so the frames equal those the application renders. The command line writes the frames and no
+MP4 or WebM: the video encoders are the browser's. Join them with any video tool, for example `ffmpeg -framerate 30 -i
+"Bottle_Detail_%04d.png" bottle.mp4`.
+
+### Passes
+
+`--passes alpha,depth,normal,id,shadow,reflection` writes beside each image the files the render window writes, with the
+same names and numbers: `<image>_alpha.exr`, `<image>_depth.exr`, `<image>_normal.exr`, `<image>_partId.exr` with
+`<image>_partId.json` (who each id is), `<image>_shadow.exr` and `<image>_reflection.exr`; with `--pass-format png16`, 16-bit
+PNGs (`<image>_depth.png`, ...). `albedo` and `lightgroups` also write EXR files (`<image>_albedo.exr`, `<image>_light1.exr`
+and on, one per light group) that the window does not offer. Animation frames carry no passes, as in the window.
+
 `repackshot-cli info bottle.repack` lists the cameras, parts, materials and
 render settings (`--json` for scripts). `repackshot-cli scene bottle.repack -o
 bottle.rsb` writes the engine scene, for `rt` on a machine without Node.
 
-**What is not there yet.** JPEG textures and backplates render without their
-picture (the command line has no JPEG decoder yet; PNG, HDR and EXR are
-read): the command names each one it could not decode. Animations, render
-passes, the queue's batches and AI post-processing are rendered from the
-application.
+**What is not there yet.** JPEG textures and backplates render without their picture (the command line has no JPEG
+decoder yet; PNG, HDR and EXR are read): the command names each one it could not decode. An image the project saves as
+JPEG is written as PNG. An animation is written as numbered images, not as MP4 or WebM (the encoders are the browser's).
+Output templates (*Output for*), the render region and the batch's ZIP are the application's; `--studio` offers the
+studios saved inside the project, not the application's library. AI post-processing is made from the application.
 
 ## MCP: let an assistant render
 
@@ -110,3 +150,17 @@ On Windows, or with the portable, give the full path: `"command":
 [--threads N] [--denoise]` renders a scene exported from Repackshot (*Export engine scene (.rsb)*, in
 the command search). `rt --help` lists everything; the same scene with the same seed
 gives the same pixels on any machine and with any number of threads.
+
+## `rt-bench`
+
+`rt-bench` measures the engine's ray throughput on the example part and on a displaced sphere of about a million
+triangles (BVH build time; coherent and incoherent closest-hit and any-hit rays), and reports Mrays/s in total and
+**per thread**, so two machines, or two builds, compare:
+
+```bash
+cargo build --release -p rt-cli      # in engine/
+engine/target/release/rt-bench --rays 10000000 --threads 8
+```
+
+`--help` lists `--triangles`, `--isa` (scalar, sse2, avx2, neon, simd128) and `--width` (the BVH's). The figure is for
+reading, not a gate: renders do not depend on it.

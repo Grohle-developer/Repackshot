@@ -288,6 +288,7 @@ fn reflections_emission_and_old_files_do_not_change() {
     let scattered = Scattered {
         pdf: 1.0,
         from: &selection,
+        receiver: crate::light::Receiver::UNKNOWN,
     };
     let r_with = with.crossed(&corner, f32::INFINITY, Some(scattered));
     let r_without = without.crossed(&corner, f32::INFINITY, Some(scattered));

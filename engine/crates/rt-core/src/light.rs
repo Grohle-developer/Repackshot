@@ -85,6 +85,24 @@
 //!
 //! A light flagged `LIGHT_FLAG_NO_SHADOW` (L4) lights through everything: its samples say so
 //! ([`LightSample::shadow`]) and no shadow ray is traced.
+//!
+//! **Weights and links** (L8, [`crate::scene::LightLink`]). A light may carry a `diffuse` and a
+//! `specular` weight, the parts it lights and the parts that cast its shadow. The *diffuse* weight
+//! multiplies what the light gives the diffuse lobe of the surface ([`crate::bsdf::Lobes::Diffuse`],
+//! seen through the coat); the *specular* weight everything else the surface scatters: the specular
+//! lobes, the coat, the multiple-scattering compensation and what goes through the surface
+//! (refraction), so a light reached through glass counts as specular. A particle's forward lobe
+//! counts as diffuse; an exit vertex of a medium too. The classification is by the lobe at the last
+//! scattering vertex before the light, and it is the same for both techniques: next-event estimation
+//! evaluates `kd·f_diffuse + ks·(f_all − f_diffuse)` there, and a BSDF-sampled ray that finds the
+//! light afterwards is weighed by `kd·(1 − s) + ks·s` with `s` the share of its sample that went
+//! through the specular lobes ([`Receiver`], carried by [`Scattered`]); the product with
+//! `f_all·cos/pdf` is the same, so the MIS weights (which keep the probabilities of the whole light)
+//! stay consistent and the estimator unbiased. A part the light is not linked to receives nothing from
+//! it by either technique: the sample is dropped after the choice of light, so the probabilities do
+//! not change. The shadow link is applied to the shadow rays only (`Prepared::shadow_linked`). A light
+//! with weights or links sends no caustic photons. The environment and the emissive meshes have
+//! neither weights nor links. A scene whose lights have none runs the same code as before, bit for bit.
 
 use crate::color::Rgb;
 use crate::environment::EnvLight;
@@ -95,8 +113,12 @@ use crate::scene::{
     LightKind, Scene, INSTANCE_ONE_SIDED, LIGHT_FLAG_CAMERA, LIGHT_FLAG_CLEAR_FIELD,
     LIGHT_FLAG_GLOSSY, LIGHT_FLAG_NO_SHADOW, MATERIAL_FLAG_LIGHT,
 };
+use crate::scene::{LightLink, PartSet};
 use crate::warp;
 use std::sync::Arc;
+
+/// A light without weights or links (L8): [`LightSample::link`] of the lights that have none.
+pub const NO_LINK: u32 = u32::MAX;
 
 /// Square millimetres to square metres.
 const MM2_TO_M2: f32 = 1.0e-6;
@@ -184,6 +206,8 @@ pub(crate) struct AreaLight {
     /// Its entry in the selection.
     entry: u32,
     pub(crate) group: u8,
+    /// Its weights and links (L8): an index of [`Lights::links`], or [`NO_LINK`].
+    pub(crate) link: u32,
     /// Selection weight before distance and orientation: `lum(L) · A` (A in m²), its on-axis
     /// intensity.
     base: f32,
@@ -407,6 +431,7 @@ pub(crate) struct SunLight {
     shadow: bool,
     entry: u32,
     pub(crate) group: u8,
+    pub(crate) link: u32,
     /// Selection weight, the same everywhere: `lum(E)`, the irradiance it gives a surface facing it.
     base: f32,
 }
@@ -445,6 +470,7 @@ struct SphereLight {
     shadow: bool,
     entry: u32,
     group: u8,
+    pub(crate) link: u32,
     /// Selection weight before the mask and the distance: `lum(I)`.
     base: f32,
     /// Squared radius in m², at least [`MIN_DISTANCE2_M2`]: the closest its weight takes it.
@@ -617,6 +643,9 @@ pub struct LightSample {
     pub shadow: bool,
     /// Its light group (K8, [`crate::scene::LightGroups`]).
     pub group: u8,
+    /// Its weights and links (L8, [`Lights::weights`], [`Lights::lights_part`],
+    /// [`Lights::shadow_set`]): [`NO_LINK`] for a light with none.
+    pub link: u32,
 }
 
 /// Light selection at one shading vertex ([`Lights::select`]): the vertex, the sum of the weights
@@ -646,6 +675,42 @@ pub struct Scattered<'a> {
     pub pdf: f32,
     /// The light selection at the vertex it left.
     pub from: &'a Selection,
+    /// What the vertex it left was (L8): the part that receives the light, and the share of the
+    /// sample that its specular lobes gave.
+    pub receiver: Receiver,
+}
+
+/// L8: the vertex a BSDF-sampled ray left, as far as the weights and links of the lights it may
+/// find care: which part it is on and how specular the scattering was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Receiver {
+    /// The part is known; else no link applies and the light is weighed as diffuse.
+    pub known: bool,
+    /// The instance (`None`: the studio floor).
+    pub part: Option<u32>,
+    /// Per channel, the share of what the sample scattered that came from the specular lobes
+    /// (everything but the diffuse lobe, transmission included).
+    pub specular: Rgb,
+}
+
+impl Receiver {
+    /// No vertex: nothing is linked and the light counts as diffuse.
+    pub const UNKNOWN: Receiver = Receiver {
+        known: false,
+        part: None,
+        specular: Rgb::BLACK,
+    };
+}
+
+/// L8: what a light of weights `diffuse` and `specular` gives of what arrives from it, when
+/// `specular` of it goes through the specular lobes.
+#[inline]
+pub fn mix_lobes(diffuse: f32, specular: f32, share: Rgb) -> Rgb {
+    if diffuse == specular {
+        return Rgb::splat(diffuse);
+    }
+    let one = |s: f32| diffuse * (1.0 - s) + specular * s;
+    Rgb::new(one(share.r), one(share.g), one(share.b))
 }
 
 /// Which techniques may find a light (tests of the estimators): both, weighted by MIS, as
@@ -687,6 +752,8 @@ pub struct Lights {
     /// The lights a camera ray sees (O3a: the lens's filters connect to them), in the order of
     /// [`Lights::camera_lights`].
     camera: Vec<CameraLight>,
+    /// The weights and links (L8) of the lights that have any, by [`NO_LINK`]-excluded index.
+    links: Vec<LightLink>,
     #[cfg(test)]
     pub(crate) techniques: Techniques,
 }
@@ -802,8 +869,17 @@ impl Lights {
         let mut spheres = Vec::new();
         let mut weights = Vec::new();
         let mut entries = Vec::new();
+        let mut links: Vec<LightLink> = Vec::new();
         for (i, light) in scene.lights.iter().enumerate() {
             let group = scene.light_group(i);
+            // L8: its weights and links, when it has any.
+            let link = match scene.light_link(i) {
+                Some(l) => {
+                    links.push(l.clone());
+                    (links.len() - 1) as u32
+                }
+                None => NO_LINK,
+            };
             let glossy = light.flags & LIGHT_FLAG_GLOSSY != 0;
             let camera = light.flags & LIGHT_FLAG_CAMERA != 0;
             let shadow = light.flags & LIGHT_FLAG_NO_SHADOW == 0;
@@ -854,6 +930,7 @@ impl Lights {
                         shadow,
                         entry,
                         group,
+                        link,
                         base: radiance.luminance() * area * MM2_TO_M2,
                         bound,
                     });
@@ -893,6 +970,7 @@ impl Lights {
                         shadow,
                         entry,
                         group,
+                        link,
                         base: irradiance.luminance(),
                     });
                 }
@@ -952,6 +1030,7 @@ impl Lights {
                         shadow,
                         entry,
                         group,
+                        link,
                         base: intensity.luminance(),
                         near2: (r_m * r_m).max(MIN_DISTANCE2_M2),
                     };
@@ -1098,9 +1177,54 @@ impl Lights {
             flux_pmf,
             instance_emitter,
             camera,
+            links,
             #[cfg(test)]
             techniques: Techniques::Mis,
         }
+    }
+
+    /// L8: whether any light has weights or links, so that the paths must know what each vertex
+    /// was ([`Receiver`]).
+    pub fn has_links(&self) -> bool {
+        !self.links.is_empty()
+    }
+
+    /// L8: the diffuse and specular weights of light `link` (1 and 1 for [`NO_LINK`]).
+    #[inline]
+    pub fn weights(&self, link: u32) -> (f32, f32) {
+        self.links
+            .get(link as usize)
+            .map_or((1.0, 1.0), |l| (l.diffuse, l.specular))
+    }
+
+    /// L8: whether light `link` lights `part` (an instance, or `None` for the floor).
+    #[inline]
+    pub fn lights_part(&self, link: u32, part: Option<u32>) -> bool {
+        self.links
+            .get(link as usize)
+            .and_then(|l| l.lit.as_ref())
+            .is_none_or(|set| set.passes(part))
+    }
+
+    /// L8: the parts that cast the shadow of light `link`, when it limits them.
+    #[inline]
+    pub fn shadow_set(&self, link: u32) -> Option<&PartSet> {
+        self.links
+            .get(link as usize)
+            .and_then(|l| l.shadow.as_ref())
+    }
+
+    /// L8: what light `link` gives of a BSDF-sampled ray that arrives from the vertex `receiver`:
+    /// nothing when the part is not linked, else the weights mixed by the lobe the ray left by.
+    #[inline]
+    pub(crate) fn weigh(&self, link: u32, receiver: &Receiver) -> Rgb {
+        let Some(l) = self.links.get(link as usize) else {
+            return Rgb::WHITE;
+        };
+        if receiver.known && !self.lights_part(link, receiver.part) {
+            return Rgb::BLACK;
+        }
+        mix_lobes(l.diffuse, l.specular, receiver.specular)
     }
 
     /// The environment.
@@ -1300,9 +1424,10 @@ impl Lights {
                     pdf: pmf * dist2 / (light.area * cos),
                     delta: false,
                     glossy: light.glossy,
-                    photon: light.glossy,
+                    photon: light.glossy && light.link == NO_LINK,
                     shadow: light.shadow,
                     group: light.group,
+                    link: light.link,
                 }
             }
             LightRef::Sun(s) => {
@@ -1315,9 +1440,10 @@ impl Lights {
                         pdf: pmf,
                         delta: true,
                         glossy: sun.glossy,
-                        photon: sun.glossy,
+                        photon: sun.glossy && sun.link == NO_LINK,
                         shadow: sun.shadow,
                         group: sun.group,
+                        link: sun.link,
                     }
                 } else {
                     let local = warp::uniform_cone(u, sun.one_minus_cos_max);
@@ -1328,9 +1454,10 @@ impl Lights {
                         pdf: pmf / sun.solid_angle,
                         delta: false,
                         glossy: sun.glossy,
-                        photon: sun.glossy,
+                        photon: sun.glossy && sun.link == NO_LINK,
                         shadow: sun.shadow,
                         group: sun.group,
+                        link: sun.link,
                     }
                 }
             }
@@ -1361,6 +1488,7 @@ impl Lights {
                         photon: false,
                         shadow: light.shadow,
                         group: light.group,
+                        link: light.link,
                     }
                 } else {
                     let local = warp::uniform_cone(u, omc);
@@ -1379,6 +1507,7 @@ impl Lights {
                         photon: false,
                         shadow: light.shadow,
                         group: light.group,
+                        link: light.link,
                     }
                 }
             }
@@ -1410,6 +1539,7 @@ impl Lights {
                     photon: true,
                     shadow: true,
                     group: emitter.group,
+                    link: NO_LINK,
                 }
             }
             LightRef::Environment => {
@@ -1424,6 +1554,7 @@ impl Lights {
                     photon: false,
                     shadow: true,
                     group: self.env_group,
+                    link: NO_LINK,
                 }
             }
         };
@@ -1467,11 +1598,7 @@ impl Lights {
         tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
         // The spheres add to the areas' sum in the same order as ever (the same bits).
-        let areas = if photons {
-            self.crossed_areas(ray, t_max, bsdf, offset, tell)
-        } else {
-            Rgb::BLACK
-        };
+        let areas = self.crossed_areas(ray, t_max, bsdf, offset, photons, tell);
         self.crossed_spheres(areas, ray, t_max, bsdf, offset, tell)
     }
 
@@ -1481,6 +1608,7 @@ impl Lights {
         t_max: f32,
         bsdf: Option<Scattered<'_>>,
         offset: f32,
+        photons: bool,
         tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
         let mut sum = Rgb::BLACK;
@@ -1489,7 +1617,8 @@ impl Lights {
                 None => light.camera,
                 Some(_) => light.glossy,
             };
-            if !visible {
+            // L8: a light with weights or links sends no photons, so the paths find it always.
+            if !visible || !(photons || light.link != NO_LINK) {
                 continue;
             }
             let Some((t, cos)) = light.intersect(ray, t_max) else {
@@ -1503,10 +1632,13 @@ impl Lights {
                     self.found_weight(s.pdf, light_pdf)
                 }
             };
-            let c = match bsdf {
+            let mut c = match bsdf {
                 None => light.seen(ray, t, cos),
                 Some(_) => light.radiance_at(cos),
             } * weight;
+            if let (Some(s), true) = (bsdf, light.link != NO_LINK) {
+                c = c * self.weigh(light.link, &s.receiver);
+            }
             tell(light.group, c);
             sum += c;
         }
@@ -1550,7 +1682,10 @@ impl Lights {
                     _ => 0.0,
                 },
             };
-            let c = light.radiance * (mask * weight);
+            let mut c = light.radiance * (mask * weight);
+            if let (Some(s), true) = (bsdf, light.link != NO_LINK) {
+                c = c * self.weigh(light.link, &s.receiver);
+            }
             tell(light.group, c);
             sum += c;
         }
@@ -1658,11 +1793,6 @@ impl Lights {
         self.escaped_telling(dir, bsdf, &mut |_, _| {})
     }
 
-    /// The environment's light group (K8).
-    pub(crate) fn environment_group(&self) -> u8 {
-        self.env_group
-    }
-
     /// [`Lights::escaped`] that tells the light groups (K8).
     pub(crate) fn escaped_telling(
         &self,
@@ -1684,7 +1814,10 @@ impl Lights {
                 let weight = bsdf.map_or(1.0, |s| {
                     self.found_weight(s.pdf, self.pmf(sun.entry, s.from) / sun.solid_angle)
                 });
-                let c = sun.radiance * weight;
+                let mut c = sun.radiance * weight;
+                if let (Some(s), true) = (bsdf, sun.link != NO_LINK) {
+                    c = c * self.weigh(sun.link, &s.receiver);
+                }
                 tell(sun.group, c);
                 sum += c;
             }
@@ -1702,6 +1835,29 @@ impl Lights {
             }
             None => env,
         }
+    }
+
+    /// What a BSDF-sampled ray sees of the sky where the photon map brings the light of the suns
+    /// ([`Lights::escaped_environment`]) and of the suns with weights or links, which send no
+    /// photons (L8); tells their groups.
+    pub(crate) fn escaped_dropped(
+        &self,
+        dir: Vec3,
+        bsdf: Scattered<'_>,
+        tell: &mut impl FnMut(u8, Rgb),
+    ) -> Rgb {
+        let mut sum = self.escaped_environment(dir, bsdf);
+        tell(self.env_group, sum);
+        for sun in self.suns.iter().filter(|s| s.link != NO_LINK) {
+            if sun.glossy && sun.contains(dir) {
+                let weight =
+                    self.found_weight(bsdf.pdf, self.pmf(sun.entry, bsdf.from) / sun.solid_angle);
+                let c = sun.radiance * weight * self.weigh(sun.link, &bsdf.receiver);
+                tell(sun.group, c);
+                sum += c;
+            }
+        }
+        sum
     }
 
     /// True when instance `instance` is an emissive mesh sampled as a light (it sends caustic
@@ -2009,6 +2165,7 @@ mod tests {
         let bsdf = Scattered {
             pdf: 1.0,
             from: &at,
+            receiver: Receiver::UNKNOWN,
         };
         let w = lights.crossed(&up, f32::INFINITY, Some(bsdf)).g;
         assert!(w > 0.0 && w < radiance, "MIS weight of a BSDF ray: {w}");
@@ -2258,6 +2415,7 @@ mod tests {
         let s = Scattered {
             pdf: 1.0,
             from: &at,
+            receiver: Receiver::UNKNOWN,
         };
         assert_eq!(lights.emitter_weight(5, s, 1.0, 1.0), 1.0);
         assert!(lights.emitter_weight(0, s, 100.0, 1.0) < 1.0);
@@ -2602,6 +2760,7 @@ mod tests {
             let bsdf = Scattered {
                 pdf: s.pdf,
                 from: &selection,
+                receiver: Receiver::UNKNOWN,
             };
             let ray = Ray::new(x, s.wi);
             // Only rays that cross the one light sampled (the sum would mix two weights).

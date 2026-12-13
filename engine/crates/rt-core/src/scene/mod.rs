@@ -1019,6 +1019,114 @@ pub struct Scene {
     /// group 0. It changes no pixel of the image: only which of the `light` passes
     /// ([`crate::passes::PASS_LIGHTS`]) each one's light goes to.
     pub light_groups: Option<LightGroups>,
+    /// L8: the diffuse and specular weights and the light and shadow links of each light
+    /// (`LLNK`), by light in the order of [`Scene::lights`]; a light past the end has none. A
+    /// scene without it renders bit for bit as before L8.
+    pub light_links: Option<Vec<LightLink>>,
+}
+
+/// L8: which parts a light acts on (or which parts cast its shadow): the parts it names are the
+/// only ones (`include`) or the only ones left out. The members are a bitset over the instance
+/// ids (bit `i` of word `i / 32` is instance `i`), and the studio floor, which has no instance, a
+/// flag. An instance past the bitset (a particle) is not a member.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PartSet {
+    /// A member passes (the light lights it, or it casts the shadow); else a member is left out.
+    pub include: bool,
+    /// The studio floor is a member.
+    pub floor: bool,
+    /// The instances that are members, one bit each.
+    pub bits: Vec<u32>,
+}
+
+impl PartSet {
+    /// A set of the given instance ids (`None`: the floor), as `include` or as exclusions.
+    pub fn new(include: bool, members: impl IntoIterator<Item = Option<u32>>) -> PartSet {
+        let mut set = PartSet {
+            include,
+            ..PartSet::default()
+        };
+        for m in members {
+            match m {
+                None => set.floor = true,
+                Some(i) => {
+                    let word = (i / 32) as usize;
+                    if set.bits.len() <= word {
+                        set.bits.resize(word + 1, 0);
+                    }
+                    set.bits[word] |= 1 << (i % 32);
+                }
+            }
+        }
+        set
+    }
+
+    /// Whether `part` (an instance, or `None` for the floor) is a member.
+    #[inline]
+    pub fn contains(&self, part: Option<u32>) -> bool {
+        match part {
+            None => self.floor,
+            Some(i) => self
+                .bits
+                .get((i / 32) as usize)
+                .is_some_and(|w| w & (1 << (i % 32)) != 0),
+        }
+    }
+
+    /// Whether the set lets `part` through: a member of an including set, or not one of an
+    /// excluding set.
+    #[inline]
+    pub fn passes(&self, part: Option<u32>) -> bool {
+        self.contains(part) == self.include
+    }
+
+    /// The members, the floor (`None`) first, then the instances in order.
+    pub fn members(&self) -> Vec<Option<u32>> {
+        let mut out = Vec::new();
+        if self.floor {
+            out.push(None);
+        }
+        for (w, &word) in self.bits.iter().enumerate() {
+            for b in 0..32 {
+                if word & (1 << b) != 0 {
+                    out.push(Some(w as u32 * 32 + b));
+                }
+            }
+        }
+        out
+    }
+}
+
+/// L8: the fine control of one light.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LightLink {
+    /// Weight (0 to 1) of what the light gives the diffuse lobes.
+    pub diffuse: f32,
+    /// Weight (0 to 1) of what the light gives the specular lobes: every lobe that is not the
+    /// diffuse one, transmission included.
+    pub specular: f32,
+    /// Light linking: the parts the light acts on; `None`: all of them.
+    pub lit: Option<PartSet>,
+    /// Shadow linking: the parts that cast the light's shadow; `None`: all of them.
+    pub shadow: Option<PartSet>,
+}
+
+impl Default for LightLink {
+    fn default() -> LightLink {
+        LightLink {
+            diffuse: 1.0,
+            specular: 1.0,
+            lit: None,
+            shadow: None,
+        }
+    }
+}
+
+impl LightLink {
+    /// No weight and no link: the light as it was before L8.
+    pub fn is_plain(&self) -> bool {
+        self.diffuse == 1.0 && self.specular == 1.0 && self.lit.is_none() && self.shadow.is_none()
+    }
 }
 
 /// K8: the number of light groups, one per `light` pass.
@@ -1039,6 +1147,14 @@ pub struct LightGroups {
 }
 
 impl Scene {
+    /// L8: the weights and links of light `i`, when it has any.
+    pub(crate) fn light_link(&self, i: usize) -> Option<&LightLink> {
+        self.light_links
+            .as_ref()
+            .and_then(|l| l.get(i))
+            .filter(|l| !l.is_plain())
+    }
+
     /// K8: the group of light `i`.
     pub(crate) fn light_group(&self, i: usize) -> u8 {
         self.group_in(|g| g.lights.get(i))

@@ -193,9 +193,39 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, PASSES: false, SPLIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, PASSES: false, SPLIT: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
+  });
+});
+
+describe('the weights and links of the lights (L8)', () => {
+  it('a light without them packs the bytes of before, and one with them has a block of its own after the profiles', () => {
+    const plain = GPU_CASES.linkNone();
+    const p0 = packScene(plain);
+    expect(p0.features.LINKS).toBe(false);
+    // Weights of 1 and no sets are no link: the same buffers, bit for bit.
+    const ones = { ...plain, lights: plain.lights.map((l) => ({ ...l, link: { diffuse: 1, specular: 1 } })) };
+    const p1 = packScene(ones);
+    expect(p1.features.LINKS).toBe(false);
+    expect([...p1.surfaces]).toEqual([...p0.surfaces]);
+    // A link: its block follows the lights' records, and the light's record says where (the vec4 after its head).
+    const scene = GPU_CASES.linkPart();
+    const linked = packScene(scene);
+    expect(linked.features.LINKS).toBe(true);
+    const at = (2 + scene.instances!.length) * SURFACE_VEC4;
+    const word = linked.surfaces[(at + 8) * 4 + 3];
+    expect(word).toBeGreaterThan(0);
+    const block = (word - 1) * 4;
+    // Weights, the modes (lights: only these), the floor flags, then the two bitsets: the cylinder and the small ball (instances 1 and 3).
+    expect([...linked.surfaces.slice(block, block + 4)]).toEqual([1, 1, 1, 0]);
+    const litAt = linked.surfaces[block + 6];
+    expect(linked.surfaces[litAt * 4]).toBe(1);
+    expect(linked.surfaces[litAt * 4 + 4]).toBe(2 ** 1 + 2 ** 3);
+    // The shadow link has its own mode.
+    const shadow = packScene(GPU_CASES.linkShadow());
+    const b2 = (shadow.surfaces[(at + 8) * 4 + 3] - 1) * 4;
+    expect([...shadow.surfaces.slice(b2, b2 + 4)]).toEqual([1, 1, 0, 2]);
   });
 });
 
@@ -260,7 +290,7 @@ describe('the buffers', () => {
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4]);
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !p.features.LINKS && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + s.instances!.length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4) * 4]);
       // G8: the noise's permutation, twice, after the engine's tables.
       // G13: and, after them, the photon pass's numbers: the header, the spheres, the sources and the radii of every pass.
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;

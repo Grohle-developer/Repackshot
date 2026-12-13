@@ -7,7 +7,7 @@
 
 import { EDGE_VEC4 } from './edges';
 import { EXACT_BITS, LIGHT_BIT, PATH_BITS, SAMPLED_BITS, SHADOW_BIT } from './pass-bits';
-import { LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
+import { FIRST_RECORD, LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
 import { wgslCamera } from './wgsl-camera';
 import { wgslCaustics } from './wgsl-caustics';
@@ -211,6 +211,8 @@ struct Scene {
 override ENV_MAP: bool = false;
 override PLATE: bool = false;
 override EMIT: bool = false;
+// L8: some light has diffuse and specular weights or links to parts.
+override LINKS: bool = false;
 // G5: some material has images; light goes through some surface without turning (opacity).
 override TEXTURES: bool = false;
 override PASSABLE: bool = false;
@@ -1298,19 +1300,56 @@ fn chance(i: u32, c: Chosen) -> f32 {
 }
 /// The cumulative share of the flux up to and with light i (the environment's, the last, ends at 1): the engine's \`cdf\`, which the static selection picks by.
 fn fluxCdf(i: u32) -> f32 { if (i >= lightCount()) { return 1.0; } return L(i, 8u).y; }
+// ---------------------------------------------------------------- L8: weights and links of the lights (light.rs \`LightLink\`)
+/// The vertex the ray that finds a light left, as light.rs \`Receiver\` says it: whether it is known, the part (an instance, or NONE for the floor) and the share of its sample that its specular lobes gave.
+var<private> linkKnown: bool;
+var<private> linkPart: u32;
+var<private> linkShare: vec3f;
+/// The shadow link in force while a shadow ray walks (0: none).
+var<private> castLink: u32;
+/// Light i's link block, 0 when it has none (the block is one before what it says).
+fn linkOfLight(i: u32) -> u32 { return u32(L(i, 8u).w); }
+/// Whether instance \`part\` (NONE: the studio floor) is in the set whose bitset starts at vec4 \`bitsAt\`.
+fn memberOf(bitsAt: u32, floorBit: f32, part: u32) -> bool {
+  if (part == 0xffffffffu) { return floorBit > 0.5; }
+  let words = u32(surfaces[bitsAt].x);
+  let w = part >> 6u;
+  if (w >= words) { return false; }
+  let bits = u32(surfaces[bitsAt + 1u + w][(part >> 4u) & 3u]);
+  return ((bits >> (part & 15u)) & 1u) == 1u;
+}
+/// \`Lights::lights_part\`: whether the light of link block \`lk\` lights \`part\`.
+fn linkLights(lk: u32, part: u32) -> bool {
+  let head = surfaces[lk - 1u]; let sets = surfaces[lk];
+  if (head.z < 0.5) { return true; }
+  return memberOf(u32(sets.z), sets.x, part) == (head.z < 1.5);
+}
+/// Whether \`part\` casts the shadow of the light of link block \`lk\`.
+fn linkCasts(lk: u32, part: u32) -> bool {
+  let head = surfaces[lk - 1u]; let sets = surfaces[lk];
+  if (head.w < 0.5) { return true; }
+  return memberOf(u32(sets.w), sets.y, part) == (head.w < 1.5);
+}
+/// \`Lights::weigh\`: what the light of link block \`lk\` gives of what a ray that left the vertex of \`linkKnown\`, \`linkPart\` and \`linkShare\` finds of it.
+fn linkWeigh(lk: u32) -> vec3f {
+  let kw = surfaces[lk - 1u].xy;
+  if (linkKnown && !linkLights(lk, linkPart)) { return vec3f(0.0); }
+  if (kw.x == kw.y) { return vec3f(kw.x); }
+  return vec3f(kw.x) * (vec3f(1.0) - linkShare) + vec3f(kw.y) * linkShare;
+}
 /// photon (G13): the light sends caustic photons, so the photon map brings its light through a surface that focuses light.
 //#passes
-struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool, group: u32 }
+struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool, group: u32, link: u32 }
 //#end
 //#plain
-struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool }
+struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool, link: u32 }
 //#end
 fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
 //#passes
-  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false, 0u);
+  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false, 0u, 0u);
 //#end
 //#plain
-  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false);
+  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false, 0u);
 //#end
   let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
   if (n == 0u || c.total == 0.0) { return r; }
@@ -1359,6 +1398,8 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
     return r;
   }
   r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5; r.photon = r.glossy && flags.x < 3.0;
+  // L8: a light with weights or links sends no photons.
+  if (LINKS) { r.link = linkOfLight(i); r.photon = r.photon && r.link == 0u; }
   if (flags.x == 2.0) {
     let sun = L(i, 7u);
     r.delta = sun.w > 0.5; r.radiance = L(i, 5u).xyz;
@@ -1425,7 +1466,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
     let centre = L(i, 1u);
     if (flags.x < 2.0) {
       // G13: the photon map brings the light of the area lights (they all send photons) where the path has been through a surface that focuses it.
-      if (noAreas) { continue; }
+      if (noAreas && !(LINKS && linkOfLight(i) != 0u)) { continue; }
       let n = L(i, 4u); let den = dot(d, n.xyz);
       if (den >= 0.0) { continue; }
       let t = dot(centre.xyz - o, n.xyz) / den;
@@ -1437,6 +1478,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       var part = L(i, 5u).xyz * (spread(-den, n.w) * w);
       // L1: the camera (pdf < 0) sees the clear field of a light that has one (camera flag 2), its luminance bounded.
       if (pdf < 0.0 && flags.z > 1.5) { part *= clearField(i, o, d, t) * min(1.0, CLEAR_MAX / max(lum(part), 1e-30)); }
+      if (LINKS && pdf >= 0.0) { let lk = linkOfLight(i); if (lk != 0u) { part *= linkWeigh(lk); } }
       sum += part; tellPart(u32(L(i, 8u).z), part);
     } else if (centre.w > 0.0) {
       let oc = o - centre.xyz; let r2 = centre.w * centre.w;
@@ -1448,7 +1490,8 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       let vertex = o - d * offset; let v = vertex - centre.xyz;
       var w = spotMask(i, vertex);
       if (pdf >= 0.0) { let omc = sphereCone(centre.w, dot(v, v)); if (omc <= 0.0) { continue; } w *= heuristic(pdf, chance(i, c) / (TAU * omc)); }
-      let part = L(i, 5u).xyz * w;
+      var part = L(i, 5u).xyz * w;
+      if (LINKS && pdf >= 0.0) { let lk = linkOfLight(i); if (lk != 0u) { part *= linkWeigh(lk); } }
       sum += part; tellPart(u32(L(i, 8u).z), part);
     }
   }
@@ -1461,10 +1504,11 @@ fn escaped(d: vec3f, pdf: f32, c: Chosen, noSuns: bool) -> vec3f {
   tellPart(u32(sc.fx2.w), sum);
   for (var i = 0u; i < lightCount(); i++) {
     let flags = L(i, 0u); let sun = L(i, 7u);
-    if (noSuns || flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
+    if ((noSuns && !(LINKS && linkOfLight(i) != 0u)) || flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
     var w = 1.0;
     if (pdf >= 0.0) { w = heuristic(pdf, chance(i, c) / sun.z); }
-    let part = L(i, 5u).xyz * w;
+    var part = L(i, 5u).xyz * w;
+    if (LINKS && pdf >= 0.0) { let lk = linkOfLight(i); if (lk != 0u) { part *= linkWeigh(lk); } }
     sum += part; tellPart(u32(L(i, 8u).z), part);
   }
   return sum;
@@ -1500,15 +1544,20 @@ fn panelSeen(o: vec3f, d: vec3f, tmax: f32) -> bool {
 //#end
 // ---------------------------------------------------------------- the paths (integrator/mod.rs)
 /// integrator/mod.rs \`specular_share\`: the share, per channel, of what the surface scatters from wi to wo that its specular lobes reflect (all but the diffuse lobe); none through the surface.
-//#passes
 fn specularShare(all: vec3f, diffuse: vec3f, wiz: f32) -> vec3f {
   if (wiz <= 0.0) { return vec3f(0.0); }
   return select(vec3f(0.0), clamp(vec3f(1.0) - diffuse / all, vec3f(0.0), vec3f(1.0)), all > vec3f(0.0));
 }
+/// L8 (integrator/mod.rs \`lobe_share\`): the share, per channel, of what the surface scatters that does not go through the diffuse lobe: the specular lobes and what goes through the surface (refraction); a particle's forward lobe counts as diffuse.
+fn lobeShare(all: vec3f, diffuse: vec3f) -> vec3f {
+  return select(vec3f(0.0), clamp(vec3f(1.0) - diffuse / all, vec3f(0.0), vec3f(1.0)), all > vec3f(0.0));
+}
 /// What respondF gives for the diffuse lobe alone, as a short sum of its own (the whole of respond is not written out again for it: a call is a copy of it in the shader).
 fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) -> vec3f {
-  if (wo.z <= 0.0 || wi.z <= 0.0) { return vec3f(0.0); }
-  var d = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI) * (coatPasses(s, wo.z) * coatPasses(s, wi.z));
+  if (wo.z <= 0.0) { return vec3f(0.0); }
+  // Through the surface (wi below it) the diffuse lobe is nothing but a particle's forward lobe.
+  var d = vec3f(0.0);
+  if (wi.z > 0.0) { d = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI) * (coatPasses(s, wo.z) * coatPasses(s, wi.z)); }
   if (EFFECTS && fs > 0.0) {
     var lobe = vec3f(0.0);
     if (abs(wi.z) > 1.0e-6) { lobe = fa * (fs * forwardPhase(fg, -dot(wi, wo)) / abs(wi.z)); }
@@ -1516,7 +1565,6 @@ fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) ->
   }
   return d;
 }
-//#end
 fn finite(c: vec3f) -> bool { return all(c < vec3f(1e30)) && all(c > vec3f(-1e30)); }
 fn capped(c: vec3f, indirect: bool) -> vec3f {
   if (!finite(c)) { return vec3f(0.0); }
@@ -1601,12 +1649,18 @@ fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3
 /// Prepared::walk: what a straight ray keeps of its light up to the first surface that stops it, and where that is (FAR: nothing does; not nearest: only whether something does).
 struct Walk { keep: vec3f, t: f32 }
 fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
-  if (!PASSABLE) { let h = traceShadow(o0, d, limit, !nearest); return Walk(vec3f(1.0), min(select(FAR, h.t, h.tri != 0xffffffffu), floorAt)); }
+  if (!PASSABLE && !(LINKS && castLink != 0u)) { let h = traceShadow(o0, d, limit, !nearest); return Walk(vec3f(1.0), min(select(FAR, h.t, h.tri != 0xffffffffu), floorAt)); }
   var keep = vec3f(1.0); var o = o0; var travelled = 0.0; var tmax = limit;
   for (var k = 0u; k < 32u; k++) {
     let h = traceShadow(o, d, tmax, false);
     if (h.tri == 0xffffffffu || travelled + h.t >= floorAt) { return Walk(keep, floorAt); }
     let t = hitTri(h, o, d); let id = u32(t.p0.w);
+    // L8: a part that does not cast this light's shadow is crossed as if it were not there (Prepared::shadow_linked).
+    if (LINKS && castLink != 0u && !linkCasts(castLink, id - ${FIRST_RECORD}u)) {
+      travelled += h.t; o = o + d * h.t; tmax = select(FAR, limit - travelled, limit < FAR);
+      if (!(tmax > EPS)) { return Walk(keep, FAR); }
+      continue;
+    }
     if (surfaces[id * ${SURFACE_VEC4}u + 10u].w < 0.5) { return Walk(keep, travelled + h.t); }
     let b = vec3f(1.0 - h.b.x - h.b.y, h.b);
     let hit = t.p0.xyz * b.x + t.p1.xyz * b.y + t.p2.xyz * b.z;
@@ -1622,16 +1676,22 @@ fn walk(o0: vec3f, d: vec3f, limit: f32, floorAt: f32, nearest: bool) -> Walk {
   return Walk(vec3f(0.0), travelled);
 }
 /// Prepared::shadow: what of a light's comes through (black: nothing).
-fn arrives(o: vec3f, d: vec3f, distance: f32) -> vec3f {
-  if (!PASSABLE) { return vec3f(select(1.0, 0.0, blocked(o, d, distance))); }
+fn arrives(o: vec3f, d: vec3f, distance: f32, link: u32) -> vec3f {
+  // L8: with a shadow link only the parts of its set block the ray, and the floor only when it is one.
+  let linked = LINKS && link != 0u && surfaces[link - 1u].w > 0.5;
+  if (!PASSABLE && !linked) { return vec3f(select(1.0, 0.0, blocked(o, d, distance))); }
   let limit = select(FAR, distance * 0.9999, distance < FAR);
   var floorAt = FAR;
-  if (sc.floor.x == 1.0 && d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS && t < limit) { floorAt = t; } }
+  if (sc.floor.x == 1.0 && d.z != 0.0 && (!linked || linkCasts(link, 0xffffffffu))) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS && t < limit) { floorAt = t; } }
+  if (linked) { castLink = link; }
   let w = walk(o, d, limit, floorAt, false);
+  castLink = 0u;
   return select(vec3f(0.0), w.keep, w.t >= FAR);
 }
 /// integrator/mod.rs floor_light: the luminance of the light that reaches the floor plane where the ray meets it at t, with the scene in the way (x) and without it (y): one light sample and one sample of a white Lambertian plane.
 fn floorLight(o: vec3f, d: vec3f, t: f32) -> vec2f {
+  // L8: the catcher's light has no vertex behind it: no link applies and the weights count as diffuse.
+  linkKnown = false; linkShare = vec3f(0.0);
   var x = o + d * t; x.z = sc.floor.y;
   let n = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0));
   let prior = lift(x, n); let f = basis(n); let by = Chosen(x, -1.0);
@@ -1900,6 +1960,7 @@ fn exitArrives(o0: vec3f, d: vec3f, distance: f32) -> Exited {
 
 fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   var o = o0; var d = d0;
+  linkKnown = false; linkShare = vec3f(0.0); castLink = 0u;
   var sum = vec3f(0.0); var through = vec3f(1.0); var alpha = 1.0;
   var pdf = -1.0; var prior = Chosen(o, -1.0);
   let depth = u32(sc.floor.z);
@@ -2285,10 +2346,19 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     let start = lift(x, ng);
     let here = choose(x);
     let us = rnd(); let ls = lightSample(here, us, rnd2());
-    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && (ls.delta || !mirror) && !(dropNee && ls.photon)) {
+    if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && (ls.delta || !mirror) && !(dropNee && ls.photon) && !(LINKS && ls.link != 0u && !linkLights(ls.link, select(id - ${FIRST_RECORD}u, 0xffffffffu, onFloor)))) {
       let wi = ls.wi * f;
       var e: Eval;
       if (ex) { e = Eval(vec3f(select(0.0, exitEta2 / PI, wi.z < 0.0)), max(-wi.z, 0.0) / PI); } else { e = respondF(s, wo, wi, w, !ls.glossy, fs, fg, fa); }
+      // L8: the light's weights for the diffuse lobe and for every other (what is not diffuse is specular, transmission included).
+      let fAll = e.f; var kw = vec2f(1.0);
+      if (LINKS && ls.link != 0u) {
+        kw = surfaces[ls.link - 1u].xy;
+        if (kw.x != 1.0 || kw.y != 1.0) {
+          if (ex || !ls.glossy) { e.f *= kw.x; }
+          else { let fd = diffuseLobe(s, wo, wi, fs, fg, fa); e.f = fd * kw.x + max(e.f - fd, vec3f(0.0)) * kw.y; }
+        }
+      }
       if (peak(e.f) > 0.0) {
         var kept = vec3f(1.0);
         if (ls.shadow) {
@@ -2300,7 +2370,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
               leaves = beyondOf(h, x, ls.wi, pdf < 0.0); reach = ls.distance - max(dot(leaves - x, ls.wi), 0.0);
             } else if (GLASS) { leaves = lift(from0, -ng); }
           }
-          if (ex) { let a = exitArrives(leaves, ls.wi, reach); kept = select(vec3f(0.0), a.keep, a.ok && !(CAUSTICS && a.walls && ls.photon)); } else { kept = arrives(leaves, ls.wi, reach); }
+          if (ex) { let a = exitArrives(leaves, ls.wi, reach); kept = select(vec3f(0.0), a.keep, a.ok && !(CAUSTICS && a.walls && ls.photon)); } else { kept = arrives(leaves, ls.wi, reach, select(0u, ls.link, LINKS)); }
         }
         if (peak(kept) > 0.0) {
           var k = 1.0;
@@ -2309,7 +2379,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           sum += added;
           // At the first surface, the share of this light its specular lobes reflect (none of a light that only lights the diffuse lobe).
 //#passes
-          if (SPLIT) { giveOne(added, select(reflShare, select(vec3f(0.0), specularShare(e.f, diffuseLobe(s, wo, wi, fs, fg, fa), wi.z), ls.glossy), onFirst), ls.group); }
+          if (SPLIT) {
+            var sp = select(vec3f(0.0), specularShare(fAll, diffuseLobe(s, wo, wi, fs, fg, fa), wi.z), ls.glossy);
+            if (LINKS && (kw.x != 1.0 || kw.y != 1.0)) { sp = (kw.y * sp) / max(kw.x * (vec3f(1.0) - sp) + kw.y * sp, vec3f(1e-30)); }
+            giveOne(added, select(reflShare, sp, onFirst), ls.group);
+          }
 //#end
         }
       }
@@ -2332,6 +2406,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (ex) { e = Eval(vec3f(exitEta2 / PI), -l.z / PI); } else { e = respondF(s, wo, l, w, false, fs, fg, fa); }
       density = e.pdf;
       if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
+      // L8: what this vertex was, for the lights the ray finds (an exit vertex scatters as diffuse).
+      if (LINKS) { linkKnown = true; linkPart = select(id - ${FIRST_RECORD}u, 0xffffffffu, onFloor); linkShare = select(lobeShare(e.f, diffuseLobe(s, wo, l, fs, fg, fa)), vec3f(0.0), ex); }
 //#passes
       if (SPLIT) { if (onFirst) { reflShare = specularShare(e.f, diffuseLobe(s, wo, l, fs, fg, fa), l.z); } }
 //#end

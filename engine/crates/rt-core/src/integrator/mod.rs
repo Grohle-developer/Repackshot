@@ -89,7 +89,7 @@ use crate::caustics::{gather_at, gather_catcher, CausticSetup, PhotonMap};
 use crate::color::Rgb;
 use crate::fmath;
 use crate::geometry::{Geometry, Hit, RayClass, RayHit};
-use crate::light::{Lights, Scattered};
+use crate::light::{Lights, Receiver, Scattered, NO_LINK};
 use crate::math::{offset_origin, Frame, Ray, Vec3};
 use crate::pattern::{PatternSetup, Tint};
 use crate::program::{ProgramSetup, Resolved};
@@ -97,6 +97,7 @@ use crate::sampler::{
     bounce_dim, cutout_dim, PixelSampler, DIM_DISPERSION, OFFSET_BSDF, OFFSET_LIGHT,
     OFFSET_LIGHT_SELECT, OFFSET_ROULETTE,
 };
+use crate::scene::PartSet;
 use crate::scene::{
     Background, FloorMode, Material, Scene, BACKPLATE_FIT, BACKPLATE_STRETCH, INSTANCE_ONE_SIDED,
     LIGHT_GROUPS, MATERIAL_FLAG_THIN, NO_BITMAP,
@@ -689,6 +690,61 @@ impl Prepared {
         (blocker == f32::INFINITY && peak(keep) > 0.0).then_some(keep)
     }
 
+    /// [`Prepared::shadow`] for a light with a shadow link (L8): only the parts of `set` block the
+    /// ray (a part that is not one is crossed as if it were not there; the floor too). A cut-out
+    /// or thin wall of a part that casts the shadow is crossed as in [`Prepared::shadow`]; what lies
+    /// behind a part that does not cast it is tested from there on.
+    fn shadow_linked<T: Tracer>(
+        &self,
+        scene: &Scene,
+        tracer: &T,
+        ray: &Ray,
+        set: &PartSet,
+    ) -> Option<Rgb> {
+        let floor = if self.floor_mode == FloorMode::Visible && set.passes(None) {
+            self.floor_t(ray, false)
+        } else {
+            f32::INFINITY
+        };
+        let mut keep = Rgb::WHITE;
+        let mut r = *ray;
+        let mut travelled = 0.0f32;
+        for _ in 0..MAX_SHADOW_CROSSINGS {
+            let Some(hit) = tracer.trace_shadow(&r) else {
+                return (floor == f32::INFINITY && peak(keep) > 0.0).then_some(keep);
+            };
+            if travelled + hit.t >= floor {
+                return None;
+            }
+            let origin = if !set.passes(Some(hit.instance)) {
+                r.at(hit.t)
+            } else if self
+                .passable
+                .get(hit.instance as usize)
+                .copied()
+                .unwrap_or(false)
+            {
+                let details = scene.geometry.hit_details(&r, hit)?;
+                let (through, origin) = self.straight_through(scene, &r, hit, &details);
+                keep = keep * through;
+                if peak(keep) <= 0.0 {
+                    return None;
+                }
+                origin
+            } else {
+                return None;
+            };
+            travelled += (origin - r.origin).dot(r.dir);
+            let mut next = Ray::new(origin, r.dir);
+            next.t_max = ray.t_max - travelled;
+            if next.t_max.is_nan() || next.t_max <= next.t_min {
+                return (floor == f32::INFINITY).then_some(keep);
+            }
+            r = next;
+        }
+        None
+    }
+
     /// [`Prepared::shadow`] for the tests of other modules (M2b: shadow rays through cut-outs of
     /// an alpha image).
     #[cfg(test)]
@@ -1230,6 +1286,51 @@ impl Parts {
     }
 }
 
+/// L8: the share, per channel, of what `bsdf` scatters from `wi` to `wo` that does not go through
+/// the diffuse lobe: the specular lobes, the coat, the multiple-scattering compensation and what
+/// goes through the surface (refraction). A particle's forward lobe counts as diffuse, like in
+/// [`Bsdf::eval`], which lights it with the diffuse lobe.
+fn lobe_share(bsdf: &Bsdf, wo: Vec3, wi: Vec3) -> Rgb {
+    let all = bsdf.eval(wo, wi, Lobes::All);
+    let diffuse = bsdf.eval(wo, wi, Lobes::Diffuse);
+    let share = |a: f32, d: f32| {
+        if a > 0.0 {
+            (1.0 - d / a).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    };
+    Rgb::new(
+        share(all.r, diffuse.r),
+        share(all.g, diffuse.g),
+        share(all.b, diffuse.b),
+    )
+}
+
+/// L8: `bsdf` evaluated for a light of weights `diffuse` and `specular`: `diffuse` times the
+/// diffuse lobe plus `specular` times everything else (a light that only lights the diffuse lobe
+/// has no other).
+fn weighted_eval(
+    bsdf: &Bsdf,
+    wo: Vec3,
+    wi: Vec3,
+    lobes: Lobes,
+    diffuse: f32,
+    specular: f32,
+) -> Rgb {
+    let d = bsdf.eval(wo, wi, Lobes::Diffuse);
+    if lobes == Lobes::Diffuse {
+        return d * diffuse;
+    }
+    let a = bsdf.eval(wo, wi, Lobes::All);
+    let rest = Rgb::new(
+        (a.r - d.r).max(0.0),
+        (a.g - d.g).max(0.0),
+        (a.b - d.b).max(0.0),
+    );
+    d * diffuse + rest * specular
+}
+
 /// The share, per channel, of what `bsdf` scatters from `wi` to `wo` that its specular lobes
 /// reflect (K8): everything above the surface but the diffuse lobe (and a particle's forward
 /// lobe); nothing through the surface.
@@ -1317,6 +1418,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
     // chose a light): the MIS weights of what `ray` finds use its probabilities. Unused until
     // the first BSDF sample.
     let mut sampled_at = lights.select_by_flux(camera_ray.origin);
+    // L8: the vertex that sample left (its part and how specular it was), for the weights and links
+    // of the lights the ray finds. Only kept when a light has any.
+    let mut receiver = Receiver::UNKNOWN;
     let mut bounce = 0u32;
     // Nothing but straight events since the camera.
     let mut primary = true;
@@ -1410,6 +1514,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
         let scattered = bsdf_pdf.map(|pdf| Scattered {
             pdf,
             from: &sampled_at,
+            receiver,
         });
 
         // Area lights are transparent emitters: add every one crossed on the way (unless the
@@ -1459,9 +1564,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     let mut parts = Parts::new();
                     let sky = match scattered {
                         Some(s) if dropped => {
-                            let env = lights.escaped_environment(ray.dir, s);
-                            parts.tell::<S>()(lights.environment_group(), env);
-                            env
+                            lights.escaped_dropped(ray.dir, s, &mut parts.tell::<S>())
                         }
                         _ => lights.escaped_telling(ray.dir, scattered, &mut parts.tell::<S>()),
                     };
@@ -1913,16 +2016,26 @@ pub fn radiance_split<T: Tracer, S: Split>(
         // No test against the geometric normal here: a light above the shading horizon but
         // below a coarse facet's plane is decided by the shadow ray from the lifted point, which
         // keeps the terminator smooth (a ray into the surface hits it and is shadowed).
-        if let Some(ls) =
-            light_sample.filter(|ls| !(drop_nee && ls.photon) && (ls.delta || !mirror))
-        {
+        // L8: a light linked away from this part gives it nothing.
+        let part = surface.instance.map(|(i, _)| i);
+        if let Some(ls) = light_sample.filter(|ls| {
+            !(drop_nee && ls.photon)
+                && (ls.delta || !mirror)
+                && (ls.link == NO_LINK || lights.lights_part(ls.link, part))
+        }) {
             let wi = frame.to_local(ls.wi);
             let lobes = if ls.glossy {
                 Lobes::All
             } else {
                 Lobes::Diffuse
             };
-            let f = bsdf.eval(wo, wi, lobes);
+            // L8: the light's weights for the diffuse and the specular lobes.
+            let (kd, ks) = lights.weights(ls.link);
+            let f = if kd == 1.0 && ks == 1.0 {
+                bsdf.eval(wo, wi, lobes)
+            } else {
+                weighted_eval(&bsdf, wo, wi, lobes, kd, ks)
+            };
             if peak(f) > 0.0 {
                 // Light behind a refracting surface: the shadow ray leaves from its other side (from
                 // beyond a particle that its forward lobe lights through, S4b, that much nearer
@@ -1948,7 +2061,12 @@ pub fn radiance_split<T: Tracer, S: Split>(
                         .map(|(pass, _)| pass)
                 } else {
                     *rays += 1;
-                    prepared.shadow(scene, tracer, &shadow_ray(from, ls.wi, distance))
+                    let shadow = shadow_ray(from, ls.wi, distance);
+                    match lights.shadow_set(ls.link) {
+                        // L8: only some parts cast this light's shadow.
+                        Some(set) => prepared.shadow_linked(scene, tracer, &shadow, set),
+                        None => prepared.shadow(scene, tracer, &shadow),
+                    }
                 };
                 if let Some(pass) = arrives {
                     let weight = if ls.delta || !ls.glossy {
@@ -1965,6 +2083,12 @@ pub fn radiance_split<T: Tracer, S: Split>(
                         // At the first surface, the share of this light its specular lobes reflect
                         // (none of a light that only lights the diffuse lobe).
                         let share = match (primary, ls.glossy) {
+                            (true, true) if kd != 1.0 || ks != 1.0 => {
+                                let s = specular_share(&bsdf, wo, wi);
+                                let kept =
+                                    |s: f32| (ks * s) / (kd * (1.0 - s) + ks * s).max(1.0e-30);
+                                Rgb::new(kept(s.r), kept(s.g), kept(s.b))
+                            }
                             (true, true) => specular_share(&bsdf, wo, wi),
                             (true, false) => Rgb::BLACK,
                             (false, _) => reflected,
@@ -1995,6 +2119,14 @@ pub fn radiance_split<T: Tracer, S: Split>(
         throughput = throughput * bs.weight;
         if S::ON && primary && !bs.straight {
             reflected = specular_share(&bsdf, wo, bs.wi);
+        }
+        // L8: what this vertex was, for the lights the ray finds.
+        if lights.has_links() && !bs.straight {
+            receiver = Receiver {
+                known: true,
+                part,
+                specular: lobe_share(&bsdf, wo, bs.wi),
+            };
         }
         if bounce >= 2 {
             let survive = peak(throughput).clamp(0.05, 1.0);
@@ -2324,6 +2456,7 @@ fn floor_light<T: Tracer>(
         let bsdf = Scattered {
             pdf: bs.pdf,
             from: &selection,
+            receiver: crate::light::Receiver::UNKNOWN,
         };
         let all =
             lights.crossed(&probe, f32::INFINITY, Some(bsdf)) + lights.escaped(wi, Some(bsdf));
@@ -2360,6 +2493,8 @@ fn exterior(scene: &Scene, seen: Rgb) -> Rgb {
     }
 }
 
+#[cfg(test)]
+mod l8_tests;
 #[cfg(test)]
 mod nested_tests;
 #[cfg(test)]

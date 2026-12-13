@@ -221,6 +221,7 @@ pub fn scene() -> Scene {
         mote_owners: Vec::new(),
         priorities: Vec::new(),
         light_groups: None,
+        light_links: None,
     }
 }
 
