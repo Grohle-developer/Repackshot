@@ -36,7 +36,7 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 #### N4 · Camera moves library
 
 <a id="c-camera-moves"></a><img src="ui/camera-moves.png" width="320" alt="The Camera moves section of the Animation workspace's right panel, a narrow column. Below its title, a grid of fourteen cards of three to a row, each with a small icon and a name: Turntable, Three-quarter push-in, Pull-back reveal, Arc rise (chosen, white on black), Truck slide, Pedestal, Dolly zoom, Spiral up, Spiral down, Rack focus, Macro edge slide, Exploded view orbit, Crane, Whip pan. Under them the description of the arc rise, the fields Length (6 s), Angle (100 %) and Ramp (The move's own), and an Add at the playhead button. Then Handheld camera: the Shake preset (Medium) with its description, Intensity 100 %, Frequency 0.5 Hz, Seed 2, Length 6 s and an Add handheld button."><br>
-`camera-moves.png` · `e61df52b` · The library with the arc rise chosen, over the example (`tests/n4-camera-moves-browser.test.ts` with `REPACKSHOT_SHOT`): the cards of the moves, the parameters of the chosen one and the handheld camera's.
+`camera-moves.png` · `3b50a933` · The library with the arc rise chosen, over the example (`tests/n4-camera-moves-browser.test.ts` with `REPACKSHOT_SHOT`): the cards of the moves, the parameters of the chosen one and the handheld camera's.
 
 #### N3 · Camera walk
 
