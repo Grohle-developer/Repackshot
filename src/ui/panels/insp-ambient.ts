@@ -1,13 +1,14 @@
 // The scene's Ambient section (phase S4a, UI.md §2.4): the ambient effects of the project (dust motes, pollen, rain,
-// snow, a dust cloud, ash, rising bubbles, falling confetti), a gallery of cards to add one (the S5 volumes listed,
-// greyed, coming soon), and the effect being edited: its preset, the eight photographer's knobs and its shape (S3b: out
+// snow, a dust cloud, ash, rising bubbles, falling confetti; and, S5, the volumes: haze, light shafts, ground fog), a gallery
+// of cards to add one, and the effect being edited (a volume has its own few knobs: density, scatter colour, forward glow,
+// the fog's height and where it fills): its preset, the eight photographer's knobs and its shape (S3b: out
 // of Advanced, decision S3 ◆5) and, folded, Advanced with every other parameter. Every change is an action of the store, one undo entry per drag.
 
-import { DEFAULT_MIX, EFFECT_PRESETS, EFFECT_SHAPES, effectPreset, type EffectKind, type EffectShape } from '../../data/effects';
+import { DEFAULT_MIX, EFFECT_PRESETS, EFFECT_SHAPES, VOLUME_ANISOTROPY_MAX, VOLUME_DENSITY_MAX, VOLUME_HEIGHT_RANGE, effectPreset, type EffectKind, type EffectShape } from '../../data/effects';
 import { MATERIAL_PRESETS } from '../../data/materials';
 import { PARTS_FEED } from '../../data/wet-parts';
 import { partsRenderDry, partsRenderNoFlight, partsRenderNoFloor, partsRenderNoMotes, partsRenderRound } from '../../core/wet-parts';
-import { effectCap, effectHasShape, engineParticleCap, MAX_PALETTE, mixWeights, requestedParticles, windPolar, windVector, type AmbientEffect, type EffectPatch } from '../../core/effects';
+import { effectCap, effectHasShape, engineParticleCap, isVolumeEffect, MAX_PALETTE, mixWeights, requestedParticles, windPolar, windVector, type AmbientEffect, type EffectPatch } from '../../core/effects';
 import type { Vec3 } from '../../core/math';
 import type { ProjectState } from '../../core/store';
 import { colorField, field, numberField, segmented, select, slider, textField, toggle, type Control } from '../components/controls';
@@ -30,6 +31,7 @@ function editedId(s: ProjectState, chosen: string | null): string | null {
 const count = (n: number) => formatNumber(n, getLang(), 0);
 
 function particlesLine(s: ProjectState, e: AmbientEffect): string {
+  if (e.volume && isVolumeEffect(e)) return t('ambient.volumeLine', { density: formatNumber(e.volume.density, getLang(), 2) });
   const asked = requestedParticles(s, e);
   const cap = effectCap(e, engineParticleCap());
   return asked > cap ? t('ambient.overCap', { n: count(asked), cap: count(cap) }) : t('ambient.particles', { n: count(asked) });
@@ -100,7 +102,7 @@ function effectList(ctx: Ctx, scope: Scope): HTMLElement {
   );
 }
 
-/** The cards to add an effect: the eight presets, and the three volumes of S5 greyed as coming soon. */
+/** The cards to add an effect: the eight presets of particles and the three volumes (haze, light shafts, ground fog). */
 function gallery(ctx: Ctx): HTMLElement {
   const { store, ui } = ctx;
   const cards = EFFECT_PRESETS.map((p) =>
@@ -213,6 +215,66 @@ function editor(ctx: Ctx, scope: Scope, id: string): HTMLElement {
       if (e) line.textContent = particlesLine(store.get(), e);
     },
   );
+
+  // --- S5: a volume (haze, light shafts, ground fog) has its own few knobs, and the region it fills.
+  if (e0.volume && isVolumeEffect(e0)) {
+    const vol = (patch: Partial<NonNullable<AmbientEffect['volume']>>): EffectPatch => ({ volume: { ...get()!.volume!, ...patch } });
+    const albedo = colorField(e0.volume.albedo, (rgb, g) => set(vol({ albedo: rgb }), 'ambient.volume.albedo', g), t('ambient.volume.albedo'));
+    const albedoRow = field(t('ambient.volume.albedo'), watch(albedo, (e) => e.volume?.albedo ?? e0.volume!.albedo));
+    albedoRow.setAttribute('data-knob', 'ambient.volume.albedo');
+    albedoRow.setAttribute('data-tip', t('ambient.volume.albedoTip'));
+    const volRegion = segmented<'SCENE' | 'BOX'>(
+      (['SCENE', 'BOX'] as const).map((v) => ({ value: v, label: t(`ambient.region.${v}` as StringKey) })),
+      e0.region.mode,
+      (v) => set({ region: { ...get()!.region, mode: v } }, 'ambient.region'),
+      { full: true, ariaLabel: t('ambient.region') },
+    );
+    const fog = e0.preset === 'GROUND_FOG';
+    const oldEngine = h('div', { class: 'note', 'data-ambient': 'volume-old-engine' }, t('ambient.volumeOldEngine'));
+    scope.watch(
+      (_s, u) => u.engineInfo?.volumes,
+      (reads) => {
+        oldEngine.style.display = reads === false ? '' : 'none';
+      },
+    );
+    return h(
+      'div',
+      { class: 'stack', 'data-guide': 'ambient-editor', 'data-ambient': 'editor', 'data-effect': id },
+      field(t('ambient.preset'), watch(presetSel, (e) => e.preset)),
+      field(t('ambient.name'), nameField.el),
+      line,
+      h(
+        'div',
+        { class: 'stack', 'data-guide': 'ambient-knobs', 'data-ambient': 'knobs' },
+        num('ambient.volume.density', (e) => e.volume?.density ?? 0, (v) => vol({ density: v }), { min: 0, max: VOLUME_DENSITY_MAX, step: 0.05, unit: '/m', digits: 2, tip: 'ambient.volume.densityTip' }),
+        albedoRow,
+        num('ambient.volume.anisotropy', (e) => e.volume?.anisotropy ?? 0, (v) => vol({ anisotropy: v }), { min: -VOLUME_ANISOTROPY_MAX, max: VOLUME_ANISOTROPY_MAX, step: 0.01, slider: true, tip: 'ambient.volume.anisotropyTip' }),
+        fog ? num('ambient.volume.height', (e) => e.volume?.heightMm ?? 0, (v) => vol({ heightMm: v }), { min: VOLUME_HEIGHT_RANGE[0], max: VOLUME_HEIGHT_RANGE[1], step: 5, unit: 'mm', digits: 0, tip: 'ambient.volume.heightTip' }) : null,
+      ),
+      section(
+        ctx,
+        'ambient-advanced',
+        t('ambient.advanced'),
+        h(
+          'div',
+          { class: 'stack' },
+          field(t('ambient.region'), watch(volRegion, (e) => e.region.mode)),
+          e0.region.mode === 'SCENE'
+            ? num('ambient.margin', (e) => e.region.marginMm, (v) => ({ region: { ...get()!.region, marginMm: Math.max(0, v) } }), { min: 0, step: 1, unit: 'mm', digits: 0 })
+            : h(
+                'div',
+                { class: 'stack' },
+                vec('ambient.center', (e) => e.region.center, (v) => ({ region: { ...get()!.region, center: v } })),
+                vec('ambient.boxSize', (e) => e.region.size, (v) => ({ region: { ...get()!.region, size: v.map((x) => Math.max(0, x)) as Vec3 } })),
+              ),
+        ),
+        null,
+        true,
+      ),
+      oldEngine,
+      h('div', { class: 'note' }, t('ambient.volumeNote')),
+    );
+  }
 
   // --- The eight photographer's knobs.
   const density = e0.amountMode === 'DENSITY';

@@ -842,8 +842,8 @@ except the two that build things: *Create studio* and *Render*.
    header, **Add**, which opens a **gallery of cards** in the section itself
    (name and intent of each preset: *Dust motes*, *Pollen*,
    *Rain*, *Snow*, *Dust cloud*, *Ash*, *Rising bubbles*,
-   *Falling confetti* and, since S3, *Water drops*; *Haze*, *Light shafts* and *Ground fog* dimmed and
-   disabled, *coming soon*, and *Cancel*). Below, the **list** of
+   *Falling confetti* and, since S3, *Water drops*; since S5 *Haze*, *Light shafts* and *Ground fog*,
+   the air itself, and *Cancel*). Below, the **list** of
    effects (empty: a sentence that invites adding one): name, particles
    it asks for (or *Asks for N particles; the engine evaluates M* if it exceeds the cap),
    an eye to switch on/off and a bin; a click edits that effect, and the
@@ -860,7 +860,14 @@ except the two that build things: *Create studio* and *Render*.
    *Mix* for the first time; with no weight at all, *Give some shape a weight*);
    *Energy* (m/s), *Chaos* (%), *Wind* (m/s) and
    *Wind direction* (°), *Gravity* (× g), *Variation* (%) and
-   *Seed* with *Shuffle*. With an effect that leaves something on the parts (S3c:
+   *Seed* with *Shuffle*. **A volume** (S5: *Haze*, *Light shafts*, *Ground fog*) has its own, fewer
+   controls instead of the eight: *Density* (per metre), *Scatter colour*, *Forward glow* (the
+   anisotropy: -0.9 to 0.9) and, for the fog, *Height* (mm), and under *Advanced* where it fills
+   (*Scene* with a margin, or *Box*: centre and size). Its line in the list says *Volume · density N
+   per metre* instead of the particles; the viewport meter, in *Fast*, says *Haze and fog:
+   approximation · light shafts: Full and Render only* (the preview draws a plain fog and no
+   shafts); an engine that does not read volumes says so under the controls and renders clear air.
+   One undo entry per change (a drag is one). With an effect that leaves something on the parts (S3c:
    *Rain* and *Water drops*, drops; *Dust motes*, *Pollen*, *Dust cloud* and
    *Ash*, dust; *Snow*, snow; the bubbles and the confetti, nothing), the switch
    **On the parts**, since U16 right after the *Shape* (and the weights of a

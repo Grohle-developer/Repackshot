@@ -177,6 +177,7 @@ export function projectSceneOf(state: ProjectState, req: SceneRequest = {}): Pro
     nested: true,
     motionBlur: true,
     scatter: true,
+    volumes: true,
   });
 }
 

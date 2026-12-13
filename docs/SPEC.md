@@ -556,9 +556,9 @@ pure function of (seed, id, instant). No cache and no baking.
 
 - **Fields**: `id` (`fx1`, `fx2`…), `preset` (stable catalogue key:
   `DUST_MOTES`, `POLLEN`, `RAIN`, `SNOW`, `DUST_CLOUD`, `ASH`, `BUBBLES`,
-  `CONFETTI`, and since S3 `WATER_DROPS`, *Water drops*; `HAZE`,
-  `LIGHT_SHAFTS` and `GROUND_FOG` are in the catalogue
-  as *coming soon*, they are S5 volumes), `name` (empty: the preset's),
+  `CONFETTI`, and since S3 `WATER_DROPS`, *Water drops*; and since S5 the three volumes
+  `HAZE`, `LIGHT_SHAFTS` and `GROUND_FOG`, which are air and not particles: see *Volumes*
+  below), `name` (empty: the preset's),
   `enabled`; the amount (`amountMode` `DENSITY` with `density`
   in particles/m³ of the volume, or `COUNT` with `count`), `sizeMm` ±
   `sizeVar`, `shape` (`SPHERE` point/sphere, `DISC` flake, `CAPSULE`
@@ -1953,6 +1953,32 @@ volume*, *Pebbles*, *Sprinkles*, *Petals*). The copies wear the source's materia
 size. The project saves only these numbers; the copies are made again, the same, when it
 opens. Fast draws them as one instanced mesh (a hundred thousand copies are one draw call);
 the render sends the engine the mesh once and a compact pose for each copy.
+
+**Volumes (S5).** `HAZE` *Haze*, `LIGHT_SHAFTS` *Light shafts* and `GROUND_FOG` *Ground fog*
+are ambient effects that are not particles: each is a participating medium, the air of the set,
+which every light of the scene lights. An effect of one of these presets has a `volume`:
+`density` (the extinction `σt` per metre: the light that goes a metre through it keeps
+`exp(-density)`; at the floor for ground fog), `albedo` (the share of the light that is
+scattered rather than absorbed, per channel; white keeps all of it), `anisotropy` (the
+Henyey-Greenstein `g`, -0.9 to 0.9: forward, even, or back) and, for the fog, `heightMm`, the scale
+height above the floor where the density has dropped to `1/e`. The medium fills a box: the
+scene's bounds with a margin and the camera, or a box of its own (*Where it fills*), from the
+floor up; at most four volumes act together. Haze and light shafts are the same medium (the
+shafts have a denser, more forward default): **shafts are not a separate primitive**: wherever
+something blocks the light (the wall around a window, the product itself) the medium behind it
+is dark and the lit part is a beam, for spots, suns and area lights alike. The fog's density
+falls off as `density · exp(-height / heightMm)` over the floor and is zero below it. The
+renderer lights the air by single and multiple scattering with next-event estimation of every
+light; a white medium (albedo 1) neither loses nor makes light. A volume works through
+glass (the paths refract and scatter), with the nested media of solids (the air is absent
+*inside* a solid: the solid's own medium acts) and with the shadow catcher (the air in front
+of the catcher glows; the catcher's shadow is unchanged). **Not done:** caustics of the air
+(the light that reaches the haze after refracting through a glass is the path tracer's alone,
+not the photon map's), a medium limited to a light's cone, a noise or textured density,
+emission, and the volume's alpha with a transparent background beyond what a scattering
+event gives. Fast draws haze and ground fog as a plain fog and no light shafts, and the meter
+says so; Full and Render draw all three. The effect is saved with the project (`volume` in the
+effect) and costs nothing when no volume is on: a project without one renders bit for bit as before.
 
 **Explode (`EXPLODE`)**, configurable (N6). CAD tools
 with an exploded view agree on three geometries and on hierarchical order

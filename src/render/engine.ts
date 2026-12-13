@@ -209,6 +209,18 @@ export function readsScatter(features: number | undefined): boolean {
 }
 
 /**
+ * S5: bit 22 of the engine's features (rt_core::FEATURE_VOLUMES): it reads the ambient volumes (the VOLM section: haze, light shafts,
+ * ground fog). The page writes it only for it (io/rsb.ts `SceneView.volumes`); an engine without it renders clear air, which the
+ * Ambient section says.
+ */
+export const ENGINE_FEATURE_VOLUMES = 4194304;
+
+/** True when an engine of `features` reads the ambient volumes (S5). */
+export function readsVolumes(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_VOLUMES) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.
@@ -344,6 +356,11 @@ export interface EngineStatus {
    * the engine renders; `boxesOnly` when there is no rt.wasm and only the region boxes are drawn. Absent: no effect.
    */
   particles?: { shown: number; total: number; boxesOnly: boolean };
+  /**
+   * Preview (S5): the ambient volumes that are on. Haze and ground fog are drawn as a plain fog (an approximation), light shafts not at
+   * all (Full and Render draw them); the meter says so. Absent: no volume.
+   */
+  volumes?: { haze: boolean; fog: boolean; shafts: boolean };
 }
 
 export interface RenderOptions {

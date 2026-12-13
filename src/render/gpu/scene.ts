@@ -79,6 +79,8 @@ export interface GpuScene {
   fxPlan?: FxPlan;
   /** N5: what moves during the exposure (src/io/rsb.ts `RsbMotion`): the instances and the camera when the shutter closes. Absent: nothing. */
   motion?: { cameraClose?: { position: Vec; target: Vec; up: Vec }; instances: { instance: number; transform: number[] }[] };
+  /** S5: the ambient volumes (src/io/rsb.ts `RsbVolume`): haze, light shafts and ground fog, in the engine's units (mm). */
+  volumes?: { kind: number; min: Vec; max: Vec; sigmaT: number; albedo: Vec; g: number; baseZ: number; height: number }[];
   /** G14, K8: the light group of every light, of every material's emission, of the environment and of the background (src/io/rsb.ts `RsbLightGroups`); absent: all in group 0. */
   lightGroups?: { environment: number; backdrop: number; lights: number[]; materials: number[] };
 }
@@ -929,6 +931,8 @@ export interface GpuFeatures {
   MOTION: boolean;
   /** S1: some part is one of a scattered set: the shader walks the BVH over the instances, and each mesh's own. */
   INSTANCED: boolean;
+  /** S5: the scene has ambient volumes (haze, light shafts, ground fog): the free flight and the transmittance of the air. */
+  VOLUMES: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
   PASSES: boolean;
   /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
@@ -1548,6 +1552,9 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     }
   }
   const causAt = FIXED_TABLES.length + (map?.table.length ?? 0) + block.length + (glass ? (clearTables?.length ?? 0) : 0);
+  // S5: the ambient volumes' numbers after everything else in the tables.
+  const volumes = volumeBlock(s);
+  const volAt = causAt + (causBlock?.length ?? 0);
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
     ...forward, ortho ? 1 : 0,
@@ -1579,19 +1586,42 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     ...(cameraClose ? v3(cameraClose.position) : v3(c.position)), movers.length > 0 ? movers[movers.length - 1].end : 0,
     ...v3(c.target), 0, ...(cameraClose ? v3(cameraClose.target) : v3(c.target)), 0,
     ...v3(c.up), 0, ...(cameraClose ? v3(cameraClose.up) : v3(c.up)), 0,
+    // S5: where the ambient volumes' numbers start in the tables (0: none), and how many.
+    volumes.length > 0 ? volAt : 0, volumes.length / VOLUME_FLOATS, 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(causAt + (causBlock?.length ?? 0));
+  const tables = new Float32Array(volAt + volumes.length);
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
   tables.set(block, blockAt);
   if (glass) tables.set(clearTables!, causAt - clearTables!.length);
   if (causBlock) tables.set(causBlock, causAt);
+  tables.set(volumes, volAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, PASSES: false, SPLIT: false },
     caustics,
   };
+}
+
+/** S5: floats of one ambient volume in the tables (wgsl-volumes.ts). */
+export const VOLUME_FLOATS = 16;
+
+/**
+ * S5: the ambient volumes' numbers for the shader (integrator/volume.rs `VolumeSet::new`: the active ones, at most four, the albedo and the
+ * anisotropy clamped), 16 floats each: kind, g, extinction, the fog's floor; the box's minimum and the fog's scale height; its maximum; the albedo.
+ */
+export function volumeBlock(s: Pick<GpuScene, 'volumes'>): Float32Array {
+  const out: number[] = [];
+  for (const v of s.volumes ?? []) {
+    const finite = [...v.min, ...v.max, ...v.albedo, v.sigmaT, v.g, v.baseZ, v.height].every(Number.isFinite);
+    const box = v.max[0] > v.min[0] && v.max[1] > v.min[1] && v.max[2] > v.min[2];
+    if (!finite || !box || !(v.sigmaT > 0) || (v.kind !== 0 && !(v.kind === 1 && v.height > 0))) continue;
+    if (out.length >= 4 * VOLUME_FLOATS) break;
+    const c = (x: number) => Math.min(1, Math.max(0, x));
+    out.push(v.kind, Math.min(0.9, Math.max(-0.9, v.g)), v.sigmaT, v.baseZ, ...v.min, v.height, ...v.max, 0, c(v.albedo[0]), c(v.albedo[1]), c(v.albedo[2]), 0);
+  }
+  return Float32Array.from(out);
 }
 
 /** The head of the surfaces' buffer and its tail (G12), which starts on a vec4. */

@@ -12,8 +12,13 @@
 // The eight photographer's knobs of the interface are views of these fields: Amount is `density` (or `count`),
 // Size `sizeMm`, Energy `energy`, Chaos `chaos`, Wind the horizontal part of `wind` as a speed and a direction,
 // Gravity `gravity`, Variation `sizeVar` and `fallVar` together, Seed `seed`. Advanced shows the rest.
+//
+// S5 adds the volumes (haze, light shafts, ground fog): an effect of one of those presets has a `volume` (density, albedo,
+// anisotropy, the fog's height) and no particles; the engine reads it as a participating medium in a box (the RSB `VOLM`
+// section, `volumeFields`), written only for an engine that reads it (rt_core::FEATURE_VOLUMES). A project saved before S5
+// has none, and a project without a volume is written exactly as before.
 
-import { AVAILABLE_EFFECTS, DEFAULT_MIX, DROP_TAIL, DROP_TIP, EFFECT_SHAPES, effectPreset, isEffectKind, type EffectKind, type EffectMaterial, type EffectShape, type EffectValues, type ShapeMix } from '../data/effects';
+import { AVAILABLE_EFFECTS, DEFAULT_MIX, DROP_TAIL, DROP_TIP, EFFECT_SHAPES, VOLUME_ANISOTROPY_MAX, VOLUME_DENSITY_MAX, VOLUME_HEIGHT_RANGE, effectPreset, isEffectKind, isVolumeKind, type EffectKind, type EffectMaterial, type EffectShape, type EffectValues, type EffectVolume, type ShapeMix } from '../data/effects';
 import { materialPreset } from '../data/materials';
 import type { RGB } from '../data/types';
 import { isEmptyBox, type Box, type Vec3 } from './math';
@@ -116,6 +121,8 @@ export interface AmbientEffect {
   /** The most particles of this effect (0: the engine's cap, Settings ▸ Render engine). */
   cap: number;
   seed: number;
+  /** S5: the medium of a haze, light shafts or ground fog effect (absent on the others). */
+  volume?: EffectVolume;
   /**
    * S3c: its particles fall on the parts when the physics bar runs (rain wets them, dust and snow pile on them;
    * core/wet-parts.ts). Absent: no (an effect of before S3c, and a new one until it is switched on).
@@ -223,7 +230,14 @@ function presetFields(state: ProjectState, key: EffectKind): Omit<AmbientEffect,
     camera: v.camera,
     reflections: v.reflections,
     shadows: v.shadows,
+    // S5: a volume preset's medium (an effect that changes to a particle preset loses it).
+    ...(p?.volume ? { volume: { ...p.volume, albedo: [p.volume.albedo[0], p.volume.albedo[1], p.volume.albedo[2]] as RGB } } : {}),
   };
+}
+
+/** S5: true when an effect is a volume (haze, light shafts, ground fog): air, not particles. */
+export function isVolumeEffect(e: Pick<AmbientEffect, 'preset'>): boolean {
+  return isVolumeKind(e.preset);
 }
 
 /** The id an added effect gets: `fx<n>`, one more than the largest there is. */
@@ -240,7 +254,8 @@ export function nextEffectId(effects: readonly AmbientEffect[]): string {
 export function makeEffect(state: ProjectState, key: EffectKind, id = nextEffectId(state.effects)): AmbientEffect {
   const b = sceneBox(state);
   const size = Math.max(1, state.scene.partSizeMm);
-  const margin = Math.round(0.75 * size);
+  // A volume fills the set and what is around it: a wider margin than the particles' (the camera is inside the box as well).
+  const margin = Math.round((isVolumeKind(key) ? 2 : 0.75) * size);
   const n = Number(/^fx(\d+)$/.exec(id)?.[1] ?? 1);
   return {
     id,
@@ -297,6 +312,8 @@ export function effectVolumeM3(state: ProjectState, e: AmbientEffect): number {
 
 /** The particles an effect asks for: its count, or its density times its volume. */
 export function requestedParticles(state: ProjectState, e: AmbientEffect): number {
+  // A volume has no particles.
+  if (isVolumeEffect(e)) return 0;
   const n = e.amountMode === 'COUNT' ? e.count : e.density * effectVolumeM3(state, e);
   return Math.max(0, Math.min(MAX_PARTICLES, Math.round(finite(n, 0))));
 }
@@ -331,6 +348,138 @@ export function fitToCap(state: ProjectState, engine = engineCap): ProjectState 
     return { ...e, density: Math.floor((e.density * o.cap) / o.requested) };
   });
   return { ...state, effects };
+}
+
+// ------------------------------------------------------------------ S5: the volumes
+
+/** `VOLM.kind` (rt_core integrator/volume.rs). */
+export const VOLUME_KIND_UNIFORM = 0;
+export const VOLUME_KIND_GROUND = 1;
+/** The fog is thinner than 1 part in 3000 above this many scale heights: its box stops there. */
+export const FOG_BOX_HEIGHTS = 8;
+
+/** The `VOLM` fields of a volume effect, in the engine's units (mm, per mm). */
+export interface VolumeFields {
+  kind: number;
+  min: Vec3;
+  max: Vec3;
+  /** Extinction per millimetre (at the floor for ground fog). */
+  sigmaT: number;
+  albedo: RGB;
+  g: number;
+  baseZ: number;
+  height: number;
+}
+
+/**
+ * The box a volume fills, in model space (Z up, mm): the scene's box with the margin and the camera (so the haze is around the
+ * lens too), or the box of its own; from the floor up, and for ground fog no higher than where it has thinned out.
+ */
+export function volumeBox(state: ProjectState, e: AmbientEffect, eye?: Vec3): Box {
+  let min: Vec3;
+  let max: Vec3;
+  if (e.region.mode === 'BOX') {
+    min = [0, 1, 2].map((k) => e.region.center[k] - Math.abs(e.region.size[k]) / 2) as Vec3;
+    max = [0, 1, 2].map((k) => e.region.center[k] + Math.abs(e.region.size[k]) / 2) as Vec3;
+  } else {
+    const b = sceneBox(state);
+    const m = Math.max(0, e.region.marginMm);
+    min = [b.min[0] - m, b.min[1] - m, b.min[2] - m];
+    max = [b.max[0] + m, b.max[1] + m, b.max[2] + m];
+    if (eye && eye.every(Number.isFinite)) {
+      for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], eye[k] - m / 4);
+        max[k] = Math.max(max[k], eye[k] + m / 4);
+      }
+    }
+    if (e.preset === 'GROUND_FOG') max[2] = Math.min(max[2], Math.max(1, finite(e.volume?.heightMm, 1)) * FOG_BOX_HEIGHTS);
+  }
+  min[2] = Math.max(0, min[2]);
+  max[2] = Math.max(min[2] + 1, max[2]);
+  return { min, max };
+}
+
+/**
+ * The engine's medium of a volume effect (the `VOLM` section), or null when it does nothing (off, not a volume, no density).
+ * `eye` is where the camera is.
+ */
+export function volumeFields(state: ProjectState, e: AmbientEffect, eye?: Vec3): VolumeFields | null {
+  const v = e.volume;
+  if (!e.enabled || !v || !isVolumeEffect(e)) return null;
+  const sigmaT = clamp(finite(v.density, 0), 0, VOLUME_DENSITY_MAX) / 1000;
+  if (!(sigmaT > 0)) return null;
+  const ground = e.preset === 'GROUND_FOG';
+  const box = volumeBox(state, e, eye);
+  return {
+    kind: ground ? VOLUME_KIND_GROUND : VOLUME_KIND_UNIFORM,
+    min: box.min,
+    max: box.max,
+    sigmaT,
+    albedo: [clamp(finite(v.albedo[0], 1), 0, 1), clamp(finite(v.albedo[1], 1), 0, 1), clamp(finite(v.albedo[2], 1), 0, 1)],
+    g: clamp(finite(v.anisotropy, 0), -VOLUME_ANISOTROPY_MAX, VOLUME_ANISOTROPY_MAX),
+    baseZ: 0,
+    height: ground ? clamp(finite(v.heightMm, VOLUME_HEIGHT_RANGE[0]), VOLUME_HEIGHT_RANGE[0], VOLUME_HEIGHT_RANGE[1]) : 0,
+  };
+}
+
+/**
+ * The Fast preview's approximation of the volumes (three.js's exponential fog, which the viewport draws): its density per millimetre
+ * and colour, and which volumes are on (the meter says so). Haze and ground fog count (ground fog by the share of the set's height it
+ * reaches); light shafts do not: they need the light's transport (Full and Render). Null when no volume is on.
+ */
+export interface FastFog {
+  density: number;
+  color: RGB;
+  haze: boolean;
+  fog: boolean;
+  shafts: boolean;
+}
+
+export function fastFog(state: ProjectState): FastFog | null {
+  const on = state.effects.filter((e) => e.enabled && e.volume && isVolumeEffect(e) && e.volume.density > 0);
+  if (on.length === 0) return null;
+  const size = Math.max(1, state.scene.partSizeMm);
+  let density = 0;
+  const tint = [0, 0, 0];
+  for (const e of on) {
+    if (e.preset === 'LIGHT_SHAFTS') continue;
+    const v = e.volume!;
+    const d = (v.density / 1000) * (e.preset === 'GROUND_FOG' ? Math.min(1, v.heightMm / size) : 1);
+    density += d;
+    for (let k = 0; k < 3; k++) tint[k] += v.albedo[k] * d;
+  }
+  const grey = 0.62;
+  return {
+    density,
+    color: density > 0 ? [grey * (tint[0] / density), grey * (tint[1] / density), grey * (tint[2] / density)] : [grey, grey, grey],
+    haze: on.some((e) => e.preset === 'HAZE'),
+    fog: on.some((e) => e.preset === 'GROUND_FOG'),
+    shafts: on.some((e) => e.preset === 'LIGHT_SHAFTS'),
+  };
+}
+
+/** The volumes of the project that act (the enabled ones with a density), in the order they were added. */
+export function activeVolumes(state: ProjectState, eye?: Vec3): VolumeFields[] {
+  const out: VolumeFields[] = [];
+  for (const e of state.effects) {
+    const f = volumeFields(state, e, eye);
+    if (f) out.push(f);
+  }
+  return out.slice(0, MAX_VOLUMES);
+}
+
+/** Most volumes the engine uses (rt_core integrator/volume.rs `MAX_VOLUMES`). */
+export const MAX_VOLUMES = 4;
+
+/** What a patch to a volume is kept to: the ranges the interface offers. */
+export function cleanVolume(v: Partial<EffectVolume> | undefined, base: EffectVolume): EffectVolume {
+  const albedo = Array.isArray(v?.albedo) && v.albedo.length === 3 && v.albedo.every((x) => typeof x === 'number' && Number.isFinite(x)) ? v.albedo : base.albedo;
+  return {
+    density: clamp(finite(v?.density, base.density), 0, VOLUME_DENSITY_MAX),
+    albedo: [clamp(albedo[0], 0, 1), clamp(albedo[1], 0, 1), clamp(albedo[2], 0, 1)],
+    anisotropy: clamp(finite(v?.anisotropy, base.anisotropy), -VOLUME_ANISOTROPY_MAX, VOLUME_ANISOTROPY_MAX),
+    heightMm: clamp(finite(v?.heightMm, base.heightMm), 0, VOLUME_HEIGHT_RANGE[1]),
+  };
 }
 
 /** The `FXAM` fields of an effect (rt_sim::AmbientParams), in the engine's units (mm, mm/s). */
@@ -567,6 +716,8 @@ function cleanPatch(patch: EffectPatch): EffectPatch {
   if (out.palette !== undefined) out.palette = out.palette.slice(0, MAX_PALETTE);
   if (out.preset !== undefined && !isEffectKind(out.preset)) delete out.preset;
   if (out.wetParts !== undefined) out.wetParts = out.wetParts === true;
+  // S5: a volume's numbers stay in range.
+  if (out.volume !== undefined) out.volume = cleanVolume(out.volume, effectPreset('HAZE')!.volume!);
   return out;
 }
 
@@ -593,7 +744,13 @@ export function reduceEffects(state: ProjectState, action: EffectAction): Projec
       const p = effectPreset(action.preset);
       if (!p || p.soon) return state;
       // Everything the preset decides; where the effect is, its instant, its seed, its cap and its name stay.
-      return withEffect(state, action.id, (e) => (e.preset === action.preset ? e : { ...e, ...presetFields(state, action.preset) }));
+      return withEffect(state, action.id, (e) => {
+        if (e.preset === action.preset) return e;
+        const next: AmbientEffect = { ...e, ...presetFields(state, action.preset) };
+        // S5: a particle preset has no medium (the one a volume had goes).
+        if (!effectPreset(action.preset)?.volume) delete next.volume;
+        return next;
+      });
     }
     default:
       return state;
@@ -635,6 +792,9 @@ export function normalizeEffects(raw: unknown, state: ProjectState): AmbientEffe
     if (!['DENSITY', 'COUNT'].includes(merged.amountMode)) merged.amountMode = base.amountMode;
     if (!(EFFECT_SHAPES as readonly string[]).includes(merged.shape)) merged.shape = base.shape;
     if (!['SCENE', 'BOX'].includes(merged.region.mode)) merged.region = base.region;
+    // S5: a volume keeps its medium (checked against its preset's), a particle effect has none.
+    if (base.volume) merged.volume = cleanVolume(typeof o.volume === 'object' && o.volume !== null ? (o.volume as Partial<EffectVolume>) : undefined, base.volume);
+    else delete merged.volume;
     const vec = (v: unknown, fallback: Vec3): Vec3 => (Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x)) ? [v[0], v[1], v[2]] : fallback);
     merged.wind = vec(merged.wind, base.wind);
     merged.region = { ...merged.region, center: vec(merged.region.center, base.region.center), size: vec(merged.region.size, base.region.size) };
@@ -643,6 +803,7 @@ export function normalizeEffects(raw: unknown, state: ProjectState): AmbientEffe
     const own = merged.ownMaterial as Partial<EffectMaterial>;
     merged.ownMaterial = { ...base.ownMaterial, ...own, baseColor: vec(own.baseColor, base.ownMaterial.baseColor as Vec3) };
     const next: AmbientEffect = { ...merged, ...cleanPatch(merged), id: o.id, preset };
+    if (!base.volume) delete next.volume;
     // S3c: falls on the parts (absent unless a file says so).
     if (o.wetParts === true) next.wetParts = true;
     else delete next.wetParts;

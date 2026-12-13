@@ -14,6 +14,7 @@ import { wgslCaustics } from './wgsl-caustics';
 import { wgslEffects } from './wgsl-effects';
 import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
+import { wgslVolumes } from './wgsl-volumes';
 
 /** The traversal's stack. */
 export const STACK = 64;
@@ -222,6 +223,7 @@ struct Scene {
   tgt1: vec4f,
   upv0: vec4f,     // N5: its up direction when the shutter opens, and closes (upv1)
   upv1: vec4f,
+  vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -256,6 +258,8 @@ override FLOORWET: bool = false;
 override EFFECTS: bool = false;
 // G13: the scene renders caustics: a pass of photons for each sample, gathered by its paths.
 override CAUSTICS: bool = false;
+// S5: the scene has ambient volumes (haze, light shafts, ground fog).
+override VOLUMES: bool = false;
 // S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
 override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
@@ -1290,6 +1294,7 @@ ${wgslPatterns(SURFACE_VEC4, PERMUTATION_AT)}
 ${wgslCamera()}
 ${wgslEffects(SURFACE_VEC4)}
 ${wgslCaustics(SURFACE_VEC4)}
+${wgslVolumes()}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -2163,14 +2168,54 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
 //#end
     if (GLASS && near < FAR) { through *= exp(-inside * near); }
+    // S5: the ambient volumes (integrator/mod.rs): delta tracking along the segment decides whether the ray scatters in the air before the surface (or the sky); inside a solid the air is absent.
+    var vHit = false; var vT = near;
+    if (VOLUMES && exitEta2 == 0.0 && !(MEDIA && scat) && !(GLASS && peak(inside) > 0.0)) { vHit = volFlight(o, d, near); if (vHit) { vT = evT; } }
     // G13: the photon map brings the light of the lights that send photons here.
     let dropped = CAUSTICS && cstate == 2u;
     // After a walk, the segment to its exit vertex crosses no light.
     var on = vec3f(0.0);
-    if (exitEta2 == 0.0) { tell = SPLIT; on = crossed(o, d, near, pdf, prior, offset, dropped); tell = false; }
+    if (exitEta2 == 0.0) { tell = SPLIT; on = crossed(o, d, vT, pdf, prior, offset, dropped); tell = false; }
     let seen = capped(through * on, bounce >= 2u);
     sum += seen;
     giveParts(through, through * on, seen);
+    if (VOLUMES && vHit) {
+      // S5: a real collision in the air: a scattering vertex. The albedo is what it keeps (the rest is a weight lost, so a white medium loses nothing).
+      if (bounce >= depth) { break; }
+      let p = o + d * vT;
+      through *= evAlbedo;
+      let g = evG;
+      // Next-event estimation, as at a surface: one light, the phase function for the BSDF; what the air in between lets through by ratio tracking.
+      let here = choose(p);
+      let us = rnd(); let ls = lightSample(here, us, rnd2());
+      let dropNee = CAUSTICS && cstate == 2u;
+      if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && !(dropNee && ls.photon)) {
+        let ph = phaseHG(dot(d, ls.wi), g);
+        var kept = vec3f(1.0);
+        if (ls.shadow) { kept = arrives(p, ls.wi, ls.distance, select(0u, ls.link, LINKS)); }
+        if (peak(kept) > 0.0) {
+          kept *= volThrough(p, ls.wi, ls.distance);
+          var k = 1.0;
+          if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, ph); }
+          let added = capped(through * kept * ls.radiance * (ph * k / ls.pdf), bounce >= 1u);
+          sum += added;
+//#passes
+          if (SPLIT) { giveOne(added, vec3f(0.0), ls.group); }
+//#end
+        }
+      }
+      // The next direction: the phase function's own, so its weight is one.
+      let ps = phaseSample(d, g, rnd2());
+      if (!(ps.w > 0.0 && ps.w < FAR)) { break; }
+      if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+      if (!(peak(through) > 0.0 && finite(through))) { break; }
+      cone += sc.cone.y * (offset + vT);
+      pdf = ps.w; prior = here; sharp = false; crossings = 0u; offset = 0.0;
+      linkKnown = false; linkShare = vec3f(0.0);
+      exitPdf = -1.0; wallId = NONE;
+      o = p; d = ps.xyz; bounce++;
+      continue;
+    }
     if (near >= FAR) {
       if (pdf < 0.0) {
         if (sc.back.w == 2.0) { alpha = select(0.0, 1.0, peak(on) > 0.0); }
@@ -2519,9 +2564,9 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
       if (peak(e.f) > 0.0) {
         var kept = vec3f(1.0);
+        var leaves = start; var reach = ls.distance;
         if (ls.shadow) {
           // Light behind a refracting surface: from its other side.
-          var leaves = start; var reach = ls.distance;
           if (wi.z < 0.0) {
             if (EFFECTS && fs > 0.0) {
               // From beyond a particle that its forward lobe lights through, that much nearer the light.
@@ -2530,6 +2575,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           }
           if (ex) { let a = exitArrives(leaves, ls.wi, reach); kept = select(vec3f(0.0), a.keep, a.ok && !(CAUSTICS && a.walls && ls.photon)); } else { kept = arrives(leaves, ls.wi, reach, select(0u, ls.link, LINKS)); }
         }
+        // S5: what the air in between lets through (ratio tracking), outside the solids.
+        if (VOLUMES && peak(kept) > 0.0 && !(GLASS && peak(inside) > 0.0)) { kept *= volThrough(leaves, ls.wi, reach); }
         if (peak(kept) > 0.0) {
           var k = 1.0;
           if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, e.pdf); }

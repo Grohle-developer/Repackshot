@@ -211,9 +211,9 @@ async function sectionCheck(browser) {
   await settle(page, 150);
   const cards = await page.evaluate(() => [...document.querySelectorAll('[data-ambient="gallery"] [data-preset]')].map((c) => ({ key: c.getAttribute('data-preset'), disabled: c.disabled, text: c.textContent })));
   log.cards = cards.map((c) => `${c.key}${c.disabled ? ' (soon)' : ''}`);
-  // S3 adds the Water drops card: nine presets and the three volumes of S5.
-  ok(cards.length === 12 && cards.filter((c) => !c.disabled).length === 9, `the gallery has ${cards.length} cards, ${cards.filter((c) => !c.disabled).length} enabled`, f);
-  ok(cards.filter((c) => c.disabled).every((c) => /coming soon/i.test(c.text) && ['HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG'].includes(c.key)), 'the S5 cards are not the greyed ones that say coming soon', f);
+  // S3 adds the Water drops card; S5 the three volumes, which are no longer greyed: twelve cards, all enabled.
+  ok(cards.length === 12 && cards.filter((c) => !c.disabled).length === 12, `the gallery has ${cards.length} cards, ${cards.filter((c) => !c.disabled).length} enabled`, f);
+  ok(cards.every((c) => !/coming soon/i.test(c.text)) && ['HAZE', 'LIGHT_SHAFTS', 'GROUND_FOG'].every((k) => cards.some((c) => c.key === k)), 'a volume card is missing or says coming soon', f);
   await page.locator(SECTION).screenshot({ path: join(SHOTS, 'ambient-gallery.png') });
 
   // A card adds the effect.

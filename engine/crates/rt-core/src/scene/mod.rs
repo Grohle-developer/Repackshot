@@ -1027,6 +1027,9 @@ pub struct Scene {
     /// the instances' (which [`Geometry::set_motion`] holds). The scene's own poses are those at
     /// the opening. A scene without it renders bit for bit as before N5.
     pub motion: Option<crate::shutter::FrameMotion>,
+    /// S5: the ambient volumes (`VOLM`, [`crate::integrator::volume`]): haze, light shafts and
+    /// ground fog. A scene without any renders bit for bit as before S5.
+    pub volumes: Vec<crate::integrator::volume::Volume>,
 }
 
 /// L8: which parts a light acts on (or which parts cast its shadow): the parts it names are the

@@ -186,6 +186,10 @@ pub const FEATURE_MOTION_BLUR: u32 = 1048576;
 /// [`geometry::scatter`]): one mesh, many compact poses, expanded into instances of it. An engine
 /// without it skips the section and draws none of the copies.
 pub const FEATURE_SCATTER: u32 = 2097152;
+/// Bit 22 of [`FEATURES`] (S5): the engine reads the ambient volumes (`VOLM`,
+/// [`integrator::volume`]): haze, light shafts and ground fog. An engine without it skips the
+/// section and renders clear air.
+pub const FEATURE_VOLUMES: u32 = 4194304;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -211,7 +215,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_CONDUCTOR_FRESNEL
     | FEATURE_LIGHT_LINKS
     | FEATURE_MOTION_BLUR
-    | FEATURE_SCATTER;
+    | FEATURE_SCATTER
+    | FEATURE_VOLUMES;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)
