@@ -115,6 +115,9 @@ try {
   const kind = section.locator('select.select').first();
   await kind.selectOption('HDRI');
 
+  // W2: the panoramas are the last group of the gallery of environments, closed until it is opened.
+  await section.locator('details[data-env-group="PANORAMA"] > summary').click();
+  await page.waitForTimeout(1500); // the previews load lazily once the group is open
   const thumbs = section.locator('.thumb.pano');
   check('strip', (await thumbs.count()) === index.assets.length, { thumbs: await thumbs.count(), expected: index.assets.length });
   const sizes = await thumbs.locator('img').evaluateAll((imgs) => imgs.map((i) => [i.naturalWidth, i.naturalHeight]));
