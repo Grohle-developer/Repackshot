@@ -28,6 +28,7 @@ import { section } from '../components/section';
 import { ambientSection } from './insp-ambient';
 import { sectionSection } from './insp-section';
 import { opticsFields } from './insp-lens';
+import { motionRows } from './insp-motion';
 import { soloBar, soloToggle } from './light-control';
 import { confirmBox, openMenu, showConfirmIn, thumb, type ConfirmSpec } from '../components/widgets';
 import { BAKE_FORMATS, BAKE_WIDTHS, bakeSize } from '../../core/env-bake';
@@ -772,6 +773,8 @@ export function cameraFields(ctx: Ctx, scope: Scope, camId: () => CameraId): HTM
     interior,
     aspectRows(ctx, scope, camId),
     opticsFields(ctx, scope, camId),
+    // N5: motion blur and the target lock.
+    motionRows(ctx, scope, camId),
     h(
       'div',
       { class: 'row' },

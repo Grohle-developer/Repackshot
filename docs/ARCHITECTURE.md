@@ -733,6 +733,19 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   float. Which lobe each weight is for, and what is not covered, in
   `rt_core::light` and ROADMAP L8. `rt_features` and `/api/info` raise bit 19 (value
   524288, `FEATURE_LIGHT_LINKS`).
+- **`MOTN`** (N5, at most one; an earlier engine skips it and draws the frame sharp,
+  at the pose when the shutter opens): the frame's motion, written after `LLNK` only
+  when something moves. `u32 flags` (bit 0: the camera moves), `u32 count`, with bit 0
+  `f32 position[3], target[3], up[3]` (the camera when the shutter closes), then `count`
+  times `u32 instance` and `f32 transform[12]` (the instance's object-to-world rows when
+  it closes). `CAMR` and `INST` are the poses when it opens. Each sample of a pixel
+  draws a time in the exposure (`rt_core::sampler::DIM_TIME`) and its whole path sees
+  the instances posed between the two (`rt_core::shutter`, `geometry/motion.rs`: a
+  normalised blend of the rotations' quaternions, the stretch and the translation
+  linearly) and the camera carried rigidly; lights, environment and particles are posed
+  once, in the middle of the exposure, by the page. The card poses the moving parts in
+  BVHs of their own (`render/gpu/motion.ts`). `rt_features` and `/api/info` raise bit 20
+  (value 1048576, `FEATURE_MOTION_BLUR`).
 - **`CAMR`** (K3; 60 B as always, 76 B with the K3 fields): after
   `ortho_width`, `u32 projection` (0 the usual one, pinhole, simple
   lens or orthographic according to `ortho`; 1 equirectangular; 2 equidistant

@@ -6,6 +6,7 @@ import { lensPreset } from '../data/lenses';
 import { aspectNearPixels, DEFAULT_ASPECT, normaliseAspect, type CameraAspect } from './aspect';
 import type { CameraOptics } from './optics';
 import type { FocusStack } from './focus-stack';
+import type { CameraLock } from './camera-lock';
 import type { TracedLens } from './traced-lens';
 import { polar } from './light-math';
 import type { ActionBase, ProjectState } from './store';
@@ -92,6 +93,17 @@ export interface CameraState {
    * before O5) or off: one render, as always.
    */
   focusStack?: FocusStack;
+  /**
+   * N5, motion blur (core/motion-blur.ts): the shutter angle, degrees (0 to 360; 180 is the film standard). A frame of an
+   * animation, or a still at the playhead, is exposed for `angle / 360` of the frame's time, and what moves in that time
+   * (the parts, the camera) blurs. Absent (every camera of before N5) or 0: no blur, the frame is sharp.
+   */
+  shutterDeg?: number;
+  /**
+   * N5, target lock (core/camera-lock.ts): the part, group or point the camera keeps centred as the animation moves it, over
+   * the camera's own clips (a walk's gaze included). Absent or null: the camera looks where its clips say.
+   */
+  lock?: CameraLock | null;
 }
 
 /** F1: how a camera's focus is set (CameraState.focusMode). */

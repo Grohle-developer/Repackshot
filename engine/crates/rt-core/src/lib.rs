@@ -53,6 +53,7 @@ pub mod render;
 pub mod rng;
 pub mod sampler;
 pub mod scene;
+pub mod shutter;
 #[allow(unsafe_code)]
 pub mod simd;
 pub mod sky;
@@ -176,6 +177,11 @@ pub const FEATURE_CONDUCTOR_FRESNEL: u32 = 262144;
 /// that cast its shadow. An engine without it skips the section and every light lights every part
 /// by every lobe, so the page says that the weights and links are not drawn.
 pub const FEATURE_LIGHT_LINKS: u32 = 524288;
+/// Bit 20 of [`FEATURES`] (N5): the engine reads the frame's motion (`MOTN`, [`shutter`]): the
+/// instances and the camera at the closing of the shutter, and blurs what moves during the
+/// exposure. An engine without it skips the section and draws the frame sharp, at the opening
+/// pose.
+pub const FEATURE_MOTION_BLUR: u32 = 1048576;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -199,7 +205,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_PATH_PASSES
     | FEATURE_LIGHT_GROUPS
     | FEATURE_CONDUCTOR_FRESNEL
-    | FEATURE_LIGHT_LINKS;
+    | FEATURE_LIGHT_LINKS
+    | FEATURE_MOTION_BLUR;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

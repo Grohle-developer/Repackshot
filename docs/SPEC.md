@@ -1903,6 +1903,7 @@ and the missing ones are added), grouped as the wizard groups them:
 | | **Camera cut** (event of the camera track) | Switches to another camera at that instant, with a cut or a fade |
 | | **Path** (`PATH`, reserved in N1) | Follows a curve through points. The key is in the catalogue; nothing creates or plays it yet, and the wizard does not offer it |
 | | **Walk** (`WALK`) | The camera walks along a path at eye height, with or without footstep simulation (see below) |
+| | **Recorded walk-through** (`RECORD`, N5) | The camera plays back what was done with the viewport's camera while *Record camera* was on: orbit, pan and dolly, smoothed and thinned to keyframes (a Gaussian of 0.15 s, at most 6 keys a second, spaced by the distance the camera travelled); one undo step; stretching the bar slows it down. The wizard does not offer it |
 | Light and environment | **Light sweep** (`HDRI`) | Rotates the environment |
 | | **Intensity** (`INTENSITY`), **Colour** (`TINT`) | Of a light |
 | | **Sun arc** (`SUN_ARC`, N1, with the E5 sky) | The sun traces its arc of the day: it turns around the **celestial pole** (towards the west, 15° per hour; the amount is degrees of that turn), so it keeps its angle to the pole and 360° is a whole day. It moves the first sun light of the setup that is lit; without one, the sky's own sun. The pole is behind the product, at 45° height (`SUN_POLE_AZ`, `SUN_LATITUDE`), in the frame of the lights (relative to the camera) |
@@ -1926,6 +1927,19 @@ sway (2.5 cm), lateral sway (1 cm), slight tilt (0.5°)—
 synchronized with the distance travelled, which switches off when stopping. Without
 simulation, the camera glides as in a cinema *dolly*. Everything is
 a deterministic function of time, like the rest of the animations.
+
+**Motion blur and target lock (N5).** A camera's *Motion blur* switch and *Shutter
+angle* (0° to 360°, 180° when switched on; off for a camera of before) expose a
+frame for the angle over 360° of its time at the animation's frame rate, and what
+moves during that time blurs: the parts the clips and the recorded simulations
+move, and the camera. The lights, the environment and the ambient effects do not
+blur: they are posed once, in the middle of the exposure. Each sample of a pixel
+draws its own time, so the blur is as exact as the render is converged; the
+engine and the graphics card agree on it. *Target lock* (*Lock onto the
+selection*, *Lock onto the target point*) turns the camera where it stands to keep
+a part, a group or a point centred as the animation moves it, over the camera's own
+bars and a walk's gaze, and under the handheld shake; a lock on a part that is gone
+looks where the bars say.
 
 **Explode (`EXPLODE`)**, configurable (N6). CAD tools
 with an exploded view agree on three geometries and on hierarchical order
