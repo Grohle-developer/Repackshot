@@ -1399,8 +1399,8 @@ us to our own simulation of the atmosphere; or `CLASSIC`, the Preetham
 receives the same light as with the dome of the same values;
 daytime only (the sun, at 0° minimum in the physical one and at 1° in the classic one). An `HDRI` without a loaded file lights with the
 dome; a background image without a file shows the colour. A panel with `camera = true` is painted as a **light field in the
-background** (soft disc centred in the framing), never as a visible
-rectangle with edges.
+background** (a soft disc in the panel's own window, at the panel's place), never as a visible
+rectangle with edges (the clear field, L1: `rt-core` `light.rs`).
 
 ### 3.5 · Camera
 

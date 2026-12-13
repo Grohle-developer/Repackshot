@@ -92,8 +92,8 @@ use crate::fmath;
 use crate::ies::IesProfile;
 use crate::math::{Frame, Ray, Vec3};
 use crate::scene::{
-    LightKind, Scene, INSTANCE_ONE_SIDED, LIGHT_FLAG_CAMERA, LIGHT_FLAG_GLOSSY,
-    LIGHT_FLAG_NO_SHADOW, MATERIAL_FLAG_LIGHT,
+    LightKind, Scene, INSTANCE_ONE_SIDED, LIGHT_FLAG_CAMERA, LIGHT_FLAG_CLEAR_FIELD,
+    LIGHT_FLAG_GLOSSY, LIGHT_FLAG_NO_SHADOW, MATERIAL_FLAG_LIGHT,
 };
 use crate::warp;
 use std::sync::Arc;
@@ -102,6 +102,18 @@ use std::sync::Arc;
 const MM2_TO_M2: f32 = 1.0e-6;
 /// Millimetres to metres.
 const MM_TO_M: f32 = 1.0e-3;
+
+/// The clear field (L1): the rim of the soft disc a camera sees in place of a panel is this share
+/// of the panel's apparent radius wide, measured in angle from the ray's origin. Photographic
+/// judgement: the softness of the rim.
+pub const CLEAR_FIELD_RIM: f32 = 0.5;
+/// The narrowest rim of the clear field, in radians (a quarter of a degree): a light so small or
+/// so far that its apparent radius is a few pixels still fades over several, never in one.
+pub const CLEAR_FIELD_MIN_RIM: f32 = 0.25 * fmath::DEG_TO_RAD;
+/// The most luminance, in the units of radiance (1 is a white card at exposure 0), a camera sees
+/// of a light with a clear field: six stops above white, so that a small and very powerful light
+/// is a bright disc and not an unbounded one.
+pub const CLEAR_FIELD_MAX_RADIANCE: f32 = 64.0;
 
 /// Most lights (entries of the selection: lights, emissive meshes and the environment) chosen
 /// per shading point; a scene with more chooses by flux everywhere (the cost of the choice per
@@ -166,6 +178,8 @@ pub(crate) struct AreaLight {
     pub(crate) exponent: f32,
     pub(crate) glossy: bool,
     camera: bool,
+    /// The camera sees a soft disc, not the panel (`LIGHT_FLAG_CLEAR_FIELD`, L1).
+    clear_field: bool,
     shadow: bool,
     /// Its entry in the selection.
     entry: u32,
@@ -241,6 +255,87 @@ impl AreaLight {
         } else {
             self.radiance * fmath::powf(cos, self.exponent)
         }
+    }
+
+    /// What a camera ray (or one that went straight through glass) sees of this light where it
+    /// crosses the face at `t` with `cos` from the normal: the panel's radiance; for a light with a
+    /// clear field, [`AreaLight::clear_field_radiance`].
+    #[inline]
+    fn seen(&self, ray: &Ray, t: f32, cos: f32) -> Rgb {
+        if self.clear_field {
+            self.clear_field_radiance(ray, t, cos)
+        } else {
+            self.radiance_at(cos)
+        }
+    }
+
+    /// The clear field (L1): the soft disc a camera sees where it would see the panel.
+    ///
+    /// The disc is the ellipse inscribed in the panel (the disk itself for a disk) in *window
+    /// coordinates*, the panel's own `(x, y)`, so it never reaches an edge, whatever the angle
+    /// the panel is seen from. Its rim is a smootherstep (zero first and second derivative at both
+    /// ends: no visible edge) that is `CLEAR_FIELD_RIM` of the panel's apparent radius wide,
+    /// **in angle** from the ray's origin and no less than [`CLEAR_FIELD_MIN_RIM`]: the apparent
+    /// radius is `atan(r / d)`, `r` the radius of the disc (`√(hx · hy)`, the equal-area radius of
+    /// the ellipse) and `d` the distance of the panel's centre. The angular distance `a` from the ray to the rim is the first-order one, `(1 −
+    /// s) / |∇θ s|` with `s` the normalised radius in the window and `∇θ s` its gradient with
+    /// respect to the direction of the ray: seen at a grazing angle the panel is narrow, the
+    /// gradient large, and the whole disc a soft glow that never reaches its full radiance, never
+    /// a thin bright strip with edges. The radiance is the panel's, bounded in luminance by
+    /// [`CLEAR_FIELD_MAX_RADIANCE`], times that falloff. Reflections and the light's emission are
+    /// not touched.
+    fn clear_field_radiance(&self, ray: &Ray, t: f32, cos: f32) -> Rgb {
+        let w = self.clear_field_weight(ray, t);
+        if w <= 0.0 {
+            return Rgb::BLACK;
+        }
+        let le = self.radiance_at(cos);
+        let lum = le.luminance();
+        let bound = if lum > CLEAR_FIELD_MAX_RADIANCE {
+            CLEAR_FIELD_MAX_RADIANCE / lum
+        } else {
+            1.0
+        };
+        le * (w * bound)
+    }
+
+    /// The falloff of the clear field at the point `ray` meets the panel at `t`: 1 inside the
+    /// core, 0 at and past the rim of the disc ([`AreaLight::clear_field_radiance`]).
+    pub(crate) fn clear_field_weight(&self, ray: &Ray, t: f32) -> f32 {
+        let (half_x, half_y) = match self.shape {
+            AreaShape::Rect { half_x, half_y } => (half_x, half_y),
+            AreaShape::Disk { radius } => (radius, radius),
+        };
+        let q = ray.at(t) - self.centre;
+        let (u, v) = (q.dot(self.frame.x) / half_x, q.dot(self.frame.y) / half_y);
+        let s2 = u * u + v * v;
+        if s2 >= 1.0 {
+            return 0.0;
+        }
+        let s = s2.sqrt();
+        // The gradient of the normalised radius in the plane of the panel (the disc's own axis at
+        // its centre, where it has no direction).
+        let grad = if s > 1.0e-6 {
+            (self.frame.x * (u / half_x) + self.frame.y * (v / half_y)) * (1.0 / s)
+        } else {
+            self.frame.x * (1.0 / half_x)
+        };
+        // Moving the ray by an angle moves the point by `t (e − d (n·e) / (n·d))` for each unit
+        // direction `e` across it: the gradient with respect to the direction is `t` times the
+        // length of `grad + n k` with `k = −(grad·d) / (n·d)`.
+        let n = self.frame.z;
+        let k = -grad.dot(ray.dir) / n.dot(ray.dir);
+        let per_radian = t * (grad + n * k).length();
+        let to_rim = if per_radian > 0.0 {
+            (1.0 - s) / per_radian
+        } else {
+            f32::INFINITY
+        };
+        let distance = (self.centre - ray.origin).length().max(1.0e-6);
+        let radius = (half_x * half_y).sqrt();
+        let rim = (CLEAR_FIELD_RIM * fmath::atan(radius / distance)).max(CLEAR_FIELD_MIN_RIM);
+        let x = (to_rim / rim).clamp(0.0, 1.0);
+        x * x * x * (x * (6.0 * x - 15.0) + 10.0)
     }
 
     pub(crate) fn sample_point(&self, u: (f32, f32)) -> Vec3 {
@@ -755,6 +850,7 @@ impl Lights {
                         exponent,
                         glossy,
                         camera,
+                        clear_field: camera && light.flags & LIGHT_FLAG_CLEAR_FIELD != 0,
                         shadow,
                         entry,
                         group,
@@ -1407,7 +1503,10 @@ impl Lights {
                     self.found_weight(s.pdf, light_pdf)
                 }
             };
-            let c = light.radiance_at(cos) * weight;
+            let c = match bsdf {
+                None => light.seen(ray, t, cos),
+                Some(_) => light.radiance_at(cos),
+            } * weight;
             tell(light.group, c);
             sum += c;
         }
@@ -1493,7 +1592,7 @@ impl Lights {
             let light = &self.areas[c.index as usize];
             light
                 .intersect(ray, t_max)
-                .map_or(Rgb::BLACK, |(_, cos)| light.radiance_at(cos))
+                .map_or(Rgb::BLACK, |(t, cos)| light.seen(ray, t, cos))
         }
     }
 
@@ -2991,3 +3090,6 @@ mod tests {
         assert!((away.flux_pmf[0] / away.flux_pmf[1] - 0.05).abs() < 1.0e-5);
     }
 }
+
+#[cfg(test)]
+mod clear_field_tests;

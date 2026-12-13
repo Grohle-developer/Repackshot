@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); false colour by exposure zones and the light meter (L9).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9).
 
 #### L9 · False colour by zones and the light meter
 
@@ -35,6 +35,11 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 
 <a id="c-light-meter"></a><img src="ui/light-meter.png" width="480" alt="The example bottle in the Full view with a dashed white and black rectangle over its body. A chip at the bottom reads Area 160 by 140, average plus 0.7 EV, zone VI, L 0.293, and a second line range 6.3 stops, minus 4.0 to plus 2.3 EV, with a Clear link."><br>
 `light-meter.png` · `457a2dd7` · The light meter after dragging out an area over the bottle (`tools/l9-check.mjs`): the average in EV from middle grey and its zone, the luminance, and the range of the darkest and brightest points in stops.
+
+#### L1 · The clear field
+
+<a id="c-l1-clear-field"></a><img src="ui/l1-clear-field.png" width="480" alt="A sheet with three rows, BACKLIT, SILHOUETTE and ECLIPSE, each with two pictures. Before: in BACKLIT and SILHOUETTE a pale grey panel with straight sides and sharp corners fills the top of the frame over a dark floor, with three spheres or a perfume bottle standing in front of it; in ECLIPSE a white disc with a sharp edge sits behind the top of the bottle. After: the panels are soft pale ovals fading into the dark all round their sides and top, with no corners, cut only by the straight line of the floor's horizon at the bottom; the eclipse disc has a soft rim. The objects and their reflections are the same in both columns."><br>
+`l1-clear-field.png` · `96a77f0a` · BACKLIT, SILHOUETTE and ECLIPSE before and after the clear field (`tools/clear-field-sheet.mjs`, the engine at 256 samples, 640 × 480 shown at half size, from a low, wide camera that has the panel in frame). The straight lower edge of the panel in the first two is the floor's horizon, not the light. For the verdict on the softness of the rim.
 
 #### E5b-2 · The floor's reflection in Fast, and the render region
 

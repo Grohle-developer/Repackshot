@@ -21,8 +21,8 @@
   },
   "BACKLIT": {
    "hero": "SPHERES",
-   "rsb": "81d9ec5af7face47cddfb6081e31c3acaf0ace619a68d8e54958b8209550adee",
-   "png": "84355a049f033c02be45b06896a64a4bb93f929b4d30cf39c3f8686e10c6f90d"
+   "rsb": "b6a091b33636782c4346bb3de08eb38f6ec676d6ac5433415d194ca77eba674e",
+   "png": "64d0b28e0f961b542c4a8e94ad97d0ee5566d298c505c30d53e7d301296fc0a9"
   },
   "BACKLIT_LIQUID": {
    "hero": "BOTTLE",
@@ -41,8 +41,8 @@
   },
   "BRIGHT_FIELD": {
    "hero": "BOTTLE",
-   "rsb": "aa66dceb0446158372affe8ac3494b1cee56e4f1c38f13d2ac9e4885ec2500fc",
-   "png": "b6de506ea4cea2be12b3e4b3b945209d364fd6e1fb7f2f0fa912e00518b3e0b0"
+   "rsb": "a0e4d803e77d781a873bb0b04c6393543a833989facb501ea93044f2e6229cfc",
+   "png": "d5ac27e642d4a93ca831cbf445cf6d72514d76c49f77090139e71b99eb4b1dc9"
   },
   "BROAD": {
    "hero": "SPHERES",
@@ -111,7 +111,7 @@
   },
   "ECLIPSE": {
    "hero": "BOTTLE",
-   "rsb": "223b63787786020bb19d4a5f56cbee62e31faa20a4ca323b41db1b80d40ea485",
+   "rsb": "243358fa1cda001f1f3b1c25762103be99fcf6ddc130c3cc8ba6a9012eb7e3fd",
    "png": "248947838a9876624dfbd653820ed02c64e50391de509a3ed3b9049b2d15b15c"
   },
   "EDGE": {
@@ -366,8 +366,8 @@
   },
   "SILHOUETTE": {
    "hero": "BOTTLE",
-   "rsb": "cf2604d1d4e6ee8ec863a2a12a8b05c8ba04452e77b7b2439e67a1449351fb7c",
-   "png": "65e53196d85ba27f5508d15b071d43bf5829f0c9b8463e9f66b2fd5ee6a40c35"
+   "rsb": "1b4d91543ee2054d02189346788e4bbec22f0fc0b0c7a4108ea1b510571fdb7f",
+   "png": "2d43579bbddabd94a1d3e329254fb9adc9e3a12c5bba3d69be92f794d73d4762"
   },
   "SILHOUETTE_GLOW": {
    "hero": "BOTTLE",
