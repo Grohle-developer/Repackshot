@@ -167,7 +167,12 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
     );
     // E7b: and what is around a point (fillets, other parts) in a program.
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SURROUNDINGS, 32768);
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(262143.0));
+    // M4: and the conductor Fresnel's edge tint (the `MEDG` section).
+    assert_eq!(
+        rt_core::FEATURES & rt_core::FEATURE_CONDUCTOR_FRESNEL,
+        262144
+    );
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(524287.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }
