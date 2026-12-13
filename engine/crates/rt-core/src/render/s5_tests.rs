@@ -477,3 +477,28 @@ fn forward_scattering_glows_towards_the_light_and_backward_away_from_it() {
     );
     assert!(backward.1 > 2.0 * backward.0, "g -0.7: {backward:?}");
 }
+
+/// FNV-1a over the little-endian bytes of every float.
+fn fnv1a(values: &[f32]) -> u32 {
+    values
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .fold(0x811c_9dc5u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        })
+}
+
+#[test]
+fn a_haze_and_fog_scene_has_a_pinned_hash_on_every_platform() {
+    // Haze and ground fog together, a sun through a gap: the free flight, both trackings, the phase
+    // function and the volume's dimensions use only IEEE add/mul/div/sqrt, the deterministic
+    // `fmath` functions (`exp`, `ln`) and integer maths, so these bits are the same on x86-64
+    // (scalar, SSE2, AVX2), aarch64 and wasm32 (with and without simd128).
+    let mut scene = shaft_scene(true, true);
+    scene.volumes.push(fog(0.002, 0.0, 300.0));
+    scene.render.width = 24;
+    scene.render.height = 24;
+    let film = film_of(&scene, 3);
+    assert!(film.iter().all(|v| v.is_finite()));
+    assert_eq!(fnv1a(&film), 3_426_914_238, "pinned");
+}
