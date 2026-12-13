@@ -26,12 +26,17 @@ From newest to oldest: Unreleased and 42 versions, 33 of the versions with new s
 
 ### Unreleased
 
-Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2).
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2).
 
 #### W2 · The library of environments
 
 <a id="c-environments"></a><img src="ui/environments.png" width="480" alt="The whole window, dark theme, with the Environment section open in the inspector at the right. Under the heading Environments is a search field and the group Studio with 20 thumbnails in three columns, each a grey ball and a chrome ball on a floor lit by that environment, with its name under it (Single softbox, Softbox pair at 45 degrees, Three-point, Edge strips and so on); Three-point has a white frame as the one applied. Below, the closed groups Outdoor 11, Indoor 8 and Panoramas 8. In the viewport the example bottle is lit by the three-point environment."><br>
 `environments.png` · `6ddab119` · *Environment ▸ Environments* (`tools/w2-check.mjs`): the 39 recipes of our own and the eight preloaded panoramas by kind, with search, each recipe's thumbnail rendered by the engine on a chrome ball and a grey ball, and the recipe *Three-point* applied. Under the groups, *Save the environment as a file* (HDR or EXR, 512 to 4096 wide).
+
+#### K2 · Room, portals and exterior view
+
+<a id="c-room"></a><img src="ui/room.png" width="480" alt="The Fast viewport with a room seen from outside: a wooden floor, the back wall and the left wall in white with a square window in the back wall, the front wall and the ceiling not drawn because they face away from the camera. A round handle sits at the middle of the window and a square one at its upper right corner. The left panel lists the Room group with its floor, ceiling, four walls, skirting and window glass; the right panel is the Room section: kind, width, depth, height, skirting, the hide-wall button, a finish for each surface and the Window 1 block."><br>
+`room.png` · `e3bc4dcd` · A room with a window in Fast (`tools/k2-check.mjs`): the room's surfaces in the Scene panel, the Room section in the inspector, and the handles on the window (round to move, square to resize). The walls between the camera and the room are not drawn from outside.
 
 #### L9 · False colour by zones and the light meter
 

@@ -707,6 +707,12 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   those from before S7. More priorities than materials is an invalid file; an
   update replaces them. `rt_features` and `/api/info` raise bit 14 (value 16384,
   `FEATURE_NESTED_DIELECTRICS`). Rules in §5.6 ter.
+- **`PORT`** (K2, at most one; an earlier engine skips it, as `rt-core` skips every unknown section): the
+  portals of the interiors, `u32 count` and `count` × (`f32 corner[3]`, `f32 u[3]`, `f32 v[3]`), world
+  millimetres, the rectangle `corner + s·u + t·v` the sun, the sky and the environment come in by, `u × v`
+  pointing into the room (36 bytes each). Written after `LGRP`, only for a scene that has one (a room's window
+  that lets light in, or in the Interior type a flat pane of glass on the envelope of an imported room,
+  `core/portals.ts`): every other file keeps its bytes. No feature bit: nothing reads it until K4.
 - **`MEDG`** (M4, at most one; an earlier engine skips it and draws the metal as
   Schlick from its colour to white): the edge tints of the metals, `u32 count`
   and `count × (u32 material; f32 edge_tint[3])`. For a material it names,

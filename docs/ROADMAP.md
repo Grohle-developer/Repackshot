@@ -13758,7 +13758,7 @@ back to *Product*); capture `docs/ui/scene-type-interior.png`.
     on the windows and on the blue hour's lamps; those made only of panels add up to 1 like the others. It is the
     normaliser's usual scale, not a new one: it is explained in the comment.
 
-## K2 · Room, portals and exterior view — **Opus**
+## K2 · Room, portals and exterior view — **Opus** — done
 
 **What.** A parametric `ROOM` node from `INTERIORS.md` §3.2 (width, depth,
 height; openings with position, size and sill; material per surface;
@@ -13779,6 +13779,105 @@ triangles, portals with the exact area of each opening, wall
 hidden only in camera); the heuristic marks the glass of an imported-room fixture
 and does not mark a drinking glass; capture of the example room
 in the preview.
+
+**Done.**
+
+*Room.* A **parametric room** (`core/room.ts`, `core/room-ops.ts`): Add ▸ **Room**, **Cyclorama** and **Example room** (the menu in the
+header, the `+` of the Scene panel, the viewport's menu and the command palette). The room is a GROUP (`SceneNode.room`: style, width,
+depth, height, skirting, curve, openings, exterior view) whose children are its surfaces, each a part with its own mesh and material
+(`SceneNode.roomPart`): the floor, the ceiling, the four walls (front −Y, back +Y, left −X, right +X), the skirting, the window glass,
+the exterior view and, for the cyclorama, the infinity sweep (`generatePrimitive('SWEEP')`: the same profile as the primitive, one sheet
+of floor, curve and wall). Meshes are in the room's own space, centred on its bounds (the group's origin is the middle of the room, so
+the Doctor's origin check has nothing to say), one-sided with **inward normals**: seen from outside, the walls on the camera's side are
+simply not drawn, which is also the natural cutaway. **Openings** (window or door): wall, position along it, width, height and sill,
+each with a stable id (`o1`, `o2`…); they are kept inside their wall (20 mm off its ends), a door reaches the floor, and two openings
+never overlap (a drag onto another one is refused). The walls are cut in *columns*: a column that meets no opening is one quad from floor
+to ceiling, so the vertical corners are never split, and the sides of the columns beside an opening carry its sill and head as vertices;
+the floor and ceiling take the break points of the walls as vertices of their outline. The result has **no T-junctions**: with only
+windows (their panes counted) every edge of the room belongs to exactly two triangles, and a door leaves only its rim open (tested).
+Triangles: an empty wall 2; a wall with one window 16; with one door 12. **Material per surface**: new rooms start with Oak, Studio
+white and the glass; the inspector offers a short list of finishes for floor, walls (the four together), ceiling and skirting
+(`data/room.ts`) and any surface is an ordinary part, so the whole Material section works on it and survives an edit of the room.
+**Window glass** is the catalogue's clear glass set as a thin wall (`walls = THIN`: straight through, no refraction), named *Window
+glass*; it reaches the RSB as `MATL` flag bit 1. **Skirting** (height 0 to 500 mm, 15 mm thick) runs round the walls and is interrupted
+by doors and by windows whose sill is below its top. **Hide the wall on the camera side** (`room/hideWall`): the wall the active
+camera stands nearest to, in half-sizes of the room (`cameraSideWall`, in the room's own space, so a moved or turned room works),
+gets K3's *Visible to camera* off (`cameraHidden`: it still lights and casts its shadows); every other wall is shown; a second click
+shows all. **Exterior view**: **by default the exterior is the environment itself**, with no plane: the window shows the sky or the HDRI behind
+the glass and the sun and the sky light the room through it (checked in the real engine, below). *Exterior image (blocks direct
+light until K4)* is a deliberate option that adds a plane outside each window (60 mm behind it, a flat picture) or, with *Parallax*,
+one large plane per wall at a chosen distance (the view shifts as the camera moves), facing the room, with an emissive material whose
+emission slot takes the image (*Choose image…*, M2a's file path; one undo step); the inspector says in `en` and `es` that it blocks
+direct light, and the default sentence says what the windows show otherwise.
+
+*Sun through the window, in the engine.* `tests/k2-room.test.ts` (with `rt.wasm`, skipped without it) renders the default room lit
+only by a sun outside its back wall, seen from inside looking at the floor, at 16 samples: the brightest pixels are 0.195 against 0
+for the same room without a window (and well above the picture's mean, a patch, not a glow), so the thin-wall glass lets direct light
+through.
+
+*Window glass in Fast.* The cause was the three.js transmission pass: a thin-wall pane was a `transmission = 1` physical material,
+which samples a copy of the opaque scene and darkened what it showed (a pane over the preview's grey read 55 where the grey is 63),
+over a backdrop that is the studio dome, dark grey, because a room's exterior in Fast is whatever the environment is (the pane was
+clear all along; the outdoors behind it was dark). A thin wall now maps to a nearly clear sheet (`transmission 0`, transparent,
+opacity 0.06 plus the tint), as the engine lets everything straight through: the pane reads 72 over the same grey (its reflections
+added) and shows a Sky or HDRI environment as it is. `render/materials.ts`, unit-tested. Editing: the **Room section** of the
+inspector (kind, measures, the hide-wall button, a finish per surface, a block per opening with wall, position, width, height, sill and
+*Lets light in*, Add window and Add door, the exterior view, Convert to meshes) and, in the viewport, **handles on the openings of the
+selected room**: a round one at the middle moves the opening along its wall and up and down (position and sill), a square one at its
+upper far corner resizes it (`ui/panels/viewport-room.ts`, the pointer's ray against the wall's plane from `core/camera-walk.ts
+planePoint`). A drag is a stream of `room/setOpening` with one gesture token: **one undo entry**. Making the room taller keeps the floor.
+Changing a measure makes the surfaces again and keeps their materials, visibility and *Visible to camera*; a surface that stops existing
+(the glass of the last window) goes, one that starts is made with its catalogue material. Convert to meshes keeps the geometry and drops
+the parametric marks. **A room is not the product** (`isRoomPiece`: like a primitive, it does not size the rig, the part size or the
+framing; a room alone is its own product). **Add room** puts the room around the product with a metre of margin, its floor on the
+product's floor; in an empty scene it stands on the origin and the camera frames it. **Example room**: the default room with a velvet
+sofa (four boxes) and a floor lamp (brass pole and an emissive warm-LED shade) as primitives, one undo step.
+
+*Persistence.* The project keeps `room` and `roomPart` as measures: the surfaces' meshes are **not written**; on open they are made again
+from the room under the id they had (`room:<owner>:<PIECE>:<hash>`, the hash names the measures), a damaged spec is brought inside its
+limits, a project from before K2 has neither field and opens as it did (checked: no `room` in a plain project's file, a saved room opens
+and saves to the same bytes). The schema stays at 2.
+
+*Portals.* Every opening that lets light in (windows by default; a door is not unless switched on) is a **portal**: `roomPortals` gives
+its corner, its two sides and its normal into the room, and its area is exactly `width × height`. `core/portals.ts` adds them for the
+scene in world space (a hidden room has none) and, **in the Interior scene type only**, the **heuristic for imported rooms**: a visible
+part with glass or a transparent material that is a flat parallelogram (every triangle on one plane, together filling it once or twice,
+at least 100 mm on each side) lying on the envelope of everything else (nothing beyond its plane) and with something of the room in
+front of it. The fixture test marks the pane in the back wall of an imported box and not a twelve-sided drinking glass. The RSB gets an
+optional **`PORT`** section after `LGRP`: `u32 count; count × (f32 corner[3]; f32 u[3]; f32 v[3])`, world millimetres, `u × v` pointing
+into the room, written only when the scene has a portal (`rsb.ts` `TAG_PORT`, `PORT_BYTES = 36`); a project without a room, and an
+Interior project without glass, write the bytes they always did. The engine is **not changed**: `rt-core`'s reader already skips unknown
+sections (`_ => {}`, forward compatibility), so no feature bit moved and `engine/crates/rt-app/tests/server.rs` is untouched.
+
+*What waits for K4* (it needs the engine): reading `PORT`, sampling the portals (summed-area table per portal, MIS) and the Doctor's
+"sun or sky and no samplable opening" on that basis; **making the exterior view invisible to shadow and indirect rays** (the plane is an
+opaque emitter outside the window: in a render it blocks the sun and the sky from the room, so for now it is for stills of the view,
+and the option says so; K4 needs a "seen only by the camera" instance flag, the counterpart of K3's bit 2, or to sample the image as
+the environment behind the portal); the light of the sun and the sky *through* the thin glass without caustic noise; a `FEATURE_*` bit
+for the section if K4 wants one. Not tested: the engine with a `PORT` section in the file (no `cargo` run in this phase; the reader's
+skip is the `_ => {}` arm of `rt-core/src/scene/rsb.rs`, "Unknown section: skipped").
+
+*What did not fit the plan.* Walls are one-sided surfaces without thickness (no reveals, no door leaves, frames or mullions: an opening
+is a hole, a window a pane). **Hide the wall on the camera side** hides the wall nearest the camera *when it is clicked*; it does not
+follow the camera as it moves (click again; a per-camera automatic mode is a small follow-up). The heuristic recognises a pane that is
+one flat quadrilateral part; a pane cut into several quads in one mesh, or one with its frame in the same mesh, is not marked, and
+the envelope test uses the part boxes of the rest of the scene (a turned room is judged conservatively). A surface's per-face
+materials are dropped when an edit changes its triangle count (the part's own material stays). Duplicating one surface alone leaves a
+copy that is still marked as a surface (the room's next edit leaves it alone). The handles need a perspective camera. In Fast the
+window shows whatever the environment is, which with the studio dome is dark grey (see *Window glass in Fast*). No first-use guide: the room has a section, not a mode or a
+panel. The Interior Doctor is unchanged (its opening check already counts the room's glass). `tools/k2-check.mjs` is the browser
+check (it drives the real interface: Add ▸ Room, a drag of the move and resize handles, undo, Add door, hide wall, the example),
+run with `REPACKSHOT_CHROMIUM`; it records `docs/ui/room.png`.
+
+*Tests.* `tests/k2-room.test.ts`: the geometry (closed box, every edge two triangles; inward normals; a window 16 triangles with the
+sill and head kept and the area of the wall minus the hole; a door 12; the counts of two windows and a door; watertight with panes;
+limits and overlaps; skirting; the cyclorama's extent and faces), the room in the scene (materials, glass thin, not the product, a room
+around a product, live measures that keep materials and the floor, a surface that appears and disappears, material per surface, Convert),
+the wall on the camera side (the nearest wall for several positions; hiding only it; the RSB flag), the handles (a drag one undo entry,
+redo, resize, clamping, refusal), the portals (area exactly `width × height`, facing in; in world space and moved with the room; the
+heuristic with its two negatives), save and open (no meshes in the file, same room, same bytes, a damaged room repaired, a plain project
+without the fields), the RSB (the `PORT` section's contents, absent for a project without a room and for a switched-off portal, the same
+scene with and without it), the exterior view and the strings in `en` and `es`.
 
 ## K3 · Interiors camera — **Opus** — done
 

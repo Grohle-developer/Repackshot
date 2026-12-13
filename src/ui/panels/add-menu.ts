@@ -31,6 +31,11 @@ export function primitiveMenuItems(ctx: Ctx): MenuItems {
   return [
     { heading: t('add.primitive') },
     ...PRIMITIVES.map((p) => ({ label: t(dyn(`prim.${p.key}`)), icon: ICONS[p.key], note: t(dyn(`prim.tip.${p.role}`)), run: () => cmd.addPrimitive(ctx, p.key) })),
+    // Phase K2: a parametric room, a cyclorama and the example room.
+    { heading: t('add.room') },
+    { label: t('add.room.ROOM'), icon: 'room', note: t('add.room.tip.ROOM'), run: () => cmd.addRoom(ctx, 'ROOM') },
+    { label: t('add.room.CYCLORAMA'), icon: 'primSweep', note: t('add.room.tip.CYCLORAMA'), run: () => cmd.addRoom(ctx, 'CYCLORAMA') },
+    { label: t('add.room.example'), icon: 'room', note: t('add.room.tip.example'), run: () => cmd.addExampleRoom(ctx) },
   ];
 }
 

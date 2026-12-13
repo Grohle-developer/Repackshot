@@ -155,6 +155,12 @@ any part and saved in the project. Importing a room made elsewhere is still vali
 what professionals do (§2), and the opening detection and the rest of what
 follows work for it.
 
+**Done in K2** (`ROADMAP.md`): the `ROOM` node as a group of surfaces (floor, ceiling, four walls, skirting, window glass, exterior
+view; the cyclorama as the primitive's infinity sweep), openings with position, size and sill that never overlap, a material for
+each surface, *hide the wall on the camera side* (K3's *Visible to camera* on the wall between the camera and the room), the Room
+section and the handles on the openings, the project saving it as measures, and each opening that lets light in written to the RSB
+as a `PORT` rectangle (§3.3). **Not** done: wall thickness, door leaves, frames and mullions; a hide-wall that follows the camera.
+
 ### 3.3 · Windows light the scene by themselves
 
 Each opening of the room is, at once, the visible hole and an
