@@ -18,11 +18,12 @@ import { dyn } from './names';
 import { enterPresentation } from './presentation';
 import { startPlacingTexture } from './texture-commands';
 import { startTracingWalk } from './walk-commands';
+import { openUvEditor, startBrush } from './paint-commands';
 import type { Ctx } from './reactive';
 import { t, type StringKey } from './strings';
 import type { SceneTab, UiState, Workspace } from './ui-state';
 
-export type GuideId = 'physics' | 'video' | 'animation' | 'queue' | 'render-window' | 'node-editor' | 'lens-editor' | 'variants' | 'light-placement' | 'ambient' | 'presentation' | 'texture-drag' | 'camera-walk' | 'camera-moves';
+export type GuideId = 'physics' | 'video' | 'animation' | 'queue' | 'render-window' | 'node-editor' | 'lens-editor' | 'variants' | 'light-placement' | 'ambient' | 'presentation' | 'texture-drag' | 'camera-walk' | 'camera-moves' | 'uv-editor' | 'brush';
 
 export interface GuideStep {
   /** Stable; the step's words are `fug.<guide>.<step>.title` and `.text`. */
@@ -252,6 +253,32 @@ export const GUIDES: readonly Guide[] = [
       { id: 'params', targets: ['moves-params'], panel: 'right' },
       { id: 'handheld', targets: ['moves-handheld'], panel: 'right' },
       { id: 'edit', targets: ['anim-rows'] },
+    ],
+  },
+  {
+    id: 'uv-editor',
+    // The UV editor (Y10) open: the first time its window is opened, never at the start (it is closed then).
+    active: (u) => u.uvEditor !== null,
+    atStart: false,
+    open: (ctx) => ctx.ui.get().uvEditor !== null || openUvEditor(ctx),
+    steps: [
+      { id: 'canvas', targets: ['uv-canvas'] },
+      { id: 'tools', targets: ['uv-tools', 'uv-edges'] },
+      { id: 'unwrap', targets: ['uv-unwrap'] },
+      { id: 'fix', targets: ['uv-fix', 'uv-display'] },
+      { id: 'export', targets: ['uv-export'] },
+    ],
+  },
+  {
+    id: 'brush',
+    // The brush mode (E7c) on: the first time it is entered, never at the start (it is off then).
+    active: (u) => u.brushTool !== null,
+    atStart: false,
+    open: (ctx) => ctx.ui.get().brushTool !== null || startBrush(ctx),
+    steps: [
+      { id: 'bar', targets: ['brush-bar'] },
+      { id: 'layers', targets: ['brush-layers'] },
+      { id: 'controls', targets: ['brush-controls'] },
     ],
   },
 ];

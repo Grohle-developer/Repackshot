@@ -13,6 +13,7 @@ import { inspectorPanel } from './panels/inspector';
 import { exportArSheet } from './panels/export-ar';
 import { deliverablesDialog } from './panels/deliverables';
 import { materialSheetDialog } from './panels/material-sheet';
+import { uvEditorWindow } from './panels/uv-editor';
 import { lightMixWindow } from './panels/light-mix';
 import { renderWindow } from './panels/render-window';
 import { viewerDone } from './panels/viewer-done';
@@ -99,6 +100,8 @@ function onKey(ctx: Ctx, e: KeyboardEvent): boolean {
   // Y3: the presentation shows the product and edits nothing: its own listener (ui/presentation.ts) took the keys it
   // uses; no shortcut of the editor runs under it.
   if (u.presenting) return true;
+  // Y10: the UV editor is a window of its own: its listener took the keys it uses, and no shortcut of the editor runs under it.
+  if (u.uvEditor) return true;
   if (e.key === 'Escape' && !typing) {
     if (u.pickMode) {
       ctx.ui.set({ pickMode: null });
@@ -199,11 +202,14 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const exportArHost = dynamic(sc, (_s, u) => u.exportAr, (asc, key) => (key ? exportArSheet(ctx, asc) : null), undefined, 'div', 'ar-mount');
     // Y9: the material sheet's dialog (one picture with a ball of each material).
     const sheetHost = dynamic(sc, (_s, u) => (u.materialSheet ? 'open' : null), (ssc, key) => (key ? materialSheetDialog(ctx, ssc) : null), undefined, 'div', 'ar-mount');
+    // Y10: the UV editor's window.
+    const uvHost = dynamic(sc, (_s, u) => (u.uvEditor ? `${u.uvEditor.part}|${u.uvEditor.set}` : null), (usc, key) => (key ? uvEditorWindow(ctx, usc) : null), undefined, 'div', 'ar-mount');
     // Y3: the presentation mode's layer (the strips and the way out) over the viewport, which fills the screen.
     const presentHost = dynamic(sc, (_s, u) => (u.presenting ? 'on' : null), (psc, key) => (key ? presentationLayer(ctx, psc) : null), undefined, 'div', 'pres-mount');
     // K6: the furniture deliverables' dialog.
     const deliverHost = dynamic(sc, (_s, u) => (u.deliverables ? 'open' : null), (dsc, key) => (key ? deliverablesDialog(ctx, dsc) : null), undefined, 'div', 'ar-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, deliverHost, presentHost, tourHost, guideHost, updateHost);    sc.watch(
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, uvHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
+    sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null] as const,
       ([lc, rc, lw, rw, narrow, workspace, presenting]) => {
         next.toggleAttribute('data-presenting', presenting);

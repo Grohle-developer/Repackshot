@@ -19,6 +19,7 @@ import { toggleFocusStack } from './stack-commands';
 import { PRESENT_SHORTCUT, resetView, togglePresentation } from './presentation';
 import { connectMouse3d } from './mouse3d';
 import { togglePlacingTexture } from './texture-commands';
+import { openUvEditor, toggleBrush } from './paint-commands';
 import { toggleRecordingCamera } from './motion-commands';
 import { toggleTracingWalk, walkAroundSelection } from './walk-commands';
 
@@ -66,6 +67,10 @@ export const ACTIONS: readonly AppAction[] = [
   { id: 'present', label: 'action.present', keys: PRESENT_SHORTCUT, run: (ctx) => togglePresentation(ctx) },
   // Y8: drag the selected part's texture mapping (T is free: the presentation mode's own T is read only there).
   { id: 'placeTexture', label: 'action.placeTexture', keys: 't', run: (ctx) => void togglePlacingTexture(ctx) },
+  // E7c: paint effects and materials on the selected part with the brush (B, as Blender's texture paint has it).
+  { id: 'brush', label: 'action.brush', keys: 'b', run: (ctx) => void toggleBrush(ctx) },
+  // Y10: the UV editor.
+  { id: 'uvEditor', label: 'action.uvEditor', run: (ctx) => void openUvEditor(ctx) },
   // N3: trace a camera walk on the floor (W for walk), and the one-click walk around the selection.
   { id: 'traceWalk', label: 'action.traceWalk', keys: 'w', run: (ctx) => void toggleTracingWalk(ctx) },
   { id: 'walkAround', label: 'action.walkAround', run: (ctx) => void walkAroundSelection(ctx) },

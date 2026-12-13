@@ -83,6 +83,7 @@ import { dropAction, type AssignAction, type DroppedMaterial, type DropTarget } 
 import { applyBox, facesInBox, itemsInBox, type BoxCombine, type BoxMode, type Rect } from '../core/box-select';
 import { cadFaceRegion } from '../core/faces';
 import { getMesh, retainMeshes } from '../core/meshes';
+import { retainTiles, tilesInUse } from '../core/paint';
 import { planBake, useBakedPatch, type BakeRequest } from '../core/env-bake';
 import { boundsOf, hasProduct, meshIdsInUse, resolvePick, partsUnder, selectedNodes, type ModelPayload, type NodeId, type SelectionLevel } from '../core/scene';
 import {
@@ -678,11 +679,12 @@ function replaceProject(ctx: Ctx, state: ProjectState): void {
   ctx.store.reset(state);
   // History is gone with the old project, and so are the geometry and the images only it used.
   retainMeshes(meshIdsInUse(state));
+  retainTiles(tilesInUse(state));
   // N2b: the images of the studios its jobs keep a copy of, too.
   retainImages([...imageIdsInUse(state.environment), ...textureImages(state).keys(), ...embeddedImageIds(state.render.studios)]);
   // N7: and the media of the Video workspace.
   retainMedia(state.video.media.map((m) => m.id));
-  ctx.ui.set({ labelTool: null, textureTool: null, walkTool: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
+  ctx.ui.set({ labelTool: null, textureTool: null, walkTool: null, brushTool: null, uvEditor: null, catalogOpen: false, pickMode: null, wizard: null, importMessage: null, hover: null, renderWindow: null, lightMix: false, selectedClip: null, selectedClips: [] });
 }
 
 export function newProject(ctx: Ctx): void {

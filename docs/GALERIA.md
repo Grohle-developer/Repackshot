@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 233 files: 231 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 235 files: 233 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -22,7 +22,21 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 42 versions, 33 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 107 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+
+### Unreleased
+
+Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the presentation mode (Y3); USDZ and glTF binary out, for AR (Y4); line drawing (Y6); placing a texture by dragging (Y8, no screenshot yet); the material sheet (Y9); the camera walk (N3); the metals' edge tint (M4); the render region and the floor's reflection in Fast (E5b-2); the camera moves library and the handheld camera (N4); the clear field (L1); false colour by exposure zones and the light meter (L9); the parametric room with its window handles (K2); the gallery of environments, our own 39 recipes and the preloaded panoramas, with their export (W2); the fine control of a light (L8); the tertiary greys at the 3:1 floor (H1); the lens's veiling glare (O3); the lens effects, ghosts, star, bloom, halation, dust and scratches (O6); the furniture deliverables (K6); the UV editor (Y10) and the brush that paints effects and materials on a part (E7c).
+
+#### E7c · Brush mode
+
+<a id="c-brush"></a><img src="ui/brush.png" width="480" alt="The example bottle in the viewport with its label selected and a toolbar over the top of the viewport: the layer Rust, Effect and Material buttons, opacity, fill, clear and delete; Paint and Erase, radius, softness, strength, symmetry and the two pressure switches, undo, redo and Done. A round brush outline sits on the label, which has a speckled grey-brown stroke across it."><br>
+`brush.png` · `7233fa38` · `B` on the selected label (`tools/uv-brush-check.mjs`, Fast, 1500 × 900 shown at 480 px wide): the part's second set of UVs made by *Make UVs for painting*, a *Rust* layer, and one stroke dragged over the label (the history says *Paint on Label*; one undo takes it back).
+
+#### Y10 · UV editor
+
+<a id="c-uv-editor"></a><img src="ui/uv-editor.png" width="480" alt="A window titled UV editor with the label part: on the left the unit square with two islands, a thin one over a wide one, drawn in blue with the stretch heatmap; on the right the tools, Unwrap with its mode, Cut, Stitch, Relax, Pack, Unpin all, the Checker and Stretch switches with a colour ramp, Export SVG and Export PNG, and a line saying 2 islands, 128 triangles, stretch 0.01."><br>
+`uv-editor.png` · `7233fa38` · the editor on the painting set of the example's label (`tools/uv-brush-check.mjs`): *Relax* took the planar chart's stretch from 0.27 to 0.01 and *Pack* fitted the two islands in the square; the Stretch switch paints the layout from blue (true) to red (pulled).
 
 ### Unreleased
 
@@ -1296,6 +1310,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
+- [`brush.png`](#c-brush) · Unreleased · E7c
+- [`uv-editor.png`](#c-uv-editor) · Unreleased · Y10
 - [`m4-metals.png`](#c-m4-metals) · Unreleased · M4
 - [`tyre-materials.png`](#c-tyre-materials) · v0.2.1 · M6
 - [`tyre-materials-close.png`](#c-tyre-materials-close) · v0.2.1 · M6
