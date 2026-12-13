@@ -113,7 +113,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<keyof GpuFeatures, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -834,6 +834,28 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   filters2: () => bokeh({ filters: [{ type: 'GLIMMER', grade: 2, tint: null, angleDeg: 0, points: 0 }, { type: 'STREAK', grade: 1, angleDeg: 10, tint: null, points: 0 }, { type: 'NET', grade: 1, angleDeg: 20, tint: null, points: 0 }] }, 4, (l) => l, {}, {}, MIXED, 0.4),
   /** G11: a black diffusion and a soft filter in front of a traced lens (the bands of its samples share the filters' draws). */
   filters3: () => tracedScene('triplet', 2.8, 50, { filters: [{ type: 'DIFFUSION_BLACK', grade: 2, tint: null, angleDeg: 0, points: 0 }, { type: 'SOFT', grade: 1, tint: null, angleDeg: 0, points: 0 }] }, undefined, 0.1),
+  /** G14: the thin lens of `lens` with the box filter of the pixel, and a pinhole with its filter: what a pass is made of, one thing at a time. */
+  lensBox: () => {
+    const s = GPU_CASES.lens();
+    return { ...s, render: { ...s.render, pixelFilter: 0 } };
+  },
+  lensFree: () => {
+    const s = GPU_CASES.lensBox();
+    return { ...s, render: { ...s.render, clampIndirect: 0 } };
+  },
+  lensOne: () => {
+    const s = GPU_CASES.lensFree();
+    return { ...s, lights: [s.lights[1]] };
+  },
+  /** G14: a light panel the camera sees, between it and the parts: for the passes it is background (the camera sees it, the passes do not). */
+  panel: () => {
+    const s = base(MIXED);
+    return { ...s, lights: [{ ...KEY }, light({ kind: 0, position: [60, -250, 110], direction: [0.47, -0.88, 0.41], up: [0, 0, 1], sizeX: 90, sizeY: 60, power: 2, flags: GLOSSY | CAMERA })] };
+  },
+  filterPin: () => {
+    const s = GPU_CASES.lens();
+    return { ...s, camera: { ...s.camera, fstop: 0, focusDist: 0 } };
+  },
   /** G11, the front glass (S3): rain (drops that merge, refract the scene upside down, go dark at the rim) and dust on the pane, in front of a thin lens at f/2.8. */
   drops: () => pane({ on: true, drops: 0.25, dropSizeMm: 7, dust: 0.08, seed: 5, distanceMm: 0 }, {}, 16),
   /** G11: the same pane in front of a traced lens (the pane sits 5 mm before its front vertex at least), the camera a little further so that the drops are bigger than the pixels. */

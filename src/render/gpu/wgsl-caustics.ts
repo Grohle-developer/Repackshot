@@ -18,6 +18,8 @@ const C_MAX = 16u;
 fn pixelCount() -> u32 { return u32(sc.size.z) * u32(sc.size.w); }
 /// The sample the paths being traced are of: the pass whose map they gather.
 var<private> causIter: u32;
+/// G14: the light group of the light the photon being traced came from (told, with the photon, to the passes of the light groups).
+var<private> photonGroup: u32;
 /// caustics.rs radius: the gather radius of a pass (mm); the table's end goes on as the sixth root of the pass (r2 falls as k^(alpha - 1)).
 fn radiusOf(it: u32) -> f32 {
   let n = u32(cT(8u)); let at = u32(cT(7u));
@@ -68,6 +70,7 @@ fn sampleTowards(x: vec3f, oneSided: bool, n: vec3f, uPick: f32, u: vec2f) -> ve
   return vec4f(dir, pdf);
 }
 
+var<private> photonLight: u32;
 struct Emitted { o: vec3f, d: vec3f, power: vec3f, ok: bool }
 /// caustics.rs emit: a light chosen by the flux it sends at the spheres, a point on it, a direction inside the cone of one sphere; the flux (W) divides by the density of all of it.
 fn emitPhoton() -> Emitted {
@@ -81,6 +84,7 @@ fn emitPhoton() -> Emitted {
   if (!(pl > 0.0)) { return e; }
   let uPoint = rnd2(); let uPick = rnd(); let uDir = rnd2();
   let kind = u32(cT(C_SOURCES + j * 4u)); let li = u32(cT(C_SOURCES + j * 4u + 1u));
+  photonLight = li;
   let count = sc.caus.y;
   if (kind == 0u) {
     let centre = L(li, 1u);
@@ -157,19 +161,20 @@ fn emitPhoton() -> Emitted {
 
 /// A photon that reached a surface that does not focus light: put in the grid (the head of its bucket) with the rest of its record.
 fn storePhoton(index: u32, pos: vec3f, wi: vec3f, power: vec3f, n: vec3f, bounces: u32, onCatcher: bool) {
-  let r = radiusOf(job.sample);
+  let r = radiusOf(job.iteration);
   let bucket = bucketOf(cellOf(pos, 0.5 / r), u32(sc.caus.z) - 1u);
   let prev = atomicExchange(&lum2[pixelCount() + bucket], index);
   let at = photonAt(index);
   sums[at] = vec4f(pos, select(-1.0, f32(prev), prev != NONE));
   sums[at + 1u] = vec4f(wi, f32(bounces) + select(0.0, 1024.0, onCatcher));
-  sums[at + 2u] = vec4f(power, 0.0);
+  sums[at + 2u] = vec4f(power, f32(photonGroup));
   sums[at + 3u] = vec4f(n, 0.0);
 }
 
 /// caustics.rs trace_photon.
 fn tracePhoton(index: u32) {
   let ph = emitPhoton();
+  photonGroup = u32(L(photonLight, 8u).z);
   if (!ph.ok) { return; }
   var o = ph.o; var d = ph.d; var power = ph.power;
   if (!(peak(power) > 0.0 && finite(power))) { return; }
@@ -294,14 +299,14 @@ fn photonClear(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups)
   atomicStore(&lum2[pixelCount() + i], NONE);
 }
 
-/// A pass of photons: photon i of sample job.sample, from its own stream of random numbers.
+/// A pass of photons: photon i of the pass job.iteration, from its own stream of random numbers.
 @compute @workgroup_size(64)
 fn photonTrace(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) groups: vec3u) {
   if (!CAUSTICS) { return; }
   let index = g.y * groups.x * 64u + g.x;
   if (index >= u32(sc.caus.y)) { return; }
   lightsAt = u32(sc.cone.w);
-  rng = mix32(index ^ mix32(job.sample ^ mix32(job.seed ^ 0x0e5b0001u)));
+  rng = mix32(index ^ mix32(job.iteration ^ mix32(job.seed ^ 0x0e5b0001u)));
   tracePhoton(index);
 }
 
@@ -338,7 +343,7 @@ fn gatherPhotons(point: vec3f, side: vec3f, budget: u32, onCatcher: bool, s: Sur
           if (onCatcher) { fv = vec3f(select(0.0, 1.0 / PI, dot(b.xyz, side) > 0.0)); }
           else if (exitAlbedo > 0.0) { fv = vec3f(select(0.0, exitAlbedo / PI, (b.xyz * f).z < 0.0)); }
           else { fv = respond(s, wo, b.xyz * f, vec4f(0.0), false).f; }
-          if (peak(fv) > 0.0) { sum += fv * sums[at + 2u].xyz * k; }
+          if (peak(fv) > 0.0) { let part = fv * sums[at + 2u].xyz * k; sum += part; tellPart(u32(sums[at + 2u].w), part); }
         }
       }
     }

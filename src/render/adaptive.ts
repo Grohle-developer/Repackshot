@@ -275,6 +275,13 @@ export class AdaptiveState {
     return out;
   }
 
+  /** G14: every block's samples once a pass of `count` samples of the round is rendered (the accumulator's counts, before `advance`). */
+  blockSamplesAfter(count: number, out: Int32Array = new Int32Array(this.counts.length)): Int32Array {
+    const done = Math.min(this.done + count, this.round);
+    for (let b = 0; b < this.counts.length; b++) out[b] = this.counts[b] + Math.min(this.quota(b), done);
+    return out;
+  }
+
   /** Every pixel's samples now, row by row (the denoiser's counts). */
   pixelCounts(): Float32Array {
     const out = new Float32Array(this.width * this.height);

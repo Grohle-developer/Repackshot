@@ -67,6 +67,8 @@ export interface GpuScene {
   fx?: GpuEffects;
   /** G12: the same, laid out among the scene's instances by `expandEffects` (never given by the page). */
   fxPlan?: FxPlan;
+  /** G14, K8: the light group of every light, of every material's emission, of the environment and of the background (src/io/rsb.ts `RsbLightGroups`); absent: all in group 0. */
+  lightGroups?: { environment: number; backdrop: number; lights: number[]; materials: number[] };
 }
 
 /** G12: where `expandEffects` put what the engine prepared, among the scene's instances. */
@@ -360,7 +362,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 25;
+export const SURFACE_VEC4 = 26;
 
 interface Axes {
   centre: Vec;
@@ -423,6 +425,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     0, 0, 0, 0, // G8: its patterns' placements, and its material's own pattern (its numbers, its kind): packScene
     0, 0, 0, 0, // G12: its section flags, its particle set's flags, where its weather is, its drops' tip: packScene
     0, 0, 0, 0, // G12: its particles' forward lobe (share, asymmetry), its porosity: packScene
+    0, 0, 0, 0, // G14: the light group of its emission: packScene
   ];
 }
 
@@ -502,10 +505,12 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     const d = Math.max(length(to) * 1e-3, radius * 1e-3);
     return (normal ? 0.05 + 0.95 * Math.max(0, dot(normal, unit(to))) : 1) / (d * d);
   };
-  const list: { record: number[]; weight: number; ies?: string }[] = [];
+  const list: { record: number[]; weight: number; ies?: string; group: number }[] = [];
   // G13: the lights that send caustic photons, by the weight caustics.rs `CausticSetup::new` chooses them with (and where each is in the list).
   const photons: PhotonSource[] = [];
-  for (const l of s.lights) {
+  for (const [lightIndex, l] of s.lights.entries()) {
+    // G14 (K8): the light group of this light, the engine's plane of it in the passes of the light groups.
+    const group = s.lightGroups?.lights[lightIndex] ?? 0;
     const glossy = l.flags & FLAG_GLOSSY ? 1 : 0;
     const camera = l.flags & FLAG_CAMERA ? 1 : 0;
     const shadow = l.flags & FLAG_NO_SHADOW ? 0 : 1;
@@ -524,7 +529,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const flux = (lum(color) * power * 2) / (exponent + 2);
       if (!(flux > 0)) continue;
       if (spheres && glossy) photons.push({ kind: 0, light: list.length, weight: lum(radiance) * area * MM2_TO_M2 * towards(spheres, l.position, z) });
-      list.push({ weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
+      list.push({ group, weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
     } else if (l.kind === LIGHT.SUN) {
       const to = unit(v3(l.direction).map((v) => -v) as V3);
       const irradiance = times(power);
@@ -535,7 +540,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const radiance = delta ? irradiance : times(power / (Math.PI * Math.sin(half) ** 2));
       const [x, y, z] = frameOf(to);
       if (spheres && glossy) photons.push({ kind: 1, light: list.length, weight: lum(irradiance) * spheres.reduce((a, q) => a + Math.PI * q[3] * q[3] * MM2_TO_M2, 0) });
-      list.push({ weight: Math.PI * lum(irradiance), record: [2, glossy, camera, shadow, 0, 0, 0, 0, ...x, 0, ...y, 0, ...z, 0, ...radiance, lum(irradiance), 0, 0, 0, 0, 1 - omc, omc, 2 * Math.PI * omc, delta ? 1 : 0] });
+      list.push({ group, weight: Math.PI * lum(irradiance), record: [2, glossy, camera, shadow, 0, 0, 0, 0, ...x, 0, ...y, 0, ...z, 0, ...radiance, lum(irradiance), 0, 0, 0, 0, 1 - omc, omc, 2 * Math.PI * omc, delta ? 1 : 0] });
     } else {
       const spot = l.kind === LIGHT.SPOT;
       // G10 (light.rs): an IES light is the point light masked by its profile in the frame of its axis and its `up`; one without a profile, or without an axis, is no light.
@@ -564,7 +569,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
         toward = 0.05 + 0.95 * (!spot ? 1 : c <= outer ? 0 : c >= inner ? 1 : t * t * (3 - 2 * t));
       }
       const axes: number[] = frame ? [...frame[0], 0, ...frame[1], 0, ...frame[2], 0] : [0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0];
-      list.push({ weight: flux * toward * reach(l.position, null), ies: profile ? l.ies : undefined, record: [3, glossy, camera, shadow, ...v3(l.position), r, ...axes, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
+      list.push({ group, weight: flux * toward * reach(l.position, null), ies: profile ? l.ies : undefined, record: [3, glossy, camera, shadow, ...v3(l.position), r, ...axes, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
     }
   }
   // G4: the emitting parts, after the lights, and their triangles, after every record.
@@ -579,7 +584,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     const base = lum(radiance) * emitter.area * 1e-6;
     emitters.set(i, list.length);
     if (spheres) photons.push({ kind: 2, light: list.length, weight: base * 0.5 * towards(spheres, emitter.centroid, null) });
-    list.push({ weight: base * Math.PI * 2 * reach(emitter.centroid, null), record: [5, 1, 0, 1, ...emitter.centroid, 0, 0, 0, 0, 0, 0, 0, 0, emitter.area, 0, 0, 0, 0, ...radiance, base, 0, 0, 0, emitter.bound, triangles.length, emitter.triangles.length / 12, 0, 0] });
+    list.push({ group: s.lightGroups?.materials[inst.materialId] ?? 0, weight: base * Math.PI * 2 * reach(emitter.centroid, null), record: [5, 1, 0, 1, ...emitter.centroid, 0, 0, 0, 0, 0, 0, 0, 0, emitter.area, 0, 0, 0, 0, ...radiance, base, 0, 0, 0, emitter.bound, triangles.length, emitter.triangles.length / 12, 0, 0] });
     triangles.push(emitter.triangles);
   });
   let at = start + list.length * LIGHT_VEC4;
@@ -622,7 +627,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
   } else weights.forEach(() => cdf.push(0));
   const share = (i: number): number => (total > 0 ? Math.fround(cdf[i] - (i === 0 ? 0 : cdf[i - 1])) : 0);
   return {
-    records: [list.flatMap((l, i) => [...l.record, share(i), cdf[i], 0, 0]), ...triangles, ...blocks].flat(),
+    records: [list.flatMap((l, i) => [...l.record, share(i), cdf[i], l.group, 0]), ...triangles, ...blocks].flat(),
     count: list.length,
     emitters,
     ies: profiles.size > 0,
@@ -822,6 +827,10 @@ export interface GpuFeatures {
   EFFECTS: boolean;
   /** G13: the scene renders caustics: a pass of photons for each sample, and a map of them to gather. */
   CAUSTICS: boolean;
+  /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
+  PASSES: boolean;
+  /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
+  SPLIT: boolean;
 }
 
 /** G6: `normals_oppose_winding` (mesh.rs): the vertex normals say the outside is the winding's back. Kept by mesh (its positions). */
@@ -842,9 +851,9 @@ function insideOut(m: GpuScene['meshes'][number]): boolean {
 }
 
 /** The surface records before the instances': the visible floor's and the shadow catcher's. */
-const FIRST_RECORD = 2;
+export const FIRST_RECORD = 2;
 
-function instancesOf(s: GpuScene): NonNullable<GpuScene['instances']> {
+export function instancesOf(s: GpuScene): NonNullable<GpuScene['instances']> {
   return s.instances ?? s.meshes.map((m, mesh) => ({ mesh, transform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0], materialId: m.materialId, flags: 0 }));
 }
 
@@ -1123,6 +1132,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
       emits = true;
       record.splice(76, 4, ...radianceOf(m), l.emitters.get(k) ?? UNSAMPLED);
     }
+    // G14 (K8): what the material emits is the light of its group, an emitter's or an image's or a program's.
+    record[100] = s.lightGroups?.materials[inst.materialId] ?? 0;
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
       // G12 (integrator `passable`): the drops' caps are crossed straight by shadow rays, so are small clear particles that cast shadows; a set with a disc is a thin wall.
@@ -1280,9 +1291,11 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     pano ? c.projection! : 0, fovX, pano ? (c.fovYDeg ?? 180) * RAD_F32 : 0, block.length > 0 ? blockAt : 0,
     // G12: the camera's footprint for the particles (where its rays start, the width of a pixel per unit of distance, and at any distance), then where the section's numbers and the floor's weather start in the surfaces (0: none).
     ...(footprint ? [...footprint.origin, footprint.perDistance, footprint.constant] : [0, 0, 0, 0, 0]),
-    sectionAt >= 0 ? tailStart + sectionAt : 0, floorRel >= 0 ? tailStart + floorRel : 0, 0,
+    // G14: the light group of the environment.
+    sectionAt >= 0 ? tailStart + sectionAt : 0, floorRel >= 0 ? tailStart + floorRel : 0, s.lightGroups?.environment ?? 0,
     // G13: where the photon pass's numbers start in the tables (0: no caustics), its photons, the buckets of the grid.
-    caustics && causBlock ? causAt : 0, caustics?.photons ?? 0, caustics?.buckets ?? 0, 0,
+    // G14: and the light group of the background.
+    caustics && causBlock ? causAt : 0, caustics?.photons ?? 0, caustics?.buckets ?? 0, s.lightGroups?.backdrop ?? 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(causAt + (causBlock?.length ?? 0));
@@ -1293,7 +1306,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (causBlock) tables.set(causBlock, causAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, PASSES: false, SPLIT: false },
     caustics,
   };
 }

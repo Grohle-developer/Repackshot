@@ -31,9 +31,18 @@
 //   snow   G12: snowflakes (discs) falling before the example.
 //   rainfall G12: rain (streaks of clear water) before the example.
 //
+//
+// --renders (G14) instead of the Full view: Render in the render window, on the card and on the workers, of the app's example:
+//
+//   passes  alpha, depth, normals, part id, shadow and reflection beside the image (Render ▸ Passes), 32 samples at 320 × 180: only the
+//           denoiser's guides reach the workers with the card chosen (8 jobs, the CPU's 48 or 325), and every file (the image, the passes) has the CPU's mean (1 % of its range; the part ids' share of
+//           values that agree).
+//   noise   Finish by Noise at 5 % (512 samples as its cap): the same, and the image has the CPU's mean (2 %) and about its samples.
+//
 // Results: out/gpu-project-check.json; a screenshot of each on the GPU in --shots.
 
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
@@ -199,12 +208,185 @@ const cells = (page) =>
     return { grid, mean: grid.reduce((a, b) => a + b, 0) / grid.length };
   });
 
+/** The planes of a PNG of 8 or 16 bits (grey, RGB or RGBA, not interlaced) as numbers 0..1: `channels` of them per pixel. */
+function decodePng(buf) {
+  let at = 8;
+  let ihdr = null;
+  const idat = [];
+  while (at < buf.length) {
+    const len = buf.readUInt32BE(at);
+    const type = buf.toString('latin1', at + 4, at + 8);
+    if (type === 'IHDR') ihdr = buf.subarray(at + 8, at + 8 + len);
+    if (type === 'IDAT') idat.push(buf.subarray(at + 8, at + 8 + len));
+    at += 12 + len;
+  }
+  const [w, h, depth, colour] = [ihdr.readUInt32BE(0), ihdr.readUInt32BE(4), ihdr[8], ihdr[9]];
+  const channels = { 0: 1, 2: 3, 4: 2, 6: 4 }[colour];
+  const bytes = depth / 8;
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = w * channels * bytes;
+  const step = channels * bytes;
+  const pixels = new Uint8Array(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    for (let i = 0; i < stride; i++) {
+      const left = i >= step ? pixels[y * stride + i - step] : 0;
+      const up = y > 0 ? pixels[(y - 1) * stride + i] : 0;
+      const corner = y > 0 && i >= step ? pixels[(y - 1) * stride + i - step] : 0;
+      const [pa, pb, pc] = [Math.abs(up - corner), Math.abs(left - corner), Math.abs(left + up - 2 * corner)];
+      const predicted = f === 1 ? left : f === 2 ? up : f === 3 ? (left + up) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? left : pb <= pc ? up : corner) : 0;
+      pixels[y * stride + i] = (raw[y * (stride + 1) + 1 + i] + predicted) & 255;
+    }
+  }
+  const values = new Float32Array(w * h * channels);
+  for (let i = 0; i < values.length; i++) values[i] = depth === 16 ? ((pixels[i * 2] << 8) | pixels[i * 2 + 1]) / 65535 : pixels[i] / 255;
+  return { width: w, height: h, channels, values };
+}
+
+/** The files of a ZIP (stored or deflated). */
+function unzip(buf) {
+  const out = [];
+  for (let at = 0; at + 30 <= buf.length && buf.readUInt32LE(at) === 0x04034b50; ) {
+    const [method, size, nameLen, extraLen] = [buf.readUInt16LE(at + 8), buf.readUInt32LE(at + 18), buf.readUInt16LE(at + 26), buf.readUInt16LE(at + 28)];
+    const name = buf.toString('utf8', at + 30, at + 30 + nameLen);
+    const body = buf.subarray(at + 30 + nameLen + extraLen, at + 30 + nameLen + extraLen + size);
+    out.push({ name, bytes: method === 0 ? body : inflateSync(body) });
+    at += 30 + nameLen + extraLen + size;
+  }
+  return out;
+}
+
 const results = {};
 let failed = 0;
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+/** G14: a Render in the render window of the example, with `how` done to the window first: the files it downloads, and the jobs the workers were given meanwhile. */
+async function renderOnce(device, how) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  // The workers' jobs: what a render the card does leaves them none of.
+  await context.addInitScript(() => {
+    // The file pickers off: a project opens through a file chooser and a render is a download.
+    for (const n of ['showSaveFilePicker', 'showOpenFilePicker']) Object.defineProperty(window, n, { value: undefined, configurable: true });
+    window.__jobs = 0;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (m, ...rest) {
+      if (m && (m.type === 'job' || m.type === 'blocks')) window.__jobs++;
+      return post.call(this, m, ...rest);
+    };
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => (m.type() === 'error' || /gpu:/.test(m.text())) && !m.text().startsWith('Failed to load resource') && !m.location().url.startsWith('https://api.github.com/') && errors.push(m.text()));
+  const files = [];
+  page.on('download', async (d) => files.push({ name: d.suggestedFilename(), bytes: readFileSync(await d.path()) }));
+  // The app's example, opened as a person opens it, its Full view on the engine chosen (the card names itself in the meter); then Fast, so that the viewport asks the workers for nothing while it renders.
+  const file = join(OUT, 'render-example.repack');
+  writeFileSync(file, Buffer.from(await serializeProject(example()).arrayBuffer()));
+  await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`, { timeout: 120000 });
+  await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
+  const chooser = page.waitForEvent('filechooser', { timeout: 30000 });
+  await page.locator('canvas[aria-label="viewport"]').focus();
+  await page.keyboard.press('Control+o');
+  await (await chooser).setFiles(file);
+  await page.waitForFunction(() => document.querySelectorAll('.tree-name').length > 2, null, { timeout: 60000 });
+  if ((await page.evaluate(() => document.querySelector('.ov-bl')?.dataset.mode)) !== 'full') await page.keyboard.press('Control+Shift+R');
+  await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.mode === 'full', null, { timeout: 90000 });
+  await choose(page, device);
+  if (device === 'GPU') await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.gpu, null, { timeout: 120000 });
+  else await page.waitForFunction(() => Number(document.querySelector('.ov-bl')?.dataset.samples) >= 8 && !document.querySelector('.ov-bl')?.dataset.gpu, null, { timeout: 120000 });
+  await page.locator('.hdr .seg button').first().click();
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => (window.__jobs = 0));
+  await page.keyboard.press('Control+Enter');
+  await page.waitForSelector('.rw');
+  const field = async (selector, value) => {
+    const el = page.locator(selector).first();
+    await el.dblclick();
+    const input = el.locator('input');
+    await input.fill(String(value));
+    await input.press('Enter');
+  };
+  await field('.rw [data-section="rw.size"] .num[aria-label="Width"]', 320);
+  await how(page, field);
+  const t0 = Date.now();
+  await page.locator('.rw-foot .btn-primary').click();
+  await page.waitForSelector('.rv[data-ready="1"]', { timeout: 600000 });
+  await page.waitForTimeout(1500);
+  const seconds = (Date.now() - t0) / 1000;
+  const jobs = await page.evaluate(() => window.__jobs);
+  const data = await page.locator('.rv-data').textContent();
+  await context.close();
+  return { files, jobs, seconds, data, errors };
+}
+
+const meanOf = (png, c) => {
+  let sum = 0;
+  for (let i = c; i < png.values.length; i += png.channels) sum += png.values[i];
+  return sum / (png.width * png.height);
+};
+const RENDERS = {
+  passes: async () => {
+    const how = async (page, field) => {
+      await field('.rw .num[aria-label="Samples"]', 32);
+      for (const k of ['alpha', 'depth', 'normal', 'partId', 'shadow', 'reflection']) await page.locator(`.rw .chip[data-pass="${k}"]`).click();
+      await page.locator('.rw .seg button', { hasText: 'PNG 16-bit' }).first().click();
+    };
+    const [gpu, cpu] = [await renderOnce('GPU', how), await renderOnce('CPU', how)];
+    const list = (r) => r.files.flatMap((f) => (f.name.endsWith('.zip') ? unzip(f.bytes) : [f])).filter((f) => f.name.endsWith('.png'));
+    const [a, b] = [list(gpu), list(cpu)];
+    const names = b.map((f) => f.name).sort();
+    const notes = [];
+    // The denoiser's guides are the workers' (a few samples, G2): a handful of jobs, not the render's hundreds.
+    let ok = gpu.jobs <= 16 && cpu.jobs > 3 * gpu.jobs && JSON.stringify(a.map((f) => f.name).sort()) === JSON.stringify(names) && names.length >= 7 && gpu.errors.length === 0;
+    for (const f of b) {
+      const mine = a.find((g) => g.name === f.name);
+      if (!mine) continue;
+      const [x, y] = [decodePng(mine.bytes), decodePng(f.bytes)];
+      const kind = /_(alpha|depth|normals?|partid|shadow|reflection)/i.exec(f.name)?.[1]?.toLowerCase() ?? 'image';
+      let good;
+      let note;
+      if (kind === 'partid') {
+        let same = 0;
+        for (let i = 0; i < x.values.length; i++) if (Math.abs(x.values[i] - y.values[i]) < 1e-3) same++;
+        good = same / x.values.length > 0.99;
+        note = `${((same / x.values.length) * 100).toFixed(2)} % of the values the same`;
+      } else {
+        const diffs = Array.from({ length: Math.min(x.channels, 3) }, (_, c) => Math.abs(meanOf(x, c) - meanOf(y, c)));
+        good = diffs.every((d) => d < 0.01) && x.width === y.width;
+        note = `means differ by ${diffs.map((d) => d.toFixed(4)).join(' ')}`;
+      }
+      ok &&= good;
+      notes.push(`${f.name}: ${note}`);
+    }
+    return { ok, gpuJobs: gpu.jobs, cpuJobs: cpu.jobs, files: names, seconds: [gpu.seconds, cpu.seconds], notes, errors: gpu.errors };
+  },
+  noise: async () => {
+    const how = async (page, field) => {
+      await field('.rw .num[aria-label="Samples"]', 512);
+      await page.locator('.rw [data-section="rw.quality"] .seg button', { hasText: 'Noise' }).first().click();
+      await field('.rw [data-section="rw.quality"] .num[aria-label="Noise"]', 5);
+    };
+    const [gpu, cpu] = [await renderOnce('GPU', how), await renderOnce('CPU', how)];
+    const image = (r) => r.files.find((f) => f.name.endsWith('.png'));
+    const [x, y] = [decodePng(image(gpu).bytes), decodePng(image(cpu).bytes)];
+    const diffs = [0, 1, 2].map((c) => Math.abs(meanOf(x, c) - meanOf(y, c)) / Math.max(meanOf(y, c), 1e-3));
+    const samples = (r) => Number(/([0-9][0-9,]*) samples/.exec(r.data)?.[1]?.replace(/,/g, '') ?? NaN);
+    const ok = gpu.jobs <= 16 && cpu.jobs > 3 * gpu.jobs && diffs.every((d) => d < 0.02) && Math.abs(samples(gpu) - samples(cpu)) <= 0.3 * samples(cpu) && gpu.errors.length === 0;
+    return { ok, gpuJobs: gpu.jobs, cpuJobs: cpu.jobs, means: diffs, samples: [samples(gpu), samples(cpu)], data: [gpu.data, cpu.data], seconds: [gpu.seconds, cpu.seconds], errors: gpu.errors };
+  },
+};
 try {
   const only = opt('only', '');
-  for (const [name, make] of Object.entries(PROJECTS)) {
+  if (args.includes('--renders')) {
+    for (const [name, run] of Object.entries(RENDERS)) {
+      if (only && !only.split(',').includes(name)) continue;
+      const r = await run();
+      if (!r.ok) failed++;
+      results[`render ${name}`] = r;
+      console.log(`${r.ok ? 'ok  ' : 'FAIL'} render ${name} ${JSON.stringify(r)}`);
+    }
+  }
+  for (const [name, make] of Object.entries(args.includes('--renders') ? {} : PROJECTS)) {
     if (only && !only.split(',').includes(name)) continue;
     const file = join(OUT, `${name}.repack`);
     writeFileSync(file, Buffer.from(await serializeProject(await make()).arrayBuffer()));
@@ -216,7 +398,7 @@ try {
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => (m.type() === 'error' || /gpu:/.test(m.text())) && !m.text().startsWith('Failed to load resource') && errors.push(m.text()));
-    await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`);
+    await page.goto(`${URL_}/?lang=en&theme=dark&mode=full`, { timeout: 120000 });
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 90000 });
     const chooser = page.waitForEvent('filechooser', { timeout: 30000 });
     await page.locator('canvas[aria-label="viewport"]').focus();

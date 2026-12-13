@@ -47,7 +47,7 @@ import { fitQuality, offWhiteShare, overWhite } from './core/outputs';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
-import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, isLinearFile, needsLinearSums, videoLabel } from './core/render';
+import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, isLinearFile, needsLinearSums, settingsOf, videoLabel } from './core/render';
 import { encodeDng, encodeExr, encodeExrPlanes, encodeImage, encodePixels, encodePng16, encodeTiff, withPngProfile } from './io/image';
 import { decodeRenderExr, encodeDisplayFile } from './io/display-file';
 import { iccProfile } from './io/icc';
@@ -83,6 +83,7 @@ import { loadCameraPictures } from './io/aperture';
 import { onAperturePicture } from './core/aperture';
 import { NativeEngine } from './render/native';
 import { GpuLane } from './render/gpu/choice';
+import { WarmUp } from './render/gpu/warm';
 import { DualEngine } from './render/gpu/dual';
 import { GpuTracer } from './render/gpu/tracer';
 import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type RenderedPixels, type SceneSource } from './render/pathtracer';
@@ -318,9 +319,23 @@ const openGpuCard = async (): Promise<GpuTracer | null> => {
     });
   }
   const card = await gpuCard!;
+  // G14: the person is told while the shader of a Render's passes compiles.
+  if (card) card.onPreparing = (on) => ui.set({ gpuPreparing: on });
   ui.set({ gpuCard: card?.name ?? null });
   return card;
 };
+/** G14: the card starts compiling the shader of the passes a Render will ask for, when they are turned on or the render window opens with them on. */
+const warmUp = new WarmUp(async (mask) => void (await (await openGpuCard())?.prepare(mask)));
+const warmGpu = (): void => {
+  const u = ui.get();
+  const w = u.renderWindow;
+  const device = u.settings['engine.device'];
+  // Nothing to ask while the window is closed or the CPU is chosen (and nothing is read then).
+  if (!w || device === 'CPU') return void warmUp.update({ device, open: false, passes: [] });
+  const s = w.kind === 'EDIT' ? w.draft : settingsOf(store.get().render);
+  warmUp.update({ device, open: true, passes: s.passes.keys });
+};
+
 /** G2: Settings ▸ Render engine ▸ Render with, on the engine that runs. */
 const applyDevice = async (t: PathTracerEngine | DualEngine, device: EngineConfig['device']): Promise<void> => {
   const card = device === 'CPU' ? null : await openGpuCard();
@@ -354,6 +369,8 @@ const applyMode = () => {
   backdrop.style.visibility = full ? 'visible' : 'hidden';
 };
 ui.subscribe(applyMode);
+ui.subscribe((u, prev) => (u.renderWindow !== prev.renderWindow || u.settings !== prev.settings) && warmGpu());
+store.subscribe((s, prev) => s.render !== prev.render && warmGpu());
 
 /** The engine settings in force (Settings ▸ Render engine); configure() changes them. */
 let engineCfg: EngineConfig | null = null;

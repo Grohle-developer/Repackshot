@@ -9,6 +9,11 @@ import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { crossScene, type Crossed } from './gpu-cross';
 import { GPU_CASES, GPU_CONTROLS, withCamera } from './gpu-scene';
 import { withEffectsBlock } from './gpu-effects-scene';
+import { adaptiveRun, type AdaptiveResult } from './gpu-adaptive';
+import { passMask, PASS_KEYS, type PassKey } from '../../src/core/passes';
+import { passContext, resolvePasses } from '../../src/render/gpu/passes';
+import { expandEffects } from '../../src/render/gpu/scene';
+import type { RsbScene } from '../../src/io/rsb';
 
 const base64 = (b: Uint8Array): string => {
   let s = '';
@@ -25,6 +30,10 @@ declare global {
     gpuTogether?: (software: boolean) => Promise<{ alone: string; together: string }>;
     /** G7, G8: the programs and the patterns of a scene, the shader's numbers against the reference's, at `count` points each. */
     gpuCross?: (name: string, count: number) => Promise<Crossed[]>;
+    /** G14: Finish by Noise by blocks, on the card, as the page runs it. */
+    gpuAdaptive?: (name: string, size: [number, number], target: number, cap: number, seed?: number) => Promise<Omit<AdaptiveResult, 'image'> & { image: string; rsb: string; width: number; height: number; begin: number }>;
+    /** G14: the passes of a scene on the card (`keys`), resolved as the page does, with the image's sums; `grouped`: the light groups of the check (every light, material, the environment and the background in groups of their own). */
+    gpuPasses?: (name: string, samples: number, keys: PassKey[], size: [number, number] | null, grouped: boolean, without?: (keyof GpuFeatures)[], seed?: number) => Promise<{ width: number; height: number; sum: string; passes: Partial<Record<PassKey, string>>; rsb: string; seconds: number; gaps: string[] }>;
     gpuCases?: string[];
     gpuControls?: Record<string, string>;
   }
@@ -55,6 +64,50 @@ window.gpuRun = async (name, samples, size, without = [], everything = false) =>
   const seconds = (performance.now() - t0) / 1000;
   session.end();
   return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
+};
+window.gpuAdaptive = async (name, size, target, cap, seed) => {
+  Object.assign(tracer!, { without: [], everything: false });
+  let scene = GPU_CASES[name]();
+  [scene.render.width, scene.render.height] = size;
+  scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 1, noiseThreshold: target, maxSamples: cap, edgeSupersample: 1, maxSeconds: 0, ...(seed === undefined ? {} : { seed }) };
+  const reference = scene;
+  scene = withEffectsBlock(withCamera(scene, await rtWasm()), await rtWasm(), writeRsb(reference));
+  const start = performance.now();
+  const session = await tracer!.begin(scene);
+  const t0 = performance.now();
+  const r = await adaptiveRun({ width: size[0], height: size[1], ev: 0, target, cap, maxPass: Number.MAX_SAFE_INTEGER }, { pass: async (count) => (await session.pass(count))!, blocks: async (work, iteration) => (await session.blocks(work, iteration))! });
+  session.end();
+  const { image, ...rest } = r;
+  return { ...rest, image: base64(new Uint8Array(image.buffer)), width: size[0], height: size[1], begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
+};
+/** G14: the light groups of the checks: the lights in three, the environment, the background and what the materials emit in groups of their own. */
+function withGroups(s: RsbScene, shift = 0): RsbScene {
+  return { ...s, lightGroups: { environment: 3, backdrop: 4, lights: s.lights.map((_, i) => (i + shift) % 3), materials: s.materials.map((_, i) => 5 + (i % 2)) } };
+}
+window.gpuPasses = async (name, samples, keys, size, grouped, without = [], seed = 0) => {
+  Object.assign(tracer!, { without, everything: false });
+  let scene = GPU_CASES[name]();
+  if (size) [scene.render.width, scene.render.height] = size;
+  scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
+  if (grouped) scene = withGroups(scene, name.startsWith('caustic') ? 1 : 0);
+  // Another seed: the same estimator with other noise, the floor the engine's own is compared against.
+  // The reference is the engine's own passes, which the file asks for.
+  const reference = { ...scene, render: { ...scene.render, passes: passMask(keys), seed: scene.render.seed + seed } };
+  if (seed !== 0) scene = reference;
+  scene = withEffectsBlock(withCamera(scene, await rtWasm()), await rtWasm(), writeRsb(reference));
+  const session = await tracer!.begin(scene, '', { passes: passMask(keys) });
+  const t0 = performance.now();
+  const r = (await session.pass(samples))!;
+  const raw = await session.passes();
+  const seconds = (performance.now() - t0) / 1000;
+  const planes = resolvePasses(raw!, session.plan, passContext(scene, expandEffects(scene)), { sampled: samples, paths: samples });
+  session.end();
+  const out: Partial<Record<PassKey, string>> = {};
+  for (const k of PASS_KEYS) {
+    const plane = (planes as unknown as Record<string, ArrayBufferView | undefined>)[k];
+    if (plane) out[k] = base64(new Uint8Array(plane.buffer, plane.byteOffset, plane.byteLength));
+  }
+  return { width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), passes: out, rsb: base64(writeRsb(reference)), seconds, gaps: gpuGaps(scene) };
 };
 window.gpuTogether = async (software) => {
   // The HDRI takes longer to read than the other parts to be made ready.

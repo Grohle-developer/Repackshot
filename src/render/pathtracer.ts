@@ -59,6 +59,8 @@ import type { ProjectState } from '../core/store';
 import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsNested, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
 import { ALBEDO_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
+import { passContext, resolvePasses } from './gpu/passes';
+import { expandEffects } from './gpu/scene';
 import { abortError, adaptiveProgress, budgetLimits, budgetOf, budgetProgress, runAdaptive, runPasses, type PassBudget } from './schedule';
 import type { GpuLane, GpuReason } from './gpu/choice';
 import type { GpuScene } from './gpu/scene';
@@ -1058,19 +1060,19 @@ export class PathTracerEngine implements RenderEngine {
   viewReasons(state: ProjectState): GpuReason[] {
     if (!this.gpu || this.viewW <= 0) return ['NO_GPU'];
     const view = this.viewOf(state, 1, null);
-    return this.gpu.reasons(this.source.build(state, view).scene, { adaptive: view.adaptive !== undefined });
+    return this.gpu.reasons(this.source.build(state, view).scene);
   }
 
   /** G2: why the GPU would not make this render (empty: it would). */
   renderReasons(opts: RenderOptions): GpuReason[] {
     const state = opts.state ?? this.state;
     if (!this.gpu || !state) return ['NO_GPU'];
-    return this.gpu.reasons(this.source.build(state, this.renderView(opts)).scene, { adaptive: opts.adaptive !== undefined, passes: (opts.passes?.length ?? 0) > 0 });
+    return this.gpu.reasons(this.source.build(state, this.renderView(opts)).scene);
   }
 
   /** G2: the scene on the card, or null when the card fails (it is said, and the CPU renders from then on). */
-  private openGpu(card: GpuLane, built: BuiltScene): Promise<GpuSession | null> {
-    return card.tracer.begin(built.scene!, built.meshKey).catch((err) => {
+  private openGpu(card: GpuLane, built: BuiltScene, passes = 0): Promise<GpuSession | null> {
+    return card.tracer.begin(built.scene!, built.meshKey, { passes }).catch((err) => {
       card.fail(err);
       return null;
     });
@@ -1099,7 +1101,7 @@ export class PathTracerEngine implements RenderEngine {
     this.tileAt = this.startAt = t0;
     // G2: the graphics card, when the scene is its own (the workers then take the scene only for the denoise's guides);
     // if it fails, the CPU renders this very view.
-    const why = this.gpu ? this.gpu.reasons(built.scene, { adaptive: view.adaptive !== undefined }) : [];
+    const why = this.gpu ? this.gpu.reasons(built.scene) : [];
     const card = why.length === 0 ? this.gpu : null;
     const session = card ? await this.openGpu(card, built) : null;
     if (card && !session) why.push('FAILED');
@@ -1191,7 +1193,7 @@ export class PathTracerEngine implements RenderEngine {
         }
       }
       let next: { first: number; count: number } | null;
-      if (adaptive) next = { first: adaptive.iteration, count: Math.min(pass <= 0 ? 1 : adaptive.warmingUp ? Math.min(pass * 2, MAX_PASS_SAMPLES) : MAX_PASS_SAMPLES, adaptive.left) };
+      if (adaptive) next = { first: adaptive.iteration, count: Math.min(pass <= 0 ? 1 : adaptive.warmingUp ? Math.min(pass * 2, MAX_PASS_SAMPLES) : session ? adaptive.left : MAX_PASS_SAMPLES, adaptive.left) };
       else next = nextPass(done, pass, max, session ? gpuPassCap(msPerSample, GPU_VIEW_MS) : undefined);
       if (!next) break;
       // U11: with the live denoise on, a pass about as long as a denoise, so the denoised image follows.
@@ -1213,7 +1215,7 @@ export class PathTracerEngine implements RenderEngine {
       const cost = adaptive ? adaptive.passCost(p.count) : 0;
       // E10: after the first round, only the round's blocks.
       const ok = session
-        ? await this.gpuPass(gen, session, acc, p.first, p.count)
+        ? await this.gpuPass(gen, session, acc, p.first, p.count, adaptive)
         : adaptive && !adaptive.warmingUp
         ? await this.pool.runBlocks(gen, adaptive.work(p.count), adaptive.iteration, (r) => this.onTile(gen, r), lane)
         : await this.pool.run(gen, acc.tiles, p.first, p.count, (r) => this.onTile(gen, r), lane, passMask);
@@ -1269,10 +1271,14 @@ export class PathTracerEngine implements RenderEngine {
   }
 
   /** G2: one pass on the GPU; false when the view it was for is over. */
-  private async gpuPass(gen: number, session: GpuSession, acc: Accumulator, first: number, count: number): Promise<boolean> {
-    const r = await session.pass(count, () => gen !== this.viewGen);
+  private async gpuPass(gen: number, session: GpuSession, acc: Accumulator, first: number, count: number, adaptive: AdaptiveState | null): Promise<boolean> {
+    const stopped = () => gen !== this.viewGen;
+    // G14 (E10): after the first round, only the blocks of the round, each with the samples it has.
+    const blocks = adaptive !== null && !adaptive.warmingUp;
+    const r = blocks ? await session.blocks(adaptive.work(count), adaptive.iteration, stopped) : await session.pass(count, stopped);
     if (!r || gen !== this.viewGen) return false;
-    acc.take(r.sum, r.lum2, first + count);
+    if (blocks) acc.takeBlocks(r.sum, r.lum2, adaptive.blockSamplesAfter(count));
+    else acc.take(r.sum, r.lum2, first + count);
     this.tileAt = performance.now();
     if (this.accScale === 1 && acc.shownSamples === 0) {
       for (const t of acc.tiles) this.dirty.add(t.index);
@@ -1606,22 +1612,27 @@ export class PathTracerEngine implements RenderEngine {
       const strength = view.denoiseStrength ?? 1;
       const denoise = ((view.denoise ?? 0) & DENOISE_IMAGE) !== 0 && strength > 0;
       const keepNoisy = ((view.denoise ?? 0) & DENOISE_KEEP_NOISY) !== 0;
-      const mask = passMask(opts.passes ?? []) | (denoise ? DENOISE_GUIDE_MASK : 0);
+      const asked = passMask(opts.passes ?? []);
       const built = this.source.build(state, view);
       const update = built.bytes(false);
       opts.onProgress?.({ jobId: null, progress: 0, samples: 0, seconds: 0 });
       // G2: the graphics card, when the scene and what is asked of the image are its own. If it fails, the CPU renders
       // (from the start when the card fails on the way: the samples of one and the other are not mixed).
       const lanePick = this.gpu;
-      if (lanePick && lanePick.reasons(built.scene, { adaptive: opts.adaptive !== undefined, passes: (opts.passes?.length ?? 0) > 0 }).length === 0) {
-        session = await this.openGpu(lanePick, built);
+      if (lanePick && lanePick.reasons(built.scene).length === 0) {
+        // G14: the passes asked for are the card's too (render/gpu/passes.ts).
+        session = await this.openGpu(lanePick, built, asked);
         if (!session && this.gpuOnly) throw new Error(lanePick.failed ?? 'the graphics card failed');
       }
+      // On the card, the workers only make the denoiser's guides; the passes of the render are the card's.
+      const mask = (session ? 0 : asked) | (denoise ? DENOISE_GUIDE_MASK : 0);
       const onGpu = session ? { name: lanePick!.tracer.name } : null;
       // E10: adaptive sampling (Finish by Noise): rounds decided by the image, at most its samples per pixel.
       const tone0 = this.source.tone(state);
       const adaptive = view.adaptive ? new AdaptiveState(opts.width, opts.height, { ev: tone0.exposureEv, target: view.adaptive.noiseThreshold, cap: budgetLimits(budgetOf(opts)).samples }) : null;
       let eta = -1;
+      // G14: the samples the card's albedo and coverage are over (the first round's, with adaptive sampling).
+      let sampledSamples = 0;
       const acc = new Accumulator(opts.width, opts.height, undefined, { lum2: denoise, blocks: adaptive !== null });
       const passes = mask ? new PassAccumulator(opts.width, opts.height, mask, acc.tiles) : null;
       // Without a finish-by (older callers): the samples or the time, whichever first; 0 s is no limit.
@@ -1683,9 +1694,16 @@ export class PathTracerEngine implements RenderEngine {
       // first round of an adaptive render, only the round's blocks.
       const pass = async (first: number, count: number): Promise<boolean> => {
         if (session) {
-          const r = await session.pass(count, () => signal?.aborted === true);
+          const stopped = () => signal?.aborted === true;
+          // G14 (E10): after the first round, only the blocks of the round, each with the samples it has.
+          const blocks = adaptive !== null && !adaptive.warmingUp;
+          const r = blocks ? await session.blocks(adaptive.work(count), adaptive.iteration, stopped) : await session.pass(count, stopped);
           if (!r) return false;
-          acc.take(r.sum, r.lum2, first + count);
+          if (blocks) acc.takeBlocks(r.sum, r.lum2, adaptive.blockSamplesAfter(count));
+          else {
+            acc.take(r.sum, r.lum2, first + count);
+            sampledSamples += count;
+          }
           if (performance.now() - lastReport > 100) {
             lastReport = performance.now();
             report();
@@ -1714,6 +1732,8 @@ export class PathTracerEngine implements RenderEngine {
               now: () => performance.now(),
               pass,
               decide: () => adaptive.decide(acc.sum, 4, acc.lum2),
+              // G14: on the card a round is one pass (it reads its sums back each time); the dispatches in it are short, and a stop is polled between them.
+              ...(session ? { maxPass: Number.MAX_SAFE_INTEGER } : {}),
               aborted: () => signal?.aborted === true,
               progress: (samples, _ms, left) => {
                 done = samples;
@@ -1735,6 +1755,12 @@ export class PathTracerEngine implements RenderEngine {
       } catch (err) {
         if (!(opts.partialOnAbort && signal?.aborted && done > 0)) throw err;
         partial = true;
+      }
+      // G14: what the card kept of the passes, as the engine resolves them.
+      let gpuPasses: RenderPasses | null = null;
+      if (session && asked && !partial && !signal?.aborted) {
+        const planes = await session.passes();
+        if (planes) gpuPasses = resolvePasses(planes, session.plan, { ...passContext(built.scene!, expandEffects(built.scene!)), width: opts.width, height: opts.height }, { sampled: sampledSamples, paths: adaptive ? adaptive.pixelCounts() : done });
       }
       const tone0f = this.source.tone(state);
       // E10: an adaptive image goes on as sums rescaled to its most samples (what the files, the display and the denoiser
@@ -1801,7 +1827,7 @@ export class PathTracerEngine implements RenderEngine {
         ...(partial ? { partial: true } : {}),
         ...(opts.keepLinear ? { sum: image } : {}),
         // A partial image carries no pass files: the queue saves only its main image (and main.ts skips their encoding).
-        ...(passes && opts.passes?.length && !partial ? { passes: passes.resolve() } : {}),
+        ...(opts.passes?.length && !partial ? { passes: gpuPasses ? { ...(passes ? passes.resolve() : {}), ...gpuPasses } : passes!.resolve() } : {}),
         ...(denoised ? { denoised: true } : {}),
         ...(noisy ? { noisy } : {}),
         ...(onGpu ? { gpu: onGpu } : {}),

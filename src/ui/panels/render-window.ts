@@ -825,13 +825,15 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const body = h('div', { class: 'rw-body' }, linesSec, outputSec, viewerSec, sizeSec, animSec, qualitySec, aiSec, pluginsSec);
 
   // ------------------------------------------------------------------ footer
+  // G14: the card compiling the shader of the passes (first time only): an indeterminate bar and a line, not a frozen one.
+  const preparing = h('div', { class: 'rw-preparing aux', 'data-gpu-preparing': '', style: 'display:none' }, h('div', { class: 'bar-meter indeterminate' }, h('div')), h('span', {}, t('gpu.preparing')));
   const summary = h('div', { class: 'rw-summary aux tabular' });
   const addBtn = h('button', { type: 'button', class: 'btn', 'data-kbd': kbdText('shift+enter'), 'data-tip': t('rw.addTip'), onclick: () => void cmd.addToQueueFromWindow(ctx) }, icon('plus', 14), t('render.addQueue'));
   const renderBtn = h('button', { type: 'button', class: 'btn btn-primary btn-big', 'data-kbd': kbdText('enter'), 'data-tip': t('rw.renderTip'), onclick: () => void cmd.renderFromWindow(ctx) }, t('rw.render'));
   renderBtn.setAttribute('data-render-label', '');
   const cancelBtn = h('button', { type: 'button', class: 'btn', onclick: () => cmd.closeRenderWindow(ctx) }, t('common.cancel'));
   const saveBtn = h('button', { type: 'button', class: 'btn btn-primary btn-big', 'data-kbd': kbdText('enter'), onclick: () => cmd.saveJobEdit(ctx) }, t('rw.save'));
-  const foot = h('div', { class: 'rw-foot' }, summary, h('div', { class: 'rw-foot-actions', 'data-guide': 'rw-actions' }, ...(editing ? [cancelBtn, saveBtn] : [addBtn, renderBtn])));
+  const foot = h('div', { class: 'rw-foot' }, h('div', { class: 'rw-foot-lines' }, preparing, summary), h('div', { class: 'rw-foot-actions', 'data-guide': 'rw-actions' }, ...(editing ? [cancelBtn, saveBtn] : [addBtn, renderBtn])));
 
   const win = h('div', { class: 'rw', role: 'dialog', tabindex: -1, 'aria-label': t('rw.title'), 'aria-modal': 'false', 'data-render-window': '', 'data-guide': 'render-window' }, titleBar, body, foot);
   const backdrop = h('div', { class: 'rw-backdrop', 'aria-hidden': 'true', onpointerdown: () => cmd.closeRenderWindow(ctx) });
@@ -1136,6 +1138,8 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     sync,
     (x, y) => x.length === y.length && x.every((v, i) => v === y[i]),
   );
+
+  scope.watch((_s, u) => u.gpuPreparing === true, (on) => (preparing.style.display = on ? '' : 'none'));
 
   // ------------------------------------------------------------------ move by the title bar
   const place = (x: number, y: number) => {

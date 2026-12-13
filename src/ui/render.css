@@ -761,6 +761,22 @@
 }
 /* The summary is whole at any width: it wraps onto a second line (N2: a batch adds images, passes and the ZIP, and
    the end of the line is what an ellipsis used to cut). The buttons keep their place, centred on the footer. */
+.rw-foot-lines {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.rw-preparing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rw-preparing .bar-meter {
+  width: 64px;
+  flex: none;
+}
 .rw-summary {
   flex: 1;
   min-width: 0;

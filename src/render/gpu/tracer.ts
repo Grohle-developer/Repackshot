@@ -7,10 +7,15 @@ import type { BvhReply, BvhRequest } from './bvh-worker';
 import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
 import { packImages, type GpuImage } from './textures';
 import { expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
-import { GROUP, WGSL } from './wgsl';
+import { GROUP, WGSL, WGSL_PLAIN } from './wgsl';
+import { passFeatures, planPasses, type PassPlan } from './passes';
+import { PATH_BITS } from './pass-bits';
+import type { BlockWork } from '../adaptive';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
 const TARGET_MS = 60;
+/** G14: the bytes of the uniform that says what a dispatch does (wgsl.ts `Step`). */
+const JOB_BYTES = 64;
 
 // WebGPU's flags (their values are the standard's; TypeScript's library has the types but not these constants).
 const MAP_READ = 0x1;
@@ -35,6 +40,15 @@ export interface GpuSums {
 export interface GpuSession {
   /** Adds `count` samples to every pixel and hands out all there are so far; null when `stopped` says so on the way (the samples are then uneven: the session is over). */
   pass(count: number, stopped?: () => boolean): Promise<GpuSums | null>;
+  /**
+   * G14 (E10): adds to each of the blocks of `work` (render/adaptive.ts `BlockWork`: the block, the sample its pixels start at, how many samples)
+   * and hands out all the sums there are; the photon map of sample j of the pass is the one of `iteration + j`. Null when `stopped` says so.
+   */
+  blocks(work: readonly BlockWork[], iteration: number, stopped?: () => boolean): Promise<GpuSums | null>;
+  /** G14: the planes of the passes asked for at `begin`, as the card holds them (render/gpu/passes.ts `resolvePasses` reads them); null without any. */
+  passes(): Promise<Float32Array | null>;
+  /** The planes' layout. */
+  readonly plan: PassPlan;
   /** Frees the card's memory. */
   end(): void;
 }
@@ -85,7 +99,7 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS', 'PASSES', 'SPLIT'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
@@ -107,6 +121,40 @@ export class GpuTracer {
   /** G6: those that are compiled. */
   private readonly ready = new Map<string, { on: readonly (keyof GpuFeatures)[]; pipeline: GPUComputePipeline }>();
   private warmed = false;
+  /** G14: the features of the last scene begun: what a pass's shader is compiled ahead of time on (the passes are the one thing a Render adds). */
+  private lastFeatures: Partial<GpuFeatures> = {};
+  /** G14: renders and warm-ups waiting for a shader of passes to compile (the person is told while there are any). */
+  private waiting = 0;
+  /** G14: told when the shader a render or a warm-up waits for starts compiling (true) and when none is left (false). */
+  onPreparing: ((on: boolean) => void) | null = null;
+
+  /** True while something that was asked for waits for a shader to compile. */
+  get preparing(): boolean {
+    return this.waiting > 0;
+  }
+
+  private async announced<T>(p: Promise<T>): Promise<T> {
+    if (++this.waiting === 1) this.onPreparing?.(true);
+    try {
+      return await p;
+    } finally {
+      if (--this.waiting === 0) this.onPreparing?.(false);
+    }
+  }
+
+  /**
+   * G14: starts compiling, in the background, the shader a Render of the last scene with `passes` (a mask of `RNDR.passes`) will need, so
+   * that it is ready by the time Render is pressed. A set that is compiled or compiling is not compiled again (the render waits for the
+   * same promise). Resolves when it is ready; never rejects.
+   */
+  prepare(passes: number): Promise<void> {
+    const features = { ...this.lastFeatures, ...passFeatures(passes) };
+    if (this.compiled(features)) return Promise.resolve();
+    return this.announced(this.pipeline(features)).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
 
   private constructor(
     private readonly device: GPUDevice,
@@ -147,16 +195,24 @@ export class GpuTracer {
     }
   }
 
+  private plainModule: GPUShaderModule | null = null;
+
+  /** G14: the shader without the passes' code for a set of features that has none of them (it compiles in less than half the time), the whole one otherwise. */
+  private moduleFor(on: readonly (keyof GpuFeatures)[]): GPUShaderModule {
+    if (on.includes('PASSES') || on.includes('SPLIT')) return this.module;
+    return (this.plainModule ??= this.device.createShaderModule({ code: WGSL_PLAIN }));
+  }
+
   /** The shader for a scene with `features`, compiled the first time one asks for it. */
-  private pipeline(features: Partial<GpuFeatures>): Promise<GPUComputePipeline> {
+  private pipeline(features: Partial<GpuFeatures>, entry: 'main' | 'blocks' = 'main'): Promise<GPUComputePipeline> {
     const on = this.features(features);
-    const key = on.join();
+    const key = entry === 'main' ? on.join() : `${entry}:${on.join()}`;
     let p = this.pipelines.get(key);
     if (!p) {
       const constants = Object.fromEntries(on.map((f) => [f, 1]));
-      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint: 'main', constants } });
+      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint: entry, constants } });
       this.pipelines.set(key, p);
-      p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
+      if (entry === 'main') p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
     }
     return p;
   }
@@ -170,7 +226,7 @@ export class GpuTracer {
     let p = this.photonPipelines.get(key);
     if (!p) {
       const constants = Object.fromEntries(on.map((f) => [f, 1]));
-      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint, constants } });
+      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint, constants } });
       p = Promise.all([make('photonClear'), make('photonTrace')]).then(([clear, trace]) => ({ clear, trace }));
       this.photonPipelines.set(key, p);
     }
@@ -178,7 +234,7 @@ export class GpuTracer {
   }
 
   private features(f: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
-    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED' && k !== 'SECTION' && k !== 'WEATHER' && k !== 'FLOORWET' && k !== 'EFFECTS' && k !== 'CAUSTICS')) && !this.without.includes(k));
+    return FEATURES.filter((k) => (f[k] || (this.everything && k !== 'ENV_MAP' && k !== 'SEE_PROGRAMS' && k !== 'MEDIA' && k !== 'NESTED' && k !== 'SECTION' && k !== 'WEATHER' && k !== 'FLOORWET' && k !== 'EFFECTS' && k !== 'CAUSTICS' && k !== 'PASSES' && k !== 'SPLIT')) && !this.without.includes(k));
   }
 
   /**
@@ -189,7 +245,7 @@ export class GpuTracer {
     const on = this.features(features);
     const own = this.ready.get(on.join());
     if (own || this.without.length > 0) return own?.pipeline ?? null;
-    for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP') && r.on.includes('CAUSTICS') === on.includes('CAUSTICS')) return r.pipeline;
+    for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP') && r.on.includes('CAUSTICS') === on.includes('CAUSTICS') && r.on.includes('PASSES') === on.includes('PASSES') && r.on.includes('SPLIT') === on.includes('SPLIT')) return r.pipeline;
     return null;
   }
 
@@ -318,13 +374,15 @@ export class GpuTracer {
   }
 
   /** Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit. */
-  async begin(page: GpuScene, pageKey = ''): Promise<GpuSession> {
+  async begin(page: GpuScene, pageKey = '', opts: { passes?: number } = {}): Promise<GpuSession> {
     const d = this.device;
     // G12: what the engine prepared of the effects is among the parts (the weather's meshes, the particles), and in their key.
     const scene = expandEffects(page);
     const meshKey = scene.fx && pageKey !== '' ? `${pageKey}|fx:${scene.fx.key}` : pageKey;
     const pixels = scene.render.width * scene.render.height;
-    this.fits(pixels * 16);
+    // G14: the passes asked for, in planes after the sums (and the photons).
+    const plan = planPasses(opts.passes ?? 0);
+    this.fits((pixels * (1 + plan.slots)) * 16);
     const geometryOf = geometryJob(scene);
     const key = `${meshKey}|${JSON.stringify([geometryOf.uvs.indexOf(true) < 0 ? 0 : geometryOf.uvs, geometryOf.bends.indexOf(true) < 0 ? 0 : geometryOf.bends, geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k] || geometryOf.curvature[k], ...i.transform])])}`;
     const same = () => meshKey !== '' && this.held?.key === key;
@@ -399,15 +457,21 @@ export class GpuTracer {
     const plate = p.plate ? texture(p.plate.width, p.plate.height, 'rgba8unorm', p.plate.data as Uint8Array<ArrayBuffer>, 4) : none!;
     // G13: the photons of a pass go after the pixels' sums (4 vec4 each), the heads of their grid after the pixels' variances.
     const caustics = p.caustics;
-    if (caustics) this.fits((pixels + caustics.photons * 4) * 16);
-    const sums = buffer((pixels + (caustics?.photons ?? 0) * 4) * 16, STORAGE | COPY_SRC);
+    const planesAt = pixels + (caustics?.photons ?? 0) * 4;
+    this.fits((planesAt + plan.slots * pixels) * 16);
+    const sums = buffer((planesAt + plan.slots * pixels) * 16, STORAGE | COPY_SRC);
     const lum2 = buffer((pixels + (caustics?.buckets ?? 0)) * 4, STORAGE | COPY_SRC);
     const out = buffer(pixels * 20, MAP_READ | COPY_DST);
-    const job = buffer(16, UNIFORM | COPY_DST);
+    const job = buffer(JOB_BYTES, UNIFORM | COPY_DST);
+    // G14: the list of blocks of an adaptive pass is after the tables (3 numbers each: the block, the sample its pixels start at, how many).
+    const blockCount = Math.ceil(p.width / GROUP) * Math.ceil(p.height / GROUP);
+    const tablesBuffer = buffer(p.tables.byteLength + blockCount * 12, STORAGE | COPY_DST);
+    d.queue.writeBuffer(tablesBuffer, 0, p.tables);
+    const listAt = p.tables.length;
     const group = d.createBindGroup({
       layout: this.layout,
       entries: [
-        ...[geo.nodes, geo.tris, filled(p.surfaces, STORAGE), held?.texels ?? buffer(4, STORAGE), filled(p.tables, STORAGE), sums, filled(p.uniforms, UNIFORM), job, lum2, geo.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
+        ...[geo.nodes, geo.tris, filled(p.surfaces, STORAGE), held?.texels ?? buffer(4, STORAGE), tablesBuffer, sums, filled(p.uniforms, UNIFORM), job, lum2, geo.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
         ...[env?.texture ?? none!, plate].map((t, k) => ({ binding: 10 + k, resource: t.createView() })),
       ],
     });
@@ -428,34 +492,47 @@ export class GpuTracer {
       end();
       throw new Error(fault.message || 'out of memory');
     }
+    // G14: what the passes ask of the shader, beside what the scene does.
+    const features = { ...p.features, ...passFeatures(plan.mask) };
     let pipeline: GPUComputePipeline;
     let photon: { clear: GPUComputePipeline; trace: GPUComputePipeline } | null = null;
     try {
-      const own = this.pipeline(p.features);
+      this.lastFeatures = p.features;
+      const own = this.pipeline(features);
       own.catch(() => {});
-      pipeline = this.compiled(p.features) ?? (await own);
-      if (caustics) photon = await this.photons(p.features);
+      // A render of passes that waits for its shader says so (and the one compiled ahead of it is waited for, not compiled again).
+      pipeline = this.compiled(features) ?? (await (plan.mask !== 0 ? this.announced(own) : own));
+      if (caustics) photon = await this.photons(features);
       void this.warm();
     } catch (err) {
       end();
       throw err;
     }
+    // The workgroups of a dispatch of n threads in lines of 64.
+    const groupsOf = (n: number): [number, number] => {
+      const g = Math.ceil(n / 64);
+      const x = Math.min(g, 4096);
+      return [x, Math.ceil(g / x)];
+    };
+    // What a dispatch is told (wgsl.ts `Step`).
+    const step = (w: { sample: number; count?: number; row?: number; iteration?: number; list?: number; blocks?: number; mask?: number }): Uint32Array => {
+      const out = new Uint32Array(JOB_BYTES / 4);
+      out.set([w.sample, w.count ?? 1, scene.render.seed >>> 0, w.row ?? 0, w.iteration ?? w.sample, w.list ?? 0, w.blocks ?? 0, w.mask ?? plan.mask, plan.albedoAt, plan.exactAt, plan.pathAt, plan.lightsAt, planesAt]);
+      return out;
+    };
     // The work of a dispatch, in pixel samples: grows or shrinks towards the target.
     let work = 1 << 18;
+    // G14: what a sample of a block of a round takes, ms (a block is 64 threads on a card of thousands).
+    let blockMs = 0.05;
     let done = 0;
     const pass = async (total: number, stopped?: () => boolean): Promise<GpuSums | null> => {
       const last = done + total;
       // Its own shader may be there by now.
-      pipeline = this.compiled(p.features) ?? pipeline;
+      pipeline = this.compiled(features) ?? pipeline;
       if (caustics && photon) {
         // G13: every sample has its own pass of photons (as in the engine, where each sample index is a pass): the grid is emptied, the photons traced and put in it, and the sample's paths gather them. Samples are put in the queue one after another, in batches, and waited for after each.
-        const groupsFor = (n: number): [number, number] => {
-          const g = Math.ceil(n / 64);
-          const x = Math.min(g, 4096);
-          return [x, Math.ceil(g / x)];
-        };
-        const [cx, cy] = groupsFor(caustics.buckets);
-        const [tx, ty] = groupsFor(caustics.photons);
+        const [cx, cy] = groupsOf(caustics.buckets);
+        const [tx, ty] = groupsOf(caustics.photons);
         while (done < last) {
           const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
           const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));
@@ -464,7 +541,7 @@ export class GpuTracer {
             if (stopped?.()) return null;
             if (this.lost) throw new Error('the graphics card was lost');
             const sample = done + k;
-            d.queue.writeBuffer(job, 0, new Uint32Array([sample, 1, scene.render.seed >>> 0, 0]));
+            d.queue.writeBuffer(job, 0, step({ sample, iteration: sample }));
             const e = d.createCommandEncoder();
             const c = e.beginComputePass();
             c.setBindGroup(0, group);
@@ -475,7 +552,7 @@ export class GpuTracer {
             c.end();
             d.queue.submit([e.finish()]);
             for (let row = 0; row < p.height; row += rows) {
-              d.queue.writeBuffer(job, 0, new Uint32Array([sample, 1, scene.render.seed >>> 0, row]));
+              d.queue.writeBuffer(job, 0, step({ sample, iteration: sample, row }));
               const m = d.createCommandEncoder();
               const mc = m.beginComputePass();
               mc.setPipeline(pipeline);
@@ -498,7 +575,7 @@ export class GpuTracer {
           if (stopped?.()) return null;
           if (this.lost) throw new Error('the graphics card was lost');
           const h = Math.min(rows, p.height - row);
-          d.queue.writeBuffer(job, 0, new Uint32Array([done, count, scene.render.seed >>> 0, row]));
+          d.queue.writeBuffer(job, 0, step({ sample: done, count, iteration: done, row }));
           const e = d.createCommandEncoder();
           const c = e.beginComputePass();
           c.setPipeline(pipeline);
@@ -514,6 +591,10 @@ export class GpuTracer {
         }
         done += count;
       }
+      return read();
+    };
+    // The sums so far, on the page.
+    const read = async (): Promise<GpuSums> => {
       const e = d.createCommandEncoder();
       e.copyBufferToBuffer(sums, 0, out, 0, pixels * 16);
       e.copyBufferToBuffer(lum2, 0, out, pixels * 16, pixels * 4);
@@ -524,7 +605,88 @@ export class GpuTracer {
       if (this.lost) throw new Error('the graphics card was lost');
       return { sum: new Float32Array(all, 0, pixels * 4), lum2: new Float32Array(all, pixels * 16, pixels) };
     };
-    return { pass, end };
+    // G14: the planes of the passes, on the page (the albedo and the exact passes are the first round's; the paths' go on).
+    const planes = async (): Promise<Float32Array | null> => {
+      if (plan.slots === 0) return null;
+      const bytes = plan.slots * pixels * 16;
+      const copy = buffer(bytes, MAP_READ | COPY_DST);
+      const e = d.createCommandEncoder();
+      e.copyBufferToBuffer(sums, planesAt * 16, copy, 0, bytes);
+      d.queue.submit([e.finish()]);
+      await copy.mapAsync(MAP_MODE_READ);
+      const all = new Float32Array(copy.getMappedRange().slice(0));
+      copy.unmap();
+      copy.destroy();
+      if (this.lost) throw new Error('the graphics card was lost');
+      return all;
+    };
+    // G14 (E10): the blocks of a round, a workgroup each, in dispatches of about the same time as the whole image's.
+    const blocks = async (items: readonly BlockWork[], iteration: number, stopped?: () => boolean): Promise<GpuSums | null> => {
+      if (items.length === 0) return read();
+      const list = new Float32Array(items.length * 3);
+      items.forEach((b, k) => list.set([b.block, b.first, b.count], k * 3));
+      d.queue.writeBuffer(tablesBuffer, listAt * 4, list);
+      const most = items.reduce((m, b) => Math.max(m, b.count), 0);
+      // A dispatch is a run of the list, as many blocks as `work` pixel-samples take at the most samples of the pass.
+      const run = async (start: number, n: number, sample: number, count: number): Promise<void> => {
+        const x = Math.min(n, 4096);
+        d.queue.writeBuffer(job, 0, step({ sample, count, iteration: iteration + sample, list: listAt + start * 3, blocks: n, mask: plan.mask & PATH_BITS }));
+        const e = d.createCommandEncoder();
+        const c = e.beginComputePass();
+        c.setPipeline(blockPipeline);
+        c.setBindGroup(0, group);
+        c.dispatchWorkgroups(x, Math.ceil(n / x));
+        c.end();
+        d.queue.submit([e.finish()]);
+      };
+      // G14: a block's pass is an entry point of its own (wgsl.ts), compiled the first time one is asked for.
+      const blockPipeline = await this.pipeline(features, 'blocks');
+      const slice = (count: number): number => Math.max(1, Math.floor(work / (GROUP * GROUP * Math.max(1, count))));
+      if (caustics && photon) {
+        // Every sample has its own pass of photons: sample j of the pass for every block that has it.
+        const [cx, cy] = groupsOf(caustics.buckets);
+        const [tx, ty] = groupsOf(caustics.photons);
+        for (let j = 0; j < most; j++) {
+          if (stopped?.()) return null;
+          if (this.lost) throw new Error('the graphics card was lost');
+          d.queue.writeBuffer(job, 0, step({ sample: j, iteration: iteration + j }));
+          const e = d.createCommandEncoder();
+          const c = e.beginComputePass();
+          c.setBindGroup(0, group);
+          c.setPipeline(photon.clear);
+          c.dispatchWorkgroups(cx, cy);
+          c.setPipeline(photon.trace);
+          c.dispatchWorkgroups(tx, ty);
+          c.end();
+          d.queue.submit([e.finish()]);
+          const t = performance.now();
+          for (let start = 0; start < items.length; start += slice(1)) await run(start, Math.min(slice(1), items.length - start), j, 1);
+          await d.queue.onSubmittedWorkDone();
+          const ms = Math.max(0.5, performance.now() - t);
+          work = Math.min(2 ** 30, Math.max(GROUP * GROUP, items.length * GROUP * GROUP * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
+        }
+        return read();
+      }
+      // Every block at once, and as many samples of each as a dispatch takes about TARGET_MS for: the card's threads are the pixels, so a dispatch of a few blocks leaves most of it idle for as long as one of every block would take. A round that no dispatch of one sample of every block finishes in time is cut by blocks.
+      for (let j = 0; j < most; ) {
+        if (stopped?.()) return null;
+        if (this.lost) throw new Error('the graphics card was lost');
+        const units = Math.max(1, Math.floor(TARGET_MS / blockMs));
+        const n = units < items.length ? units : items.length;
+        const samples = Math.min(Math.max(1, Math.floor(units / n)), most - j);
+        for (let start = 0; start < items.length; start += n) {
+          if (stopped?.()) return null;
+          const k = Math.min(n, items.length - start);
+          const t = performance.now();
+          await run(start, k, j, samples);
+          await d.queue.onSubmittedWorkDone();
+          blockMs = Math.max(0.0005, 0.5 * blockMs + (0.5 * Math.max(0.2, performance.now() - t)) / (k * samples));
+        }
+        j += samples;
+      }
+      return read();
+    };
+    return { pass, blocks, passes: planes, plan, end };
   }
 
   dispose(): void {

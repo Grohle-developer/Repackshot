@@ -297,6 +297,22 @@ export class Accumulator {
     this.sum.set(sum);
     if (this.lum2.length > 0) this.lum2.set(lum2);
     this.samples.fill(samples);
+    this.blockSamples.fill(samples);
+    this.filled = this.tiles.length;
+  }
+
+  /** G14 (E10): the sums of an adaptive image as the GPU tracer hands them out, with every block's samples (they replace what there is). */
+  takeBlocks(sum: Float32Array, lum2: Float32Array, blockSamples: Int32Array): void {
+    this.sum.set(sum);
+    this.lum2.set(lum2);
+    this.blockSamples.set(blockSamples);
+    for (const t of this.tiles) {
+      let least = Infinity;
+      for (let by = Math.floor(t.y / BLOCK); by * BLOCK < t.y + t.h; by++) {
+        for (let bx = Math.floor(t.x / BLOCK); bx * BLOCK < t.x + t.w; bx++) least = Math.min(least, this.blockSamples[by * this.blockCols + bx]);
+      }
+      this.samples[t.index] = least;
+    }
     this.filled = this.tiles.length;
   }
 

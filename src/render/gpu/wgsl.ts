@@ -6,6 +6,7 @@
 // asks for it (tracer.ts), and the others do not pay for it.
 
 import { EDGE_VEC4 } from './edges';
+import { EXACT_BITS, LIGHT_BIT, PATH_BITS, SAMPLED_BITS, SHADOW_BIT } from './pass-bits';
 import { LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
 import { wgslCamera } from './wgsl-camera';
@@ -19,7 +20,171 @@ export const STACK = 64;
 /** Pixels a side of a workgroup. */
 export const GROUP = 8;
 
-export const WGSL = /* wgsl */ `
+/**
+ * G14 (E10): Finish by Noise runs a round by blocks, a workgroup of the entry point \`blocks\` each, with the list of blocks at the end of the tables.
+ * It is an entry point of its own, and not a branch of \`main\`: a shader that carries both is bigger than the software adapter's compiler takes with
+ * every feature of a pattern scene on (it fails), and a card compiles only the entry point it is asked for.
+ */
+const BLOCK_HEAD = `  var at = vec2u(g.x, g.y + job.row);
+  var first = job.sample; var limit = job.count;
+  let k = wg.y * groups.x + wg.x;
+  // (A workgroup past the list is sent off the image, to leave by the line below: an early return here breaks some compilers.)
+  if (k >= job.blocks) { at = size; } else {
+    let e = job.list + 3u * k;
+    let block = u32(tables[e]);
+    let cols = (size.x + ${GROUP}u - 1u) / ${GROUP}u;
+    at = vec2u((block % cols) * ${GROUP}u + lid.x, (block / cols) * ${GROUP}u + lid.y);
+    first = u32(tables[e + 1u]); limit = u32(tables[e + 2u]);
+  }`;
+const BLOCK_LOOP = `  // (In a block's pass the samples are those from job.sample up to limit: the bound of the loop, not a break, which some compilers cannot take.)
+  let samples = min(job.count, select(0u, limit - job.sample, limit > job.sample));
+  for (var k = 0u; k < samples; k++) {`;
+
+const entry = (name: string, blocks: boolean): string => `
+@compute @workgroup_size(${GROUP}, ${GROUP})
+fn ${name}(@builtin(global_invocation_id) g: vec3u${blocks ? ', @builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u, @builtin(num_workgroups) groups: vec3u' : ''}) {
+  let size = vec2u(sc.size.zw);
+${blocks ? BLOCK_HEAD : '  let at = vec2u(g.x, g.y + job.row);'}
+  if (at.x >= size.x || at.y >= size.y) { return; }
+  let i = at.y * size.x + at.x;
+  lightsAt = u32(sc.cone.w);
+  var total = vec4f(0.0);
+  var squares = 0.0;
+  // G14: the passes' sums of this pixel's samples of the dispatch: albedo and coverage, reflection and shadow, the samples off the objects, and the light groups.
+//#passes
+  var pAlbedo = vec4f(0.0); var pRefl = vec4f(0.0); var pOpen = 0.0;
+  var pLights: array<vec3f, 8>;
+//#end
+${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
+    // Sample k of the dispatch: the pixel's own index of it, and the photon map's.
+    ${blocks ? 'var index = first + job.sample + k;' : 'let index = job.sample + k;'}
+    rng = mix32(i ^ mix32(index ^ mix32(job.seed)));
+    let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
+    screen = uv;
+    let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
+    var o = sc.eye.xyz; var d = sc.forward.xyz;
+    var weight = vec3f(1.0);
+    var cameraOk = true;
+    var skip = false;
+    camSample = index; camPixel = i; causIter = job.iteration + k;
+//#passes
+    if (SPLIT) { for (var g = 0u; g < 8u; g++) { lightsOut[g] = vec3f(0.0); } reflOut = vec3f(0.0); reflShare = vec3f(0.0); clearParts(); tell = false; }
+//#end
+    let bits = select(0u, blku(1u), sc.view.w > 0.5);
+    if (PANORAMA && sc.view.x > 0.5) {
+      // K3: a pinhole at the camera's position, along the panorama's direction; a fisheye sees nothing past 180 degrees from its axis.
+      let p = panorama(uv);
+      d = p.xyz; cameraOk = p.w > 0.5;
+    } else if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
+    else if (LENS && (bits & 1u) != 0u) {
+      // O1, O2: the lens. The three bands of a banded lens's samples are stratified over the pixel's samples (strata), and share the draws of their group.
+      let banded = blk(7u) > 0.5;
+      var band = 0u;
+      if (banded) {
+        let at = camSample + (mix32((camPixel * 2654435761u) ^ 0x51ed270bu) % 3u);
+        band = at % 3u; lensIdx = at / 3u;
+        grng = mix32(camPixel ^ mix32((at / 3u) ^ mix32(job.seed ^ 0x2545f491u)));
+      } else { lensIdx = camSample; grng = mix32(u32(rnd() * 4294967040.0) ^ 0x68e31da4u); }
+      var lr = lensSample(uv, banded, band);
+      if ((bits & 4u) != 0u) {
+        let fs = blku(4u); let nf = blku(fs);
+        for (var f = 0u; f < nf; f++) { lr = filterScatter(blku(fs + 1u + f), lr); }
+      }
+      o = lr.o; d = lr.d; weight = lr.w;
+    } else {
+      d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y);
+      if (sc.eye.w > 0.0) {
+        let focus = o + d * (sc.optics.y / dot(d, sc.forward.xyz)); let l = disk(rnd2()) * sc.eye.w;
+        o += sc.right.xyz * l.x + sc.up.xyz * l.y; d = normalize(focus - o);
+      }
+    }
+    if (PANE && cameraOk && (bits & 8u) != 0u) {
+      // S3: through the front glass, after the lens and its filters; what a mote or the way back stops is dark and opaque.
+      let pane = crossPane(o, d);
+      // The front glass stops it: dark and opaque, for the albedo and the coverage too (through_glass).
+      if (pane.kind == 1u) { total += vec4f(0.0, 0.0, 0.0, 1.0); skip = true;
+//#passes
+        pAlbedo.w += 1.0;
+//#end
+      }
+      if (!skip && pane.kind == 2u) {
+        o = pane.o; d = pane.d; weight *= pane.w;
+        if (pane.bent && sc.forward.w < 0.5) {
+          // Where a pinhole at the camera would see the ray now, for the background image.
+          let z = dot(d, sc.forward.xyz);
+          if (z > 1e-6) { let kf = sc.optics.x / z; screen = clamp(vec2f(0.5 + dot(d, sc.right.xyz) * kf / sc.right.w, 0.5 - dot(d, sc.up.xyz) * kf / sc.up.w), vec2f(0.0), vec2f(1.0)); }
+        }
+      }
+    }
+    if (!cameraOk && !skip) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); skip = true; }
+//#passes
+    // G14: the path for the image (phase 0), for the first hit of this sample's camera ray (1: albedo, coverage) and for the ray through the centre of the pixel (2: the exact passes) is one call, so that the compiler writes it out once.
+    for (var phase = 0u; phase < select(select(1u, 3u, PASSES), 4u, SPLIT); phase++) {
+      var po = o; var pd = d;
+      var live = !skip;
+      var exact = false;
+      // (Written as conditions on the constant itself, so that a shader without passes has none of it.)
+      if (PASSES) {
+        if (phase == 1u) { live = live && (job.mask & ${SAMPLED_BITS}u) != 0u; }
+        if (phase == 2u) {
+          exact = index == 0u && (job.mask & ${EXACT_BITS}u) != 0u;
+          if (exact) { let cr = centreRay(at); po = cr.o; pd = cr.d; live = cr.ok; } else { live = false; }
+        }
+        if (phase == 1u || phase == 2u) { firstOnly = true; fhKind = 0u; }
+      }
+      if (!PASSES) { if (phase == 1u || phase == 2u) { live = false; } }
+      if (SPLIT) {
+        if (phase == 3u) { live = !skip && (job.mask & ${SHADOW_BIT}u) != 0u; shadowMode = true; }
+      }
+      var r = vec4f(0.0);
+      if (live) { r = radiance(po, pd); }
+      firstOnly = false; shadowMode = false;
+      if (phase == 0u && live) {
+        var c = vec4f(r.xyz * weight, r.w);
+        if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
+        if (SPLIT) {
+          // K8: the light of the sample by group and what its first surface reflected, times its weight (the lens's); the shadow where it meets the floor.
+          for (var g = 0u; g < 8u; g++) { pLights[g] += lightsOut[g] * weight; }
+          pRefl += vec4f(reflOut * weight, 0.0);
+        }
+      }
+      if (SPLIT) {
+        if (phase == 3u && live) { pRefl.w += shadowRes.x; pOpen += shadowRes.y; }
+      }
+      if (PASSES) {
+        // The base colour and the coverage of what this sample's camera ray meets first.
+        if (phase == 1u && live) { pAlbedo += vec4f(select(vec3f(0.0), fhAlbedo, fhKind != 0u), select(0.0, 1.0, fhKind == 2u)); }
+        if (phase == 2u && exact) { writeExact(po, pd, i, size); }
+      }
+    }
+//#end
+//#plain
+    if (!skip) {
+      var c = radiance(o, d);
+      c = vec4f(c.xyz * weight, c.w);
+      if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
+    }
+//#end
+  }
+//#passes
+  let planeBase = job.planes; let planeSize = size.x * size.y;
+  if (PASSES && (job.mask & ${SAMPLED_BITS}u) != 0u) { sums[planeBase + job.albedoAt * planeSize + i] += pAlbedo; }
+  if (SPLIT) {
+    if ((job.mask & ${PATH_BITS}u) != 0u) { sums[planeBase + job.pathAt * planeSize + i] += pRefl; }
+    if ((job.mask & ${SHADOW_BIT}u) != 0u) { sums[planeBase + (job.pathAt + 1u) * planeSize + i].x += pOpen; }
+    for (var g = 0u; g < 8u; g++) {
+      if ((job.mask & (${LIGHT_BIT}u << g)) == 0u) { continue; }
+      let slot = job.lightsAt + countOneBits((job.mask >> 9u) & ((1u << g) - 1u));
+      sums[planeBase + slot * planeSize + i] += vec4f(pLights[g], 0.0);
+    }
+  }
+//#end
+  sums[i] += total;
+  atomicStore(&lum2[i], bitcast<u32>(bitcast<f32>(atomicLoad(&lum2[i])) + squares));
+}
+`;
+
+const SOURCE = /* wgsl */ `
 struct Node { lo: vec3f, next: u32, hi: vec3f, count: u32 }
 struct Tri { p0: vec4f, p1: vec4f, p2: vec4f, n0: vec4f, n1: vec4f, n2: vec4f }
 struct Scene {
@@ -73,7 +238,12 @@ override FLOORWET: bool = false;
 override EFFECTS: bool = false;
 // G13: the scene renders caustics: a pass of photons for each sample, gathered by its paths.
 override CAUSTICS: bool = false;
-struct Step { sample: u32, count: u32, seed: u32, row: u32 }
+// G14: the passes of the image (render/gpu/passes.ts): the first hit of the camera rays (albedo, alpha, the exact passes), and the split of the light of the paths (the shadow, the reflection, the light groups).
+override PASSES: bool = false;
+override SPLIT: bool = false;
+// G14: sample (the first of the dispatch; in a block's pass the offset inside the pass), count, seed, row (the band of rows); the photon map's iteration;
+// where the list of blocks is in the tables (0: the whole image) and how many they are; the passes asked for and where each of their planes is (in vec4 of the sums).
+struct Step { sample: u32, count: u32, seed: u32, row: u32, iteration: u32, list: u32, blocks: u32, mask: u32, albedoAt: u32, exactAt: u32, pathAt: u32, lightsAt: u32, planes: u32, spare1: u32, spare2: u32, spare3: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
 @group(0) @binding(1) var<storage, read> tris: array<Tri>;
@@ -89,6 +259,60 @@ struct Step { sample: u32, count: u32, seed: u32, row: u32 }
 @group(0) @binding(9) var<storage, read> edges: array<vec4f>;
 @group(0) @binding(10) var envImage: texture_2d<f32>;
 @group(0) @binding(11) var plateImage: texture_2d<f32>;
+
+// G14 (K8, integrator/mod.rs \`Split\`): the light of the path by light group, and what its first surface reflected of it; the groups a sum of lights told, until \`give\` shares what was added.
+var<private> partsG: array<vec3f, 8>;
+var<private> tell: bool;
+var<private> lightsOut: array<vec3f, 8>;
+var<private> reflOut: vec3f;
+// The share of the path's light its first surface reflected by a specular lobe (the engine's \`reflected\`).
+var<private> reflShare: vec3f;
+// G14: what a camera ray meets first (the passes): 0 nothing, 1 the floor, 2 a surface, with where, its normal, which part and triangle, and its base colour.
+var<private> firstOnly: bool;
+// G14 (integrator/mod.rs floor_shadow): the path asks for how much of the floor's light the scene blocks where the camera ray meets it (x), and whether it met no object (y), through the shadow catcher's own light sample.
+var<private> shadowMode: bool;
+var<private> shadowRes: vec2f;
+var<private> fhKind: u32;
+var<private> fhT: f32;
+var<private> fhNormal: vec3f;
+var<private> fhId: u32;
+var<private> fhTri: u32;
+var<private> fhAlbedo: vec3f;
+//#passes
+fn clearParts() { for (var g = 0u; g < 8u; g++) { partsG[g] = vec3f(0.0); } }
+fn tellPart(group: u32, c: vec3f) { if (SPLIT && tell) { partsG[group & 7u] += c; } }
+/// \`added\` of the light was added to the path: its groups' parts of \`whole\` (which is \`by\` times what they told), each in the share \`added\` kept of it (Parts::give).
+fn giveParts(by: vec3f, whole: vec3f, added: vec3f) {
+  if (!SPLIT) { return; }
+  let a = peak(added); let w = peak(whole);
+  if (!(a > 0.0)) { clearParts(); return; }
+  let kept = select(a / w, 1.0, a == w);
+  for (var g = 0u; g < 8u; g++) {
+    if (peak(partsG[g]) > 0.0) { let c = by * partsG[g] * kept; lightsOut[g] += c; reflOut += c * reflShare; }
+    partsG[g] = vec3f(0.0);
+  }
+}
+/// Split.light: \`added\` came from the lights of one group; \`share\` of it was reflected by the first surface's specular lobes.
+fn giveOne(added: vec3f, share: vec3f, group: u32) { if (SPLIT) { lightsOut[group & 7u] += added; reflOut += added * share; } }
+/// Behind::give: the light the shadow catcher lets through, each group by its share of what is behind it, channel by channel.
+fn giveBehind(shown: vec3f) {
+  if (!SPLIT) { return; }
+  var whole = vec3f(0.0);
+  for (var g = 0u; g < 8u; g++) { whole += partsG[g]; }
+  for (var g = 0u; g < 8u; g++) {
+    let k = select(vec3f(0.0), partsG[g] / whole, whole > vec3f(0.0));
+    if (peak(k) > 0.0) { lightsOut[g] += shown * k; reflOut += shown * k * reflShare; }
+    partsG[g] = vec3f(0.0);
+  }
+}
+//#end
+//#plain
+fn clearParts() {}
+fn tellPart(group: u32, c: vec3f) {}
+fn giveParts(by: vec3f, whole: vec3f, added: vec3f) {}
+fn giveOne(added: vec3f, share: vec3f, group: u32) {}
+fn giveBehind(shown: vec3f) {}
+//#end
 
 const PI = 3.14159265358979;
 const TAU = 6.28318530717959;
@@ -1036,9 +1260,19 @@ fn chance(i: u32, c: Chosen) -> f32 {
 /// The cumulative share of the flux up to and with light i (the environment's, the last, ends at 1): the engine's \`cdf\`, which the static selection picks by.
 fn fluxCdf(i: u32) -> f32 { if (i >= lightCount()) { return 1.0; } return L(i, 8u).y; }
 /// photon (G13): the light sends caustic photons, so the photon map brings its light through a surface that focuses light.
+//#passes
+struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool, group: u32 }
+//#end
+//#plain
 struct LightRay { wi: vec3f, distance: f32, radiance: vec3f, pdf: f32, delta: bool, glossy: bool, shadow: bool, photon: bool }
+//#end
 fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
+//#passes
+  var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false, 0u);
+//#end
+//#plain
   var r = LightRay(vec3f(0.0), FAR, vec3f(0.0), 0.0, false, true, true, false);
+//#end
   let n = lightCount() + select(0u, 1u, sc.env.w > 0.0);
   if (n == 0u || c.total == 0.0) { return r; }
   var i = 0u; var pmf = 0.0;
@@ -1058,8 +1292,18 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
     pick = clamp((us - (acc - pmf)) / pmf, 0.0, 0.99999994);
   }
   if (!(pmf > 0.0)) { return r; }
+//#passes
+  if (i == lightCount()) { r.wi = skySample(u); r.radiance = sky(r.wi); r.pdf = pmf * skyPdf(r.wi); r.group = u32(sc.fx2.w); return r; }
+//#end
+//#plain
   if (i == lightCount()) { r.wi = skySample(u); r.radiance = sky(r.wi); r.pdf = pmf * skyPdf(r.wi); return r; }
+//#end
   let flags = L(i, 0u);
+//#passes
+  r.group = u32(L(i, 8u).z);
+//#end
+//#plain
+//#end
   if (EMIT && flags.x == 5.0) {
     // G4: a triangle of the part by its area, and a point of it (warp.rs \`uniform_triangle\`).
     let range = L(i, 7u); let first = u32(range.x); let n = u32(range.y);
@@ -1131,7 +1375,8 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       if (flags.x == 0.0) { if (abs(xy.x) > centre.w || abs(xy.y) > L(i, 2u).w) { continue; } } else if (dot(xy, xy) > centre.w * centre.w) { continue; }
       var w = 1.0;
       if (pdf >= 0.0) { let far = offset + t; w = heuristic(pdf, chance(i, c) * far * far / (L(i, 3u).w * -den)); }
-      sum += L(i, 5u).xyz * (spread(-den, n.w) * w);
+      let part = L(i, 5u).xyz * (spread(-den, n.w) * w);
+      sum += part; tellPart(u32(L(i, 8u).z), part);
     } else if (centre.w > 0.0) {
       let oc = o - centre.xyz; let r2 = centre.w * centre.w;
       if (dot(oc, oc) <= r2) { continue; }
@@ -1142,7 +1387,8 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       let vertex = o - d * offset; let v = vertex - centre.xyz;
       var w = spotMask(i, vertex);
       if (pdf >= 0.0) { let omc = sphereCone(centre.w, dot(v, v)); if (omc <= 0.0) { continue; } w *= heuristic(pdf, chance(i, c) / (TAU * omc)); }
-      sum += L(i, 5u).xyz * w;
+      let part = L(i, 5u).xyz * w;
+      sum += part; tellPart(u32(L(i, 8u).z), part);
     }
   }
   return sum;
@@ -1151,17 +1397,65 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
 fn escaped(d: vec3f, pdf: f32, c: Chosen, noSuns: bool) -> vec3f {
   var sum = sky(d);
   if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * skyPdf(d)); }
+  tellPart(u32(sc.fx2.w), sum);
   for (var i = 0u; i < lightCount(); i++) {
     let flags = L(i, 0u); let sun = L(i, 7u);
     if (noSuns || flags.x != 2.0 || sun.w > 0.5 || select(flags.y, flags.z, pdf < 0.0) < 0.5 || dot(d, L(i, 4u).xyz) < sun.x) { continue; }
     var w = 1.0;
     if (pdf >= 0.0) { w = heuristic(pdf, chance(i, c) / sun.z); }
-    sum += L(i, 5u).xyz * w;
+    let part = L(i, 5u).xyz * w;
+    sum += part; tellPart(u32(L(i, 8u).z), part);
   }
   return sum;
 }
 
+//#passes
+/// Lights::camera_sees_panel: a light the camera sees (an area light's face, a sphere light) that the ray crosses before tmax.
+fn panelSeen(o: vec3f, d: vec3f, tmax: f32) -> bool {
+  for (var i = 0u; i < lightCount(); i++) {
+    let flags = L(i, 0u);
+    if (flags.x == 2.0 || flags.z < 0.5) { continue; }
+    let centre = L(i, 1u);
+    if (flags.x < 2.0) {
+      let n = L(i, 4u); let den = dot(d, n.xyz);
+      if (den >= 0.0) { continue; }
+      let t = dot(centre.xyz - o, n.xyz) / den;
+      if (!(t > EPS && t < tmax)) { continue; }
+      let q = o + d * t - centre.xyz; let xy = vec2f(dot(q, L(i, 2u).xyz), dot(q, L(i, 3u).xyz));
+      if (flags.x == 0.0) { if (abs(xy.x) > centre.w || abs(xy.y) > L(i, 2u).w) { continue; } } else if (dot(xy, xy) > centre.w * centre.w) { continue; }
+      return true;
+    } else if (centre.w > 0.0) {
+      let oc = o - centre.xyz; let r2 = centre.w * centre.w;
+      if (dot(oc, oc) <= r2) { continue; }
+      let b = dot(oc, d); let e = oc - d * b; let disc = r2 - dot(e, e);
+      if (disc < 0.0) { continue; }
+      let t = -b - sqrt(disc);
+      if (!(t > EPS && t < tmax)) { continue; }
+      if (spotMask(i, o) > 0.0) { return true; }
+    }
+  }
+  return false;
+}
+//#end
 // ---------------------------------------------------------------- the paths (integrator/mod.rs)
+/// integrator/mod.rs \`specular_share\`: the share, per channel, of what the surface scatters from wi to wo that its specular lobes reflect (all but the diffuse lobe); none through the surface.
+//#passes
+fn specularShare(all: vec3f, diffuse: vec3f, wiz: f32) -> vec3f {
+  if (wiz <= 0.0) { return vec3f(0.0); }
+  return select(vec3f(0.0), clamp(vec3f(1.0) - diffuse / all, vec3f(0.0), vec3f(1.0)), all > vec3f(0.0));
+}
+/// What respondF gives for the diffuse lobe alone, as a short sum of its own (the whole of respond is not written out again for it: a call is a copy of it in the shader).
+fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) -> vec3f {
+  if (wo.z <= 0.0 || wi.z <= 0.0) { return vec3f(0.0); }
+  var d = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI) * (coatPasses(s, wo.z) * coatPasses(s, wi.z));
+  if (EFFECTS && fs > 0.0) {
+    var lobe = vec3f(0.0);
+    if (abs(wi.z) > 1.0e-6) { lobe = fa * (fs * forwardPhase(fg, -dot(wi, wo)) / abs(wi.z)); }
+    d = d * (1.0 - fs) + lobe;
+  }
+  return d;
+}
+//#end
 fn finite(c: vec3f) -> bool { return all(c < vec3f(1e30)) && all(c > vec3f(-1e30)); }
 fn capped(c: vec3f, indirect: bool) -> vec3f {
   if (!finite(c)) { return vec3f(0.0); }
@@ -1185,7 +1479,8 @@ fn backplate() -> vec3f {
 }
 fn behind(d: vec3f) -> vec3f {
   if (sc.back.w == 0.0) { return escaped(d, -1.0, Chosen(vec3f(0.0), -1.0), false) * sc.optics.z; }
-  if (PLATE && sc.back.w == 3.0) { return backplate(); }
+  if (PLATE && sc.back.w == 3.0) { let c = backplate(); tellPart(u32(sc.caus.w), c); return c; }
+  tellPart(u32(sc.caus.w), sc.back.xyz);
   return sc.back.xyz;
 }
 /// What a straight ray keeps of its light crossing the passable part \`id\` at a hit (Prepared::straight_through): a cut-out lets \`1 - opacity\` through, a thin wall its straight transmittance.
@@ -1274,7 +1569,8 @@ fn arrives(o: vec3f, d: vec3f, distance: f32) -> vec3f {
   let w = walk(o, d, limit, floorAt, false);
   return select(vec3f(0.0), w.keep, w.t >= FAR);
 }
-fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
+/// integrator/mod.rs floor_light: the luminance of the light that reaches the floor plane where the ray meets it at t, with the scene in the way (x) and without it (y): one light sample and one sample of a white Lambertian plane.
+fn floorLight(o: vec3f, d: vec3f, t: f32) -> vec2f {
   var x = o + d * t; x.z = sc.floor.y;
   let n = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0));
   let prior = lift(x, n); let f = basis(n); let by = Chosen(x, -1.0);
@@ -1305,7 +1601,16 @@ fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
     let a = lum(all); let r = lum(got * h.keep);
     if (a < FAR && r < FAR) { open += a; lit += r; }
   }
+  return vec2f(lit, open);
+}
+fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
+  var x = o + d * t; x.z = sc.floor.y;
+  let n = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0));
+  let l = floorLight(o, d, t); let lit = l.x; let open = l.y;
   let keep = select(1.0, clamp(lit / open, 0.0, 1.0), open > 0.0);
+//#passes
+  if (SPLIT && shadowMode) { shadowRes = vec2f(1.0 - keep, 1.0); return vec4f(0.0); }
+//#end
   if (sc.back.w == 2.0) { return vec4f(0.0, 0.0, 0.0, 1.0 - keep); }
   // G13: the caustics on it, relative to the open floor's light, times the background (with a transparent one they are not shown).
   var caustic = vec3f(0.0);
@@ -1314,7 +1619,10 @@ fn catcher(o: vec3f, d: vec3f, t: f32) -> vec4f {
     let c = gatherPhotons(x, n, select(0u, depth - 1u, depth > 1u), true, load(1u), vec3f(0.0, 0.0, 1.0), mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0)), 0.0) / open;
     if (finite(c)) { caustic = clamp(c, vec3f(0.0), vec3f(64.0)); }
   }
-  return vec4f(behind(d) * (keep + caustic), 1.0);
+  tell = SPLIT;
+  let seen = behind(d);
+  tell = false;
+  return vec4f(seen * (keep + caustic), 1.0);
 }
 // ---------------------------------------------------------------- G9: what is inside a solid (integrator/medium.rs, integrator/nested.rs, integrator/mod.rs)
 const NONE = 0xffffffffu;
@@ -1560,20 +1868,52 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     var tf = FAR;
     if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);
+//#passes
+    if (PASSES && firstOnly) {
+      // G14 (integrator/mod.rs first_hit): what the camera ray meets first: nothing (or a light panel it sees), the floor, or a surface (below).
+      if (near >= FAR || panelSeen(o, d, near)) { fhKind = 0u; return vec4f(0.0); }
+      if (tf < h.t) { fhKind = 1u; fhT = tf; fhNormal = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); fhAlbedo = surfaces[0].xyz; return vec4f(0.0); }
+    }
+//#end
+//#passes
+    if (SPLIT && shadowMode) {
+      // The shadow of the floor: nothing met (open, no shadow), an object first (neither), or the floor (the catcher's own light, below).
+      shadowRes = vec2f(0.0, select(0.0, 1.0, near >= FAR));
+      if (!(tf < h.t)) { return vec4f(0.0); }
+    }
+//#end
     if (GLASS && near < FAR) { through *= exp(-inside * near); }
     // G13: the photon map brings the light of the lights that send photons here.
     let dropped = CAUSTICS && cstate == 2u;
     // After a walk, the segment to its exit vertex crosses no light.
     var on = vec3f(0.0);
-    if (exitEta2 == 0.0) { on = crossed(o, d, near, pdf, prior, offset, dropped); }
-    sum += capped(through * on, bounce >= 2u);
+    if (exitEta2 == 0.0) { tell = SPLIT; on = crossed(o, d, near, pdf, prior, offset, dropped); tell = false; }
+    let seen = capped(through * on, bounce >= 2u);
+    sum += seen;
+    giveParts(through, through * on, seen);
     if (near >= FAR) {
-      if (pdf < 0.0) { if (sc.back.w == 2.0) { alpha = select(0.0, 1.0, peak(on) > 0.0); } else { sum += through * behind(d); } }
-      else { sum += capped(through * escaped(d, pdf, prior, dropped), bounce >= 2u); }
+      if (pdf < 0.0) {
+        if (sc.back.w == 2.0) { alpha = select(0.0, 1.0, peak(on) > 0.0); }
+        else {
+          tell = SPLIT; let shown = through * behind(d); tell = false;
+          sum += shown;
+          giveParts(through * select(1.0, sc.optics.z, sc.back.w == 0.0), shown, shown);
+        }
+      } else {
+        tell = SPLIT; let lit = through * escaped(d, pdf, prior, dropped); tell = false;
+        let added = capped(lit, bounce >= 2u);
+        sum += added;
+        giveParts(through, lit, added);
+      }
       break;
     }
     var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
+//#passes
+    var grain = vec3f(0.0); var tinted = false; var albedoRaw = vec3f(0.0);
+//#end
+//#plain
     var grain = vec3f(0.0); var tinted = false;
+//#end
     // G9: the record of the solid the part is, and its index; whether it nests (S7), and the index of what is beyond its surface.
     var rec = 0u; var solidIor = 1.0; var solid = false; var nestedOther = 0.0;
     let onFloor = tf < h.t;
@@ -1587,20 +1927,34 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         lay = floorLayers(x.x, x.y); por = surfaces[u32(sc.fx2.z) + 1u].z;
         if (!(lay.y > 0.0 || lay.z > 0.0 || lay.w > 0.0)) { lay = vec4f(0.0); }
       }
+//#passes
+      if (sc.floor.x == 2.0 || (SPLIT && shadowMode)) {
+//#end
+//#plain
       if (sc.floor.x == 2.0) {
+//#end
         // Where dust and snow cover the catcher it shows them, and its water film reflects by Fresnel; the rest is the catcher (one choice by their shares).
+//#passes
+        if (lay.x > 0.5 && cutouts < 64u && !(SPLIT && shadowMode)) {
+//#end
+//#plain
         if (lay.x > 0.5 && cutouts < 64u) {
+//#end
           let sh = catcherShares(lay.yzw, d.z); let u = rnd(); cutouts++;
           if (u < sh.x) { m = catcherCover(lay.yzw, por); floorMat = true; }
           else if (u < sh.x + sh.y) { m = plainMat(vec3f(1.0), WET_COAT_ROUGHNESS, 1.0); floorMat = true; }
         }
         if (!floorMat) {
           var c = catcher(o, d, tf);
+//#passes
+          if (SPLIT && shadowMode) { return vec4f(0.0); }
+//#end
           // Where its film wets it, the catcher darkens what is behind it as a wet porous floor darkens.
           if (lay.x > 0.5 && lay.y > 0.0) {
             let k = catcherWet(lay.yzw, por);
             if (sc.back.w == 2.0) { c.w = 1.0 - (1.0 - c.w) * k; } else { c = vec4f(c.xyz * k, c.w); }
           }
+          giveBehind(through * c.xyz);
           return vec4f(sum + through * c.xyz, c.w * alphaW);
         }
       } else if (lay.x > 0.5) { m = weathered(plainMat(surfaces[0].xyz, 1.0, 0.0), lay.yzw, por); floorMat = true; }
@@ -1622,7 +1976,12 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           let next = crossOrigin(h, o, d, t.p0.xyz, n0, id, pt);
           offset += dot(next - o, d); o = next; continue;
         }
+//#passes
+        if (pdf < 0.0 && (sf & 16u) != 0u && !firstOnly) {
+//#end
+//#plain
         if (pdf < 0.0 && (sf & 16u) != 0u) {
+//#end
           // A particle widened to the minimum size on screen: the camera ray shades it with probability q, weighted by its real share of the widened area over q, or goes on through it, weighted by the rest over 1 - q, to see what is behind.
           let cover = particleCoverage(h.tri);
           if (cover < 1.0) {
@@ -1663,7 +2022,12 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (TEXTURES || PASSABLE || GLASS || PROGRAMS || PATTERNS || WEATHER || EFFECTS) {
         // G5: the material here.
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
+//#passes
+        if (block > 0u) { m = matAt(block); albedoRaw = m.base; }
+//#end
+//#plain
         if (block > 0u) { m = matAt(block); }
+//#end
       }
       // G12: a cap of the section and a particle have no texture, pattern, program or bevel; a particle's tint, a disc a thin wall.
       if (virt && block > 0u) { m.images = 0.0; }
@@ -1698,6 +2062,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         if (!(scale > 0.0)) { break; }
       }
       x = bent.point; ns = bent.normal; ng = bent.geometric;
+//#passes
+      let passNormal = ns;
+//#end
+//#plain
+//#end
       if (PATTERNS && own.x > 0.0 && block > 0u) {
         // G8 (PatternSetup::apply): the material's wood or cloth colours it here, stretches its highlight along the grain
         // and tilts the normal by its relief.
@@ -1751,6 +2120,14 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           if (lay.x > 0.0 || lay.y > 0.0 || lay.z > 0.0) { m = weathered(m, lay, surfaces[id * ${SURFACE_VEC4}u + 24u].z); tinted = true; }
         }
       }
+//#passes
+      if (PASSES && firstOnly) {
+        // G14: a surface: where, the shading normal of the bevel (not the program's or the image's), the part and its triangle, and the base colour there (a particle's before its tint).
+        fhKind = 2u; fhT = h.t; fhNormal = passNormal; fhId = id; fhTri = u32(t.p1.w);
+        fhAlbedo = select(load(id).f0m, select(m.base, albedoRaw, isPart), block > 0u);
+        return vec4f(0.0);
+      }
+//#end
       if (isPart && block > 0u) {
         // S4b: the forward lobe of a particle that has one (dust, pollen, a dust cloud); a smooth clear one only reflects and refracts like a mirror.
         let sf = setFlags(id);
@@ -1781,7 +2158,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           var w = 1.0;
           if (pdf >= 0.0 && e.w >= 0.0) { let l = u32(e.w); let far = offset + h.t; w = heuristic(pdf, chance(l, prior) * far * far / (L(l, 3u).w * max(abs(dot(facing, d)), 1e-7))); }
           var light = e.xyz; if ((TEXTURES || PROGRAMS) && block > 0u) { light = m.emission; }
-          if (!(dropped && e.w >= 0.0)) { sum += capped(through * light * w, bounce >= 2u); }
+          if (!(dropped && e.w >= 0.0)) { let added = capped(through * light * w, bounce >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
           break;
         }
       }
@@ -1790,7 +2167,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         cutouts++;
         if (rnd() >= max(m.opacity, 0.0)) { let next = lift(hit, -ng); offset += dot(next - o, d); o = next; if (MEDIA && !outside) { scat = false; } continue; }
       }
-      if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { sum += capped(through * m.emission, bounce >= 2u); }
+      if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { let added = capped(through * m.emission, bounce >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
     }
     if (bounce >= depth) { break; }
     let onFirst = pdf < 0.0;
@@ -1833,7 +2210,12 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (!caster) {
         // A medium's exit vertex gathers the photons on the outside of its surface, where its lobe looks.
         let budget = select(0u, depth - bounce - 1u, depth > bounce + 1u);
-        sum += capped(through * gatherPhotons(from0, select(ng, -ng, ex), budget, false, s, wo, f, select(0.0, exitEta2, ex)), cstate != 0u);
+        tell = SPLIT;
+        let bright = through * gatherPhotons(from0, select(ng, -ng, ex), budget, false, s, wo, f, select(0.0, exitEta2, ex));
+        tell = false;
+        let added = capped(bright, cstate != 0u);
+        sum += added;
+        giveParts(through, bright, added);
       }
       nextState = select(1u, select(0u, 2u, cstate != 0u), caster);
     }
@@ -1862,7 +2244,12 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         if (peak(kept) > 0.0) {
           var k = 1.0;
           if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, e.pdf); }
-          sum += capped(through * e.f * kept * ls.radiance * (abs(wi.z) * k / ls.pdf), bounce >= 1u);
+          let added = capped(through * e.f * kept * ls.radiance * (abs(wi.z) * k / ls.pdf), bounce >= 1u);
+          sum += added;
+          // At the first surface, the share of this light its specular lobes reflect (none of a light that only lights the diffuse lobe).
+//#passes
+          if (SPLIT) { giveOne(added, select(reflShare, select(vec3f(0.0), specularShare(e.f, diffuseLobe(s, wo, wi, fs, fg, fa), wi.z), ls.glossy), onFirst), ls.group); }
+//#end
         }
       }
     }
@@ -1884,6 +2271,9 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (ex) { e = Eval(vec3f(exitEta2 / PI), -l.z / PI); } else { e = respondF(s, wo, l, w, false, fs, fg, fa); }
       density = e.pdf;
       if (!(e.pdf > 0.0 && e.pdf < FAR)) { break; }
+//#passes
+      if (SPLIT) { if (onFirst) { reflShare = specularShare(e.f, diffuseLobe(s, wo, l, fs, fg, fa), l.z); } }
+//#end
       wi = normalize(f * l);
       if (dot(wi, ng) * l.z <= 0.0) { break; }
       through *= e.f * (abs(l.z) / e.pdf);
@@ -1969,71 +2359,55 @@ fn probe(@builtin(global_invocation_id) g: vec3u) {
   }
 }
 
-@compute @workgroup_size(${GROUP}, ${GROUP})
-fn main(@builtin(global_invocation_id) g: vec3u) {
-  let size = vec2u(sc.size.zw);
-  let at = vec2u(g.x, g.y + job.row);
-  if (at.x >= size.x || at.y >= size.y) { return; }
-  let i = at.y * size.x + at.x;
-  lightsAt = u32(sc.cone.w);
-  var total = vec4f(0.0);
-  var squares = 0.0;
-  for (var k = 0u; k < job.count; k++) {
-    rng = mix32(i ^ mix32((job.sample + k) ^ mix32(job.seed)));
-    let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
-    screen = uv;
-    let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
-    var o = sc.eye.xyz; var d = sc.forward.xyz;
-    var weight = vec3f(1.0);
-    var cameraOk = true;
-    camSample = job.sample + k; camPixel = i; causIter = job.sample + k;
-    let bits = select(0u, blku(1u), sc.view.w > 0.5);
-    if (PANORAMA && sc.view.x > 0.5) {
-      // K3: a pinhole at the camera's position, along the panorama's direction; a fisheye sees nothing past 180 degrees from its axis.
-      let p = panorama(uv);
-      d = p.xyz; cameraOk = p.w > 0.5;
-    } else if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
-    else if (LENS && (bits & 1u) != 0u) {
-      // O1, O2: the lens. The three bands of a banded lens's samples are stratified over the pixel's samples (strata), and share the draws of their group.
-      let banded = blk(7u) > 0.5;
-      var band = 0u;
-      if (banded) {
-        let at = camSample + (mix32((camPixel * 2654435761u) ^ 0x51ed270bu) % 3u);
-        band = at % 3u; lensIdx = at / 3u;
-        grng = mix32(camPixel ^ mix32((at / 3u) ^ mix32(job.seed ^ 0x2545f491u)));
-      } else { lensIdx = camSample; grng = mix32(u32(rnd() * 4294967040.0) ^ 0x68e31da4u); }
-      var lr = lensSample(uv, banded, band);
-      if ((bits & 4u) != 0u) {
-        let fs = blku(4u); let nf = blku(fs);
-        for (var f = 0u; f < nf; f++) { lr = filterScatter(blku(fs + 1u + f), lr); }
-      }
-      o = lr.o; d = lr.d; weight = lr.w;
-    } else {
-      d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y);
-      if (sc.eye.w > 0.0) {
-        let focus = o + d * (sc.optics.y / dot(d, sc.forward.xyz)); let l = disk(rnd2()) * sc.eye.w;
-        o += sc.right.xyz * l.x + sc.up.xyz * l.y; d = normalize(focus - o);
-      }
+//#passes
+/// G14 (render.rs centre_ray): the ray through the centre of the pixel, without jitter and through the centre of the lens (w: 0 where a fisheye sees nothing).
+struct Centre { o: vec3f, d: vec3f, ok: bool }
+fn centreRay(at: vec2u) -> Centre {
+  let uv = (vec2f(at) + 0.5) / sc.size.zw;
+  let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
+  var c = Centre(sc.eye.xyz, sc.forward.xyz, true);
+  if (PANORAMA && sc.view.x > 0.5) { let p = panorama(uv); c.d = p.xyz; c.ok = p.w > 0.5; }
+  else if (sc.forward.w > 0.5) { c.o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
+  else if (LENS && sc.view.w > 0.5 && (blku(1u) & 1u) != 0u) {
+    // Lens::thin_ray through the centre of the pupil: the sensor's shift and the lens's tilt are in the exact passes, and a traced lens's chief ray (through the centre of its stop) where it has one.
+    let th = blku(2u);
+    let xy = vec2f(q.x + blk(th), q.y + blk(th + 1u));
+    var r = thinRay(th, xy.x, xy.y, vec2f(0.0));
+    if ((blku(1u) & 2u) != 0u) {
+      let tr = blku(3u); let sq = blk(tr + 19u);
+      let h = lensChief(tr, xy.x / select(1.0, sq, sq > 0.0), xy.y);
+      if (h.ok) { r = lensWorld(tr, h.p, h.d); }
     }
-    if (PANE && cameraOk && (bits & 8u) != 0u) {
-      // S3: through the front glass, after the lens and its filters; what a mote or the way back stops is dark and opaque.
-      let pane = crossPane(o, d);
-      if (pane.kind == 1u) { total += vec4f(0.0, 0.0, 0.0, 1.0); continue; }
-      if (pane.kind == 2u) {
-        o = pane.o; d = pane.d; weight *= pane.w;
-        if (pane.bent && sc.forward.w < 0.5) {
-          // Where a pinhole at the camera would see the ray now, for the background image.
-          let z = dot(d, sc.forward.xyz);
-          if (z > 1e-6) { let kf = sc.optics.x / z; screen = clamp(vec2f(0.5 + dot(d, sc.right.xyz) * kf / sc.right.w, 0.5 - dot(d, sc.up.xyz) * kf / sc.up.w), vec2f(0.0), vec2f(1.0)); }
-        }
-      }
-    }
-    if (!cameraOk) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); continue; }
-    var c = radiance(o, d);
-    c = vec4f(c.xyz * weight, c.w);
-    if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
+    c.o = r.o; c.d = r.d;
   }
-  sums[i] += total;
-  atomicStore(&lum2[i], bitcast<u32>(bitcast<f32>(atomicLoad(&lum2[i])) + squares));
+  else { c.d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y); }
+  return c;
 }
+
+/// G14 (passes.rs Exact::of): what the centre ray met: the normal and the depth (along the view axis from the camera's plane; a panorama has none: the distance), the part and its triangle; the page makes the ids and the circle of confusion of them.
+fn writeExact(o: vec3f, d: vec3f, i: u32, size: vec2u) {
+  let pano = PANORAMA && sc.view.x > 0.5;
+  let depth = select(fhT * dot(d, sc.forward.xyz) + dot(o - sc.eye.xyz, sc.forward.xyz), fhT * length(d), pano);
+  let base = job.planes + job.exactAt * size.x * size.y + i;
+  // A background pixel has no normal and a depth of -1 (the page makes it infinite); the part: 0 nothing, -1 the floor, else the instance + 1.
+  sums[base] = select(vec4f(0.0, 0.0, 0.0, -1.0), vec4f(fhNormal, depth), fhKind != 0u);
+  sums[base + size.x * size.y] = vec4f(select(select(-1.0, f32(fhId) + 1.0, fhKind == 2u), 0.0, fhKind == 0u), f32(fhTri), 0.0, 0.0);
+}
+//#end
+
+${entry('main', false)}
+${entry('blocks', true)}
 `;
+
+/**
+ * G14: the passes' code is in the shader only when a render asks for them. An \`override\` that is false does not take its code out of a shader
+ * on every backend (the software adapter and the compilers still read it: the plain shader took 2.5 times as long to compile), so the lines
+ * between //#passes and //#end are the full shader's (\`WGSL\`) and those between //#plain and //#end the plain one's (\`WGSL_PLAIN\`).
+ */
+const made = (passes: boolean): string => {
+  const src = SOURCE.replace(/\/\/#passes\n([\s\S]*?)\/\/#end\n/g, passes ? '$1' : '').replace(/\/\/#plain\n([\s\S]*?)\/\/#end\n/g, passes ? '' : '$1');
+  // The plain shader is the one before the passes, line by line: the calls that tell the passes where light came from are not in it (their functions there do nothing).
+  return passes ? src : src.replace(/^[ \t]*(?:tell = (?:SPLIT|false);|photonLight = li;|photonGroup = u32\(L\(photonLight, 8u\)\.z\);|tellPart\([^\n]*\);|giveParts\([^\n]*\);|giveBehind\([^\n]*\);)[ \t]*\n/gm, '').replace(/ ?(?:tellPart|giveOne)\([^\n;]*(?:\([^\n;]*\))*[^\n;]*\);/g, '').replace(/ tell = (?:SPLIT|false);/g, '').replace('vec4f(power, f32(photonGroup))', 'vec4f(power, 0.0)');
+};
+export const WGSL = made(true);
+export const WGSL_PLAIN = made(false);
