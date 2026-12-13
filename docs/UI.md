@@ -50,13 +50,13 @@ written in a component.
 ```css
 :root {                       /* light theme */
   --bg-0: #ffffff;  --bg-1: #f4f4f4;  --bg-2: #e9e9e9;  --bg-3: #d9d9d9;
-  --ink-0: #000000; --ink-1: #333333; --ink-2: #5f5f5f; --ink-3: #9a9a9a;
+  --ink-0: #000000; --ink-1: #333333; --ink-2: #5f5f5f; --ink-3: #7a7a7a;
   --line: #d0d0d0;  --line-strong: #000000;
   --viewport-bg: #8c8c8c;     /* neutral grey, 18 % perceptual reflectance */
 }
 :root[data-theme="dark"] {
   --bg-0: #0e0e0e;  --bg-1: #161616;  --bg-2: #1f1f1f;  --bg-3: #2a2a2a;
-  --ink-0: #ffffff; --ink-1: #d6d6d6; --ink-2: #9a9a9a; --ink-3: #6b6b6b;
+  --ink-0: #ffffff; --ink-1: #d6d6d6; --ink-2: #9a9a9a; --ink-3: #787878;
   --line: #2e2e2e;  --line-strong: #ffffff;
   --viewport-bg: #262626;
 }
