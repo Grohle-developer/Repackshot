@@ -31,7 +31,7 @@ Caustics, Finish by Noise and the passes on the graphics card (G13, G14); the pr
 #### S5 · Volumes: haze, light shafts and ground fog
 
 <a id="c-s5-volumes"></a><img src="ui/s5-volumes.png" width="480" alt="Four renders in a two by two grid. Top left: the studio's parts (a cream cylinder on a pink box, a white ball and a glossy blue ball) in a soft haze that glows round the key light and fades the distance to grey. Top right: the same parts in ground fog, their bases lost in it and their tops clear. Bottom left: a dark room with the sun coming through a window on the right and lighting a beam of dusty air across it, and a bright patch on the far wall. Bottom right: the same room with a blind across the window: three separate beams with dark air between them."><br>
-`s5-volumes.png` · `<this commit>` · haze, ground fog and light shafts, rendered by the engine (`node tools/s5-sheet.mjs`, 640 x 480 at 512 samples, denoised): the gpu check's scenes `hazeStudio`, `groundFog`, `shaftsWindow` and `shaftsBlind`. The shafts are not a primitive: the haze of the room is lit where the sun gets through the window and dark behind what blocks it. The densities, the anisotropy and the heights are a first look (◆: the lead's call, rule 11).
+`s5-volumes.png` · `91f34544` · haze, ground fog and light shafts, rendered by the engine (`node tools/s5-sheet.mjs`, 640 x 480 at 512 samples, denoised): the gpu check's scenes `hazeStudio`, `groundFog`, `shaftsWindow` and `shaftsBlind`. The shafts are not a primitive: the haze of the room is lit where the sun gets through the window and dark behind what blocks it. The densities, the anisotropy and the heights are a first look (◆: the lead's call, rule 11).
 
 #### S1 · Scatter and instances
 
