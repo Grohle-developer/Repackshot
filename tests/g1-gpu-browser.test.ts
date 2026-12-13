@@ -55,7 +55,8 @@ describe.skipIf(!executablePath || !RT_WASM)('the GPU tracer against the engine'
     expect(gpu.length).toBe(cpu.length);
     const mean = (x: ArrayLike<number>, c: number) => Array.from(x).reduce((s, v, i) => (i % 4 === c ? s + v : s), 0);
     for (let c = 0; c < 4; c++) expect(Math.abs(mean(gpu, c) / mean(cpu, c) - 1)).toBeLessThan(0.008);
-  }, 180000);
+    // The software adapter compiles the shader with every feature in about three minutes (a card, in forty seconds).
+  }, 400000);
 
   // G9: the control: the shader without the walk of a medium, or without the interior list of nested solids, does not draw the
   // scene that is for it (a check that passes whatever it does would prove nothing).

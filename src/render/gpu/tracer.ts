@@ -7,7 +7,7 @@ import type { BvhReply, BvhRequest } from './bvh-worker';
 import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
 import { packImages, type GpuImage } from './textures';
 import { expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
-import { GROUP, WGSL } from './wgsl';
+import { GROUP, WGSL, WGSL_PLAIN } from './wgsl';
 import { passFeatures, planPasses, type PassPlan } from './passes';
 import { PATH_BITS } from './pass-bits';
 import type { BlockWork } from '../adaptive';
@@ -195,16 +195,24 @@ export class GpuTracer {
     }
   }
 
+  private plainModule: GPUShaderModule | null = null;
+
+  /** G14: the shader without the passes' code for a set of features that has none of them (it compiles in less than half the time), the whole one otherwise. */
+  private moduleFor(on: readonly (keyof GpuFeatures)[]): GPUShaderModule {
+    if (on.includes('PASSES') || on.includes('SPLIT')) return this.module;
+    return (this.plainModule ??= this.device.createShaderModule({ code: WGSL_PLAIN }));
+  }
+
   /** The shader for a scene with `features`, compiled the first time one asks for it. */
-  private pipeline(features: Partial<GpuFeatures>): Promise<GPUComputePipeline> {
+  private pipeline(features: Partial<GpuFeatures>, entry: 'main' | 'blocks' = 'main'): Promise<GPUComputePipeline> {
     const on = this.features(features);
-    const key = on.join();
+    const key = entry === 'main' ? on.join() : `${entry}:${on.join()}`;
     let p = this.pipelines.get(key);
     if (!p) {
       const constants = Object.fromEntries(on.map((f) => [f, 1]));
-      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint: 'main', constants } });
+      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint: entry, constants } });
       this.pipelines.set(key, p);
-      p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
+      if (entry === 'main') p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
     }
     return p;
   }
@@ -218,7 +226,7 @@ export class GpuTracer {
     let p = this.photonPipelines.get(key);
     if (!p) {
       const constants = Object.fromEntries(on.map((f) => [f, 1]));
-      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.module, entryPoint, constants } });
+      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint, constants } });
       p = Promise.all([make('photonClear'), make('photonTrace')]).then(([clear, trace]) => ({ clear, trace }));
       this.photonPipelines.set(key, p);
     }
@@ -625,13 +633,14 @@ export class GpuTracer {
         d.queue.writeBuffer(job, 0, step({ sample, count, iteration: iteration + sample, list: listAt + start * 3, blocks: n, mask: plan.mask & PATH_BITS }));
         const e = d.createCommandEncoder();
         const c = e.beginComputePass();
-        c.setPipeline(pipeline);
+        c.setPipeline(blockPipeline);
         c.setBindGroup(0, group);
         c.dispatchWorkgroups(x, Math.ceil(n / x));
         c.end();
         d.queue.submit([e.finish()]);
       };
-      pipeline = this.compiled(features) ?? pipeline;
+      // G14: a block's pass is an entry point of its own (wgsl.ts), compiled the first time one is asked for.
+      const blockPipeline = await this.pipeline(features, 'blocks');
       const slice = (count: number): number => Math.max(1, Math.floor(work / (GROUP * GROUP * Math.max(1, count))));
       if (caustics && photon) {
         // Every sample has its own pass of photons: sample j of the pass for every block that has it.
