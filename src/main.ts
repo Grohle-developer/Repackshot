@@ -93,7 +93,7 @@ import { NativeEngine } from './render/native';
 import { GpuLane } from './render/gpu/choice';
 import { WarmUp } from './render/gpu/warm';
 import { DualEngine } from './render/gpu/dual';
-import { GpuTracer } from './render/gpu/tracer';
+import type { GpuTracer } from './render/gpu/tracer';
 import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type RenderedPixels, type SceneSource } from './render/pathtracer';
 import { msaaSamples } from './core/antialias';
 import { PreviewEngine } from './render/preview';
@@ -331,7 +331,8 @@ let gpuCard: Promise<GpuTracer | null> | null = null;
 const openGpuCard = async (): Promise<GpuTracer | null> => {
   const held = await gpuCard;
   if (!held || held.lost) {
-    gpuCard = GpuTracer.open({
+    // The card's shader sources and tracer are a chunk of their own: nothing needs them before the first render on the card.
+    gpuCard = (await import('./render/gpu/tracer')).GpuTracer.open({
       warm: true,
       spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
       decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
