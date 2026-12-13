@@ -670,6 +670,8 @@ export interface UiState {
   engineInfo: EngineInfo | null;
   /** G2: the graphics card the page can render with, as the browser names it; null: none; undefined: not asked yet (the CPU was chosen). */
   gpuCard?: string | null;
+  /** G14: the card is compiling the shader of a Render's passes (first time only): the meter and the render window say so. */
+  gpuPreparing?: boolean;
   /** E11: the preview's multisampling now and the most the device can do (Settings ▸ Edge smoothing says it); null before it starts. */
   fastAa: { samples: number; max: number } | null;
   desktop: DesktopInfo | null;

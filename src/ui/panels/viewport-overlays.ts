@@ -259,6 +259,11 @@ function meter(ctx: Ctx, scope: Scope): HTMLElement {
       note.title = issue?.detail ?? '';
       // G2: with the GPU chosen, what of the picture is not the CPU's, or why the CPU renders it; a card that failed, always.
       if (!issue) note.textContent = gpuNote(st, set['engine.device'], ctx.ui.get().gpuCard);
+      // G14: the card compiling a shader (first time only): said, with a bar that is not frozen.
+      const preparing = ctx.ui.get().gpuPreparing === true;
+      if (preparing) note.textContent = t('gpu.preparing');
+      bar.classList.toggle('indeterminate', preparing);
+      el.dataset.gpuPreparing = preparing ? '1' : '';
       note.style.display = note.textContent ? '' : 'none';
       el.dataset.gpu = st.gpu ? st.gpu.name : '';
       el.dataset.gpuWhy = (st.gpuWhy ?? []).join(' ');

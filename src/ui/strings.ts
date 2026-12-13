@@ -278,6 +278,7 @@ const TABLE = {
   'viewport.gpuWhy.IES': ['an IES profile the card cannot read', 'un perfil IES que la tarjeta no puede leer'],
 
   'viewport.gpuWhy.INSTANCE_FLAGS': ['one-sided parts', 'piezas de una sola cara'],
+  'gpu.preparing': ['Preparing the graphics card for these passes (first time only)…', 'Preparando la tarjeta gráfica para estos pases (solo la primera vez)…'],
   'viewport.gpuWhy.EMPTY': ['an empty scene', 'una escena vacía'],
   'viewport.samples': ['{n} samples', '{n} muestras'],
   'viewport.sample': ['1 sample', '1 muestra'],

@@ -2111,14 +2111,14 @@ fn probe(@builtin(global_invocation_id) g: vec3u) {
   }
 }
 
-/// G14 (render.rs render_tile_exact, passes.rs Exact::of): the normal, the depth, the part and its triangle of the ray through the centre of the pixel, without jitter and through the centre of the lens; the page makes the ids, the circle of confusion, of them.
-fn exactAt(at: vec2u, i: u32, size: vec2u) {
+/// G14 (render.rs centre_ray): the ray through the centre of the pixel, without jitter and through the centre of the lens (w: 0 where a fisheye sees nothing).
+struct Centre { o: vec3f, d: vec3f, ok: bool }
+fn centreRay(at: vec2u) -> Centre {
   let uv = (vec2f(at) + 0.5) / sc.size.zw;
   let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
-  var o = sc.eye.xyz; var d = sc.forward.xyz;
-  var ok = true;
-  if (PANORAMA && sc.view.x > 0.5) { let p = panorama(uv); d = p.xyz; ok = p.w > 0.5; }
-  else if (sc.forward.w > 0.5) { o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
+  var c = Centre(sc.eye.xyz, sc.forward.xyz, true);
+  if (PANORAMA && sc.view.x > 0.5) { let p = panorama(uv); c.d = p.xyz; c.ok = p.w > 0.5; }
+  else if (sc.forward.w > 0.5) { c.o += sc.right.xyz * q.x + sc.up.xyz * q.y; }
   else if (LENS && sc.view.w > 0.5 && (blku(1u) & 1u) != 0u) {
     // Lens::thin_ray through the centre of the pupil: the sensor's shift and the lens's tilt are in the exact passes, and a traced lens's chief ray (through the centre of its stop) where it has one.
     let th = blku(2u);
@@ -2126,18 +2126,17 @@ fn exactAt(at: vec2u, i: u32, size: vec2u) {
     var r = thinRay(th, xy.x, xy.y, vec2f(0.0));
     if ((blku(1u) & 2u) != 0u) {
       let tr = blku(3u); let sq = blk(tr + 19u);
-      let c = lensChief(tr, xy.x / select(1.0, sq, sq > 0.0), xy.y);
-      if (c.ok) { r = lensWorld(tr, c.p, c.d); }
+      let h = lensChief(tr, xy.x / select(1.0, sq, sq > 0.0), xy.y);
+      if (h.ok) { r = lensWorld(tr, h.p, h.d); }
     }
-    o = r.o; d = r.d;
+    c.o = r.o; c.d = r.d;
   }
-  else { d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y); }
-  let saved = rng;
-  firstOnly = true; fhKind = 0u;
-  if (ok) { _ = radiance(o, d); }
-  firstOnly = false;
-  rng = saved;
-  // Along the view axis from the camera's plane; a panorama has none: the distance.
+  else { c.d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y); }
+  return c;
+}
+
+/// G14 (passes.rs Exact::of): what the centre ray met: the normal and the depth (along the view axis from the camera's plane; a panorama has none: the distance), the part and its triangle; the page makes the ids and the circle of confusion of them.
+fn writeExact(o: vec3f, d: vec3f, i: u32, size: vec2u) {
   let pano = PANORAMA && sc.view.x > 0.5;
   let depth = select(fhT * dot(d, sc.forward.xyz) + dot(o - sc.eye.xyz, sc.forward.xyz), fhT * length(d), pano);
   let base = job.planes + job.exactAt * size.x * size.y + i;
@@ -2181,8 +2180,8 @@ fn main(@builtin(global_invocation_id) g: vec3u, @builtin(workgroup_id) wg: vec3
     var o = sc.eye.xyz; var d = sc.forward.xyz;
     var weight = vec3f(1.0);
     var cameraOk = true;
+    var skip = false;
     camSample = index; camPixel = i; causIter = job.iteration + k;
-    if (PASSES && index == 0u && (job.mask & ${EXACT_BITS}u) != 0u) { exactAt(at, i, size); }
     if (SPLIT) { for (var g = 0u; g < 8u; g++) { lightsOut[g] = vec3f(0.0); } reflOut = vec3f(0.0); reflShare = vec3f(0.0); clearParts(); tell = false; }
     let bits = select(0u, blku(1u), sc.view.w > 0.5);
     if (PANORAMA && sc.view.x > 0.5) {
@@ -2216,8 +2215,8 @@ fn main(@builtin(global_invocation_id) g: vec3u, @builtin(workgroup_id) wg: vec3
       // S3: through the front glass, after the lens and its filters; what a mote or the way back stops is dark and opaque.
       let pane = crossPane(o, d);
       // The front glass stops it: dark and opaque, for the albedo and the coverage too (through_glass).
-      if (pane.kind == 1u) { total += vec4f(0.0, 0.0, 0.0, 1.0); pAlbedo.w += 1.0; continue; }
-      if (pane.kind == 2u) {
+      if (pane.kind == 1u) { total += vec4f(0.0, 0.0, 0.0, 1.0); pAlbedo.w += 1.0; skip = true; }
+      if (!skip && pane.kind == 2u) {
         o = pane.o; d = pane.d; weight *= pane.w;
         if (pane.bent && sc.forward.w < 0.5) {
           // Where a pinhole at the camera would see the ray now, for the background image.
@@ -2226,22 +2225,34 @@ fn main(@builtin(global_invocation_id) g: vec3u, @builtin(workgroup_id) wg: vec3
         }
       }
     }
-    if (!cameraOk) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); continue; }
-    var c = radiance(o, d);
-    c = vec4f(c.xyz * weight, c.w);
-    if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
-    if (SPLIT) {
-      // K8: the light of the sample by group and what its first surface reflected, times its weight (the lens's); the shadow where it meets the floor.
-      for (var g = 0u; g < 8u; g++) { pLights[g] += lightsOut[g] * weight; }
-      pRefl += vec4f(reflOut * weight, 0.0);
-      if ((job.mask & ${SHADOW_BIT}u) != 0u) { let sh = floorShadow(o, d); pRefl.w += sh.x; pOpen += sh.y; }
-    }
-    if (PASSES && (job.mask & ${SAMPLED_BITS}u) != 0u) {
-      // The base colour and the coverage of what this sample's camera ray meets first: a second look at the ray, after the image's own.
-      firstOnly = true; fhKind = 0u;
-      _ = radiance(o, d);
+    if (!cameraOk && !skip) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); skip = true; }
+    // G14: the path for the image (phase 0), for the first hit of this sample's camera ray (1: albedo, coverage) and for the ray through the centre of the pixel (2: the exact passes) is one call, so that the compiler writes it out once.
+    for (var phase = 0u; phase < select(1u, 3u, PASSES); phase++) {
+      var po = o; var pd = d;
+      var live = !skip;
+      var exact = false;
+      if (phase == 1u) { live = live && PASSES && (job.mask & ${SAMPLED_BITS}u) != 0u; }
+      if (phase == 2u) {
+        exact = PASSES && index == 0u && (job.mask & ${EXACT_BITS}u) != 0u;
+        if (exact) { let cr = centreRay(at); po = cr.o; pd = cr.d; live = cr.ok; } else { live = false; }
+      }
+      if (phase > 0u) { firstOnly = true; fhKind = 0u; }
+      var r = vec4f(0.0);
+      if (live) { r = radiance(po, pd); }
       firstOnly = false;
-      pAlbedo += vec4f(select(vec3f(0.0), fhAlbedo, fhKind != 0u), select(0.0, 1.0, fhKind == 2u));
+      if (phase == 0u && live) {
+        var c = vec4f(r.xyz * weight, r.w);
+        if (finite(c.xyz)) { total += c; let l = lum(c.xyz); squares += l * l; } else { total += vec4f(0.0, 0.0, 0.0, c.w); }
+        if (SPLIT) {
+          // K8: the light of the sample by group and what its first surface reflected, times its weight (the lens's); the shadow where it meets the floor.
+          for (var g = 0u; g < 8u; g++) { pLights[g] += lightsOut[g] * weight; }
+          pRefl += vec4f(reflOut * weight, 0.0);
+          if ((job.mask & ${SHADOW_BIT}u) != 0u) { let sh = floorShadow(o, d); pRefl.w += sh.x; pOpen += sh.y; }
+        }
+      }
+      // The base colour and the coverage of what this sample's camera ray meets first.
+      if (phase == 1u && live) { pAlbedo += vec4f(select(vec3f(0.0), fhAlbedo, fhKind != 0u), select(0.0, 1.0, fhKind == 2u)); }
+      if (phase == 2u && exact) { writeExact(po, pd, i, size); }
     }
   }
   let planeBase = job.planes; let planeSize = size.x * size.y;

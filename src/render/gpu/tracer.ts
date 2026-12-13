@@ -121,6 +121,40 @@ export class GpuTracer {
   /** G6: those that are compiled. */
   private readonly ready = new Map<string, { on: readonly (keyof GpuFeatures)[]; pipeline: GPUComputePipeline }>();
   private warmed = false;
+  /** G14: the features of the last scene begun: what a pass's shader is compiled ahead of time on (the passes are the one thing a Render adds). */
+  private lastFeatures: Partial<GpuFeatures> = {};
+  /** G14: renders and warm-ups waiting for a shader of passes to compile (the person is told while there are any). */
+  private waiting = 0;
+  /** G14: told when the shader a render or a warm-up waits for starts compiling (true) and when none is left (false). */
+  onPreparing: ((on: boolean) => void) | null = null;
+
+  /** True while something that was asked for waits for a shader to compile. */
+  get preparing(): boolean {
+    return this.waiting > 0;
+  }
+
+  private async announced<T>(p: Promise<T>): Promise<T> {
+    if (++this.waiting === 1) this.onPreparing?.(true);
+    try {
+      return await p;
+    } finally {
+      if (--this.waiting === 0) this.onPreparing?.(false);
+    }
+  }
+
+  /**
+   * G14: starts compiling, in the background, the shader a Render of the last scene with `passes` (a mask of `RNDR.passes`) will need, so
+   * that it is ready by the time Render is pressed. A set that is compiled or compiling is not compiled again (the render waits for the
+   * same promise). Resolves when it is ready; never rejects.
+   */
+  prepare(passes: number): Promise<void> {
+    const features = { ...this.lastFeatures, ...passFeatures(passes) };
+    if (this.compiled(features)) return Promise.resolve();
+    return this.announced(this.pipeline(features)).then(
+      () => undefined,
+      () => undefined,
+    );
+  }
 
   private constructor(
     private readonly device: GPUDevice,
@@ -455,9 +489,11 @@ export class GpuTracer {
     let pipeline: GPUComputePipeline;
     let photon: { clear: GPUComputePipeline; trace: GPUComputePipeline } | null = null;
     try {
+      this.lastFeatures = p.features;
       const own = this.pipeline(features);
       own.catch(() => {});
-      pipeline = this.compiled(features) ?? (await own);
+      // A render of passes that waits for its shader says so (and the one compiled ahead of it is waited for, not compiled again).
+      pipeline = this.compiled(features) ?? (await (plan.mask !== 0 ? this.announced(own) : own));
       if (caustics) photon = await this.photons(features);
       void this.warm();
     } catch (err) {
