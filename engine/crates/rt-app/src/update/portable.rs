@@ -390,6 +390,22 @@ mod tests {
     }
 
     #[test]
+    fn an_update_replaces_the_command_line_and_its_launchers_with_the_rest() {
+        // Y17: the command line and the MCP server live in the program's folder (`cli/` and the launcher
+        // script), so the update that swaps the folder's files updates them: a path an assistant
+        // registered keeps running the new version.
+        let (exe_dir, root) = folders("portable-cli");
+        write(&exe_dir.join("cli/repackshot-cli.mjs"), "old cli");
+        write(&exe_dir.join("repackshot-cli.cmd"), "old launcher");
+        write(&root.join("cli/repackshot-cli.mjs"), "new cli");
+        write(&root.join("repackshot-cli.cmd"), "new launcher");
+        apply(&exe_dir, &root, "repackshot", "0.2.0").unwrap();
+        assert_eq!(read(&exe_dir.join("cli/repackshot-cli.mjs")), "new cli");
+        assert_eq!(read(&exe_dir.join("repackshot-cli.cmd")), "new launcher");
+        assert_eq!(read(&exe_dir.join("cli.old/repackshot-cli.mjs")), "old cli");
+    }
+
+    #[test]
     fn old_names_keep_the_extension_last() {
         assert_eq!(old_name("repackshot"), "repackshot.old");
         assert_eq!(old_name("repackshot.exe"), "repackshot.old.exe");

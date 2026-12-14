@@ -21,6 +21,12 @@ declare module 'node:path' {
   export function basename(path: string): string;
   export function dirname(path: string): string;
   export const delimiter: string;
+  interface PathApi {
+    join(...parts: string[]): string;
+    resolve(...parts: string[]): string;
+  }
+  export const posix: PathApi;
+  export const win32: PathApi;
 }
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;
@@ -47,8 +53,8 @@ declare module 'node:child_process' {
     on(event: 'error', fn: (err: Error) => void): this;
     kill(signal?: string): boolean;
   }
-  export function spawn(command: string, args: readonly string[], options?: { stdio?: readonly string[] }): ChildProcess;
-  export function spawnSync(command: string, args: readonly string[], options?: { encoding?: 'utf8'; cwd?: string; env?: Record<string, string | undefined>; timeout?: number }): { status: number | null; stdout: string; stderr: string };
+  export function spawn(command: string, args: readonly string[], options?: { stdio?: readonly string[]; env?: Record<string, string | undefined> }): ChildProcess;
+  export function spawnSync(command: string, args: readonly string[], options?: { encoding?: 'utf8'; input?: string; cwd?: string; env?: Record<string, string | undefined>; timeout?: number }): { status: number | null; stdout: string; stderr: string };
 }
 declare const process: {
   env: Record<string, string | undefined>;
