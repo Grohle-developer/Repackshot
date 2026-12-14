@@ -33,6 +33,10 @@ Strands: hair, fur, grass and fuzz (S8).
 <a id="c-s8-strands"></a><img src="ui/s8-strands.png" width="480" alt="Five renders of a small patch of ground with fibres growing on it, in two rows of three and two. Top left: short light-brown fur lying over, a dense pile that catches the light. Top centre: tall, thin, bright green grass blades in clumps, standing and bending. Top right: a flat haze of very short pale grey fibres. Bottom left: stiff, even, upright grey-brown brush bristles. Bottom centre: long, curling, orange-brown hair falling over the patch.">
 `s8-strands.png` · `3c0cacec` · the five presets of the *Strands* section grown over a 100 x 80 mm patch of ground beside the example product and rendered by the engine (`node tools/s8-sheet.mjs`, 480 x 360 at 96 samples, denoised): *Short fur*, *Grass*, *Fuzz*, *Brush bristles* and *Long hair*. Each strand is a chain of cubic Bézier segments shaded by a fibre's lobes; the patch is 32,000 (fur), 12,000 (grass), 96,000 (fuzz), 20,000 (bristles) and 9,600 (hair) strands. The densities, lengths, thicknesses and colours are ◆ a first look (Fable's call), not a photographic decision: the fur and the hair are paler than a real coat, which the colour and the sheen set.
 
+### v0.2.10 · 2026-12-14
+
+No new screenshots: two fixes for the Android app.
+
 ### v0.2.9 · 2026-12-14
 
 The woven material (M5a); the liquid's options (S10, no screenshot); the responsive layout (a fix, no phase).
