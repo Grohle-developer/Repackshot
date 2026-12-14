@@ -735,6 +735,17 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   before M4. A material that is not there, or a second `MEDG`, is an invalid
   file. `rt_features` and `/api/info` raise bit 18 (value 262144,
   `FEATURE_CONDUCTOR_FRESNEL`).
+- **`MFLM`** (M7, at most one; an earlier engine skips it and draws the plain
+  Fresnel): the thin films of the materials, `u32 count` and
+  `count × (u32 material; f32 d1, n1, d2, n2)`: two layers from the outside in,
+  each a thickness in nanometres and an index (a thickness of 0 is no layer).
+  For a material it names, the Fresnel term of its specular lobe, and of the
+  clear part of its glass, is the film's tinted reflectance
+  (`rt_core::bsdf::film`, below). Written after `MEDG`, only for the materials
+  that have one: without it the bytes and the *hashes* are those from before M7.
+  A material that is not there, a second `MFLM`, a thickness above 1000 nm or an
+  index outside 1 to 4 is an invalid file. `rt_features` and `/api/info` raise
+  bit 25 (value 33554432, `FEATURE_THIN_FILM`).
 - **`LLNK`** (L8, at most one; an earlier engine skips it and every light lights
   every part by every lobe): the fine control of the lights, written after `LGRP` only
   when a light has weights or links. `u32 count` (at most the `LGHT` sections), then for
@@ -2013,10 +2024,42 @@ polarisations: `r` at normal incidence and 1 at grazing, only `+ − × ÷` and
 `min(1, 50 colour)`, bit for bit. The multiple-scattering lobe of such a metal
 uses the curve's own hemispherical average (8-point Gauss–Legendre) instead of
 Schlick's `F_avg`. The GPU mirrors it (`wgsl.ts` `conductor3`, the surface
-record's last vec4); Fast shades the metal with the Schlick colour whose
+record's vec4 26); Fast shades the metal with the Schlick colour whose
 average equals the curve's (`render/materials.ts` `fastMetalColour`). The
 catalogue's metals are fitted from public tables of n and k
 (`tools/metal-fit.mjs`, `src/core/metal-fit.ts`, `src/data/metals.ts`).
+
+**Thin films** (M7, `rt_core::bsdf::film`, `src/core/thin-film.ts`). A film of
+one or two transparent layers (a lens coating, the passivation over a sensor)
+replaces the Fresnel term of the specular lobe (over the dielectric of the
+material's index, or over the metal's complex index: its conductor curve, or
+the brightest edge of its colour) and of the clear part of glass (between the
+indices on its two sides, the film's reflectance from either). The reflectance
+of the stack is the optical admittance method of Born and Wolf (*Principles of
+Optics* §1.6; Macleod, *Thin-Film Optical Filters* ch. 2): for each layer the
+characteristic matrix `[[cos δ, i sin δ / η], [i η sin δ, cos δ]]` with the phase
+thickness `δ = 2π n d cos θ / λ` and the tilted admittance `η = n cos θ` (s) or
+`n / cos θ` (p), in complex arithmetic (a metal substrate, and the evanescent
+wave under total internal reflection, come out of it), averaged over the two
+polarisations; with one layer it is exactly the Airy summation. It is evaluated
+at 12 wavelengths (400 to 730 nm every 30) and summed into linear sRGB with
+weights that add up to one per channel (`tools/film-weights.mjs`: the colour
+matching functions of Wyman, Sloan and Shirley 2013 under a 6504 K white), so a
+flat reflectance comes out as it is; each channel is clamped to `[0, 1]`. That
+is the reading of Belcour and Barla (*A practical extension to microfacet theory
+for the modeling of varying iridescence*, 2017) that needs no Fourier trick:
+the samples are fine enough for films up to about 700 nm thick (the engine
+refuses more than 1000). A clear part transmits what the film does not
+reflect, per channel (`R + T = 1`), and chooses between reflecting and
+refracting with the luminance of `R`; the diffuse lobe sits under a layer whose
+largest reflectance is the film's at three angles, so the whole never gains.
+The coat stays plain, over the film. A material without a film runs none of
+this code and renders bit for bit as before. The GPU mirrors it (`wgsl.ts`
+`filmAt`, `filmDielectric`, `filmMetal`; the surface record's vec4 27 and 28;
+the `FILM` pipeline override), and Fast draws a coating as three.js's own
+iridescence at the outer layer (`render/materials.ts` `applyCoating`: one
+layer, approximate). The page's twin of the maths is `src/core/thin-film.ts`;
+both sides pin the same numbers.
 
 **Energy compensation** (`rt_core::bsdf::energy`, tables in
 `bsdf/energy_table.rs`). Single-scattering GGX loses the light that

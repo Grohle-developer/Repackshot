@@ -1420,7 +1420,13 @@ except the two that build things: *Create studio* and *Render*.
    backwards"; the help of *Internal scattering* says that Fast mode
    approximates it; and, E9c, *Abbe number*, from 0 to 100 —the chromatic
    dispersion of solid glass: the lower, the more it splits the colours; 0,
-   none—, whose help also says that Fast approximates it); wood
+   none—, whose help also says that Fast approximates it; and, M7, *Coating*
+   —*None · Anti-reflective multicoat · Single-layer anti-reflective (MgF₂) ·
+   Dichroic (cyan reflector, red-cut) · Custom film*—, with *Thickness* in nm
+   (the multicoat's design wavelength; greyed with *None*, with its note) and,
+   with *Custom film* only, *Film index*; the help of *Coating* says that Fast
+   draws one layer of it as an approximation; the standard family has the same
+   three rows after *Subsurface*); wood
    (two colours, ring density per 100 mm, *Scale*, *Ring
    contrast*, variation, noises, *Pores*, *Knots*, *Knot size* in
    mm, *Size variation* and *Knot darkness*: since M3d the

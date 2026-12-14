@@ -332,10 +332,6 @@ struct FilmSurface {
     film: film::Film,
     /// Index of the dielectric under it, for the specular lobe of an opaque surface (seen from air).
     ior: f32,
-    /// Indices of the medium on the side of `wo` and of the one across the surface, for the
-    /// clear part.
-    near: f32,
-    far: f32,
     /// `(n, k)` of the metal part under it (red, green, blue).
     metal: [(f32, f32); 3],
 }
@@ -353,10 +349,15 @@ impl FilmSurface {
         self.film.over_metal(cos, self.metal)
     }
 
-    /// The reflectance at `cos` of the clear part's interface (`R'` of the sheet when `thin`).
+    /// The reflectance at `cos` of the clear part's interface (`R'` of the sheet when `thin`),
+    /// for the relative index `eta` across it: the indices on its two sides are the air's 1 and
+    /// `eta` (entering a solid, or a thin wall), or `1 / eta` and 1 (leaving it). A nested solid
+    /// (S7), whose `eta` is the ratio of two glasses, has the film between the ratio and 1.
     #[inline]
-    fn clear(&self, cos: f32, thin: bool) -> Rgb {
-        let r = self.film.over_dielectric(cos, self.near, self.far);
+    fn clear(&self, cos: f32, eta: f32, thin: bool) -> Rgb {
+        let r = self
+            .film
+            .over_dielectric(cos, (1.0 / eta).max(1.0), eta.max(1.0));
         if thin {
             r.map(|v| 2.0 * v / (1.0 + v))
         } else {
@@ -448,10 +449,6 @@ impl Bsdf {
         let mut b = Bsdf::surface_at(m, entering, ior);
         if !b.thin {
             b.eta = crate::integrator::nested::relative_index(ior.max(1.0), other, entering);
-            if let Some(f) = &mut b.film {
-                let ior = ior.max(1.0);
-                (f.near, f.far) = if entering { (other, ior) } else { (ior, other) };
-            }
         }
         b
     }
@@ -508,8 +505,6 @@ impl Bsdf {
                 FilmSurface {
                     film,
                     ior,
-                    near: if thin || entering { 1.0 } else { ior },
-                    far: if thin || entering { ior } else { 1.0 },
                     metal: [(c.n.r, c.k.r), (c.n.g, c.k.g), (c.n.b, c.k.b)],
                 }
             });
@@ -712,7 +707,7 @@ impl Bsdf {
         let cos = cos.abs().min(1.0);
         let through = if let Some(f) = &self.film {
             // M7: what the film does not reflect, per channel.
-            let t = f.clear(cos, true).map(|r| 1.0 - r);
+            let t = f.clear(cos, self.eta, true).map(|r| 1.0 - r);
             self.tint * t * (self.clear * (1.0 - self.coat_fresnel(cos)))
         } else {
             let t = 1.0 - thin_reflectance(cos, self.eta);
@@ -775,7 +770,10 @@ impl Bsdf {
     fn clear_fresnel(&self, cos: f32) -> f32 {
         if let Some(f) = &self.film {
             // M7: the reflect-or-refract choice follows the film's luminance.
-            return f.clear(cos, self.thin).luminance().clamp(0.0, 1.0);
+            return f
+                .clear(cos, self.eta, self.thin)
+                .luminance()
+                .clamp(0.0, 1.0);
         }
         if self.thin {
             thin_reflectance(cos, self.eta)
@@ -907,8 +905,8 @@ impl Bsdf {
         if self.clear > 0.0 {
             if let Some(f) = &self.film {
                 // M7: the film tints the reflection of the clear part.
-                let mut clear =
-                    f.clear(cos_h, self.thin) * (self.clear * self.spec.microfacet(wo, wi, h));
+                let mut clear = f.clear(cos_h, self.eta, self.thin)
+                    * (self.clear * self.spec.microfacet(wo, wi, h));
                 if let Some(k) = self.clear_compensation(wo.z) {
                     clear = clear * k;
                 }
@@ -953,7 +951,7 @@ impl Bsdf {
         let g2 = 1.0 / (1.0 + self.spec.lambda(wo) + self.spec.lambda(wi));
         if let Some(film) = &self.film {
             // M7: what the film does not reflect, per channel.
-            let t = film.clear(co, false).map(|r| 1.0 - r);
+            let t = film.clear(co, self.eta, false).map(|r| 1.0 - r);
             let mut value = t * (self.spec.d(h) * g2 * (-ci) * co / (-wi.z * wo.z * denom * denom));
             if let Some(k) = self.clear_compensation(wo.z) {
                 value = value * k;

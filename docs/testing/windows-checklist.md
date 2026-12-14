@@ -1,12 +1,13 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 296) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 300) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 299.
+299. [ ] **Thin-film coatings.** Select a part, *Materials ▸ Glass* and pick *Multicoated glass (magenta and green)*. In the inspector, *Coating* must read *Anti-reflective multicoat*, with *Thickness* 620 nm (and *Film index* greyed, with its note). Switch to *Full* (or render): a ball must reflect the lights in magenta-and-green tints (magenta looking at it straight, green towards the rim), much dimmer than plain glass, and still be transparent. Set *Coating* to *None*: the reflections turn white and bright. Try *Amber multicoated glass*, *Blue multicoated glass* and *IR-cut glass (cyan reflection)* too. In *Fast* the coating shows as a soft rainbow tint on the reflections (an approximation). Record: a screenshot of each in *Full* and the *Engine* line in *Settings* (the *thin film* feature must be listed with the native engine and the GPU).
+300. [ ] **Optics and electronics materials.** Assign *Silicon sensor* to a flat part and render at an angle: a violet sheen with colour shifting across it (not black). Assign *Black flock* to the inside of a tube, *Black ceramic*, *Dead-front black acrylic*, *Satin gold*, *Oiled walnut* (it must read dark brown, not beige) and *LED flash* behind a *Frosted acrylic* window: each must look as its name says. In *Lighting*, *Product ▸ Macro, mount view* with a lens mount or a tube as the part: the inside must be lit. Record: a screenshot of each.
 
 ## v0.2.10
 

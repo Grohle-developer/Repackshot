@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Materials
+
+- **Thin-film coatings (M7).** A material can now have a **coating**, a real thin film like the coating of a camera lens, and not a tinted disc faking one. In the inspector of a standard or glass material, *Coating* offers *Anti-reflective multicoat*, *Single-layer anti-reflective (MgF₂)*, *Dichroic (cyan reflector, red-cut)* and *Custom film* (with its thickness in nanometres and, for a custom one, its index). The film tints the reflections by interference, and the tint changes as you look at the surface from another angle: the multicoat designed at 620 nm reads magenta head on and green leaning over. On glass it also takes from the reflection what it gives to the light that goes through (about 1 % reflected instead of 4.3 %, nothing gained or lost). The Full engine and renders draw it, on the CPU and on the graphics card; the Fast preview shows it with three.js's own iridescence, one layer, as an approximation. (An older engine skips it and draws plain reflections.)
+- **Fifteen presets for optics and electronics (M7).** *Glass*: *Multicoated glass (magenta and green)*, *Amber multicoated glass*, *Blue multicoated glass*, four *Lens elements* (violet, green, amber and blue tints, index 1.62 to 1.7) and *IR-cut glass (cyan reflection)*. *Other*: *Silicon sensor* (its film gives it a violet and rainbow sheen: it no longer reads black head on), *Black flock*, *Black ceramic*. *Plastic*: *Dead-front black acrylic*. *Metal*: *Satin gold*. *Wood*: *Oiled walnut*, a darker walnut than *Walnut*, which keeps its look. *Emitter*: *LED flash* (the cool LED at 1500). And a lighting setup, *Product ▸ Macro, mount view*: a small fill almost on the camera's axis that lets you see into a lens mount.
+
 ### Fixes
 
 - **Android: the native engine is reachable at last.** The engine's answer to the browser's preflight of a call carried its permission header twice, and a browser refuses that: the Android app's page could never call its own engine, whatever else was fixed around it. Found with the new Android test bench, which reads the app's browser console from inside an emulator.
