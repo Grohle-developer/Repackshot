@@ -28,6 +28,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 Nothing yet.
 
+### v0.2.10 · 2026-12-14
+
+No new screenshots: two fixes for the Android app.
+
 ### v0.2.9 · 2026-12-14
 
 The woven material (M5a); the liquid's options (S10, no screenshot); the responsive layout (a fix, no phase).
