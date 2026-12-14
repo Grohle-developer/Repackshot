@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.2.9 — 2026-12-14
+
 ### Physics
 
 - **The liquid's options (S10).** A liquid's *Liquid* section has three new controls. **Surface** ▸ *Smooth* builds the liquid's skin with kernels that follow the particles' neighbourhoods (the anisotropic reconstruction of Yu and Turk, 2013): a pool at rest loses the faint ripple of the particles, a film one particle thick stays where the standard surface lost it, and the volume stays within about 5 % of the particles'. **Thickness** and **Surface tension** multiply the preset's viscosity and surface tension (0.1 to 10 times, and 0 to 4 times): honey that pours like syrup, water that beads or does not. A liquid without them is exactly what it was. A run already recorded keeps the look it was made with: press *Start* to record it again with a new setting.
