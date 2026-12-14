@@ -198,6 +198,11 @@ pub const FEATURE_SMOKE: u32 = 8388608;
 /// [`pattern::woven`]): thread by thread, with the fibres' sheen. An engine without it draws no
 /// pattern for that kind and renders the material's flat colour.
 pub const FEATURE_WOVEN: u32 = 16777216;
+/// Bit 25 of [`FEATURES`] (M7): the engine reads the thin films of the materials (`MFLM`,
+/// [`bsdf::film`]) and gives their specular lobe and the clear part of their glass the film's
+/// tinted reflectance. An engine without it skips the section and draws the plain Fresnel, so the
+/// page says that the coatings are drawn in the preview only.
+pub const FEATURE_THIN_FILM: u32 = 33554432;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -226,7 +231,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_SCATTER
     | FEATURE_VOLUMES
     | FEATURE_SMOKE
-    | FEATURE_WOVEN;
+    | FEATURE_WOVEN
+    | FEATURE_THIN_FILM;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

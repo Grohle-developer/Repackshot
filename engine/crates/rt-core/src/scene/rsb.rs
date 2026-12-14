@@ -268,6 +268,17 @@
 //! difference at the edge; [`crate::FEATURE_CONDUCTOR_FRESNEL`] says which engine reads it). A
 //! second `MEDG`, or a material that is not there, make the file invalid.
 //!
+//! **Thin films** (M7). `MFLM` (`u32 count; count × (u32 material; f32 d1, n1, d2, n2)`, after
+//! `MEDG`, written only when a material has one) gives a material a thin film
+//! ([`crate::bsdf::film`]): two layers from the outside in, each a thickness in nanometres and an
+//! index (a thickness of 0 is no layer, and a film with none is no film). The material gets the
+//! bit [`crate::scene::MATERIAL_FLAG_FILM`] in memory, and the Fresnel term of its specular lobe
+//! and of its clear part is the film's tinted, angle-dependent reflectance. A material not named,
+//! and a file without `MFLM`, render bit for bit as before M7; an engine of before skips the
+//! section and draws the plain Fresnel ([`crate::FEATURE_THIN_FILM`] says which engine reads it).
+//! A second `MFLM`, a material that is not there, or a thickness above
+//! [`crate::bsdf::film::MAX_THICKNESS_NM`] or an index outside `1..=4`, make the file invalid.
+//!
 //! **Light groups** (K8). `LGRP` says which of the eight `light` passes
 //! ([`crate::passes::PASS_LIGHTS`]) the light of every light, of every material's emission, of the
 //! environment and of the background colour or image goes to. It changes no pixel of the image. A
@@ -487,6 +498,7 @@ use super::{
     Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
     MaterialTextures, Mesh, PartSet, PixelFootprint, Projection, RenderSettings, Scene,
     SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
+    MATERIAL_FLAG_FILM,
     NO_BITMAP,
 };
 use crate::color::Rgb;
@@ -546,6 +558,8 @@ pub const TAG_WETG: [u8; 4] = *b"WETG";
 pub const TAG_NEST: [u8; 4] = *b"NEST";
 /// The edge tints of the metals (M4).
 pub const TAG_MEDG: [u8; 4] = *b"MEDG";
+/// The thin films of the materials (M7).
+pub const TAG_MFLM: [u8; 4] = *b"MFLM";
 /// The light groups (K8).
 pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 /// The weights and links of the lights (L8).
@@ -1018,7 +1032,7 @@ fn parse_material(r: &mut Reader) -> Result<(Material, Option<MaterialTextures>)
         emission: r.rgb()?,
         emission_power: r.f32()?,
         // Bit 2 is the memory's: only `MEDG` sets it.
-        flags: r.opt_u32(0)? & !MATERIAL_FLAG_EDGE_TINT,
+        flags: r.opt_u32(0)? & !(MATERIAL_FLAG_EDGE_TINT | MATERIAL_FLAG_FILM),
         opacity: r.opt_f32(1.0)?,
         anisotropy: r.opt_f32(0.0)?,
         absorption_mm: r.opt_f32(0.0)?,
@@ -1396,6 +1410,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut wet_floor: Option<crate::weather::FloorWeather> = None;
     let mut priorities: Option<Vec<u32>> = None;
     let mut edge_tints: Option<Vec<(u32, Rgb)>> = None;
+    let mut films: Option<Vec<(u32, [f32; 4])>> = None;
     let mut light_groups: Option<LightGroups> = None;
     let mut light_links: Option<Vec<LightLink>> = None;
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
@@ -1533,6 +1548,16 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                     .map(|_| Ok((r.u32()?, r.rgb()?)))
                     .collect::<Result<Vec<_>, RsbError>>()?;
                 set_once(&mut edge_tints, tag, list)?;
+            }
+            TAG_MFLM => {
+                let count = r.u32()? as usize;
+                if count.saturating_mul(20) > payload.len() - 4 {
+                    return Err(RsbError::SectionTooShort { tag });
+                }
+                let list = (0..count)
+                    .map(|_| Ok((r.u32()?, [r.f32()?, r.f32()?, r.f32()?, r.f32()?])))
+                    .collect::<Result<Vec<_>, RsbError>>()?;
+                set_once(&mut films, tag, list)?;
             }
             TAG_LGRP => {
                 let (environment, backdrop) = (r.u32()?, r.u32()?);
@@ -1826,6 +1851,31 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
         };
         m.edge_tint = tint;
         m.flags |= MATERIAL_FLAG_EDGE_TINT;
+    }
+    // M7: the films name materials that are there, with layers the model can evaluate.
+    for (id, numbers) in films.unwrap_or_default() {
+        let Some(m) = scene.materials.get_mut(id as usize) else {
+            return Err(RsbError::Invalid {
+                tag: TAG_MFLM,
+                reason: "a film names a material that is not there",
+            });
+        };
+        let layers_ok = [(numbers[0], numbers[1]), (numbers[2], numbers[3])]
+            .iter()
+            .all(|&(d, n)| {
+                d.is_finite()
+                    && n.is_finite()
+                    && (0.0..=crate::bsdf::film::MAX_THICKNESS_NM).contains(&d)
+                    && (1.0..=4.0).contains(&n)
+            });
+        if !layers_ok {
+            return Err(RsbError::Invalid {
+                tag: TAG_MFLM,
+                reason: "a film's thickness or index is out of range",
+            });
+        }
+        m.film = numbers;
+        m.flags |= MATERIAL_FLAG_FILM;
     }
     // S7: a priority for each material at most.
     let priorities = priorities.unwrap_or_default();
@@ -2126,7 +2176,7 @@ impl Scene {
                 }
                 w.rgb(m.emission);
                 w.f32(m.emission_power);
-                w.u32(m.flags & !MATERIAL_FLAG_EDGE_TINT);
+                w.u32(m.flags & !(MATERIAL_FLAG_EDGE_TINT | MATERIAL_FLAG_FILM));
                 w.f32(m.opacity);
                 w.f32(m.anisotropy);
                 w.f32(m.absorption_mm);
@@ -2168,6 +2218,25 @@ impl Scene {
                 for &(id, tint) in &tinted {
                     w.u32(id);
                     w.rgb(tint);
+                }
+            });
+        }
+        // M7: the thin films, only for the materials that have one.
+        let filmed: Vec<(u32, [f32; 4])> = self
+            .file_materials()
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.flags & MATERIAL_FLAG_FILM != 0)
+            .map(|(i, m)| (i as u32, m.film))
+            .collect();
+        if !filmed.is_empty() {
+            w.section(TAG_MFLM, |w| {
+                w.u32(filmed.len() as u32);
+                for &(id, film) in &filmed {
+                    w.u32(id);
+                    for v in film {
+                        w.f32(v);
+                    }
                 }
             });
         }
@@ -2880,6 +2949,55 @@ mod tests {
         let skipped = sections(&bytes)
             .into_iter()
             .filter(|(t, _)| t != b"MEDG")
+            .count();
+        assert_eq!(skipped, sections(&plain.to_rsb()).len());
+    }
+
+    #[test]
+    fn thin_films_travel_in_mflm_and_only_for_the_materials_that_have_one() {
+        // M7: without a film the file has no MFLM (the bytes of before M7).
+        let plain = full_scene();
+        let bytes = plain.to_rsb();
+        assert!(sections(&bytes).iter().all(|(t, _)| t != b"MFLM"));
+        // With one: MATL keeps its flags without bit 3, MFLM names the material and has its layers.
+        let mut scene = full_scene();
+        scene.materials[1].flags |= MATERIAL_FLAG_FILM;
+        scene.materials[1].film = [99.6, 1.38, 140.0, 1.8];
+        let bytes = scene.to_rsb();
+        let parts = sections(&bytes);
+        let mflm: Vec<_> = parts.iter().filter(|(t, _)| t == b"MFLM").collect();
+        assert_eq!(mflm.len(), 1);
+        assert_eq!(mflm[0].1.len(), 4 + 20);
+        let matl: Vec<_> = parts.iter().filter(|(t, _)| t == b"MATL").collect();
+        let flags = |p: &[u8]| u32::from_le_bytes([p[56], p[57], p[58], p[59]]);
+        assert_eq!(flags(&matl[1].1) & MATERIAL_FLAG_FILM, 0);
+        assert_eq!(Scene::from_rsb(&bytes), Ok(scene.clone()));
+        // A material that is not there, a second MFLM, and layers out of range make the file invalid.
+        let append = |base: &[u8], id: u32, film: [f32; 4]| {
+            let mut file = base.to_vec();
+            file.extend(b"MFLM");
+            file.extend(24u32.to_le_bytes());
+            file.extend(1u32.to_le_bytes());
+            file.extend(id.to_le_bytes());
+            for v in film {
+                file.extend(v.to_le_bytes());
+            }
+            Scene::from_rsb(&file)
+        };
+        assert!(append(&plain.to_rsb(), 1, [100.0, 1.38, 0.0, 1.0]).is_ok());
+        for bad in [
+            append(&plain.to_rsb(), 9, [100.0, 1.38, 0.0, 1.0]),
+            append(&plain.to_rsb(), 1, [2000.0, 1.38, 0.0, 1.0]),
+            append(&plain.to_rsb(), 1, [100.0, 0.5, 0.0, 1.0]),
+            append(&plain.to_rsb(), 1, [f32::NAN, 1.38, 0.0, 1.0]),
+        ] {
+            assert!(matches!(bad, Err(RsbError::Invalid { tag: TAG_MFLM, .. })));
+        }
+        assert!(append(&bytes, 1, [100.0, 1.38, 0.0, 1.0]).is_err());
+        // An engine of before skips the unknown section: only the flag's absence differs.
+        let skipped = sections(&bytes)
+            .into_iter()
+            .filter(|(t, _)| t != b"MFLM")
             .count();
         assert_eq!(skipped, sections(&plain.to_rsb()).len());
     }
