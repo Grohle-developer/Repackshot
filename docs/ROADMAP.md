@@ -20766,7 +20766,7 @@ the first sixty-fourth of the fibres moves the mean by less than 0.5 %), no new 
 of the fuzzy cushion, equal on every SIMD path here (scalar, SSE2, AVX2), native, **WASI scalar and WASI `+simd128`** (the two named
 lines in `engine.yml`). `tests/m5b-fuzz.test.ts` (25): off costs nothing (a fabric without fuzz, any other family, a hidden part,
 `fuzzAmount` 0: the same object and the same bytes, no `STRN`), the generator (the count the density and the area give, the
-roots' spread by chi-square, the length, the lean ordered, the colour paler, determinism, the part's own seed), the caps, the level of
+roots' spread by chi-square, the length, the lean ordered, the colour lighter, determinism, the part's own seed), the caps, the level of
 detail (monotone, quantised, no jump, the farther view's fibres are the nearer one's first, none far off), the sheen blend (bounds,
 monotone, no jump along the whole distance, the project's materials untouched), what the engine is sent (near, far and between),
 the status note, the strings in both languages and the missing feature bit. `tests/m5b-fuzz-engine.test.ts` (with `rt.wasm`): the page's

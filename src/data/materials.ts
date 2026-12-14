@@ -436,9 +436,9 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
   {
     key: 'WOVEN_VELVET', category: 'FABRIC', family: 'WOVEN',
     label: { es: 'Terciopelo', en: 'Velvet' },
-    params: { threadColor1: [0.3, 0.02, 0.06, 1], threadColor2: [0.26, 0.015, 0.05, 1], weaveType: 'PLAIN',
+    params: { threadColor1: [0.2, 0.008, 0.03, 1], threadColor2: [0.17, 0.006, 0.025, 1], weaveType: 'PLAIN',
       warpCount: 90, weftCount: 70, threadWidth: 0.95, yarnTwist: 0.2, weaveDepth: 0.1,
-      fibreRoughness: 0.7, highlightWidth: 0.7, sheen: 0.7, frayed: 0,
+      fibreRoughness: 0.7, highlightWidth: 0.7, sheen: 0.45, frayed: 0,
       fuzzAmount: 0.9, fuzzLengthMm: 1.6, fuzzLean: 0.2 },
   },
   {

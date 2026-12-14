@@ -75,7 +75,7 @@ describe('the fuzz of a fabric', () => {
     expect(fuzzOf('WOVEN', { fuzzAmount: 1, fuzzLengthMm: 0 })!.lengthMm).toBe(FUZZ_LIMITS.lengthMm.min);
   });
 
-  it('makes the Strands section from the fabric: its density, length, lean and a paler colour of its own', () => {
+  it('makes the Strands section from the fabric: its density, length, lean and a lighter colour of its own', () => {
     const p = materialPreset('WOVEN_TENNIS_FELT')!.params;
     const s = fuzzSpec(fuzzOf('WOVEN', p)!, p, 7);
     expect(s.density).toBe(FUZZ_MAX_DENSITY);
@@ -329,14 +329,20 @@ describe('the sheen and the fibres', () => {
   });
 
   it('takes the sheen of the nearest part when parts share the fabric, and leaves the material’s own number alone', () => {
-    let s = felt();
-    s = withPlane(s, 'Far', undefined, 20, 15, [0, 0, 0]);
-    const patch = s.scene.nodes[idOf(s, 'Patch')];
-    const before = s.materials[patch.material!].params.sheen;
-    const blended = withFuzzBlend(s, planFuzz(s, NEAR));
-    expect(blended.materials[patch.material!].params.sheen).toBeCloseTo((before as number) * 0.5, 9);
+    // Two parts, one fabric (one instance: the engine shares it): one under the camera, one 60 m away (none of its fibres in view).
+    let s = withPlane(exampleState(), 'Near', undefined, 20, 15, [0, 0, 0]);
+    s = withPlane(s, 'Far', undefined, 20, 15, [0, 60000, 0]);
+    s = reduce(s, { type: 'material/assign', preset: 'WOVEN_FELT', targets: [idOf(s, 'Near'), idOf(s, 'Far')], mode: 'REPLACE' } as Action);
+    const shared = s.scene.nodes[idOf(s, 'Near')].material!;
+    expect(s.scene.nodes[idOf(s, 'Far')].material).toBe(shared);
+    const before = s.materials[shared].params.sheen as number;
+    const plan = planFuzz(s, NEAR);
+    expect(plan.parts.map((p) => p.keep).sort()).toEqual([0, 1]);
+    const blended = withFuzzBlend(s, plan);
+    // The nearest part's share: the sheen is the half the fibres leave, not the whole.
+    expect(blended.materials[shared].params.sheen).toBeCloseTo(before * 0.5, 9);
     // The project's own materials were not touched.
-    expect(s.materials[patch.material!].params.sheen).toBe(before);
+    expect(s.materials[shared].params.sheen).toBe(before);
   });
 });
 

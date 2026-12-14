@@ -86,6 +86,9 @@ fn a_white_fuzzy_fabric_in_a_uniform_environment_gives_back_no_more_than_the_env
     assert!(bare <= l * 1.02, "{bare}");
     assert!(fuzzy <= l * 1.02, "{fuzzy}");
     assert!(fuzzy >= l * 0.9, "{fuzzy}");
+    // White fibres lose and gain nothing: over a white fabric they only move light about, so the
+    // fuzzy picture is the bare one to within 2 % of the environment.
+    assert!((fuzzy - bare).abs() <= 0.02 * l, "fuzzy {fuzzy} bare {bare}");
 }
 
 #[test]
@@ -139,12 +142,12 @@ fn thinning_the_fibres_out_with_the_sheen_taking_their_place_changes_the_picture
 #[test]
 fn the_first_fibres_to_appear_do_not_make_the_picture_jump() {
     // Where the level of detail switches the fibres on (the far end of the blend), the first
-    // sixty-fourth of them with the sheen a sixty-fourth lessened is the sheen alone to well
-    // within a per cent: nothing pops.
+    // sixty-fourth of them with the sheen a sixty-fourth lessened is the sheen alone to within
+    // a sixth of a per cent (it is 0.04 %): nothing pops, neither the fibres nor the sheen.
     let far = mean(&film_of(&m5b_fuzz_scene_with(0, 0.5), 48));
     let first = mean(&film_of(&thinned(12_000, 1.0 / 64.0, 0.5), 48));
     eprintln!("far {far:.5}, with the first sixty-fourth {first:.5}");
-    assert!((first - far).abs() <= 0.005 * far, "{first} {far}");
+    assert!((first - far).abs() <= 0.0017 * far, "{first} {far}");
 }
 
 #[test]

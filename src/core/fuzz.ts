@@ -1,7 +1,7 @@
 // Fuzz (phase M5b, ROADMAP M5): real fibres standing off a woven fabric, so that its silhouette and its grazing sheen read as velvet, flannel,
 // felt, the skin of a peach or a tennis ball, and not only as a BRDF's sheen. They are S8's strands (core/strands.ts: a curve primitive with
 // a BVH and a fibre BSDF, in the engine and on the card), *generated from the fabric*: the density, the length and the lean are the
-// material's (`fuzzAmount`, `fuzzLengthMm`, `fuzzLean` of the WOVEN family), the colour is the fabric's mean colour made a little paler.
+// material's (`fuzzAmount`, `fuzzLengthMm`, `fuzzLean` of the WOVEN family), the colour is the fabric's mean colour made a little lighter.
 // They grow on the parts that wear the material (the whole part; a part with faces of their own materials has none yet).
 //
 // Fibres this fine are cheap to look at and dear to trace (S8 measured fur filling the view at 189 ms a sample against 7 without), so the
