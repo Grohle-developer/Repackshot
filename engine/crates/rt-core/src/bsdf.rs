@@ -49,6 +49,14 @@
 //!   the distribution, Smith term and visible-normal sampling are the anisotropic GGX ones
 //!   (Heitz 2014, 2018). `a = 0` computes exactly what the isotropic lobe computes.
 //!
+//! * **Thin film** (M7, [`film`]): a material with a film (a lens coating, a sensor's
+//!   passivation) has, in place of Schlick's Fresnel of the specular lobe and of the exact one of
+//!   the clear part, the reflectance of the film's layers over its substrate (the dielectric of
+//!   `ior`, the metal's complex index, the glass on the far side of the surface): per channel,
+//!   depending on the angle. What a clear part does not reflect it transmits, channel by
+//!   channel, so reflection plus transmission is one. Sampling chooses between reflecting and
+//!   refracting with the *luminance* of that reflectance (the weights carry the rest). The coat
+//!   stays plain, over the film. A material without a film computes what it did before.
 //! * **Forward lobe** (S4b, [`forward`]): the particles of the ambient effects that ask for it
 //!   (dust, pollen, a dust cloud) scatter a share of the light by Henyey and Greenstein's phase
 //!   function around the direction it travelled; the surface keeps the rest. Every other surface
@@ -71,13 +79,16 @@
 use crate::color::Rgb;
 use crate::fmath;
 use crate::math::Vec3;
-use crate::scene::{Material, MATERIAL_FLAG_EDGE_TINT, MATERIAL_FLAG_THIN, MATERIAL_GLASS};
+use crate::scene::{
+    Material, MATERIAL_FLAG_EDGE_TINT, MATERIAL_FLAG_FILM, MATERIAL_FLAG_THIN, MATERIAL_GLASS,
+};
 use crate::warp;
 
 pub mod conductor;
 pub mod energy;
 pub mod energy_table;
 pub mod fibre;
+pub mod film;
 pub mod forward;
 
 /// Smallest GGX width: roughness 0 renders as an almost perfect mirror.
@@ -316,9 +327,60 @@ impl MultiScatter {
     };
 }
 
+/// M7: the thin film of a surface and what it lies over ([`film`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FilmSurface {
+    film: film::Film,
+    /// Index of the dielectric under it, for the specular lobe of an opaque surface (seen from air).
+    ior: f32,
+    /// `(n, k)` of the metal part under it (red, green, blue).
+    metal: [(f32, f32); 3],
+}
+
+impl FilmSurface {
+    /// The reflectance at `cos` of the dielectric specular lobe.
+    #[inline]
+    fn dielectric(&self, cos: f32) -> Rgb {
+        self.film.over_dielectric(cos, 1.0, self.ior)
+    }
+
+    /// The reflectance at `cos` of the metal.
+    #[inline]
+    fn metal(&self, cos: f32) -> Rgb {
+        self.film.over_metal(cos, self.metal)
+    }
+
+    /// The reflectance at `cos` of the clear part's interface (`R'` of the sheet when `thin`),
+    /// for the relative index `eta` across it: the indices on its two sides are the air's 1 and
+    /// `eta` (entering a solid, or a thin wall), or `1 / eta` and 1 (leaving it). A nested solid
+    /// (S7), whose `eta` is the ratio of two glasses, has the film between the ratio and 1.
+    #[inline]
+    fn clear(&self, cos: f32, eta: f32, thin: bool) -> Rgb {
+        let r = self
+            .film
+            .over_dielectric(cos, (1.0 / eta).max(1.0), eta.max(1.0));
+        if thin {
+            r.map(|v| 2.0 * v / (1.0 + v))
+        } else {
+            r
+        }
+    }
+
+    /// The largest channel of the dielectric reflectance at a few angles: the specular layer the
+    /// diffuse lobe sits under keeps its energy bounded by it (see [`energy::Layer`]).
+    fn peak(&self) -> f32 {
+        [1.0, 0.8, 0.6]
+            .into_iter()
+            .map(|c| peak_of(self.dielectric(c)))
+            .fold(0.0, f32::max)
+    }
+}
+
 /// The principled BSDF of one surface point, in its local frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Bsdf {
+    /// M7: the thin film, when the material has one.
+    film: Option<FilmSurface>,
     /// Lambert albedo before Fresnel weighting: `base * (1 - metallic) * (1 - transmission)`.
     diffuse: Rgb,
     /// Metal reflectance at normal incidence (the base colour).
@@ -430,17 +492,42 @@ impl Bsdf {
             Rgb::BLACK
         };
         let under = 1.0 - peak_of(sheen) * SHEEN_ALBEDO_MAX;
+        let conductor = (m.flags & MATERIAL_FLAG_EDGE_TINT != 0 && metallic > 0.0).then(|| {
+            conductor::Conductor::from_artist(base, m.edge_tint.map(|v| v.clamp(0.0, 1.0)))
+        });
+        // M7: the film, over the dielectric and, with a metal part, over the metal (its edge tint,
+        // or the brightest edge when it has none).
+        let film = (m.flags & MATERIAL_FLAG_FILM != 0)
+            .then(|| film::Film::from_numbers(m.film))
+            .flatten()
+            .map(|film| {
+                let c = conductor
+                    .unwrap_or_else(|| conductor::Conductor::from_artist(base, Rgb::WHITE));
+                FilmSurface {
+                    film,
+                    ior,
+                    metal: [(c.n.r, c.k.r), (c.n.g, c.k.g), (c.n.b, c.k.b)],
+                }
+            });
+        // The energy tables of the layer under which the diffuse lobe sits know the film only by
+        // its largest reflectance: Schlick between that and `min(1, 50 ·)`.
+        let (f0, f90) = match &film {
+            Some(f) if (1.0 - metallic) * (1.0 - transmission) > 0.0 => {
+                let peak = f.peak().clamp(0.0, 1.0);
+                (peak, (50.0 * peak).min(1.0))
+            }
+            _ => (f0, (50.0 * f0).min(1.0)),
+        };
         let mut bsdf = Bsdf {
+            film,
             diffuse: base * ((1.0 - metallic) * (1.0 - transmission) * under),
             metal_f0: base,
             metal_f90: base.map(|v| (50.0 * v).min(1.0)),
-            conductor: (m.flags & MATERIAL_FLAG_EDGE_TINT != 0 && metallic > 0.0).then(|| {
-                conductor::Conductor::from_artist(base, m.edge_tint.map(|v| v.clamp(0.0, 1.0)))
-            }),
+            conductor,
             metallic,
             dielectric: (1.0 - metallic) * (1.0 - transmission) * under,
             f0,
-            f90: (50.0 * f0).min(1.0),
+            f90,
             spec: Ggx::new((roughness * roughness).max(MIN_ALPHA), anisotropy),
             coat,
             coat_ggx: Ggx::new((coat_roughness * coat_roughness).max(MIN_ALPHA), 0.0),
@@ -553,6 +640,7 @@ impl Bsdf {
     /// A pure Lambertian BSDF of `albedo` (the visible floor).
     pub fn lambert(albedo: Rgb) -> Bsdf {
         Bsdf {
+            film: None,
             diffuse: albedo.map(|v| v.clamp(0.0, 1.0)),
             metal_f0: Rgb::BLACK,
             metal_f90: Rgb::BLACK,
@@ -618,8 +706,14 @@ impl Bsdf {
             return Rgb::BLACK;
         }
         let cos = cos.abs().min(1.0);
-        let t = 1.0 - thin_reflectance(cos, self.eta);
-        let through = self.tint * (self.clear * (1.0 - self.coat_fresnel(cos)) * t);
+        let through = if let Some(f) = &self.film {
+            // M7: what the film does not reflect, per channel.
+            let t = f.clear(cos, self.eta, true).map(|r| 1.0 - r);
+            self.tint * t * (self.clear * (1.0 - self.coat_fresnel(cos)))
+        } else {
+            let t = 1.0 - thin_reflectance(cos, self.eta);
+            self.tint * (self.clear * (1.0 - self.coat_fresnel(cos)) * t)
+        };
         if self.forward.is_on() {
             // The surface's share of the mixture with the forward lobe (S4b).
             through * (1.0 - self.forward.share)
@@ -637,6 +731,15 @@ impl Bsdf {
     /// Specular Fresnel at `cos` (opaque dielectric and metal blended by their weights).
     #[inline]
     fn specular_fresnel(&self, cos: f32) -> Rgb {
+        if let Some(f) = &self.film {
+            // M7: the film's reflectance over the dielectric and over the metal, by their weights.
+            let d = f.dielectric(cos) * self.dielectric;
+            return if self.metallic > 0.0 {
+                d + f.metal(cos) * self.metallic
+            } else {
+                d
+            };
+        }
         let d = schlick(self.f0, self.f90, cos);
         if self.metallic <= 0.0 && self.clear <= 0.0 {
             // The weight is one but under a sheen (M5a), which leaves the layers below it less.
@@ -666,6 +769,13 @@ impl Bsdf {
     /// Fresnel reflectance of the clear part at the microfacet cosine `cos`.
     #[inline]
     fn clear_fresnel(&self, cos: f32) -> f32 {
+        if let Some(f) = &self.film {
+            // M7: the reflect-or-refract choice follows the film's luminance.
+            return f
+                .clear(cos, self.eta, self.thin)
+                .luminance()
+                .clamp(0.0, 1.0);
+        }
         if self.thin {
             thin_reflectance(cos, self.eta)
         } else {
@@ -794,12 +904,22 @@ impl Bsdf {
             below += colour * lobe.shape(wo.z, wi.z);
         }
         if self.clear > 0.0 {
-            let mut clear =
-                self.clear * self.clear_fresnel(cos_h) * self.spec.microfacet(wo, wi, h);
-            if let Some(k) = self.clear_compensation(wo.z) {
-                clear *= k;
+            if let Some(f) = &self.film {
+                // M7: the film tints the reflection of the clear part.
+                let mut clear = f.clear(cos_h, self.eta, self.thin)
+                    * (self.clear * self.spec.microfacet(wo, wi, h));
+                if let Some(k) = self.clear_compensation(wo.z) {
+                    clear = clear * k;
+                }
+                below += clear;
+            } else {
+                let mut clear =
+                    self.clear * self.clear_fresnel(cos_h) * self.spec.microfacet(wo, wi, h);
+                if let Some(k) = self.clear_compensation(wo.z) {
+                    clear *= k;
+                }
+                below += Rgb::splat(clear);
             }
-            below += Rgb::splat(clear);
         }
         let mut f = below * attenuation;
         if self.coat > 0.0 {
@@ -828,9 +948,19 @@ impl Bsdf {
         let Some((h, co, ci)) = self.refraction_half(wo, wi) else {
             return Rgb::BLACK;
         };
-        let f = fresnel_dielectric(co, self.eta);
         let denom = co + self.eta * ci;
         let g2 = 1.0 / (1.0 + self.spec.lambda(wo) + self.spec.lambda(wi));
+        if let Some(film) = &self.film {
+            // M7: what the film does not reflect, per channel.
+            let t = film.clear(co, self.eta, false).map(|r| 1.0 - r);
+            let mut value = t * (self.spec.d(h) * g2 * (-ci) * co / (-wi.z * wo.z * denom * denom));
+            if let Some(k) = self.clear_compensation(wo.z) {
+                value = value * k;
+            }
+            let attenuation = self.coat_layer.passes(wo.z);
+            return self.tint * value * (self.clear * attenuation);
+        }
+        let f = fresnel_dielectric(co, self.eta);
         let mut value =
             (1.0 - f) * self.spec.d(h) * g2 * (-ci) * co / (-wi.z * wo.z * denom * denom);
         if let Some(k) = self.clear_compensation(wo.z) {

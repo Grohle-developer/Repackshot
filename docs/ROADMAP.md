@@ -11983,6 +11983,164 @@ noises.
 at product scale (`tyre-materials.png`) and from close
 (`tyre-materials-close.png`); the numbers to change are in `TYRE_LOOKS`.
 
+## M7 · Thin-film coatings and optics/electronics materials — **Opus**, looks **Fable** — done
+
+**What.** The owner renders camera products (the "aintfilm I" camera) with the
+CLI and had to fake what the catalogue could not do: the coatings of a lens
+(a 0.02 mm metallic disc at 4.5 % opacity, in magenta, green, amber or blue)
+and some materials of optics and electronics. This phase gives the engine a
+real **thin film**, with the physics that makes a coating read the way it does
+(its colour moves with the angle, and it drops a glass's reflection from 4.3 %
+to about 1 %), and adds the presets the owner's renders needed, with the
+numbers that worked for them as the starting values.
+
+**Done.**
+
+- **The model** (`rt_core::bsdf::film`, `src/core/thin-film.ts`; `ARCHITECTURE.md`
+  §5.2 sexies). One or two transparent layers over a substrate: the optical
+  admittance method of Born and Wolf (*Principles of Optics* §1.6) and Macleod
+  (*Thin-Film Optical Filters* ch. 2), in complex arithmetic, so the substrate
+  can be a metal (its complex index) and total internal reflection comes out of
+  it; with one layer it is exactly the Airy summation. Evaluated at 12
+  wavelengths and summed into linear sRGB with weights from the colour matching
+  functions of Wyman, Sloan and Shirley (2013) under a 6504 K white
+  (`tools/film-weights.mjs`), which add up to one per channel: a flat
+  reflectance comes out as it is. This is the reading of Belcour and Barla
+  (2017) that needs no Fourier-space trick: 12 samples are fine enough for a film
+  up to about 700 nm thick, and the engine refuses more than 1000.
+- **What it replaces.** The Fresnel term of the specular lobe (over the
+  dielectric of the material's index; over the metal's complex index, its
+  conductor curve or the brightest edge of its colour) and of the clear part of
+  glass (between the indices on its two sides, from either; a thin wall's
+  `2R / (1 + R)` too). A clear part **transmits what the film does not
+  reflect, per channel**, so reflection plus transmission is one in each
+  channel; reflecting or refracting is chosen by the luminance of the
+  reflectance, and the weights carry the colour. The coat stays plain, over the
+  film. The diffuse lobe sits under a layer with the film's largest reflectance at
+  three angles, so a coated opaque dielectric never gains energy.
+- **The file.** A new section `MFLM` (`count × (u32 material; f32 d1, n1, d2,
+  n2)`, at most one, after `MEDG`) and the memory-only flag `MATERIAL_FLAG_FILM`
+  (bit 3), written only for the materials that have a film: **every pinned hash
+  and every file without a coating are unchanged**. **Feature bit 26**
+  (`FEATURE_THIN_FILM`, 67108864; `FEATURES` is 134217727); the page knows it
+  (`readsThinFilm`).
+- **The page.** *Coating* on the standard and glass families: *None*,
+  *Anti-reflective multicoat* (two layers: a quarter wave of MgF₂ over a half wave
+  of a 1.8 layer at 0.92 of the design wavelength, the stack a search over
+  two-layer designs found to read magenta head on and green leaning over at
+  620 nm), *Single-layer anti-reflective (MgF₂)* (n 1.38, a quarter wave at
+  99.6 nm), *Dichroic (cyan reflector, red-cut)* (a 240 nm layer of 1.7 over a
+  110 nm one of 2.0: about 7.5 % of cyan head on, the red goes through, moving to
+  blue as the angle opens) and *Custom film* (thickness and index), with a
+  thickness in nanometres (for the multicoat, the wavelength it is designed
+  for). All of it in `en` and `es`. The parameters are `coating`, `coatingNm` and
+  `coatingIndex`; nothing changes for a material without them.
+- **The graphics card** draws it too (`wgsl.ts`, `FILM` override: a shader
+  without a film is the one of before; the surface record has two more vec4,
+  `SURFACE_VEC4` 29), measured by `tools/gpu-check.mjs` on the new
+  `thinFilm` scene (the table below). The film travels in the part's own
+  record, not in its material's block, so the places that rebuild a material
+  from its block (`straight`, for the thin walls the shadow rays cross) take it
+  from the record.
+- **Fast** draws a coating as three.js's own iridescence (Belcour and Barla's
+  model) at the outer layer: one layer, approximate, flagged in the parameter's
+  help.
+- **Presets** (15, add-only): *Glass* ▸ `GLASS_COATED_MULTI` (620 nm: magenta
+  head on, green leaning over), `GLASS_COATED_AMBER` (410), `GLASS_COATED_BLUE`
+  (700), `LENS_ELEMENT` and `LENS_ELEMENT_GREEN`, `_AMBER`, `_BLUE` (the four
+  tints, index 1.62 to 1.7), `GLASS_IRCUT` (the owner's tint and the dichroic
+  film); *Other* ▸ `SILICON_SENSOR` (the owner's numbers and a 225 nm film of
+  index 1.46, silica: a deeper violet head on and a sheen through magenta and rose as the angle opens, which the plain material lacks),
+  `FLOCK_BLACK`, `CERAMIC_BLACK`; *Plastic* ▸ `ACRYLIC_DEADFRONT_BLACK`; *Metal*
+  ▸ `GOLD_SATIN` (the catalogue had no gold between `GOLD` at 0.15 and none
+  above); *Wood* ▸ `WALNUT_OILED` (**add-only**: `WALNUT` is untouched);
+  *Emitter* ▸ `FLASH_LED` (the cool LED's colour temperature at 1500). And the
+  lighting setup `MACRO_MOUNT` (*Product ▸ Macro, mount view*): a fill at
+  az +3°, el +3° relative to the camera, 1.4 part sizes away and 1.4 across,
+  with a side key and a back light.
+- **GPU parity** (`node tools/gpu-check.mjs --only thinFilm --samples 4096
+  --controls`, an NVIDIA Blackwell card in Chrome against `rt`; scene: a bare lens
+  element and three multicoated balls, an IR-cut half disc and the sensor):
+
+  | scene | mean R / G / B | blocks 8 × 8, RMS | 99th percentile |
+  |---|---|---|---|
+  | `thinFilm` | +0.14 % / +0.16 % / +0.13 % | 0.97 % | 5.25 % |
+  | control: the shader without `FILM` | -3.13 % / -1.26 % / -3.44 % | 23.9 % | (fails, as it must) |
+  | `glass`, `plastics`, `woven`, `liquid` (1024 samples, unchanged scenes) | within 0.03 % | 0.2 to 1.6 % | 0.7 to 7 % |
+
+  The scene's sheet is `docs/ui/gpu-film.png`.
+- **Tests, each with its deliberate break** (reported in the PR):
+  the closed forms (a quarter wave of MgF₂ on glass at 550 nm: 1.26 %, and the
+  film with no layer is the plain Fresnel, over a dielectric, from inside the
+  glass, in total internal reflection and over a metal), the Airy summation
+  against an independent `f64` evaluation, `R + T ≤ 1` per channel for a coated
+  glass rough or smooth, entering or leaving, a white furnace of coated
+  opaque materials, reciprocity of the reflection, samples against `eval cos /
+  pdf`, the hue shifting with the angle, the file (`MFLM`), the page's twin
+  (the same numbers pinned on both sides), the presets and the surface record.
+- **Deliberate breaks** (each made, run, seen to fail and undone): the phase
+  thickness halved (`π` for `τ`): the closed-form minimum, the Airy
+  summation, the hue, the page's twin and the multicoat's level fail; the
+  angle taken out of the layers' phase: the hue and the twin fail; the incident
+  medium fixed at air: the plain-Fresnel check (from inside the glass) and the
+  twin fail; the clear part's indices fixed at air and glass whatever the side:
+  the energy test of a coated glass leaving it fails; the transmitted part
+  given the *plain* Fresnel instead of the film's: both energy tests fail; the
+  clear lobe's film taken at `wo` instead of the microfacet: the reciprocity
+  and the energy tests fail; the diffuse layer left plain: the white furnace of
+  a coated opaque dielectric gains and fails.
+- **Pins.** `PINNED_M7_FILMS_4SPP = 0x507b_117e` (`example::m7_film_scene`: four
+  glass balls, bare and with a multicoat at three design wavelengths, and a
+  sensor under a film), identical on scalar, SSE2 and AVX2, in WASI scalar and
+  `+simd128` (`engine.yml` runs it by name too), and with 1, 4 and 16 threads
+  (`rt-cli` test). No other hash changed.
+- **Tools.** `tools/film-weights.mjs` (the table of weights),
+  `tools/film-sheet.mjs` (the render sheet, `docs/ui/m7-films.png`; `--no-film`
+  is the control), the `thinFilm` scene of `tests/browser/gpu-scene.ts` (and its
+  control), `rt --write-m7-example`.
+
+**What did not fit the plan.**
+
+- A **single** film layer cannot make the owner's "magenta and green": a
+  quarter-wave layer alone leaves a magenta of 1.3 % that turns to orange as the
+  angle opens, and no two-layer design reaches 0.5 % over the whole visible
+  range. The two-layer multicoat above is the compromise: about 1 % (0.6 to 1.6
+  % over the three channels head on, against 4.3 % bare), magenta turning
+  green, and it rises above the bare glass's at 60° and more, as the real ones do.
+- The film is **not applied**: to the coat (it stays plain over the film), to the
+  glass of a scattering solid's shortcut (`integrator::medium`), to the lens
+  of the camera (`optics`), or in the caustics' photon paths; a nested solid's
+  film takes its indices from the ratio across the surface and the air.
+  `GLASS_IRCUT` has no coat (the owner's `coat 1` would add a white 4 %
+  over the film and defeat it).
+- The rough lobes use the film's reflectance at the microfacet's cosine, as
+  they use Fresnel, and the multiple-scattering lobe is not tinted by it.
+- The Fast preview has **one** layer (iridescence of three.js).
+- The new lighting setup's thumbnail is rendered by the catalogue's own tool
+  (`node tools/setup-thumbs.mjs --keys MACRO_MOUNT`, on the spheres, the
+  Product style's hero), and no other thumbnail moved. It shows the balls, not
+  a lens mount: the catalogue has no part with a bore.
+- The workflow lines (`engine.yml`: the pin and the film tests by name under
+  WASI, scalar and `+simd128`, and the real `rt.wasm` against the pin) are
+  written; per rule 2b the workflow itself is not run on GitHub. The same
+  commands were run here: `RUSTUP_TOOLCHAIN=1.97.0` with
+  `CARGO_TARGET_WASM32_WASIP1_RUNNER="node …/wasi-run.mjs"` (a copy of the
+  runner in a folder without spaces), `cargo test -p rt-core --release --target
+  wasm32-wasip1` for the pin and the film tests, scalar and
+  `-C target-feature=+simd128`: all 16 pass with `0x507b117e`; and
+  `tools/wasm-parity.mjs` on the module built for `wasm32-unknown-unknown`
+  gives `0x507b117e` too.
+
+**◆ For Fable** (rule 11): (1) the looks of the three coatings and of the
+IR-cut at product scale (`m7-films.png`), and whether the multicoat's
+620 nm design is the one to call *magenta and green* (the numbers to change are
+the design wavelengths in `data/materials.ts`); (2) the sensor's film (225 nm,
+1.46) and whether it should be the default of the preset; (3) **whether
+`WALNUT` itself should darken** to `WALNUT_OILED`'s values (the owner's call;
+add-only now); (4) the units of `MACRO_MOUNT`: the owner gave a distance of
+1.4 m and a size of 1.4, and the catalogue measures in part sizes, so both are
+1.4 part sizes here; (5) the thickness limit (1000 nm) and the 12 wavelengths.
+
 ## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — done
 
 **What** (the owner's request, 2026-12-04, with the tyres; written down and

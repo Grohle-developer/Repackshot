@@ -274,6 +274,11 @@
    "rsb": "e55512244ca716bd15ad60ea10a97348c8a4307b729e50b58d331af1c4290a15",
    "png": "9f1660b395620563f0f0a4cbe28d0a7dbeffec81d11d769a95ac2ae4e4854317"
   },
+  "MACRO_MOUNT": {
+   "hero": "SPHERES",
+   "rsb": "8650e81b6eb70216ad03eb61a8d3341e75ffd65bf036f924dafa254195c165de",
+   "png": "2d6ee6bd015f99fe030d492f039042c2aeedfb848d8f27e254d1919f83edf95f"
+  },
   "MAGENTA_BITE": {
    "hero": "BOTTLE",
    "rsb": "33af94b349784d80f76879a4e82547831358ab4651a4bda2b03f141595d1ae21",

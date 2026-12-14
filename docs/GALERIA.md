@@ -26,7 +26,15 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Nothing yet.
+Thin-film coatings and optics/electronics materials (M7).
+
+#### M7 · Thin-film coatings and optics/electronics materials
+
+<a id="c-m7-films"></a><img src="ui/m7-films.png" width="480" alt="A sheet of renders of coatings and optics materials. The top row shows five 80 mm balls of glass over a dark floor: a violet lens element whose reflections of the lights are white, and four coated glasses whose reflections are tinted by the film, a green and magenta multicoat, an amber one, a blue one, and an IR-cut glass with a cyan reflection and a blue-green body, each with a rainbow sheen at the rim. The middle row shows a violet silicon sensor slab with its film, with a sheen turning to magenta at the right edge, the same slab without it in a flatter lilac, a satin gold ball, a black flocked ball and a black ceramic ball. The bottom row shows a lens stack in a black flocked tube seen from slightly off its axis: with uncoated elements it reflects white and a violet tint, with multicoated ones the reflections are green, yellow and magenta.">
+`m7-films.png` · `8995a892` · the coatings and the new presets of the catalogue (`node tools/film-sheet.mjs`, the engine at 1024 samples, 256 px cells, 0.3 of a stop down, a soft box and a strip over a dark floor): five 80 mm balls (a bare lens element, the three coated glasses and the IR-cut glass), the sensor with and without its film, the satin gold, black flock and black ceramic, and a lens stack of three elements in a flocked tube, uncoated and multicoated. `--no-film` is the control: the same sheet with every film off has the white reflections of plain glass.
+
+<a id="c-gpu-film"></a><img src="ui/gpu-film.png" width="480" alt="Three pictures side by side: GPU, CPU (rt) and their difference times ten. Four glass balls, one bare and three with a multicoat designed at 620, 410 and 700 nanometres, a half disc of IR-cut glass and a violet sensor slab on a dark floor. The two renders show the same tinted reflections; the difference is noise.">
+`gpu-film.png` · `8995a892` · the graphics card against the engine on the coated glass and the sensor (`tools/gpu-check.mjs --only thinFilm --samples 4096 --sheet --controls`): means within 0.16 % and blocks within 0.97 % RMS (99th percentile 5.3 %); with the film switched off in the shader the same scene differs by 3 % in the mean and 24 % in the blocks, as it must.
 
 ### v0.2.11 · 2026-12-14
 
@@ -36,6 +44,8 @@ Strands: hair, fur, grass and fuzz (S8); a fix for the Android app.
 
 <a id="c-s8-strands"></a><img src="ui/s8-strands.png" width="480" alt="Five renders of a small patch of ground with fibres growing on it, in two rows of three and two. Top left: short light-brown fur lying over, a dense pile that catches the light. Top centre: tall, thin, bright green grass blades in clumps, standing and bending. Top right: a flat haze of very short pale grey fibres. Bottom left: stiff, even, upright grey-brown brush bristles. Bottom centre: long, curling, orange-brown hair falling over the patch.">
 `s8-strands.png` · `3c0cacec` · the five presets of the *Strands* section grown over a 100 x 80 mm patch of ground beside the example product and rendered by the engine (`node tools/s8-sheet.mjs`, 480 x 360 at 96 samples, denoised): *Short fur*, *Grass*, *Fuzz*, *Brush bristles* and *Long hair*. Each strand is a chain of cubic Bézier segments shaded by a fibre's lobes; the patch is 32,000 (fur), 12,000 (grass), 96,000 (fuzz), 20,000 (bristles) and 9,600 (hair) strands. The densities, lengths, thicknesses and colours are ◆ a first look (Fable's call), not a photographic decision: the fur and the hair are paler than a real coat, which the colour and the sheen set.
+
+Thin-film coatings and the materials of optics and electronics (M7).
 
 ### v0.2.10 · 2026-12-14
 
@@ -1367,6 +1377,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
+- [`m7-films.png`](#c-m7-films) · Unreleased · M7
 - [`brush.png`](#c-brush) · v0.2.7 · E7c
 - [`uv-editor.png`](#c-uv-editor) · v0.2.7 · Y10
 - [`m4-metals.png`](#c-m4-metals) · v0.2.7 · M4
@@ -1491,6 +1502,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
 - [`gpu-woven.png`](#c-gpu-woven) · Unreleased · M5a
 - [`gpu-setting.png`](#c-gpu-setting) · v0.2.0 · G2
 - [`gpu-meter.png`](#c-gpu-meter) · v0.2.0 · G2

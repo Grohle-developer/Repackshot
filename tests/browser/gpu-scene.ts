@@ -130,7 +130,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio', STRANDS: 'furPatch' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio', STRANDS: 'furPatch' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -884,6 +884,20 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       [320, 200],
       40,
     ),
+  /**
+   * M7: thin films: four glass balls (a bare lens element, then the multicoat that reads magenta and green, the amber one and the blue one), an IR-cut disc
+   * with its cyan reflection and a silicon sensor under its film, from a metre or so, in the studio's soft boxes: the tinted reflections the film makes
+   * of the Fresnel term, and the glass that gives it up to the light that goes through.
+   */
+  thinFilm: () =>
+    staged([
+      { kind: 'SPHERE', params: { radius: 34 }, at: [-150, 40, 34], material: 'LENS_ELEMENT' },
+      { kind: 'SPHERE', params: { radius: 34 }, at: [-75, 40, 34], material: 'GLASS_COATED_MULTI' },
+      { kind: 'SPHERE', params: { radius: 34 }, at: [0, 40, 34], material: 'GLASS_COATED_AMBER' },
+      { kind: 'SPHERE', params: { radius: 34 }, at: [75, 40, 34], material: 'GLASS_COATED_BLUE' },
+      { kind: 'CYLINDER', params: { radius: 38, height: 8 }, at: [-100, -70, 4], turn: [60, 0, 0], material: 'GLASS_IRCUT' },
+      { kind: 'BOX', params: { width: 80, depth: 60, height: 8 }, at: [40, -75, 4], turn: [0, 0, 15], material: 'SILICON_SENSOR' },
+    ]),
   /** M5a: the woven fabrics of the catalogue at their real size, thread by thread, from a metre or so: a satin ball, a herringbone tweed, a knit, a denim, a panama, a poplin and a gabardine, the fibres' sheen over each. */
   woven: () =>
     staged([

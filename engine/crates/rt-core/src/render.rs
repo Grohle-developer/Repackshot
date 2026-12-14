@@ -1612,6 +1612,40 @@ mod tests {
     pub(crate) const PINNED_M5A_WOVEN_4SPP: u32 = 0x91e7_0d91;
 
     #[test]
+    fn the_m7_film_scene_has_a_pinned_hash_on_every_platform() {
+        // M7: thin films (crate::bsdf::film): glass balls coated with a multicoat designed at
+        // three wavelengths, next to a bare one, and a sensor's violet half metal under a coat with
+        // a film. Through an RSB round trip. The same hash natively and in WASI, scalar and
+        // simd128: `cargo test` on `wasm32-wasip1` runs this very test. No hash of any other
+        // scene changed with it.
+        let scene = crate::example::m7_film_scene();
+        assert_eq!(Scene::from_rsb(&scene.to_rsb()).as_ref(), Ok(&scene));
+        for isa in Isa::available() {
+            let hash = scene_4spp_hash(&scene, isa);
+            eprintln!("M7 films at 4 spp on {}: {hash:#010x}", isa.name());
+            assert_eq!(hash, PINNED_M7_FILMS_4SPP, "films on {}", isa.name());
+        }
+        // Without its films the same scene is another image, and the films are the only change.
+        let mut bare = scene.clone();
+        for m in &mut bare.materials {
+            m.flags &= !crate::scene::MATERIAL_FLAG_FILM;
+        }
+        assert_ne!(scene_4spp_hash(&bare, Isa::detect()), PINNED_M7_FILMS_4SPP);
+        // A film of no thickness is the bare scene bit for bit.
+        let mut nothing = scene.clone();
+        for m in &mut nothing.materials {
+            m.film = [0.0; 4];
+        }
+        assert_eq!(
+            scene_4spp_hash(&nothing, Isa::detect()),
+            scene_4spp_hash(&bare, Isa::detect())
+        );
+    }
+
+    /// Pinned hash of the M7 thin-film example at 4 samples per pixel.
+    pub(crate) const PINNED_M7_FILMS_4SPP: u32 = 0x507b_117e;
+
+    #[test]
     fn the_m2b_textures_have_a_pinned_hash_on_every_platform() {
         // M2b added the image textures and labels of the shading (crate::texture): the IMGS
         // images and their mipmaps, every projection, normal and height maps, a cut-out, an

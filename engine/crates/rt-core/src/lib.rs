@@ -202,6 +202,11 @@ pub const FEATURE_WOVEN: u32 = 16777216;
 /// hair, fur, grass and fuzz as curves, shaded by a fibre's lobes ([`bsdf::fibre`]). An engine
 /// without it skips the section and draws none of the strands.
 pub const FEATURE_STRANDS: u32 = 33554432;
+/// Bit 26 of [`FEATURES`] (M7): the engine reads the thin films of the materials (`MFLM`,
+/// [`bsdf::film`]) and gives their specular lobe and the clear part of their glass the film's
+/// tinted reflectance. An engine without it skips the section and draws the plain Fresnel, so the
+/// page says that the coatings are drawn in the preview only.
+pub const FEATURE_THIN_FILM: u32 = 67108864;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -231,7 +236,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_VOLUMES
     | FEATURE_SMOKE
     | FEATURE_WOVEN
-    | FEATURE_STRANDS;
+    | FEATURE_STRANDS
+    | FEATURE_THIN_FILM;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

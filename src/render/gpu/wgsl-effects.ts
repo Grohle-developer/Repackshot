@@ -472,7 +472,7 @@ fn weathered(m0: Mat, layers: vec3f, porosity: f32) -> Mat {
 }
 /// A plain material of a colour and a roughness (Material::default otherwise): the visible floor under weather, the catcher's cover and film.
 fn plainMat(color: vec3f, roughness: f32, metallic: f32) -> Mat {
-  return Mat(color, roughness, metallic, 1.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+  return Mat(color, roughness, metallic, 1.5, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, vec3f(0.0), 0.0, vec3f(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, vec4f(0.0), 1.5);
 }
 /// catcher_shares: the share dust and snow cover, and what of the rest the water film reflects (its Fresnel at cosine \`c\`).
 fn catcherShares(l: vec3f, c: f32) -> vec2f {

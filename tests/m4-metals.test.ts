@@ -151,7 +151,8 @@ describe('M4: the metals of the catalogue', () => {
     // Keys are added, never renamed.
     const keys = MATERIAL_PRESETS.map((m) => m.key);
     for (const k of Object.keys(finish)) expect(keys).toContain(k);
-    expect(MATERIAL_PRESETS.filter((m) => m.category === 'METAL')).toHaveLength(12);
+    // (M7 added the satin gold.)
+    expect(MATERIAL_PRESETS.filter((m) => m.category === 'METAL')).toHaveLength(13);
   });
 
   it('keeps the colour of the finish on the three coated presets and the bare metal on every other', () => {
@@ -280,7 +281,7 @@ describe('M4: the GPU surface record', () => {
   it('carries the edge tint of a metal in its last vec4 and is as long as the shader reads', () => {
     const r = surfaceRecord(gpuMaterial(), null);
     expect(r).toHaveLength(SURFACE_VEC4 * 4);
-    const last = r.slice(-4);
+    const last = r.slice(104, 108);
     METALS.COPPER.edgeTint.forEach((g, c) => expect(last[c]).toBeCloseTo(g, 6));
     expect(last[3]).toBe(1);
     // The base is the reflectivity.
@@ -288,8 +289,8 @@ describe('M4: the GPU surface record', () => {
   });
 
   it('has no edge tint without one, with a dielectric, and the extra lobe of multiple scattering uses the conductor\'s average', () => {
-    expect(surfaceRecord(gpuMaterial({ edgeTint: undefined }), null).slice(-4)).toEqual([0, 0, 0, 0]);
-    expect(surfaceRecord(gpuMaterial({ metallic: 0 }), null).slice(-4)).toEqual([0, 0, 0, 0]);
+    expect(surfaceRecord(gpuMaterial({ edgeTint: undefined }), null).slice(104, 108)).toEqual([0, 0, 0, 0]);
+    expect(surfaceRecord(gpuMaterial({ metallic: 0 }), null).slice(104, 108)).toEqual([0, 0, 0, 0]);
     // The lobe's colour sits at vec4 5 (xyz) of the record: a rough metal has one, and it differs from Schlick's.
     const rough = { roughness: 0.7 };
     const tinted = surfaceRecord(gpuMaterial(rough), null).slice(20, 23);

@@ -256,6 +256,18 @@ export function readsWoven(features: number | undefined): boolean {
 }
 
 /**
+ * M7: bit 26 of the engine's features (rt_core::FEATURE_THIN_FILM): it reads the thin films of the materials (`MFLM`) and gives
+ * their specular lobe, and the clear part of their glass, the film's tinted reflectance. An engine without it skips the section
+ * and draws the plain Fresnel: the coating shows in the Fast preview only, and the render says so.
+ */
+export const ENGINE_FEATURE_THIN_FILM = 67108864;
+
+/** True when an engine of `features` draws the thin films (M7). */
+export function readsThinFilm(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_THIN_FILM) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.

@@ -35,6 +35,7 @@ USAGE:
     rt --write-e6-patterns-example <scene.rsb>
     rt --write-e6-cloth-example <scene.rsb>
     rt --write-m5a-example <scene.rsb>
+    rt --write-m7-example <scene.rsb>
     rt --write-m2b-example <scene.rsb>
     rt --write-m3b-example <scene.rsb>
     rt --write-m3c-wood-example <scene.rsb>
@@ -174,6 +175,10 @@ OPTIONS:
         --write-m5a-example <f>
                             write the M5a woven scene (satin, herringbone and knit fabrics,
                             thread by thread, with the fibres' sheen) as an RSB file
+        --write-m7-example <f>
+                            write the M7 thin-film scene (glass balls bare and under a
+                            multicoat designed at three wavelengths, and a sensor under a
+                            film) as an RSB file
         --write-m2b-example <f>
                             write the M2b texture scene (image textures of every
                             projection, normal and height maps, cut-outs, emission, labels)
@@ -596,6 +601,11 @@ pub enum Command {
         /// RSB file to write.
         path: PathBuf,
     },
+    /// Write the M7 thin-film scene (`rt_core::example::m7_film_scene`) as an RSB file.
+    WriteM7Example {
+        /// RSB file to write.
+        path: PathBuf,
+    },
     /// Write the M2b texture scene (`rt_core::example::m2b_scene`) as an RSB file.
     WriteM2bExample {
         /// RSB file to write.
@@ -821,6 +831,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut write_e6p = None;
     let mut write_e6cloth = None;
     let mut write_m5a = None;
+    let mut write_m7 = None;
     let mut write_m2b = None;
     let mut write_m3b = None;
     let mut write_m3c_wood = None;
@@ -965,6 +976,7 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             "--write-e6-patterns-example" => write_e6p = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-e6-cloth-example" => write_e6cloth = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-m5a-example" => write_m5a = Some(PathBuf::from(value(&mut it, arg)?)),
+            "--write-m7-example" => write_m7 = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-m2b-example" => write_m2b = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-m3b-example" => write_m3b = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-m3c-wood-example" => {
@@ -1142,6 +1154,12 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             return Err("--write-m5a-example takes no other option".into());
         }
         return Ok(Command::WriteM5aExample { path });
+    }
+    if let Some(path) = write_m7 {
+        if args.len() != 2 {
+            return Err("--write-m7-example takes no other option".into());
+        }
+        return Ok(Command::WriteM7Example { path });
     }
     if let Some(path) = write_m2b {
         if args.len() != 2 {
@@ -1607,6 +1625,12 @@ pub fn run(command: Command) -> Result<(), String> {
         }
         Command::WriteM5aExample { path } => {
             let bytes = rt_core::example::m5a_woven_scene().to_rsb();
+            std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("wrote {} ({} bytes)", path.display(), bytes.len());
+            Ok(())
+        }
+        Command::WriteM7Example { path } => {
+            let bytes = rt_core::example::m7_film_scene().to_rsb();
             std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             println!("wrote {} ({} bytes)", path.display(), bytes.len());
             Ok(())
@@ -2429,6 +2453,13 @@ mod tests {
             })
         );
         assert!(parse(&["--write-m5a-example", "w.rsb", "--samples", "2"]).is_err());
+        assert_eq!(
+            parse(&["--write-m7-example", "f.rsb"]),
+            Ok(Command::WriteM7Example {
+                path: "f.rsb".into()
+            })
+        );
+        assert!(parse(&["--write-m7-example", "f.rsb", "--samples", "2"]).is_err());
         assert_eq!(
             parse(&["--write-m2b-example", "m.rsb"]),
             Ok(Command::WriteM2bExample {

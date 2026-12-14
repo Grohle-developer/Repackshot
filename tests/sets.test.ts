@@ -32,7 +32,9 @@ import { thumbRsb } from './set-heroes';
 import type { Box } from '../src/core/math';
 
 const SETS = LIGHT_SETUPS.filter((s) => s.style === 'SETS');
-const OLD = LIGHT_SETUPS.filter((s) => s.style !== 'SETS' && s.style !== 'INTERIOR');
+// The setups added after L6 in the Product block (M7's macro mount) are not "before L6": they have no old rig to keep.
+const AFTER_L6 = ['MACRO_MOUNT'];
+const OLD = LIGHT_SETUPS.filter((s) => s.style !== 'SETS' && s.style !== 'INTERIOR' && !AFTER_L6.includes(s.key));
 const L6_FIELDS = ['backdrop', 'pool', 'floor', 'cards', 'exposureEv', 'envStrength', 'camera', 'hero', 'why', 'caustics'] as const;
 
 const set = (key: string): LightSetup => setOf(key)!;

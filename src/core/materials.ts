@@ -14,6 +14,7 @@ import { variantMaterials } from './variants';
 import { cloneTextures, defaultTextures, type MaterialTextures } from './textures';
 import { cloneGraph, type MaterialGraph } from './material-graph';
 import { graphOfExample } from './material-examples';
+import { COATING_KINDS } from './thin-film';
 
 export { defaultTextures } from './textures';
 
@@ -103,6 +104,10 @@ const unit = (min: number, max: number, step = 0.01) => ({ min, max, step });
 /** The knots' knobs work on the woods with rings only. */
 const KNOTTY = { key: 'woodFigure', values: ['RINGS'], fallback: 'RINGS', note: 'material.noKnots' } as const;
 
+/** M7: the coating's thickness (or design wavelength) works with any coating; its index only with a custom one. */
+const COATED = { key: 'coating', values: ['MULTICOAT', 'AR', 'CUSTOM', 'DICHROIC'], fallback: 'NONE', note: 'material.noCoating' } as const;
+const CUSTOM_COATING = { key: 'coating', values: ['CUSTOM'], fallback: 'NONE', note: 'material.noCoatingIndex' } as const;
+
 /** True when the inspector lets `spec` be edited on `inst` (`ParamSpec.enabledWhen`). */
 export function paramEnabled(inst: MaterialInstance, spec: ParamSpec): boolean {
   const e = spec.enabledWhen;
@@ -124,6 +129,12 @@ export const FAMILY_PARAMS: Readonly<Record<MaterialFamily, readonly ParamSpec[]
     { key: 'opacity', kind: 'number', ...unit(0, 1), fallback: 1, preview: true },
     { key: 'anisotropic', kind: 'number', ...unit(0, 1), fallback: 0, preview: true },
     { key: 'subsurface', kind: 'number', ...unit(0, 1), fallback: 0, preview: false },
+    // M7: a thin-film coating (a lens's multicoat, a single anti-reflective layer, a custom film): it tints the reflections by
+    // interference and, on glass, takes from them what it gives to the light that goes through. The Full engine draws it (the
+    // hue shifts with the angle); the Fast preview shows its mean tint.
+    { key: 'coating', kind: 'select', options: COATING_KINDS, fallback: 'NONE', preview: true, engine: true, tip: 'param.coating.tip' },
+    { key: 'coatingNm', kind: 'number', min: 20, max: 1000, step: 1, unit: 'nm', fallback: 620, preview: true, engine: true, enabledWhen: COATED, tip: 'param.coatingNm.tip' },
+    { key: 'coatingIndex', kind: 'number', ...unit(1, 3), fallback: 1.38, preview: true, engine: true, enabledWhen: CUSTOM_COATING, tip: 'param.coatingIndex.tip' },
   ],
   GLASS: [
     { key: 'baseColor', kind: 'color', fallback: [1, 1, 1, 1], preview: true },
@@ -145,6 +156,12 @@ export const FAMILY_PARAMS: Readonly<Record<MaterialFamily, readonly ParamSpec[]
     // S7: nested dielectrics, where two clear solids overlap the higher priority is the inside (0: automatic, data/
     // liquids.ts: in a scene with a liquid the glass is above it). The Full engine only (bit 14).
     { key: 'priority', kind: 'number', min: 0, max: 9, step: 1, fallback: 0, preview: false, engine: true, tip: 'param.priority.tip' },
+    // M7: a thin-film coating (a lens's multicoat, a single anti-reflective layer, a custom film): it tints the reflections by
+    // interference and, on glass, takes from them what it gives to the light that goes through. The Full engine draws it (the
+    // hue shifts with the angle); the Fast preview shows its mean tint.
+    { key: 'coating', kind: 'select', options: COATING_KINDS, fallback: 'NONE', preview: true, engine: true, tip: 'param.coating.tip' },
+    { key: 'coatingNm', kind: 'number', min: 20, max: 1000, step: 1, unit: 'nm', fallback: 620, preview: true, engine: true, enabledWhen: COATED, tip: 'param.coatingNm.tip' },
+    { key: 'coatingIndex', kind: 'number', ...unit(1, 3), fallback: 1.38, preview: true, engine: true, enabledWhen: CUSTOM_COATING, tip: 'param.coatingIndex.tip' },
   ],
   WOOD: [
     { key: 'woodColor1', kind: 'color', fallback: [0.56, 0.38, 0.21, 1], preview: true },

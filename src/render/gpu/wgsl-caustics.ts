@@ -259,6 +259,7 @@ fn tracePhoton(index: u32) {
     let straightWay = GLASS && l.z < 0.0 && s.thin > 0.5;
     var wi = d; var weight = vec3f(1.0);
     if (straightWay) {
+      m.film = s.film;
       weight = straight(m, wo.z) / (w.w * (1.0 - reflectChance(s, wo, 1.0)));
       if (dot(wi, ng) >= 0.0) { return; }
     } else {

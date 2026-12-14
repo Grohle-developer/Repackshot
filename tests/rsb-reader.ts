@@ -412,6 +412,7 @@ export function readRsb(bytes: Uint8Array): Partial<RsbScene> & { materials: Rsb
   };
   const profiles: string[] = [];
   const edges: [number, RsbVec][] = [];
+  const films: [number, [number, number, number, number]][] = [];
   for (const s of sections(bytes)) {
     out.tags.push(s.tag);
     switch (s.tag) {
@@ -468,6 +469,13 @@ export function readRsb(bytes: Uint8Array): Partial<RsbScene> & { materials: Rsb
           edges.push([s.payload.getUint32(at, true), [0, 1, 2].map((c) => s.payload.getFloat32(at + 4 + 4 * c, true)) as RsbVec]);
         }
         break;
+      case 'MFLM':
+        // M7: the thin films of the materials, by material.
+        for (let i = 0; i < s.payload.getUint32(0, true); i++) {
+          const at = 4 + 20 * i;
+          films.push([s.payload.getUint32(at, true), [0, 1, 2, 3].map((c) => s.payload.getFloat32(at + 4 + 4 * c, true)) as [number, number, number, number]]);
+        }
+        break;
       case 'PROG':
         // M3b: a material's program, its bytes as written (core/material-program.ts `decodeProgram` reads them).
         (out.programs ??= []).push({ material: s.payload.getUint32(0, true), bytes: new Uint8Array(s.payload.buffer, s.payload.byteOffset + 4, s.payload.byteLength - 4).slice() });
@@ -476,6 +484,7 @@ export function readRsb(bytes: Uint8Array): Partial<RsbScene> & { materials: Rsb
     if ((s.tag === 'MESH' && meshHasUvWord(s.payload)) || (s.tag === 'MATL' && s.payload.byteLength > 100)) out.textures = true;
   }
   for (const [id, tint] of edges) out.materials[id].edgeTint = tint;
+  for (const [id, film] of films) out.materials[id].film = film;
   // L5: each IES light with the text of the profile it names.
   out.lights = out.lights.map((l) => {
     const { profile, ...rest } = l as RsbLight & { profile?: number };
