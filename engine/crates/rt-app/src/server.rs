@@ -205,11 +205,18 @@ impl App {
 
     /// P11: an answer to the Android app's page says it may read it.
     pub fn allow_origin(&self, req: &Request, response: Response) -> Response {
+        // A preflight's answer has its own: a second `Access-Control-Allow-Origin` makes a browser
+        // refuse the call (the Android app's page could never reach its engine).
         match self.cors_origin(req) {
-            Some(origin) if req.path.starts_with("/api/") => response
-                .with("Access-Control-Allow-Origin", origin)
-                .with("Access-Control-Expose-Headers", "*")
-                .with("Vary", "Origin"),
+            Some(origin)
+                if req.path.starts_with("/api/")
+                    && !response.has_header("Access-Control-Allow-Origin") =>
+            {
+                response
+                    .with("Access-Control-Allow-Origin", origin)
+                    .with("Access-Control-Expose-Headers", "*")
+                    .with("Vary", "Origin")
+            }
             _ => response,
         }
     }

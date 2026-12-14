@@ -6,9 +6,11 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-298. [ ] **The Android app's native engine and graphics card** (on an Android tablet, not Windows). Install the APK, open *Settings ▸ Render engine*: *Engine ▸ Native* must be selectable, and the engine information must say *native* with the processor's SIMD (*neon*). If it is not, copy the line under *Engine* (it says why, with what the app's browser logged). Then *Render with ▸ GPU* and press *Full*: the picture must appear; if the card cannot render it right, the meter must say *The graphics card failed (…)*, and the CPU must render the picture instead of a grey frame. Record: the tablet, the Android version, and those two lines.
+Nothing yet: the next points start at 299.
 
-The next points start at 299.
+## v0.2.10
+
+298. [ ] **The Android app's native engine and graphics card** (on an Android tablet, not Windows). Install the APK, open *Settings ▸ Render engine*: *Engine ▸ Native* must be selectable, and the engine information must say *native* with the processor's SIMD (*neon*). If it is not, copy the line under *Engine* (it says why, with what the app's browser logged). Then *Render with ▸ GPU* and press *Full*: the picture must appear; if the card cannot render it right, the meter must say *The graphics card failed (…)*, and the CPU must render the picture instead of a grey frame. Record: the tablet, the Android version, and those two lines.
 
 ## v0.2.9
 
