@@ -5,7 +5,9 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Fixes
+
+- **Android: the native engine is reachable at last.** The engine's answer to the browser's preflight of a call carried its permission header twice, and a browser refuses that: the Android app's page could never call its own engine, whatever else was fixed around it. Found with the new Android test bench, which reads the app's browser console from inside an emulator.
 
 ## v0.2.10 — 2026-12-14
 
