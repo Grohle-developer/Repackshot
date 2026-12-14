@@ -376,6 +376,9 @@ pub const MATERIAL_FLAG_THIN: u32 = 2;
 /// the metal's Fresnel is Gulbrandsen's conductor curve ([`crate::bsdf::conductor`]); without it
 /// the metal is Schlick between `base_color` and `min(1, 50 base_color)`, as it always was.
 pub const MATERIAL_FLAG_EDGE_TINT: u32 = 4;
+/// `MATL.flags` bit 3 (M7): the material has a thin film ([`Material::film`], [`crate::bsdf::film`]).
+/// Like [`MATERIAL_FLAG_EDGE_TINT`] it is the memory's: only the `MFLM` section sets it.
+pub const MATERIAL_FLAG_FILM: u32 = 8;
 
 /// A surface material. See the [`rsb`] module documentation for the meaning of every field.
 #[derive(Clone, Debug, PartialEq)]
@@ -434,6 +437,11 @@ pub struct Material {
     /// at grazing angles in the thread's colour. Not in the RSB: a woven pattern
     /// ([`crate::pattern`]) sets it where it draws.
     pub sheen: f32,
+    /// M7: a thin film over the surface ([`crate::bsdf::film`]), read only with
+    /// [`MATERIAL_FLAG_FILM`]: `[d1, n1, d2, n2]`, two layers from the outside in, each a thickness
+    /// in nanometres and an index (a thickness of 0 is no layer). It replaces the Fresnel term of
+    /// the specular lobe, and of the clear part of glass, with the film's tinted reflectance.
+    pub film: [f32; 4],
 }
 
 impl Default for Material {
@@ -460,6 +468,7 @@ impl Default for Material {
             abbe: 0.0,
             edge_tint: Rgb::WHITE,
             sheen: 0.0,
+            film: [0.0; 4],
         }
     }
 }

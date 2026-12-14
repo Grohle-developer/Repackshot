@@ -1030,6 +1030,7 @@ fn parse_material(r: &mut Reader) -> Result<(Material, Option<MaterialTextures>)
         // M4: from the `MEDG` section.
         edge_tint: Rgb::WHITE,
         sheen: 0.0,
+        film: [0.0; 4],
     };
     // M2b: the texture block from byte 100; a block of another version is a newer file's.
     if r.remaining() < 4 || r.pos != crate::texture::TEXTURE_BLOCK_OFFSET {
@@ -2602,6 +2603,7 @@ mod tests {
                     abbe: 42.0,
                     edge_tint: Rgb::WHITE,
                     sheen: 0.0,
+                    film: [0.0; 4],
                 },
             ],
             geometry: Geometry::from_meshes(vec![

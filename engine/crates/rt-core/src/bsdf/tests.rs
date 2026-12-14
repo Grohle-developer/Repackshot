@@ -1031,6 +1031,7 @@ fn the_sheen_lobe_glows_at_grazing_angles_and_its_albedo_is_the_bound_the_layers
         plain,
         Bsdf::principled(&Material {
             sheen: 0.0,
+            film: [0.0; 4],
             ..Material::default()
         })
     );
