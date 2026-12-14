@@ -532,6 +532,9 @@ fn invert_linear(a: f32, b: f32, u: f32) -> f32 {
 }
 
 #[cfg(test)]
+mod pins_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::rng::Pcg32;
