@@ -26,7 +26,11 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Strands: hair, fur, grass and fuzz (S8).
+Nothing yet.
+
+### v0.2.11 · 2026-12-14
+
+Strands: hair, fur, grass and fuzz (S8); a fix for the Android app.
 
 #### S8 · Strands
 
