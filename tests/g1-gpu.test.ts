@@ -288,8 +288,10 @@ describe('the emitting parts (G4)', () => {
 const movingRecords = (s: GpuScene): number => movingOf(s).size * MOVE_VEC4;
 
 describe('the buffers', () => {
-  it('have whole records, finite numbers and the sizes the shader reads', () => {
-    for (const [name, make] of Object.entries(GPU_CASES)) {
+  // One test per scene, each with its own time, and one expect per buffer rather than per record: S8's fur scenes have
+  // hundreds of thousands of records, and an expect each made the one test run past its time on a loaded machine.
+  for (const [name, make] of Object.entries(GPU_CASES)) {
+    it(`have whole records, finite numbers and the sizes the shader reads: ${name}`, () => {
       const s = make();
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
@@ -302,8 +304,12 @@ describe('the buffers', () => {
       // (N5: six vec4 for the motion, and S5's one for the volumes, at the end.)
       expect(p.uniforms.length).toBe(25 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + instancesOf(s).length) * SURFACE_VEC4);
-      for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
-    }
+      let short = -1;
+      for (let t = 0; t < p.triangles && short < 0; t++) if (!(p.tris[t * 24 + 3] >= 2)) short = t;
+      expect([name, short]).toEqual([name, -1]);
+    });
+  }
+  it('reads the lights at their stride', () => {
     expect(WGSL).toContain(`i * ${LIGHT_VEC4}u`);
   });
 
