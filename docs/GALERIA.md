@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Thin-film coatings and optics/electronics materials (M7).
+Thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10).
 
 #### M7 · Thin-film coatings and optics/electronics materials
 
@@ -35,6 +35,14 @@ Thin-film coatings and optics/electronics materials (M7).
 
 <a id="c-gpu-film"></a><img src="ui/gpu-film.png" width="480" alt="Three pictures side by side: GPU, CPU (rt) and their difference times ten. Four glass balls, one bare and three with a multicoat designed at 620, 410 and 700 nanometres, a half disc of IR-cut glass and a violet sensor slab on a dark floor. The two renders show the same tinted reflections; the difference is noise.">
 `gpu-film.png` · `8995a892` · the graphics card against the engine on the coated glass and the sensor (`tools/gpu-check.mjs --only thinFilm --samples 4096 --sheet --controls`): means within 0.16 % and blocks within 0.97 % RMS (99th percentile 5.3 %); with the film switched off in the shader the same scene differs by 3 % in the mean and 24 % in the blocks, as it must.
+
+#### L10 · Direct and Orbit light placement
+
+<a id="c-l10-direct"></a><img src="ui/l10-direct.png" width="480" alt="The Repackshot window with the example bottle in the middle of the viewport, and, on the right, the inspector of a light called Area with three buttons side by side at its foot: Place by reflection, Direct and Orbit.">
+`l10-direct.png` · `71719f77` · **Direct**, from the real interface (`node tools/l10-placement-sheet.mjs`, the Fast preview): a new rectangle light after a click on the bottle's body; it stands over that point along the smoothed normal of the surface and aims at it. The inspector's foot shows the three placement buttons.
+
+<a id="c-l10-orbit"></a><img src="ui/l10-orbit.png" width="480" alt="The same window while a drag is under way: a light grey hint over the top of the viewport reads Drag to carry Area around the product, click a part to orbit that point, click on nothing for the centre, Esc ends.">
+`l10-orbit.png` · `71719f77` · **Orbit**: the hint over the viewport while a drag carries the light around the product; its azimuth changes and its distance and aim stay.
 
 ### v0.2.11 · 2026-12-14
 
@@ -1406,6 +1414,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`l10-direct.png`](#c-l10-direct) · Unreleased · L10
+- [`l10-orbit.png`](#c-l10-orbit) · Unreleased · L10
 - [`environments.png`](#c-environments) · v0.2.7 · W2
 - [`light-mix.png`](#c-light-mix) · v0.2.0 · K8
 - [`light-mix-evening.png`](#c-light-mix-evening) · v0.2.0 · K8

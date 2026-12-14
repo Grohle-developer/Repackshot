@@ -793,6 +793,12 @@ const viewport: ViewportPort | null = preview
       },
       // Picking is geometry: the preview's, in both modes.
       pick: (x, y) => preview!.pick(x, y),
+      // L10: the placement of a light looks along its way for what would be in it, and averages the normal over the neighbourhood.
+      castRay: (origin, dir) => {
+        const hit = preview!.pickAlong(origin, dir);
+        return hit ? { distance: Math.hypot(hit.point[0] - origin[0], hit.point[1] - origin[1], hit.point[2] - origin[2]), node: hit.node } : null;
+      },
+      surfaceTriangles: (node, point, radius) => preview!.surfaceTriangles(node, point, radius),
       // F1: focus with a click casts the engine's own ray of the pixel (the Full view's camera), else the preview's.
       pickFocus: (x, y, opts) => focusPickAt(x, y, opts),
       setHover: (ids) => preview!.setHover(ids),

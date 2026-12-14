@@ -19,6 +19,7 @@ import * as cmd from '../commands';
 import { newGesture } from '../components/controls';
 import { materialDragActive, registerDropZone } from '../components/material-drag';
 import { boxSelection } from './viewport-box';
+import { orbitGesture } from './viewport-orbit';
 import { confirmBox, openMenu, openMenuAt } from '../components/widgets';
 import { h, icon, scrollHint } from '../dom';
 import type { IconName } from '../icons';
@@ -421,7 +422,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
       else if (pm?.kind === 'link') pickBanner.textContent = t('viewport.pickLink');
       else if (pm?.kind === 'section') pickBanner.textContent = sectionBanner(pm.pick);
       else if (pm?.kind === 'tiltPlane') pickBanner.textContent = tiltBanner(pm.first);
-      else if (pm?.kind === 'surface') pickBanner.textContent = t('viewport.pickSurface', { light: lightName(s, pm.light, getLang()) });
+      else if (pm?.kind === 'surface') pickBanner.textContent = t('viewport.pickDirect', { light: lightName(s, pm.light, getLang()) });
+      else if (pm?.kind === 'orbit') pickBanner.textContent = t(pm.centre ? 'viewport.pickOrbitPoint' : 'viewport.pickOrbit', { light: lightName(s, pm.light, getLang()) });
       else if (pm?.kind === 'aim') pickBanner.textContent = t(pm.part ? 'viewport.pickAimPart' : 'viewport.pickAim', { light: lightName(s, pm.light, getLang()) });
     },
   );
@@ -497,6 +499,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
     const r = canvas.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top };
   };
+  // L10: Orbit placement: a drag carries the light around the product, a click picks the centre.
+  orbitGesture(ctx, vp, canvas, off.signal, local);
   const targetAt = (x: number, y: number): { id: NodeId; part: NodeId; face: number; hit: NonNullable<ReturnType<typeof port.pick>> } | null => {
     const hit = port.pick(x, y);
     if (!hit) return null;
@@ -693,6 +697,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
     const p = local(e);
     const s = store.get();
     const pm = ui.get().pickMode;
+    // L10: Orbit has its own pointer handling (ui/panels/viewport-orbit.ts).
+    if (pm?.kind === 'orbit') return;
     if (pm?.kind === 'focus' || pm?.kind === 'focusObject') {
       void focusClick(p.x, p.y, pm.kind, pm.camera);
       return;

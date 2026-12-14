@@ -8959,6 +8959,112 @@ reading, a bake that runs in the queue and records its setup, and *Use it in pla
   as fireflies at low samples; the render window's quality applies.
 - **W2's library of environments did not exist yet**, so the bake is saved in the project and as a file, not in a library (W2 has since added the library, but a bake is still not put in it).
 
+### L10 · Direct and Orbit light placement, obstacles and automatic power — **Opus** — done
+
+**What.** The part of the *Studio tools* row **L6** (*Reflection · Direct · Orbit* placement, smoothed normal, obstacles,
+automatic power) that the L6 section (the sets) did not deliver. Interface and placement tools only: **no engine change**.
+
+**Scope.**
+
+1. **Placement modes** beside *Reflection* (L1), in the light's inspector, three buttons: *Place by reflection*, *Direct*, *Orbit*.
+   - **Direct** (the old L4 *Place on surface*, now with the two things below): a click on a point of the product puts the light
+     over it along the surface's smoothed normal, at the distance it had from its aim, and aims it at the point: the point is lit head on.
+   - **Orbit**: a drag on the viewport (mouse, pen or finger) carries the light around the centre of the product (the rig's
+     pivot) or around a picked point. A click on a part picks that point as the centre, a click on nothing returns to the
+     product's centre. Azimuth and elevation change; the distance and the aim are kept.
+   - Each has the chip over the viewport that L1 has (the pick banner, in both languages), one undo entry per click or per drag,
+     and `Esc` ends it.
+2. **Smoothed normal**: Direct aims along a normal averaged over a small neighbourhood of the surface, not the facet's.
+3. **Obstacles**: Direct does not put the light inside, or behind, another part between it and its point. It pushes the light
+   along its ray to just in front of the obstacle, and a toast says so; with no room in front, the light stays where it was
+   asked and the toast warns.
+4. **Automatic power**: a toggle per light, *Keep exposure*: moving, bringing nearer or farther from its aim, or resizing the light
+   scales its power so the exposure it makes at its aim stays.
+
+**Done.**
+
+- **`core/light-placement.ts`** (pure). `smoothedNormal(triangles, point, facet, radius)`: the triangles of the part whose centre is
+  within `radius` (`SMOOTH_RADIUS_FRACTION` = 3 % of the product's size) count by area and by a smooth falloff
+  `(1 - (d/radius)^2)^2`; a triangle that leans more than `SMOOTH_CREASE_DEG` (35°) from the picked facet is a crease or another wall
+  and is left out, so a box's edge never rounds off while a coarse cylinder gives its radial direction. `resolveObstacles(point,
+  normal, wanted, clearance, cast)`: a ray from a hair off the surface along the normal; if it meets something before
+  `wanted + clearance` the light is `pushed` to `clearance` short of it, or `blocked` when that leaves less than
+  `OBSTACLE_MIN_REACH` (15 %) of the distance asked (or twice the clearance). `directPlacement` composes both and the light's
+  distance. `orbitPosition`, `orbitLight` and `orbitSign` are Orbit's maths: a turn about the world's Z and an elevation clamped to
+  ±89°; around the pivot only `az` and `el` change; around a picked point the light keeps its distance to it and aims at it;
+  `orbitSign` makes a drag to the right carry the light to the right of the screen whichever side of the product it is on.
+- **`core/light-exposure.ts`** (pure) and `reduceStudio`. The engine's panel of power P has the radiance L = P / (4 A), so on its axis
+  a window of the same area as a disc of radius a, at distance d, makes E = P / (4 (a² + d²)). The power that keeps E is
+  P' = P (d'² + a'²) / (d² + a²): **double the distance and the power is four times** (exactly for a point, spot, sphere or IES
+  light, which have no window; for a panel, up to its own size, which is only a near-field term). A sun has no distance
+  law and is left alone. The reducer applies it to every light whose `autoPower` is on before and after an action when the action
+  did not set `power` itself, from the distance **to the light's aim** (not to the pivot): `studio/setLight`, `studio/placeOnSurface`
+  (Direct), `studio/aimLight`, Orbit about a picked point, and the inspector's size fields all keep the exposure. The factor is bounded
+  to 1/1000 – 1000 for one step. `LightInstance.autoPower` is kept in the project file. Undo takes the power back with the move.
+- **The viewport** (`render/preview.ts`, `main.ts`, `ui/ports.ts`): `ViewportPort.castRay` (the page's `pickAlong`: both faces of every
+  visible part) and `ViewportPort.surfaceTriangles` (the triangles near a point, in model space) are the only new queries. Both
+  are optional: without them Direct places along the facet's normal with no obstacle check.
+- **The gestures** (`ui/panels/viewport-orbit.ts`): a capture-phase pointer handler like the gizmo's (the camera's controls never see the
+  drag), 0.4° per pixel, absolute from the state the drag began in under one gesture token, so a drag is one undo step. It is pointer
+  events, so the touch screen of the Android tablet works the same, and a second finger is ignored.
+- **The interface**: *Direct* and *Orbit* buttons beside *Place by reflection* (`data-action` `light.surface`, `light.orbit`), the
+  *Keep exposure* toggle under *Casts shadows* (hidden for a sun), strings in `en` and `es`, the two chips, and the toasts
+  *"<part> was in the way: <light> is placed in front of it"* and *"... there is no room in front of it ..."*.
+
+**Tests.** `tests/l10-placement.test.ts` (34): the smoothed normal on a 12-facet cylinder at a seam and inside a facet, a box edge not
+rounded, flat, empty and flipped-winding cases; obstacle resolution clear, pushed, inside, blocked, the boundary of the minimum reach,
+the cast's origin and direction; Direct through the store (position, aim, head-on axis, a part in the way, an absent reach, one undo
+entry); Orbit's maths, that the distance and the aim are kept, the picked centre, the drag sign from five azimuths and one undo for
+a whole drag; the power law (×4 for double the distance, ¼ for half, a panel's near field, resizing, the bound, a sun) and the
+store (irradiance constant, off without the toggle, an explicit power wins, distance to the aim, undo, saved and reloaded); and all the
+strings in both languages. `tests/l10-orbit-browser.test.ts` (3, headless Chromium, the real interface): a mouse drag changes the azimuth
+and not the distance and is one Ctrl+Z; Direct on the real mesh (the smoothed normal and the obstacle check run, no script error, one
+Ctrl+Z); a touch drag (CDP touch events) does the same.
+
+**Breaks, on purpose** (each caught by a named test, restored):
+
+| break | caught by |
+| --- | --- |
+| smoothed normal: crease cut-off removed | the box edge (1) |
+| smoothed normal: returns the facet's normal / only the nearest triangles | the seam and the inside-a-facet tests (2 each) |
+| obstacles: no clearance in front of the part / everything clear / never blocked | pushed, inside, blocked, Direct (3, 4, 1) |
+| Orbit: elevation not clamped / drag sign always + / a picked centre not aimed at | the three Orbit tests (1 each) |
+| power law: linear in distance / the area term on one side only | the law, the panel and the store tests (6, 2) |
+| store: auto power not applied / an explicit power rescaled too / Direct ignores the reach | 4, 1, 3 tests |
+| Orbit's handler no longer writes to the store | both browser drag tests |
+
+**Screenshots.** `docs/ui/l10-direct.png` (Direct, after a click on the bottle) and `docs/ui/l10-orbit.png` (Orbit, the chip during a
+drag), from `node tools/l10-placement-sheet.mjs`.
+
+**◆ Calls** (made by the session lead's delegate; recorded in *Judgement calls*):
+
+1. **Direct is the old *Place on surface***, not a fourth button: same pick mode, same action (`studio/placeOnSurface`, which gains an
+   optional `reach`), relabelled and made smarter. Two buttons that did nearly the same would have been noise.
+2. **Obstacles push the light towards the point, never past the obstacle.** Going beyond it would need to know whether the far side is
+   inside a closed part (a parity of crossings the page's queries do not give for open meshes); in front is always valid. The toast
+   says so, and a light that cannot be placed in front is placed where it was asked with a warning, not silently moved.
+3. **The smoothing radius is 3 % of the product's size and the crease angle 35°**: enough to span a few facets of a coarse tessellation
+   of a bottle, narrow enough not to bend a normal across a shoulder. Both are constants in `core/light-placement.ts`.
+4. **Orbit around a picked point aims the light at it** (the "aim is kept" of the plan holds for the product's centre; a different centre
+   makes keeping the old aim meaningless). The light keeps its distance to that point.
+5. **Automatic power includes the panel's own size** (E = P / (4 (a² + d²))) instead of a bare inverse square: it is what the engine does,
+   so the exposure really stays at close range. It is exactly ×4 per doubling for lights with no window and for a panel far off.
+6. **Obstacle clearance** is a quarter of the light's longest side (at least 0.5 % of the product): a panel stops its radius' worth
+   short of the part, so its edge does not poke through.
+
+**What did not fit the plan.**
+
+- **"Set power for this exposure" using L9's meter is not built.** The meter reads the Full view's accumulation of pixels in a session;
+  a button that changes a light's power from it would make the project depend on a measurement that is not part of it, and
+  the Fast view has no linear image. *Keep exposure* covers the case the plan describes (dragging a light keeps the exposure).
+- **Direct's obstacle check is for the light's position, not for its whole beam**: it tests the ray from the point to the light, not
+  the panel's four corners or the spot's cone.
+- **The Orbit's drag does not run obstacle resolution** (it moves the light around at its distance); a part can end up between the
+  light and the product. Direct is the tool that checks.
+- **The engine did not change**, so no pin moved and the GPU parity is untouched: the exposure law is applied to `power`, which the
+  engine and the GPU already read.
+- Only the **selected** light's inspector has the buttons; the Lights tab row has no Direct or Orbit shortcut yet.
+
 ### W2 · The library of environments — **Sonnet** — done
 
 **What.** The 39 recipes of `docs/research/hdri-library.md` §7 (STUDIO-TOOLS §2) as an environment library of our own: data, a builder
@@ -16466,7 +16572,7 @@ one*.
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
-| **L6** | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power |
+| **L6** → **L10** — done | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power (the L6 section did not cover them: they are L10) |
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
 | **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
@@ -21964,6 +22070,13 @@ it changes mean luminance and saturation by less than 0.1 %).
     - `MACRO_MOUNT` in part sizes;
     - `WALNUT` unchanged beside `WALNUT_OILED`.
 
+- **L10, Direct and Orbit placement (the session lead's delegate, 2026-12-14):**
+  - **Direct replaces *Place on surface*** (one pick mode, the same action with an optional `reach`).
+  - **Obstacles push towards the point, never past the obstacle**; no room: the light stays where it was asked and a toast warns.
+  - **Smoothing** is 3 % of the product's size with a 35° crease cut-off; **Orbit** around a picked point aims at it.
+  - **Automatic power** is E = P / (4 (a² + d²)): ×4 per doubling for a light with no window, the panel's size as a near-field term.
+  - *Set power for this exposure* from L9's meter is not built (a measurement of a session must not rewrite the project).
+
 - **Y17, a stale CLI forwards to the newer installed one (the lead, 2026-12-14):**
   - **A stale `repackshot-cli` hands over** to the install `install.json` points at when it is a newer version and its script exists: same arguments and stdio, its exit code, one stderr line first. This makes a path registered long ago (an old portable, an MCP registration) run the current version.
   - **Never** to a lower or equal version, to itself or in a loop (`REPACKSHOT_FORWARDED`); `--no-forward` or `REPACKSHOT_NO_FORWARD=1` opts out.
@@ -22932,7 +23045,7 @@ owner says otherwise.
         - **E10**'s finish-by-noise criterion waits for its **Fable**
           decision.
     13. **H1** at the close of each version.
-    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** and **L11**; **W1**; **Y17**
+    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11**; **W1**; **Y17**
         (the owner's request, brought forward), **Y14**–**Y16**; **E14** and **E15** (glass), **O7**; **K4**; **X7**
         when X3d is there.
 

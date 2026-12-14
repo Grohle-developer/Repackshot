@@ -856,6 +856,9 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
   const glossy = toggle(l0.glossy, (v) => set({ glossy: v }), t('lightEdit.glossy'));
   const camera = toggle(l0.camera, (v) => set({ camera: v }), t('lightEdit.camera'));
   const shadow = toggle(l0.shadow !== false, (v) => set({ shadow: v ? undefined : false }), t('lightEdit.shadow'));
+  // L10: automatic power (core/light-exposure.ts); a sun has no distance law, so it is not offered there.
+  const autoPower = toggle(l0.autoPower === true, (v) => set({ autoPower: v ? true : undefined }), t('lightEdit.autoPower'));
+  const autoPowerRow = h('div', { class: 'stack', style: 'gap:2px', 'data-field': 'light-autopower' }, field(t('lightEdit.autoPower'), autoPower.el), h('div', { class: 'note', style: 'padding-left:112px' }, t('lightEdit.autoPowerAux')));
   const enabled = toggle(l0.enabled, (v) => set({ enabled: v }), t('lightEdit.enabled'));
   const bright = h('p', { class: 'note', style: 'margin:0' }, t('lightEdit.brightField'));
   // Aim at… (UI.md §2.4: the product's centre, the selected parts, a point, a part).
@@ -938,6 +941,8 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
       glossy.set(l.glossy);
       camera.set(l.camera);
       shadow.set(l.shadow !== false);
+      autoPower.set(l.autoPower === true);
+      autoPowerRow.style.display = l.type === 'SUN' ? 'none' : '';
       enabled.set(l.enabled);
       bright.style.display = l.brightField ? '' : 'none';
     },
@@ -949,13 +954,15 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
     const f = lightFrame(store.get(), l);
     xyz.forEach((c, k) => c.set(Math.round(f.position[k] * 100) / 100));
   }, shallowEq);
-  const pickBtn = (kind: 'reflect' | 'surface', label: string, tip: string, ic: 'reflect' | 'target') => {
-    const b = h('button', { type: 'button', class: 'btn', ...(kind === 'reflect' ? { 'data-guide': 'light-place-reflect' } : {}), 'data-tip': tip, 'data-action': `light.${kind}`, onclick: () => (kind === 'reflect' ? ui.set({ pickMode: ui.get().pickMode ? null : { kind: 'reflect', light: id } }) : cmd.pickSurface(ctx, id)) }, icon(ic, 14), label);
+  const pickBtn = (kind: 'reflect' | 'surface' | 'orbit', label: string, tip: string, ic: 'reflect' | 'target' | 'orbit') => {
+    const run = () => (kind === 'reflect' ? ui.set({ pickMode: ui.get().pickMode ? null : { kind: 'reflect', light: id } }) : kind === 'orbit' ? cmd.pickOrbit(ctx, id) : cmd.pickSurface(ctx, id));
+    const b = h('button', { type: 'button', class: 'btn', ...(kind === 'reflect' ? { 'data-guide': 'light-place-reflect' } : {}), 'data-tip': tip, 'data-action': `light.${kind}`, onclick: run }, icon(ic, 14), label);
     scope.watch((_s, u) => u.pickMode?.kind === kind, (on) => b.setAttribute('aria-pressed', String(on)));
     return b;
   };
   const place = pickBtn('reflect', t('light.placeReflect'), t('light.placeReflectAux'), 'reflect');
-  const surface = pickBtn('surface', t('light.placeSurface'), t('light.placeSurfaceAux'), 'target');
+  const surface = pickBtn('surface', t('light.placeDirect'), t('light.placeDirectAux'), 'target');
+  const orbit = pickBtn('orbit', t('light.placeOrbit'), t('light.placeOrbitAux'), 'orbit');
   const look = h('button', { type: 'button', class: 'btn', 'data-tip': t('viewport.lookThroughAux'), 'data-kbd': kbdFor('lookThrough'), 'data-action': 'light.look', onclick: () => cmd.toggleLookThrough(ctx, { kind: 'LIGHT', id }) }, icon('lookThrough', 14), t('viewport.lookThrough'));
   scope.watch((_s, u) => u.lookThrough?.kind === 'LIGHT' && u.lookThrough.id === id, (on) => look.setAttribute('aria-pressed', String(on)));
   const dup = h('button', { type: 'button', class: 'btn', style: 'flex:1', 'data-action': 'light.duplicate', onclick: () => cmd.duplicateLight(ctx, id) }, icon('duplicate', 14), t('common.duplicate'));
@@ -998,9 +1005,10 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
     field(t('lightEdit.camera'), camera.el),
     bright,
     field(t('lightEdit.shadow'), shadow.el),
+    autoPowerRow,
     lightFineControl(ctx, scope, id),
     field(t('lightEdit.enabled'), enabled.el),
-    h('div', { class: 'row', style: 'flex-wrap:wrap' }, place, surface, look),
+    h('div', { class: 'row', style: 'flex-wrap:wrap' }, place, surface, orbit, look),
     h('p', { class: 'note', style: 'margin:0' }, t('light.placeReflectAux')),
     h('div', { class: 'row' }, dup, del),
   );
