@@ -30,9 +30,13 @@
 import {
   CONTAINER_PRIORITY,
   DEFAULT_LIQUID,
+  DEFAULT_LIQUID_SURFACE,
   LIQUID_PRIORITY,
   LIQUID_SPACING_LIMITS,
+  LIQUID_SURFACES,
   LIQUID_TARGET_PARTICLES,
+  LIQUID_TENSION_LIMITS,
+  LIQUID_THICKNESS_LIMITS,
   liquidPreset,
   SOURCE_DEFAULTS,
   SOURCE_DIRECTION_VECTORS,
@@ -41,6 +45,7 @@ import {
   SOURCE_LIMITS,
   SOURCE_TARGET_PARTICLES,
   type LiquidPreset,
+  type LiquidSurface,
   type SourceDirection,
 } from '../data/liquids';
 import type { MotionClip } from './animation';
@@ -64,6 +69,12 @@ export interface LiquidProps {
   source?: NodeId | null;
   /** S7b: the liquid comes out of `source` over time instead of filling its shape. */
   emitter?: LiquidEmitter;
+  /** S10: how its surface is built; absent: Standard (S7's). */
+  surface?: LiquidSurface;
+  /** S10: the multiple of the preset's viscosity, within LIQUID_THICKNESS_LIMITS; absent: 1. */
+  thickness?: number;
+  /** S10: the multiple of the preset's surface tension, within LIQUID_TENSION_LIMITS; absent: 1. */
+  tension?: number;
 }
 
 /** S7b: how a source pours. */
@@ -103,6 +114,39 @@ export function isSource(node: SceneNode | undefined): boolean {
 /** The preset of a liquid part (the default one for an unknown key). */
 export function presetOf(node: SceneNode | undefined): LiquidPreset {
   return liquidPreset(node?.liquid?.preset ?? DEFAULT_LIQUID) ?? liquidPreset(DEFAULT_LIQUID)!;
+}
+
+/** S10: the multiple of the preset's viscosity a liquid part has (1 when it states none), within its limits. */
+export function thicknessOf(node: SceneNode | undefined): number {
+  return clampTo(node?.liquid?.thickness, LIQUID_THICKNESS_LIMITS, 1);
+}
+
+/** S10: the multiple of the preset's surface tension a liquid part has (1 when it states none), within its limits. */
+export function tensionOf(node: SceneNode | undefined): number {
+  return clampTo(node?.liquid?.tension, LIQUID_TENSION_LIMITS, 1);
+}
+
+/** S10: how a liquid part's surface is built (Standard unless it says Smooth). */
+export function surfaceOf(node: SceneNode | undefined): LiquidSurface {
+  const s = node?.liquid?.surface;
+  return LIQUID_SURFACES.includes(s as LiquidSurface) ? (s as LiquidSurface) : DEFAULT_LIQUID_SURFACE;
+}
+
+/** S10: a file's options (surface, thickness, tension) as the store keeps them: each within its range, the defaults absent. */
+export function sanitizeLiquidOptions(raw: { surface?: unknown; thickness?: unknown; tension?: unknown }): Pick<LiquidProps, 'surface' | 'thickness' | 'tension'> {
+  const out: Pick<LiquidProps, 'surface' | 'thickness' | 'tension'> = {};
+  if (LIQUID_SURFACES.includes(raw.surface as LiquidSurface) && raw.surface !== DEFAULT_LIQUID_SURFACE) out.surface = raw.surface as LiquidSurface;
+  const thickness = clampTo(raw.thickness, LIQUID_THICKNESS_LIMITS, 1);
+  if (thickness !== 1) out.thickness = thickness;
+  const tension = clampTo(raw.tension, LIQUID_TENSION_LIMITS, 1);
+  if (tension !== 1) out.tension = tension;
+  return out;
+}
+
+/** S10: the numbers the simulator is given for a liquid part: its preset's, thickness and tension applied. */
+export function liquidNumbers(node: SceneNode | undefined): [density: number, viscosity: number, cohesion: number, surfaceTension: number, adhesion: number] {
+  const p = presetOf(node);
+  return [p.density, p.viscosity * thicknessOf(node), p.cohesion, p.surfaceTension * tensionOf(node), p.adhesion];
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +406,8 @@ export function renderedPriority(state: ProjectState, id: MaterialId | null): nu
 export const LIQ1_VERSION = 1;
 /** S7b: the version of a scene with sources (rt_phys::liquid `VERSION_SOURCES`): the same, then the emitters. */
 export const LIQ1_VERSION_SOURCES = 2;
+/** S10: the version of a scene that says how each liquid's surface is built (rt_phys::liquid `VERSION_STYLES`). */
+export const LIQ1_VERSION_STYLES = 3;
 /** Bumped when the record or the simulator changes what a key stands for. */
 export const LIQUID_FORMAT_VERSION = 1;
 
@@ -429,7 +475,7 @@ export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> =
     .map((id) => {
       const node = state.scene.nodes[id];
       const mouth = sourceMouth(state, id);
-      return mouth ? { id, mouth, e: node.liquid!.emitter!, spacing: liquidSpacing(state, id), preset: presetOf(node) } : null;
+      return mouth ? { id, mouth, e: node.liquid!.emitter!, spacing: liquidSpacing(state, id), preset: presetOf(node), nums: liquidNumbers(node), smooth: surfaceOf(node) === 'SMOOTH' } : null;
     })
     .filter((x) => x !== null);
   if (liquids.length === 0 && emitters.length === 0) return null;
@@ -450,10 +496,12 @@ export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> =
     if (!node?.mesh || isLiquid(node) || moving.has(p) || !effectiveVisible(state, p) || !getMesh(node.mesh.id)) continue;
     statics.push({ mesh: use(node.mesh.id), m: worldMatrix(state, p, cache) });
   }
-  const sources = liquids.map((id) => ({ id, mesh: use(state.scene.nodes[id].mesh!.id), m: worldMatrix(state, id, cache), spacing: liquidSpacing(state, id), preset: presetOf(state.scene.nodes[id]) }));
+  const sources = liquids.map((id) => ({ id, mesh: use(state.scene.nodes[id].mesh!.id), m: worldMatrix(state, id, cache), spacing: liquidSpacing(state, id), preset: presetOf(state.scene.nodes[id]), nums: liquidNumbers(state.scene.nodes[id]), smooth: surfaceOf(state.scene.nodes[id]) === 'SMOOTH' }));
   const w = new Writer();
   w.ascii('LIQ1');
-  w.u32(emitters.length > 0 ? LIQ1_VERSION_SOURCES : LIQ1_VERSION);
+  // S10: a smooth surface is said in version 3; a scene without one is what it was (1, or 2 with sources).
+  const smooth = [...sources, ...emitters].some((s) => s.smooth);
+  w.u32(smooth ? LIQ1_VERSION_STYLES : emitters.length > 0 ? LIQ1_VERSION_SOURCES : LIQ1_VERSION);
   w.u32(meshes.length);
   for (const id of meshes) {
     const data = getMesh(id)!;
@@ -474,9 +522,9 @@ export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> =
     w.u32(s.mesh);
     for (const v of rows(s.m)) w.f32(v);
     w.f32(s.spacing);
-    for (const v of [s.preset.density, s.preset.viscosity, s.preset.cohesion, s.preset.surfaceTension, s.preset.adhesion]) w.f32(v);
+    for (const v of s.nums) w.f32(v);
   }
-  if (emitters.length > 0) {
+  if (emitters.length > 0 || smooth) {
     w.u32(emitters.length);
     for (const s of emitters) {
       for (const v of s.mouth.origin) w.f32(v);
@@ -487,8 +535,12 @@ export function liquidRunSpec(state: ProjectState, moving: ReadonlySet<NodeId> =
       w.f32(0);
       w.f32(s.e.seconds);
       w.f32(s.spacing);
-      for (const v of [s.preset.density, s.preset.viscosity, s.preset.cohesion, s.preset.surfaceTension, s.preset.adhesion]) w.f32(v);
+      for (const v of s.nums) w.f32(v);
     }
+  }
+  if (smooth) {
+    w.u32(sources.length + emitters.length);
+    for (const s of [...sources, ...emitters]) w.u32(s.smooth ? 1 : 0);
   }
   const bytes = w.bytes();
   return { bytes, key: liquidKey(bytes), nodes: [...liquids, ...emitters.map((s) => s.id)] };
@@ -540,7 +592,10 @@ function fromBase64(text: string): Uint8Array {
 
 /** The particles and spacing a frame record says, or null when it is not one. */
 export function readRecordHeader(record: Uint8Array): { particles: number; spacing: number } | null {
-  if (record.length < FRAME_HEADER || String.fromCharCode(record[0], record[1], record[2], record[3]) !== 'LQF1') return null;
+  if (record.length < FRAME_HEADER) return null;
+  // LQF1: the standard surface; LQF2 (S10): the same record, drawn as the smooth one.
+  const magic = String.fromCharCode(record[0], record[1], record[2], record[3]);
+  if (magic !== 'LQF1' && magic !== 'LQF2') return null;
   const view = new DataView(record.buffer, record.byteOffset, record.byteLength);
   const particles = view.getUint32(4, true);
   if (record.length !== frameLength(particles)) return null;
@@ -813,7 +868,17 @@ export type LiquidAction =
   /** S7b, Convert to liquid source: the part stays (it is the tap) and a liquid part that pours from it is born. One undo step. */
   | ({ type: 'liquid/source'; source: NodeId; preset: string } & ActionBase)
   /** The Liquid section: a new preset (its motion, and its look on the liquid's material), spacing (`null`: auto) or, for a source, some of its fields. */
-  | ({ type: 'liquid/set'; ids: NodeId[]; preset?: string; spacingMm?: number | null; emitter?: Partial<LiquidEmitter> } & ActionBase);
+  | ({
+      type: 'liquid/set';
+      ids: NodeId[];
+      preset?: string;
+      spacingMm?: number | null;
+      emitter?: Partial<LiquidEmitter>;
+      /** S10: how the surface is built, the multiple of the preset's viscosity (thickness) and of its surface tension (`null`: 1). */
+      surface?: LiquidSurface;
+      thickness?: number | null;
+      tension?: number | null;
+    } & ActionBase);
 
 /** The material a liquid of `preset` looks like: the catalogue's recipe it names, or its own look (GLASS family). */
 export function liquidMaterial(id: MaterialId, preset: LiquidPreset, lang: 'en' | 'es', partSizeMm: number): MaterialInstance {
@@ -946,6 +1011,21 @@ function setLiquid(state: ProjectState, action: Extract<LiquidAction, { type: 'l
     else if (typeof action.spacingMm === 'number' && Number.isFinite(action.spacingMm) && action.spacingMm > 0) props.spacingMm = Math.min(LIQUID_SPACING_LIMITS.max, Math.max(LIQUID_SPACING_LIMITS.min, action.spacingMm));
     // S7b: a source's fields (only a source has them).
     if (action.emitter && props.emitter) props.emitter = sanitizeEmitter({ ...props.emitter, ...action.emitter });
+    // S10: the surface (Standard is the absence), and the multiples of the preset's viscosity and surface tension (1 is).
+    if (action.surface !== undefined && LIQUID_SURFACES.includes(action.surface)) {
+      if (action.surface === DEFAULT_LIQUID_SURFACE) delete props.surface;
+      else props.surface = action.surface;
+    }
+    if (action.thickness !== undefined) {
+      const v = action.thickness === null ? 1 : clampTo(action.thickness, LIQUID_THICKNESS_LIMITS, 1);
+      if (v === 1) delete props.thickness;
+      else props.thickness = v;
+    }
+    if (action.tension !== undefined) {
+      const v = action.tension === null ? 1 : clampTo(action.tension, LIQUID_TENSION_LIMITS, 1);
+      if (v === 1) delete props.tension;
+      else props.tension = v;
+    }
     if (JSON.stringify(props) === JSON.stringify(node.liquid)) continue;
     nodes ??= { ...state.scene.nodes };
     nodes[id] = { ...node, liquid: props };

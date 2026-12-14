@@ -424,6 +424,9 @@ jobs:
           # pinned tap).
           cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
           RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
+          # S10: the smooth surface (anisotropic kernels): its pinned mesh, and the style in the frames and the scene.
+          cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_smooth
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_smooth
 
       - name: Ray throughput (smoke run of rt-bench)
         run: cargo run --release -p rt-cli --bin rt-bench -- --rays 200000 --triangles 200000

@@ -159,6 +159,7 @@ pub fn presets() -> Vec<Preset> {
 /// of 40 × 40 × 55 mm of `params` standing in it from 44 mm above its bottom.
 pub fn pour(params: LiquidParams) -> LiquidSpec {
     LiquidSpec {
+        styles: Vec::new(),
         meshes: vec![
             glass_mesh(35.0, 32.0, 110.0, 6.0, 64),
             box_mesh(Vec3::new(20.0, 20.0, 27.5)),

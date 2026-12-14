@@ -16320,7 +16320,8 @@ one*.
 | **S1** — done | Opus, Sonnet | Scattering and instances: the *Scatter* section (a part's copies over a surface or through a volume, as parameters), the `SCAT` section, the two-level BVH on the card |
 | **S5** — done | Opus, Sonnet | Volumes: haze, light shafts and ground fog (delta and ratio tracking, next-event estimation with MIS, the `VOLM` section, the same on the card) |
 | **S6** — done | Opus, Sonnet | Smoke and steam: stable fluids in `rt-sim`, a baked cache of packed density grids in the project, the `SMOK` section, a majorant grid walked by a DDA with delta and ratio tracking, the same on the card, *Bake* with progress and cancel |
-| **S2**–**S10** (but S5, S6) | Opus, Sonnet | Falling and resting; drops and condensation; stateless emitters; smoke; liquids; hair and grass; cloth; improvements (detail in `docs/research/particles.md` §6) |
+| **S10** — done | Opus | The liquid's options: the smooth surface (anisotropic kernels), thickness and surface tension per liquid; `LIQ1` version 3 and the `LQF2` record |
+| **S2**–**S10** (but S5, S6, S10) | Opus, Sonnet | Falling and resting; drops and condensation; stateless emitters; smoke; liquids; hair and grass; cloth; improvements (detail in `docs/research/particles.md` §6) |
 
 ### A6 · Assets without a new engine — **Sonnet** — done
 
@@ -18220,6 +18221,129 @@ bottle. Capture `docs/ui/liquid-source.png`.
 the ranges, the particle target of the automatic size (6,000), `MAX_SUBSTEPS`
 (8: speed against the time a run takes), and the plug as what a source shows
 before a run.
+
+### S10 · The liquid's options — **Opus** — done
+
+**Scope (chosen here; the phase had no section).** S7 and S7b deferred nothing
+to S10 by name; their *What did not fit* lists are about containers that move,
+two liquids meeting, weather, foam and the speed of the browser's worker. The
+research row (`docs/research/particles.md` §6) names three upgrades: FLIP/APIC,
+a sparse grid, and anisotropic surface reconstruction [YT13]. A v1 had to be
+valuable and buildable in one phase without touching a single pinned hash:
+
+- **In:** (1) the **smooth surface**, the anisotropic reconstruction of Yu and
+  Turk, as a per-liquid option, because the one defect S7 itself names in the
+  render (◆6: "the surface of a liquid at rest shows a faint ripple of the
+  particles", "thin sheets and drops smaller than about two particles are lost")
+  is exactly what it fixes; (2) the liquid's own **thickness** and **surface
+  tension**, multiples of its preset's viscosity and surface tension, because the
+  simulator already takes both per liquid in `LIQ1` and the page gave no way to
+  say them. Both are photographer's controls (how thick is this honey, does the
+  water bead) rather than solver settings.
+- **Out, and why:** **FLIP/APIC** is the research's 8 to 12 weeks: a pressure
+  projection on a grid with a PCG solve, all of it bit-exact across 1 to 16
+  threads and WASI, and a second solver beside PBF whose every S7 and S7b pin
+  would have to be kept; a v1 of it that is not both would break rule 8b. A
+  **sparse grid** only pays with FLIP (PBF has no grid but its neighbour lists).
+  Foam and spray, substeps in the interface and the coupling with the bodies are
+  not in the research row and S7 left them to "a later phase if asked".
+
+**Done.**
+
+1. **The surface** (`rt_phys::liquid::aniso`, from the paper, `std` only). For
+   each particle, the weighted mean and covariance of the neighbours within 2.5
+   spacings; the covariance's eigen-decomposition by cyclic Jacobi (6 sweeps, `sqrt`
+   the only function, so the same bits everywhere); an ellipsoid with the sphere's
+   volume, its axes the covariance's, the shape ratios squared (◆) and held to 4
+   to 1; the centre moved half way to the neighbours' mean; a particle with fewer
+   than 12 neighbours stays a sphere. The field is S7's kernel over each ellipsoid;
+   the marching cubes is S7's. Neighbours by a counting-sort grid, no hash map, no
+   threads: the same particles give the same mesh, bit for bit.
+2. **The style in the bytes.** `LIQ1` version 3 (version 2's layout, then a style per
+   liquid, the filled ones first and then the sources) written only when a liquid
+   is smooth: a scene with none is written as version 1 or 2 byte for byte as
+   before, so every pinned hash and every recorded run's key stays. The frame
+   record of a smooth liquid carries the magic number `LQF2` (the same bytes as
+   `LQF1` after it), so a frame is drawn as its liquid asked wherever it is read
+   (`mesh_from_frame`, `liq_mesh`): live, played back, or opened from a project.
+   **No `RSB` section and no feature bit**: the surface is a mesh the page already
+   gives the renderer (the next free bit stays 24, `FEATURES` as it was).
+3. **The page.** `LiquidProps` gains `surface` (`'SMOOTH'`), `thickness` and
+   `tension` (multiples, 0.1 to 10 and 0 to 4), each absent at its default; the
+   `liquid/set` action sets them (one undo step each); `liquidNumbers` multiplies
+   the preset's numbers into the `LIQ1`; a project file keeps them and brings them
+   within their ranges on opening. The *Liquid* section has *Thickness*, *Surface
+   tension* and *Surface* (in `en` and `es`; the viscosity line shows the scaled
+   value). A run already recorded keeps the look it was made with; *Start*
+   records a new one.
+
+**Measurements** (`liquid_smooth.rs`, 2 mm particles unless said):
+
+| | standard | smooth |
+| --- | --- | --- |
+| roughness of a flat pool's top, the lattice as it fills (RMS height, mm) | 0.0063 | 0.0025 |
+| the same, particles shaken by 0.2 / 0.4 mm | 0.063 / 0.129 | 0.043 / 0.079 |
+| volume of a block of 7,813 / 25,327 particles, against what they stand for | 98.6 % / 99.3 % | 95.7 % / 96.9 % |
+| a sheet one particle thick (685 particles) | no surface | 108 % of its volume |
+| a block of 1,125 particles at 2.5 mm, time of the surface (native / WASI) | 3.3 / 5.9 ms | 6.1 / 10.4 ms |
+
+The smooth surface costs about twice the standard's per frame and nothing in the
+simulation: the particles' hash is the same with either (a test). Liquids are
+**CPU-side meshes**: the render engine, the GPU's WGSL and `tools/gpu-check.mjs`
+see a mesh as they saw one, so there is no GPU parity to measure and none was.
+
+**Tests** (each with the deliberate break that was run and caught):
+- `rt-phys/tests/liquid_smooth.rs` (10, native, debug and release, and
+  `wasm32-wasip1` scalar and `+simd128`, the pinned mesh
+  `PINNED_SMOOTH_POUR = 0x6d6bfdcd` equal on all four): a flat pool is smoother
+  (at least twice on the lattice, a third less when shaken; breaks: the shape ratios
+  not squared, caught by 3 tests; every ellipsoid a sphere, caught by 4; the
+  centre not moved, caught by 2); a sheet one particle thick survives only as
+  smooth; a block keeps its volume (between 94 % and 103 %); a lone drop and a
+  small clump are spheres; the ellipsoids lie along the surface; the frame says
+  `LQF2` and is drawn as it says (break: `mesh_from_frame` ignoring the style,
+  caught by 3); the style changes the surface and not the simulation (break: the
+  world not keeping the style, caught by 2); the scene carries the style in
+  version 3 and a scene without one is version 1 or 2 byte for byte (break: the
+  styles not written, caught by 2); a damaged style list is refused.
+- `tests/s10-liquids.test.ts` (15, two of them through the real `rt.wasm`): the
+  options through the store, one undo step each, absent at their defaults,
+  within their ranges, on a selection with a part that is no liquid; the numbers
+  the simulator gets; `LIQ1` byte by byte (version 3 with its styles in the
+  run's order; thickness and tension change one word each; the defaults give
+  the old bytes and the old key); `LQF2` accepted and `LQF3` not; the project
+  round trip and a damaged file; and the engine reading the page's version 3 (the
+  same hash, `LQF2` frames, a different surface, a thicker liquid not where the
+  preset's is). Breaks run: `LIQ1` never version 3 (caught by 4), the numbers
+  not multiplied (3), `LQF2` not a frame (1), a default left as a key (2), the
+  file's values not clamped (1).
+
+**What did not fit the plan.**
+- **FLIP/APIC, a sparse grid, foam, spray and bubbles** (above): not started.
+- **The smooth surface gives back about 4 % of the volume** (95 to 97 % against
+  the standard's 99 %), the price of moving surface particles inwards; a film two
+  or three particles thick gives back more (80 to 90 %: measured on sheets of 2, 3
+  and 4 spacings). The level is lowered to 0.40 to return part of it (below 0.38 a
+  flat lattice grows a second skin). A tiny drop (a clump of eight particles) comes
+  out about 15 % wider in radius for the same reason.
+- **A recorded run does not change when the option does**: the frames carry the
+  style they were made with. The section does not yet say a recording is of
+  another setting (the `liquid.stale` string exists, nothing shows it).
+- **The section was not captured**: `tools/s7-check.mjs` has no case for it and
+  no render shows the difference at a sheet's size (GALERIA, *No screenshot*).
+- **The WASI runner** of `tools/wasi-run.mjs` needs a path without spaces: this
+  worktree's was copied to a temporary folder to run the WASI pins here.
+
+**For the verdict** (rule 11, ◆; the numbers are mine until Fable decides):
+1. ◆ The smooth surface's defaults: neighbour radius 2.5 spacings, 12 neighbours
+   for an ellipsoid, 4 to 1 at most, the shape ratios squared, the centre moved by
+   0.5, level 0.40. They trade the lattice's ripple, a thin film and the volume
+   against each other; a flat pool wants more smoothing, a splash less.
+2. ◆ That the smooth surface is **opt-in**, Standard the default, so every
+   existing project looks as it did. Smooth could become the default for new
+   liquids once its volume is accepted.
+3. ◆ The ranges of *Thickness* (0.1 to 10 times the preset) and *Surface
+   tension* (0 to 4 times), and their name in the interface.
 
 ### S3 · Rain and dust on the set and on the lens — **Opus** (after S4a and S2) — first part done (the drop, the shape mix and the front glass); the second, S3b (the glass fed by the scene); the rest, S3c
 
