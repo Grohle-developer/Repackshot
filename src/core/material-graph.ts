@@ -36,7 +36,8 @@ import { nodeSpec, OUTPUT_INPUTS, type NodeSpec, type ParamSpec, type SocketSpec
 import type { MaterialFamily, MaterialParams } from '../data/types';
 import type { ImageRef } from './images';
 import { nextId, nextIds } from './ids';
-import { fabricMeanColor } from './fabric';
+import { fabricMeanColor, wovenMeanColor } from './fabric';
+import { WOVEN_DEFAULTS } from '../data/weaves';
 import { kelvinToRgb } from './light-math';
 import type { MaterialId, MaterialInstance } from './materials';
 import { EMIT_RADIANCE_PER_WATT } from './photometry';
@@ -408,6 +409,12 @@ export function outputSetup(m: Pick<MaterialInstance, 'family' | 'params'>): Out
       set('roughness', num(p.roughness, 0.75));
       set('coat', num(p.coat, 0));
       set('coatRoughness', num(p.coatRoughness, 0.05));
+      break;
+    }
+    case 'WOVEN': {
+      // M5a: the mean of its weave and its fibres' roughness; a graph has no woven node, so the threads stay with the Simple material.
+      set('baseColor', wovenMeanColor(p));
+      set('roughness', num(p.fibreRoughness, WOVEN_DEFAULTS.fibreRoughness));
       break;
     }
     case 'EMISSIVE':

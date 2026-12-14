@@ -11,7 +11,8 @@
 // (S4a: one FXAM section of parameters per effect, with a material of its own
 // after the parts' ones). Model space only (Z up, millimetres): no three.js here.
 
-import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe } from '../core/pattern-recipe';
+import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe, wovenRecipe } from '../core/pattern-recipe';
+import { WOVEN_DEFAULTS } from '../data/weaves';
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
 import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
@@ -31,7 +32,7 @@ import type { CameraAspect } from '../core/aspect';
 import { kelvinToRgb } from '../core/light-math';
 import { iesBytesOf, iesProfileOf, iesSpot } from '../core/ies';
 import { isSphereLike, lightFrame, SPOT_DEFAULTS, type LightInstance } from '../core/lighting';
-import { fabricMeanColor, type MaterialInstance } from '../core/materials';
+import { fabricMeanColor, wovenMeanColor, type MaterialInstance } from '../core/materials';
 import { mat4Compose, mat4Invert, mat4Multiply, normalize, transformDirection, type Mat4 } from '../core/math';
 import { getMesh, type MeshData } from '../core/meshes';
 import { poseRows, visibleScatters } from '../core/scatter';
@@ -693,7 +694,7 @@ export interface RsbRender {
 /** What the engine renders: `rt_core::scene::Scene`, field for field. */
 // `PATN.kind` and `variant` codes of the patterns (E6), and their recipes: core/pattern-recipe.ts (M3c: the Wood and
 // Fabric nodes of a graph compile from the same).
-export { PATTERN_CLOTH, PATTERN_WOOD, WEAVES, WOOD_FIGURES } from '../core/pattern-recipe';
+export { PATTERN_CLOTH, PATTERN_WOOD, PATTERN_WOVEN, WEAVES, WOOD_FIGURES } from '../core/pattern-recipe';
 
 /** E6: the procedural pattern of a material (`PATN`, 108 B, written right after the MATL sections). */
 export interface RsbPattern {
@@ -1966,6 +1967,12 @@ export function materialToRsb(inst: MaterialInstance | null | undefined, opts: {
       m.coatRoughness = clamp01(num(p.coatRoughness, 0.05));
       break;
     }
+    case 'WOVEN': {
+      // M5a: the flat colour and roughness an engine without the woven material draws; the engine that has it takes both from the threads.
+      m.baseColor = wovenMeanColor(p);
+      m.roughness = clamp01(num(p.fibreRoughness, WOVEN_DEFAULTS.fibreRoughness));
+      break;
+    }
     case 'EMISSIVE': {
       m.kind = MATERIAL_EMISSIVE;
       m.baseColor = [0.03, 0.03, 0.03];
@@ -2126,7 +2133,7 @@ export function patternToRsb(inst: MaterialInstance | null | undefined, _partSiz
   // M3a: a material of nodes has no pattern (its graph is its program, M3b, or the means of its outputs).
   if (!inst || inst.graph) return null;
   const seed = inst.wear?.seed;
-  const recipe = inst.family === 'WOOD' ? woodRecipe(inst.params, seedOf(seed)) : inst.family === 'FABRIC' ? fabricRecipe(inst.params, seedOf(seed)) : null;
+  const recipe = inst.family === 'WOOD' ? woodRecipe(inst.params, seedOf(seed)) : inst.family === 'FABRIC' ? fabricRecipe(inst.params, seedOf(seed)) : inst.family === 'WOVEN' ? wovenRecipe(inst.params, seedOf(seed)) : null;
   return recipe ? { material, kind: recipe.kind, colorA: recipe.colorA, colorB: recipe.colorB, scaleMm: recipe.scaleMm, params: recipe.params, variant: recipe.variant, seed: recipe.seed } : null;
 }
 

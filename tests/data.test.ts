@@ -71,7 +71,7 @@ const CATEGORIES: readonly MaterialCategory[] = [
   'EMISSIVE',
   'OTHER',
 ];
-const FAMILIES: readonly MaterialFamily[] = ['SIMPLE', 'GLASS', 'WOOD', 'FABRIC', 'EMISSIVE'];
+const FAMILIES: readonly MaterialFamily[] = ['SIMPLE', 'GLASS', 'WOOD', 'FABRIC', 'WOVEN', 'EMISSIVE'];
 const STYLES: readonly LightStyle[] = [
   'SETS',
   'PRODUCT',
@@ -297,9 +297,9 @@ describe('light setups', () => {
 });
 
 describe('materials', () => {
-  it('has 7 categories and 95 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres)', () => {
+  it('has 7 categories and 103 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres, the eight woven fabrics of M5a)', () => {
     expect(MATERIAL_CATEGORIES.map((c) => c.key)).toEqual(CATEGORIES);
-    expect(MATERIAL_PRESETS).toHaveLength(95);
+    expect(MATERIAL_PRESETS).toHaveLength(103);
     expect(unique(MATERIAL_PRESETS.map((m) => m.key))).toBe(true);
   });
 
@@ -309,7 +309,7 @@ describe('materials', () => {
       METAL: 12,
       PLASTIC: 17,
       WOOD: 13,
-      FABRIC: 11,
+      FABRIC: 19,
       GLASS: 7,
       EMISSIVE: 14,
       OTHER: 21,

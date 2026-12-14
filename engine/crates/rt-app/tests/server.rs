@@ -182,7 +182,9 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_VOLUMES, 4194304);
     // S6: and the baked smoke and steam (the `SMOK` section: a density grid).
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SMOKE, 8388608);
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(16777215.0));
+    // M5a: and the woven material (`PATN` kind 3: thread by thread, with the fibres' sheen).
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_WOVEN, 16777216);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(33554431.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }

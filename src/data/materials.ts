@@ -370,6 +370,66 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
       threadCount: 120, weaveDepth: 0.12, fuzz: 0.7, fuzzRoughness: 0.5, roughness: 0.88 },
   },
 
+  // --- Woven fabrics (M5a): thread by thread, with the fibres' sheen (data/weaves.ts; the engine weaves them) ---
+  // Each is a real cloth with its own warp and weft counts (threads per cm): a poplin has more warp than weft, a gabardine
+  // many more; the satin's highlight is a narrow band across its long floats, the tweed's yarn is coarse and frayed.
+  {
+    key: 'WOVEN_POPLIN', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Popelina tejida', en: 'Woven poplin' },
+    params: { threadColor1: [0.6, 0.67, 0.78, 1], threadColor2: [0.56, 0.63, 0.74, 1], weaveType: 'PLAIN',
+      warpCount: 60, weftCount: 40, threadWidth: 0.9, yarnTwist: 0.3, weaveDepth: 0.2,
+      fibreRoughness: 0.5, highlightWidth: 0.5, sheen: 0.25, frayed: 0 },
+  },
+  {
+    key: 'WOVEN_TWILL', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Sarga tejida', en: 'Woven twill' },
+    params: { threadColor1: [0.5, 0.4, 0.26, 1], threadColor2: [0.46, 0.36, 0.23, 1], weaveType: 'TWILL21',
+      warpCount: 44, weftCount: 34, threadWidth: 0.88, yarnTwist: 0.6, weaveDepth: 0.4,
+      fibreRoughness: 0.5, highlightWidth: 0.35, sheen: 0.25, frayed: 0 },
+  },
+  {
+    key: 'WOVEN_DENIM', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Vaquero tejido', en: 'Woven denim' },
+    params: { threadColor1: [0.08, 0.14, 0.3, 1], threadColor2: [0.62, 0.62, 0.6, 1], weaveType: 'TWILL31',
+      warpCount: 30, weftCount: 22, threadWidth: 0.86, yarnTwist: 0.8, weaveDepth: 0.55,
+      fibreRoughness: 0.6, highlightWidth: 0.4, sheen: 0.2, frayed: 0.1 },
+  },
+  {
+    key: 'WOVEN_SATIN', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Raso tejido', en: 'Woven satin' },
+    params: { threadColor1: [0.55, 0.08, 0.14, 1], threadColor2: [0.45, 0.06, 0.11, 1], weaveType: 'SATIN5',
+      warpCount: 120, weftCount: 80, threadWidth: 0.95, yarnTwist: 0.1, weaveDepth: 0.08,
+      fibreRoughness: 0.22, highlightWidth: 0.12, sheen: 0.35, frayed: 0 },
+  },
+  {
+    key: 'WOVEN_PANAMA', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Panamá tejido', en: 'Woven panama' },
+    params: { threadColor1: [0.72, 0.66, 0.52, 1], threadColor2: [0.66, 0.6, 0.46, 1], weaveType: 'BASKET',
+      warpCount: 20, weftCount: 20, threadWidth: 0.86, yarnTwist: 0.7, weaveDepth: 0.6,
+      fibreRoughness: 0.65, highlightWidth: 0.5, sheen: 0.2, frayed: 0 },
+  },
+  {
+    key: 'WOVEN_TWEED', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Tweed de espiga', en: 'Herringbone tweed' },
+    params: { threadColor1: [0.4, 0.32, 0.22, 1], threadColor2: [0.14, 0.11, 0.08, 1], weaveType: 'HERRINGBONE',
+      warpCount: 18, weftCount: 16, threadWidth: 0.8, yarnTwist: 1, weaveDepth: 0.65,
+      fibreRoughness: 0.7, highlightWidth: 0.55, sheen: 0.35, frayed: 0.25 },
+  },
+  {
+    key: 'WOVEN_JERSEY', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Jersey tejido', en: 'Woven jersey' },
+    params: { threadColor1: [0.3, 0.35, 0.42, 1], threadColor2: [0.27, 0.32, 0.38, 1], weaveType: 'KNIT',
+      warpCount: 12, weftCount: 16, threadWidth: 0.86, yarnTwist: 0.5, weaveDepth: 0.7,
+      fibreRoughness: 0.6, highlightWidth: 0.6, sheen: 0.35, frayed: 0 },
+  },
+  {
+    key: 'WOVEN_GABARDINE', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Gabardina tejida', en: 'Woven gabardine' },
+    params: { threadColor1: [0.2, 0.22, 0.27, 1], threadColor2: [0.17, 0.19, 0.23, 1], weaveType: 'GABARDINE',
+      warpCount: 52, weftCount: 30, threadWidth: 0.92, yarnTwist: 0.4, weaveDepth: 0.25,
+      fibreRoughness: 0.4, highlightWidth: 0.25, sheen: 0.3, frayed: 0 },
+  },
+
   // --- Glass and mirror ---
   // MIRROR lives in this category but is a SIMPLE (fully metallic) material.
   {

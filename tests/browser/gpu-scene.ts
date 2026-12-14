@@ -117,7 +117,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -846,6 +846,32 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
         { kind: 'TORUS', params: { radius: 3.4, tube: 1.5 }, at: [-2.5, -8.5, 1.5], material: 'KNIT' },
         { kind: 'SPHERE', params: { radius: 3 }, at: [6, -9, 3], material: 'FELT' },
         { kind: 'CYLINDER', params: { radius: 2.6, height: 5 }, at: [13, -7.5, 2.5], material: 'TWILL' },
+      ],
+      [320, 200],
+      40,
+    ),
+  /** M5a: the woven fabrics of the catalogue at their real size, thread by thread, from a metre or so: a satin ball, a herringbone tweed, a knit, a denim, a panama, a poplin and a gabardine, the fibres' sheen over each. */
+  woven: () =>
+    staged([
+      { kind: 'BOX', params: { width: 90, depth: 70, height: 50 }, at: [-110, 40, 25], turn: [0, 0, 15], material: 'WOVEN_TWEED' },
+      { kind: 'CYLINDER', params: { radius: 36, height: 80 }, at: [0, 50, 40], material: 'WOVEN_DENIM' },
+      { kind: 'SPHERE', params: { radius: 38 }, at: [105, 40, 38], material: 'WOVEN_SATIN' },
+      { kind: 'BOX', params: { width: 70, depth: 60, height: 40 }, at: [-120, -80, 20], turn: [0, 0, -10], material: 'WOVEN_PANAMA' },
+      { kind: 'TORUS', params: { radius: 34, tube: 15 }, at: [-25, -85, 15], material: 'WOVEN_JERSEY' },
+      { kind: 'SPHERE', params: { radius: 30 }, at: [60, -90, 30], material: 'WOVEN_POPLIN' },
+      { kind: 'CYLINDER', params: { radius: 26, height: 50 }, at: [130, -75, 25], material: 'WOVEN_GABARDINE' },
+    ]),
+  /** M5a: the same from close, where a thread is three pixels, under a small lamp: each weave's diagram, the highlight across the threads and the way a twill's or a herringbone's turns. */
+  wovenClose: () =>
+    staged(
+      [
+        { kind: 'BOX', params: { width: 9, depth: 7, height: 5 }, at: [-11, 4, 2.5], turn: [0, 0, 15], material: 'WOVEN_TWEED' },
+        { kind: 'CYLINDER', params: { radius: 3.6, height: 8 }, at: [0, 5, 4], material: 'WOVEN_DENIM' },
+        { kind: 'SPHERE', params: { radius: 3.8 }, at: [10.5, 4, 3.8], material: 'WOVEN_SATIN' },
+        { kind: 'BOX', params: { width: 7, depth: 6, height: 4 }, at: [-12, -8, 2], turn: [0, 0, -10], material: 'WOVEN_PANAMA' },
+        { kind: 'TORUS', params: { radius: 3.4, tube: 1.5 }, at: [-2.5, -8.5, 1.5], material: 'WOVEN_JERSEY' },
+        { kind: 'SPHERE', params: { radius: 3 }, at: [6, -9, 3], material: 'WOVEN_TWILL' },
+        { kind: 'CYLINDER', params: { radius: 2.6, height: 5 }, at: [13, -7.5, 2.5], material: 'WOVEN_GABARDINE' },
       ],
       [320, 200],
       40,

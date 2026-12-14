@@ -319,7 +319,8 @@ export type MaterialCategory =
   | 'OTHER';
 
 /** Which shader recipe a preset needs. A category may hold several families. */
-export type MaterialFamily = 'SIMPLE' | 'GLASS' | 'WOOD' | 'FABRIC' | 'EMISSIVE';
+/** M5a: WOVEN is a fabric the engine weaves thread by thread (data/weaves.ts), with its fibres' sheen; FABRIC is the simple cloth of E6. */
+export type MaterialFamily = 'SIMPLE' | 'GLASS' | 'WOOD' | 'FABRIC' | 'WOVEN' | 'EMISSIVE';
 
 export interface MaterialCategoryEntry {
   key: MaterialCategory;
@@ -377,10 +378,20 @@ export interface MaterialParams {
   threadCount?: number;
   /** FABRIC: relief of the threads, 0 to 1 (half a thread spacing at 1). */
   weaveDepth?: number;
-  /** FABRIC (E6): how much the yarn's twist shows on the threads, 0 (smooth filaments: carbon tows, mesh) to 1 (default). */
+  /** FABRIC (E6): how much the yarn's twist shows on the threads, 0 (smooth filaments: carbon tows, mesh) to 1 (default). WOVEN (M5a): the same, and how far the fibres' highlight turns off the thread. */
   yarnTwist?: number;
   fuzz?: number;
   fuzzRoughness?: number;
+  /** WOVEN (M5a): the weave (data/weaves.ts `WeaveKey`), the threads per cm of the warp and of the weft, a thread's width over its pitch. */
+  weaveType?: string;
+  warpCount?: number;
+  weftCount?: number;
+  threadWidth?: number;
+  /** WOVEN: the fibres' roughness, how wide the highlight is along the thread (1: round, 0: a narrow band across it), the fibres' sheen at grazing angles and how frayed the threads are, each 0 to 1. */
+  fibreRoughness?: number;
+  highlightWidth?: number;
+  sheen?: number;
+  frayed?: number;
   /** EMISSIVE: BLACKBODY uses `temperature`, COLOR uses `emitColor`. */
   emitKind?: 'BLACKBODY' | 'COLOR';
   /** Kelvin. */

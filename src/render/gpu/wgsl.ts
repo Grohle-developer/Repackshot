@@ -241,6 +241,8 @@ override PROGRAMS: bool = false;
 override SEE_PROGRAMS: bool = false;
 // G8: some part has a wood or a cloth, its material's own or its program's.
 override PATTERNS: bool = false;
+// M5a: some part has a woven fabric (its threads, and the sheen of its fibres).
+override WOVEN: bool = false;
 // G9: some part is a solid with a scattering medium inside; some clear solid nests in another by priority.
 override MEDIA: bool = false;
 override NESTED: bool = false;
@@ -624,13 +626,15 @@ struct Surface {
   clear: f32, eta: f32, clearA: f32, thin: f32, tint: vec3f,
   // M4: the edge tint of its metal and whether the metal has one (its Fresnel is then the conductor's, \`f0m\` is its reflectivity).
   edge: vec3f, conductor: f32,
+  // M5a: the sheen of woven fibres, its colour times its strength (black: none).
+  sheen: vec3f,
 }
 fn load(i: u32) -> Surface {
   let b = i * ${SURFACE_VEC4}u;
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v4 = surfaces[b + 4u]; let v5 = surfaces[b + 5u];
   let v6 = surfaces[b + 6u]; let v7 = surfaces[b + 7u]; let v8 = surfaces[b + 8u]; let v9 = surfaces[b + 9u];
   return Surface(v0.xyz, v0.w, v1.xyz, v1.w, v2.xyz, v2.w, v3.x, v3.y, v3.z, v3.w, v4.x, v4.y, v4.z, v4.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w,
-    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0), surfaces[b + 26u].xyz, surfaces[b + 26u].w);
+    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0), surfaces[b + 26u].xyz, surfaces[b + 26u].w, vec3f(0.0));
 }
 fn basePasses(s: Surface, mu: f32) -> f32 { return passes(s.base.x, s.base.y, s.base.z, s.base.w, s.baseMs, mu); }
 fn coatPasses(s: Surface, mu: f32) -> f32 { return passes(0.04, 1.0, s.coatLS, s.coatLA, s.coatLMs, mu); }
@@ -686,7 +690,7 @@ fn conductorAverage3(reflectivity: vec3f, edge: vec3f) -> vec3f {
 fn fresnel(s: Surface, c: f32) -> vec3f {
   let m = fifth(c);
   let d = vec3f(s.f0 + (s.f90 - s.f0) * m);
-  if (!GLASS && s.metallic <= 0.0) { return d; }
+  if (!GLASS && s.metallic <= 0.0) { return d * s.dielectric; }
   var metal = mix(s.f0m, s.f90m, m);
   if (s.conductor > 0.5) { metal = conductor3(s.f0m, s.edge, c); }
   return d * s.dielectric + metal * s.metallic;
@@ -725,6 +729,7 @@ fn chances(s: Surface, wo: vec3f) -> vec4f {
   let below = 1.0 - coat;
   var w = vec4f(coat, 0.0, below * lum(s.diffuse) * basePasses(s, wo.z), 0.0);
   if (GLASS) { w.w = below * s.clear; }
+  if (WOVEN) { w.z += below * lum(s.sheen) * SHEEN_CHOICE; }
   if (s.specular > 0.0) { w.y = below * lum(fresnel(s, wo.z)); }
   if (s.msNorm > 0.0) { w.z += below * lum(s.ms) * lost(s.mean, wo.z); }
   if (s.coatNorm > 0.0) { w.z += s.coatMs * lost(s.coatA, wo.z); }
@@ -732,6 +737,15 @@ fn chances(s: Surface, wo: vec3f) -> vec4f {
   return select(vec4f(0.0), w / total, total > 0.0);
 }
 struct Eval { f: vec3f, pdf: f32 }
+// M5a (bsdf.rs \`sheen_f\`): the sheen of woven fibres: Estevez and Kulla's Charlie distribution at roughness one half, over Neubelt and Pettineo's visibility.
+const SHEEN_MAX = 0.36;
+const SHEEN_CHOICE = 0.4;
+fn sheenF(s: Surface, wo: vec3f, wi: vec3f) -> vec3f {
+  let h = normalize(wo + wi);
+  let d = max(1.0 - h.z * h.z, 0.0) / PI;
+  let v = 1.0 / (4.0 * (wo.z + wi.z - wo.z * wi.z));
+  return s.sheen * (d * v);
+}
 fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool) -> Eval {
   if (GLASS && wo.z > 0.0 && wi.z < 0.0 && s.clear > 0.0 && s.thin < 0.5) {
     // Refraction, with the 1/η² of radiance.
@@ -746,7 +760,8 @@ fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool) -> Eva
   }
   if (wo.z <= 0.0 || wi.z <= 0.0) { return Eval(vec3f(0.0), 0.0); }
   let under = coatPasses(s, wo.z) * coatPasses(s, wi.z);
-  let diffuse = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI);
+  var diffuse = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI);
+  if (WOVEN && peak(s.sheen) > 0.0) { diffuse += sheenF(s, wo, wi); }
   var below = diffuse;
   var top = 0.0;
   var pdf = w.z * wi.z / PI;
@@ -822,10 +837,12 @@ struct Mat {
   sigma: vec3f, thin: f32, glass: f32, abbe: f32, absorbs: f32,
   // G9: where the record of its solid is (0: none).
   medium: f32,
+  // M5a: the sheen of its fibres, set by a woven pattern (0: none).
+  sheen: f32,
 }
 fn matAt(b: u32) -> Mat {
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v5 = surfaces[b + 5u]; let v6 = surfaces[b + 6u];
-  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w);
+  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w, 0.0);
 }
 const MIN_ALPHA = 1e-3;
 const MIN_COMPENSATED = 2e-3;
@@ -851,7 +868,15 @@ fn principled(m: Mat, was: Surface, outside: bool) -> Surface {
   let base = clamp(m.base, vec3f(0.0), vec3f(1.0));
   s.metallic = clamp(m.metallic, 0.0, 1.0);
   if (GLASS && m.glass > 0.5) { s.metallic = 0.0; }
-  let opaque = (1.0 - s.metallic) * (1.0 - clamp(m.transmission, 0.0, 1.0));
+  var opaque = (1.0 - s.metallic) * (1.0 - clamp(m.transmission, 0.0, 1.0));
+  // M5a (bsdf.rs): the sheen of woven fibres sits over the rest, which keeps what it leaves.
+  s.sheen = vec3f(0.0);
+  var kept = 1.0;
+  if (WOVEN && m.sheen > 0.0 && !(GLASS && m.glass > 0.5)) {
+    s.sheen = (vec3f(0.3) + 0.7 * base) * clamp(m.sheen, 0.0, 1.0);
+    kept = 1.0 - peak(s.sheen) * SHEEN_MAX;
+  }
+  opaque *= kept;
   let r = (max(1.0, m.ior) - 1.0) / (max(1.0, m.ior) + 1.0);
   s.f0 = r * r; s.f90 = min(1.0, 50.0 * s.f0);
   let rough = clamp(m.roughness, 0.0, 1.0); let alpha = max(MIN_ALPHA, rough * rough);
@@ -861,7 +886,7 @@ fn principled(m: Mat, was: Surface, outside: bool) -> Surface {
   let cr = clamp(m.coatRoughness, 0.0, 1.0);
   s.coat = clamp(m.coat, 0.0, 1.0); s.coatA = max(MIN_ALPHA, cr * cr);
   s.diffuse = base * opaque; s.f0m = base; s.f90m = min(vec3f(1.0), 50.0 * base);
-  s.dielectric = select(1.0, opaque, s.metallic > 0.0);
+  s.dielectric = select(kept, opaque, s.metallic > 0.0);
   if (GLASS) {
     let ior = max(1.0, m.ior);
     s.clear = (1.0 - s.metallic) * clamp(m.transmission, 0.0, 1.0);
@@ -1720,7 +1745,11 @@ fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) ->
   if (wo.z <= 0.0) { return vec3f(0.0); }
   // Through the surface (wi below it) the diffuse lobe is nothing but a particle's forward lobe.
   var d = vec3f(0.0);
-  if (wi.z > 0.0) { d = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI) * (coatPasses(s, wo.z) * coatPasses(s, wi.z)); }
+  if (wi.z > 0.0) {
+    var lobe = s.diffuse * (basePasses(s, wo.z) * basePasses(s, wi.z) * s.norm / PI);
+    if (WOVEN && peak(s.sheen) > 0.0) { lobe += sheenF(s, wo, wi); }
+    d = lobe * (coatPasses(s, wo.z) * coatPasses(s, wi.z));
+  }
   if (EFFECTS && fs > 0.0) {
     var lobe = vec3f(0.0);
     if (abs(wi.z) > 1.0e-6) { lobe = fa * (fs * forwardPhase(fg, -dot(wi, wo)) / abs(wi.z)); }
@@ -2406,6 +2435,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           let tint = patterned(kind, u32(own.x), 0u, placed, host.p, nm, even);
           m.base = tint.color;
           m.roughness = clamp(m.roughness * tint.rough + tint.roughAdd, 0.0, 1.0);
+          if (WOVEN) { m.sheen = tint.sheen; }
           if (tint.anisotropy > 0.0) {
             m.anisotropy = tint.anisotropy;
             if (tint.grained) { grain = safeUnit(vec3f(dot(surfaces[s + 1u].xyz, tint.grain), dot(surfaces[s + 2u].xyz, tint.grain), dot(surfaces[s + 3u].xyz, tint.grain))); }

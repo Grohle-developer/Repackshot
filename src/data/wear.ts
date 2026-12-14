@@ -93,6 +93,7 @@ export const WEAR_FAMILY_TYPES: Readonly<Record<MaterialFamily, ReadonlySet<Wear
   GLASS: new Set<WearType>(['scratches', 'smudges', 'dust', 'dirt', 'patina', 'roughVar']),
   WOOD: new Set<WearType>(['edges', 'scratches', 'smudges', 'dust', 'dirt', 'patina', 'roughVar']),
   FABRIC: new Set<WearType>(['dust', 'dirt', 'patina', 'roughVar']),
+  WOVEN: new Set<WearType>(['dust', 'dirt', 'patina', 'roughVar']),
   EMISSIVE: new Set<WearType>([]),
 };
 

@@ -1362,6 +1362,83 @@ pub fn e6_cloth_scene() -> Scene {
     scene
 }
 
+/// The M5a woven scene (`render.rs` pins its hash): a warp-faced satin cushion (a box with a 4 mm
+/// bevel, its yarn twisted, a little worn, its fibres' sheen on), a herringbone wool ball (36 mm,
+/// 1.6 mm threads, worn) and a small jersey knit ball, on the example's floor under its key
+/// light. Instances: 0 floor, 1 cushion, 2 herringbone ball, 3 knit ball.
+pub fn m5a_woven_scene() -> Scene {
+    use crate::pattern::{Pattern, PARAMS, PATTERN_WOVEN};
+    let mut scene = e6_scene();
+    let meshes = vec![
+        floor_quad(0.0, 900.0, 0),
+        split_box(
+            Vec3::new(-110.0, -45.0, 0.0),
+            Vec3::new(30.0, 45.0, 26.0),
+            &[0, 1, 2, 3, 4, 5],
+        ),
+        icosphere(Vec3::new(80.0, 15.0, 36.0), 36.0, 3),
+        icosphere(Vec3::new(52.0, -62.0, 16.0), 16.0, 3),
+    ];
+    let instances = vec![
+        Instance::new(0, Transform::IDENTITY, 0),
+        Instance::new(1, Transform::IDENTITY, 1),
+        Instance::new(2, Transform::IDENTITY, 2),
+        Instance::new(3, Transform::IDENTITY, 3),
+    ];
+    scene.geometry = Geometry::new(meshes, instances).unwrap_or_default();
+    let cloth = |base: Rgb, bevel_mm: f32| Material {
+        base_color: base,
+        roughness: 0.6,
+        bevel_mm,
+        ..Material::default()
+    };
+    scene.materials = vec![
+        scene.materials[0].clone(),
+        cloth(Rgb::new(0.55, 0.09, 0.14), 4.0),
+        cloth(Rgb::new(0.4, 0.3, 0.2), 0.0),
+        cloth(Rgb::new(0.18, 0.27, 0.5), 0.0),
+    ];
+    // Relief, twist, weft pitch (mm), thread width, fibre roughness, highlight width, sheen, wear.
+    let woven = |material: u32, weave: u32, (a, b): (Rgb, Rgb), pitch: f32, numbers: [f32; 8]| {
+        let mut params = [0.0; PARAMS];
+        params[..8].copy_from_slice(&numbers);
+        Pattern {
+            material,
+            kind: PATTERN_WOVEN,
+            color_a: a,
+            color_b: b,
+            scale_mm: pitch,
+            params,
+            variant: weave,
+            seed: 0,
+        }
+    };
+    scene.patterns = vec![
+        woven(
+            1,
+            3,
+            (Rgb::new(0.62, 0.08, 0.12), Rgb::new(0.5, 0.06, 0.1)),
+            1.0,
+            [0.2, 0.5, 1.0, 0.9, 0.3, 0.25, 0.3, 0.05],
+        ),
+        woven(
+            2,
+            5,
+            (Rgb::new(0.55, 0.42, 0.3), Rgb::new(0.2, 0.17, 0.13)),
+            1.6,
+            [0.6, 1.0, 1.4, 0.8, 0.55, 0.5, 0.7, 0.3],
+        ),
+        woven(
+            3,
+            6,
+            (Rgb::new(0.2, 0.3, 0.55), Rgb::new(0.15, 0.22, 0.45)),
+            2.0,
+            [0.8, 0.5, 1.8, 0.86, 0.5, 0.6, 0.6, 0.0],
+        ),
+    ];
+    scene
+}
+
 /// M3c: `scene` with every patterned material drawn by the program a graph of its pattern node
 /// gives instead of its `PATN` ([`crate::program::build::Builder::pattern_material`]: the node's
 /// colour, roughness and normal into the output, the material's own values elsewhere).

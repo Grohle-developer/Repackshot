@@ -1439,7 +1439,12 @@ except the two that build things: *Create studio* and *Render*.
    of the material —a coarse weave or a small part: on one of 120 mm,
    canvas, mesh, carbon and knit—, with the fuzz on top; otherwise it
    shows its mean colour, without moiré; the help of the "·" dot and the note of
-   the family say so); emitter (type, temperature,
+   the family say so); **woven fabric** (M5a, the *Fabric* category's *Woven …* entries: two thread colours, *Weave*
+   —plain, twill 2/1, twill 3/1, satin, basket, herringbone, knit, gabardine—, *Warp threads per cm* and *Weft threads per cm*,
+   *Thread width*, *Yarn twist*, *Weave relief*, *Fibre roughness*, *Highlight width* (1 round, 0 a narrow band across
+   the thread), *Sheen* and *Fraying*; Full mode and the renders weave every thread at its real size, with the "·" dot on what
+   only they draw; Fast shows the mean colour with the sheen and the fibre roughness, which the two controls
+   that carry no dot change); emitter (type, temperature,
    power).
    Only those the family uses are drawn. A *Make it my own material* button
    separates the instance from the preset when edited (the name becomes

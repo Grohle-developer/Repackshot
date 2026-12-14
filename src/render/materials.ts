@@ -13,7 +13,8 @@
 import * as THREE from 'three';
 import { kelvinToRgb } from '../core/light-math';
 import { schlickColourOf } from '../core/conductor';
-import { fabricMeanColor, type MaterialInstance } from '../core/materials';
+import { fabricMeanColor, wovenMeanColor, type MaterialInstance } from '../core/materials';
+import { WOVEN_DEFAULTS } from '../data/weaves';
 import { EMIT_RADIANCE_PER_WATT } from '../core/photometry';
 
 /** Emissive radiance per watt of an emitter material: the one the path tracer uses too. */
@@ -171,6 +172,17 @@ export function applyMaterial(m: THREE.MeshPhysicalMaterial, inst: MaterialInsta
       applyFuzz(m, p);
       m.clearcoat = num(p.coat, 0);
       m.clearcoatRoughness = num(p.coatRoughness, 0.05);
+      break;
+    }
+    case 'WOVEN': {
+      // M5a: the mean colour of its weave, its fibres' roughness and, as three.js's sheen, the fibres' glow at grazing angles in the
+      // thread's colour; the engine weaves the threads (Full mode and renders).
+      const a = rgbOf(p.threadColor1, [0.7, 0.7, 0.68]);
+      setLinear(m.color, wovenMeanColor(p));
+      m.roughness = num(p.fibreRoughness, WOVEN_DEFAULTS.fibreRoughness);
+      m.sheen = num(p.sheen, WOVEN_DEFAULTS.sheen);
+      m.sheenRoughness = 0.5;
+      setLinear(m.sheenColor, [0.3 + 0.7 * a[0], 0.3 + 0.7 * a[1], 0.3 + 0.7 * a[2]]);
       break;
     }
     case 'EMISSIVE': {

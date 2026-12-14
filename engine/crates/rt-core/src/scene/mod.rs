@@ -430,6 +430,10 @@ pub struct Material {
     /// Edge tint of the metal part (M4, per channel in `[0, 1]`); read only with
     /// [`MATERIAL_FLAG_EDGE_TINT`].
     pub edge_tint: Rgb,
+    /// M5a: the sheen of the fibres of a woven fabric (`0..=1`; 0: none), a soft lobe of light
+    /// at grazing angles in the thread's colour. Not in the RSB: a woven pattern
+    /// ([`crate::pattern`]) sets it where it draws.
+    pub sheen: f32,
 }
 
 impl Default for Material {
@@ -455,6 +459,7 @@ impl Default for Material {
             scatter_g: 0.0,
             abbe: 0.0,
             edge_tint: Rgb::WHITE,
+            sheen: 0.0,
         }
     }
 }

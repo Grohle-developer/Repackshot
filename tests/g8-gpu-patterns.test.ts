@@ -88,7 +88,11 @@ describe('where a pattern lies on a part', () => {
     expect(placed.axes).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
     expect(placed.knots).toEqual([]);
     expect(placePattern(board(), STILL, 1, patternNumbers({ ...PINE, scaleMm: 0 }))).toBeNull();
-    expect(placePattern(board(), STILL, 3, patternNumbers(PINE))).toBeNull();
+    // M5a: a woven fabric (kind 3) lies as a cloth does; a kind nobody draws (4) lies nowhere.
+    const woven = placePattern(board(), STILL, 3, patternNumbers({ ...PINE, kind: 3, scaleMm: 0.5 }))!;
+    expect([woven.origin, woven.axes, woven.knots]).toEqual([placed.origin, placed.axes, []]);
+    expect(placePattern(board(), STILL, 3, patternNumbers({ ...PINE, scaleMm: 0 }))).toBeNull();
+    expect(placePattern(board(), STILL, 4, patternNumbers(PINE))).toBeNull();
   });
 
   it('its record is what the shader reads: five vec4, then four a knot', () => {

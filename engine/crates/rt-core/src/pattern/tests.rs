@@ -557,6 +557,7 @@ fn a_knot_is_rougher_and_its_dish_tilts_the_normal() {
         roughness_add: 0.1,
         anisotropy: 0.0,
         tangent: None,
+        sheen: 0.0,
     };
     let m = Material {
         roughness: 0.4,

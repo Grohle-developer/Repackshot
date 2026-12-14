@@ -153,6 +153,15 @@ export const SOFT_MATERIALS: Readonly<Record<string, { fabric: FabricKey; weight
   SILICONE: { fabric: 'NEOPRENE', weightGsm: 1200, stiffness: 0.5 },
   PAPER: { fabric: 'CANVAS', weightGsm: 80 },
   CARDBOARD: { fabric: 'LEATHER_THICK', weightGsm: 400, stiffness: 3 },
+  // M5a: the woven fabrics (data/weaves.ts) move as the fabric they are the thread-by-thread version of (◆).
+  WOVEN_POPLIN: { fabric: 'POPLIN' },
+  WOVEN_TWILL: { fabric: 'POPLIN', weightGsm: 250 },
+  WOVEN_DENIM: { fabric: 'DENIM' },
+  WOVEN_SATIN: { fabric: 'SILK', weightGsm: 100 },
+  WOVEN_PANAMA: { fabric: 'LINEN' },
+  WOVEN_TWEED: { fabric: 'WOOL', weightGsm: 400 },
+  WOVEN_JERSEY: { fabric: 'WOOL', weightGsm: 250, stiffness: 0.5 },
+  WOVEN_GABARDINE: { fabric: 'POPLIN', weightGsm: 280 },
 };
 
 /** The catalogue material (data/materials.ts) of the sheet Drape over the part lays: a plain cotton (its look is M5's). */

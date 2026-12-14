@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Materials
+
+- **Woven fabrics, thread by thread (M5a).** Eight new fabrics in *Materials ▸ Fabric* (*Woven poplin*, *twill*, *denim*, *satin*, *panama*, *herringbone tweed*, *jersey* and *gabardine*) in which the render engine weaves every thread at its real size, as a weave diagram says: plain, twill 2/1 and 3/1, five-harness satin, basket, herringbone, knit and gabardine. Each fabric has its own warp and weft thread counts per centimetre, the width of a thread, the twist of its yarn, the roughness of its fibres, how wide the highlight on a thread is (a round one, or the narrow band across the thread that makes satin look like satin), the **sheen** of the fibres at grazing angles in the colour of the thread, and **fraying** (a share of the crossings turn paler, rougher and flatter). The highlight turns with the weave: across the warp where the warp is on top and across the weft where the weft is, and the twist of the yarn turns it a little further, the warp's way and the weft's the other way. It works in the render engine and on the graphics card (they agree to a fraction of a percent), and in the Fast view as the mean colour of the weave with its sheen and its fibre roughness. The simple cloth of before (*Cotton*, *Denim*, *Satin*…) stays as it was. Not done: the weave is not drawn under a wear layer (the wear draws the flat colour), and the real fuzz of loose fibres is a later phase. A new `FEATURES` bit for the engine and nothing else in the file format: a project without woven fabrics renders bit for bit as before.
+
 ### Fixes
 
 - **A side panel's width follows a finger.** On a touch screen, dragging the edge between a panel and the viewport was taken by the browser as a scroll and stopped after a few pixels; it now follows the finger, the handle is finger-wide, and a grip in the middle of the edge shows it can be dragged (once focused, the arrow keys move it too).
