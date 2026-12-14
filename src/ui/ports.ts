@@ -31,6 +31,7 @@ import type { ResultMeta } from '../core/results';
 import type { ViewerLang } from '../core/viewer-output';
 import type { AreaReading } from '../core/zones';
 import type { NodeId } from '../core/scene';
+import type { Triangle } from '../core/light-placement';
 import type { BackupCopy } from '../core/backup';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
@@ -161,7 +162,7 @@ export interface ViewportPort {
    */
   castRay?(origin: [number, number, number], dir: [number, number, number]): { distance: number; node: NodeId } | null;
   /** L10: the triangles of a part whose centre is within `radius` mm of `point`, in model space, for the smoothed normal. */
-  surfaceTriangles?(node: NodeId, point: [number, number, number], radius: number): [number, number, number][][] | null;
+  surfaceTriangles?(node: NodeId, point: [number, number, number], radius: number): Triangle[] | null;
   /**
    * F1, focus with a click: what the pixel at (x, y) shows as the engine renders it: its chief ray from the engine
    * (the camera of the view as the Full view renders it: the pose, the camera looked through, the frame, a traced
