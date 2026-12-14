@@ -94,8 +94,8 @@ describe('studioRig', () => {
 
 describe('setupRig', () => {
   it('keeps the total irradiance of the preset for every setup and every preset', () => {
-    // The 71 setups of the base catalogue (PRESET apart) and the 7 of Interior (K1); the 16 sets of L6 are normalised by core/sets.ts.
-    expect(SETUP_KEYS_WITHOUT_PRESET).toHaveLength(78);
+    // The 72 setups of the base catalogue (PRESET apart, M7's macro mount among them) and the 7 of Interior (K1); the 16 sets of L6 are normalised by core/sets.ts.
+    expect(SETUP_KEYS_WITHOUT_PRESET).toHaveLength(79);
     expect(STUDIO_PRESETS).toHaveLength(16);
     let checked = 0;
     for (const preset of STUDIO_PRESETS) {
@@ -106,7 +106,7 @@ describe('setupRig', () => {
         checked++;
       }
     }
-    expect(checked).toBe(16 * 78);
+    expect(checked).toBe(16 * 79);
   });
 
   it('gives the preset own rig for PRESET and for unknown setups', () => {

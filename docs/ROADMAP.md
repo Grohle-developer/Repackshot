@@ -12116,9 +12116,10 @@ numbers that worked for them as the starting values.
 - The rough lobes use the film's reflectance at the microfacet's cosine, as
   they use Fresnel, and the multiple-scattering lobe is not tinted by it.
 - The Fast preview has **one** layer (iridescence of three.js).
-- The thumbnails of the new presets and of the new lighting setup are not
-  rendered (`tools/thumbs`, `tools/setup-thumbs.mjs`): the catalogue shows its
-  fallback until the next thumbnail pass.
+- The new lighting setup's thumbnail is rendered by the catalogue's own tool
+  (`node tools/setup-thumbs.mjs --keys MACRO_MOUNT`, on the spheres, the
+  Product style's hero), and no other thumbnail moved. It shows the balls, not
+  a lens mount: the catalogue has no part with a bore.
 - The workflow lines (`engine.yml`: the pin and the film tests by name under
   WASI, scalar and `+simd128`, and the real `rt.wasm` against the pin) are
   written; per rule 2b the workflow itself is not run on GitHub. The same

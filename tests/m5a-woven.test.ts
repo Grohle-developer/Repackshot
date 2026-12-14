@@ -282,7 +282,8 @@ describe('M5a feature bit', () => {
     expect(readsWoven(16777215)).toBe(false);
     expect(readsWoven(undefined)).toBe(false);
     expect(libSource).toMatch(/pub const FEATURE_WOVEN: u32 = 16777216;/);
-    expect(libSource).toMatch(/\|\s+FEATURE_WOVEN;/);
+    // (M7 added a bit after it, so it is no longer the last of the list.)
+    expect(libSource).toMatch(/\|\s+FEATURE_WOVEN\b/);
   });
 });
 

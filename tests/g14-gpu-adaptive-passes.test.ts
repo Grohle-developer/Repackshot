@@ -282,8 +282,8 @@ describe('what the shader is told (G14)', () => {
     // A workgroup is a block, with its own first sample and count; the photon map of the round, not the pixel's sample, is the pass.
     expect(WGSL).toContain('let k = wg.y * groups.x + wg.x;');
     expect(WGSL).toContain('causIter = job.iteration + k;');
-    // M4 appended a vec4 (the metal's edge tint) to the end of the record: the places before it did not move.
-    expect(SURFACE_VEC4).toBe(27);
+    // M4 appended a vec4 (the metal's edge tint) to the end of the record, and M7 two more (the thin film and its dielectric's index): the places before them did not move.
+    expect(SURFACE_VEC4).toBe(29);
     const photons = readFileSync('src/render/gpu/wgsl-caustics.ts', 'utf8');
     expect(photons).toContain('radiusOf(job.iteration)');
     expect(photons).not.toContain('radiusOf(job.sample)');

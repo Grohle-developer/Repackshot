@@ -47,11 +47,11 @@ const bare = (): ProjectState => setSetup(exampleState(), 'KEY_ONLY');
 const decoration = (s: ProjectState) => setPieceIds(s).length + s.studio.lights.filter((l) => l.setPiece).length;
 
 describe('L7: Sets and Lights, classified by what an entry does', () => {
-  it('pins the counts: 17 Sets (the 16 of L6 and the product type’s own rig) and 78 Lights with a type that is a set', () => {
+  it('pins the counts: 17 Sets (the 16 of L6 and the product type’s own rig) and 79 Lights with a type that is a set', () => {
     const sets = setupsInGroup('SETS', 'GENERIC');
     const lights = setupsInGroup('LIGHTS', 'GENERIC');
     expect(keys(sets)).toEqual([...SET_KEYS, 'PRESET']);
-    expect(lights).toHaveLength(78);
+    expect(lights).toHaveLength(79);
     expect(sets.length + lights.length).toBe(LIGHT_SETUPS.length);
     // Every Interior recipe is Lights: it chooses a world and an exposure but dresses nothing.
     for (const k of INTERIOR) expect(setupGroup(k, 'GENERIC'), k).toBe('LIGHTS');
@@ -64,7 +64,7 @@ describe('L7: Sets and Lights, classified by what an entry does', () => {
       const group = setupGroup('PRESET', p.key);
       expect(group, p.key).toBe(p.set ? 'SETS' : 'LIGHTS');
       expect(setupsInGroup('SETS', p.key), p.key).toHaveLength(p.set ? 17 : 16);
-      expect(setupsInGroup('LIGHTS', p.key), p.key).toHaveLength(p.set ? 78 : 79);
+      expect(setupsInGroup('LIGHTS', p.key), p.key).toHaveLength(p.set ? 79 : 80);
     }
     expect(STUDIO_PRESETS.filter((p) => !p.set).map((p) => p.key)).toEqual(['FURNITURE_OUT']);
   });
@@ -114,8 +114,8 @@ describe('L7: the filters of each group, combined', () => {
     // In force but of the other group: not kept in this one.
     expect(filterSetups('SETS', { hero: 'BOTTLE' }, 'GENERIC', 'REMBRANDT').kept).toBeNull();
     expect(keys(filterSetups('LIGHTS', { style: 'INTERIOR' }, 'GENERIC').shown)).toEqual(INTERIOR);
-    expect(filterSetups('LIGHTS', { style: 'PRODUCT' }, 'GENERIC').count).toBe(11);
-    expect(filterSetups('LIGHTS', { style: 'PRODUCT' }, 'FURNITURE_OUT').count).toBe(12);
+    expect(filterSetups('LIGHTS', { style: 'PRODUCT' }, 'GENERIC').count).toBe(12);
+    expect(filterSetups('LIGHTS', { style: 'PRODUCT' }, 'FURNITURE_OUT').count).toBe(13);
   });
 });
 
