@@ -1038,6 +1038,10 @@ pub struct Scene {
     /// S6: the baked smoke and steam (`SMOK`, [`crate::integrator::smoke`]): a density grid each.
     /// A scene without any renders bit for bit as before S6.
     pub smoke: Vec<crate::integrator::smoke::GridVolume>,
+    /// S8: the strands (`STRN`, [`crate::geometry::strands`]): hair, fur, grass and fuzz as curves.
+    /// They live in the geometry too ([`Scene::apply_section`] puts them there after every
+    /// rebuild). A scene without any renders bit for bit as before S8.
+    pub strands: Vec<Arc<crate::geometry::StrandSet>>,
 }
 
 /// L8: which parts a light acts on (or which parts cast its shadow): the parts it names are the
@@ -1302,6 +1306,7 @@ impl Scene {
             })
             .collect();
         self.geometry.set_section(self.section, &capped);
+        self.geometry.set_strands(self.strands.clone());
         // N5: every rebuild of the geometry (the particles, the weather) comes through here, and a rebuilt geometry has no motion.
         if self.motion.is_some() && !self.geometry.has_motion() {
             self.apply_motion();

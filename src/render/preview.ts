@@ -13,6 +13,7 @@ import { evaluate, playheadPose, poseActive, type Pose } from '../core/animation
 import { posedLiquidMesh } from '../core/liquid';
 import { effectFxam, effectRegion, engineParticleCap, fastFog, fxamPayload, heaviestShape, isAirEffect, mixWeights, PREVIEW_PARTICLES, type AmbientEffect } from '../core/effects';
 import { activeSmoke, smokeSprites } from '../core/smoke';
+import { visibleStrands, type StrandResult } from '../core/strands';
 import type { MotionHint } from '../core/motion-hint';
 import type { FocusPlaneHint } from '../core/focus-plane';
 import { materialPreset } from '../data/materials';
@@ -90,6 +91,31 @@ function fromThree(v: THREE.Vector3): Vec3 {
   return [m.x, m.y, m.z];
 }
 
+
+/** S8: a polyline through the control points of every strand, as line segments, in model space (the model root turns it Y-up). */
+export function strandLineGeometry(r: Pick<StrandResult, 'points' | 'counts'>): THREE.BufferGeometry {
+  let segments = 0;
+  for (const c of r.counts) segments += Math.max(0, c - 1);
+  const positions = new Float32Array(segments * 6);
+  let at = 0;
+  let first = 0;
+  for (const c of r.counts) {
+    for (let k = 0; k + 1 < c; k++) {
+      const a = (first + k) * 4;
+      const b = a + 4;
+      positions[at++] = r.points[a];
+      positions[at++] = r.points[a + 1];
+      positions[at++] = r.points[a + 2];
+      positions[at++] = r.points[b];
+      positions[at++] = r.points[b + 1];
+      positions[at++] = r.points[b + 2];
+    }
+    first += c;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  return g;
+}
 
 const LAYER_SELECTED = 1;
 const LAYER_HOVER = 2;
@@ -517,6 +543,9 @@ export class PreviewEngine implements RenderEngine {
   private volumeStats: { haze: boolean; fog: boolean; shafts: boolean } | null = null;
   /** S6: the baked smoke drawn as soft points (the meter says it is an approximation). */
   private smokeStats: { shown: number; frame: number; frames: number } | null = null;
+  /** S8: the strands drawn as lines (the meter says it is an approximation), one object for each part that grows them. */
+  private strandLines: THREE.LineSegments[] = [];
+  private strandStats: { shown: number; segments: number } | null = null;
   private smokeSprite: THREE.Texture | null = null;
 
   constructor() {
@@ -820,6 +849,8 @@ export class PreviewEngine implements RenderEngine {
     if (nodesChanged || matsChanged || fadesChanged) this.assignMaterials(state);
     // S1: the scattered copies, after the materials they share.
     if (nodesChanged || matsChanged || fadesChanged || this.scattered.length > 0) this.syncScatter(state, prev);
+    // S8: the strands, as lines.
+    if (nodesChanged || this.strandLines.length > 0) this.syncStrands(state);
     // E5b-2: a glossy or mirror floor of a set reflects the product in Fast too.
     if (full || nodesChanged || matsChanged) this.syncMirror(state);
     const anim = state.animation;
@@ -934,6 +965,42 @@ export class PreviewEngine implements RenderEngine {
       copies += r.poses.length;
     }
     this.scatterStats = { copies, ms: performance.now() - t0 };
+  }
+
+  /**
+   * S8: the strands of the parts as lines, one polyline through the control points of each: the same numbers the engine reads
+   * (core/strands.ts), drawn flat in the fibre's colour. An approximation (no fibre highlights, no shadows, as thin as a pixel),
+   * which the meter says (`status.strandsApprox`). Not pickable.
+   */
+  private syncStrands(state: ProjectState): void {
+    const results = visibleStrands(state);
+    const same = this.strandLines.length === results.length && this.strandLines.every((l, i) => l.userData.strands === results[i]);
+    if (same) return;
+    for (const l of this.strandLines) {
+      l.removeFromParent();
+      l.geometry.dispose();
+      (l.material as THREE.Material).dispose();
+    }
+    this.strandLines = [];
+    let strands = 0;
+    let segments = 0;
+    for (const r of results) {
+      const lines = strandLineGeometry(r);
+      const color = new THREE.Color(r.fibre.color[0], r.fibre.color[1], r.fibre.color[2]);
+      // A dark fibre on a dark ground is invisible as a line: lift it to where a line reads.
+      const lum = 0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b;
+      if (lum < 0.08) color.multiplyScalar(0.08 / Math.max(lum, 0.005));
+      const obj = new THREE.LineSegments(lines, new THREE.LineBasicMaterial({ color }));
+      obj.frustumCulled = false;
+      obj.userData.strands = r;
+      obj.raycast = () => undefined;
+      this.modelRoot.add(obj);
+      this.strandLines.push(obj);
+      strands += r.counts.length;
+      segments += r.segments;
+    }
+    this.strandStats = strands > 0 ? { shown: strands, segments } : null;
+    this.needsRender = true;
   }
 
   /** S1: the copies the Fast view draws and the time it took to lay them out. */
@@ -2596,7 +2663,7 @@ export class PreviewEngine implements RenderEngine {
     const msaa = this.msaa();
     // K3: an automatic exposure draws with the path tracer's last reading of its image.
     const metered = this.state && autoExposure(this.state.image) ? { meteredEv: this.exposureMeter() } : {};
-    return { samples: 1, seconds: this.lastFrameMs / 1000, converged: true, device: this.device, ...metered, ...(msaa ? { msaa } : {}), ...(this.particleStats ? { particles: { ...this.particleStats } } : {}), ...(this.volumeStats ? { volumes: { ...this.volumeStats } } : {}), ...(this.smokeStats ? { smoke: { ...this.smokeStats } } : {}), ...(this.glassStats ? { glass: { ...this.glassStats } } : {}), ...(this.weather.shown ? { parts: { ...this.weather.shown } } : {}) };
+    return { samples: 1, seconds: this.lastFrameMs / 1000, converged: true, device: this.device, ...metered, ...(msaa ? { msaa } : {}), ...(this.particleStats ? { particles: { ...this.particleStats } } : {}), ...(this.volumeStats ? { volumes: { ...this.volumeStats } } : {}), ...(this.smokeStats ? { smoke: { ...this.smokeStats } } : {}), ...(this.strandStats ? { strands: { ...this.strandStats } } : {}), ...(this.glassStats ? { glass: { ...this.glassStats } } : {}), ...(this.weather.shown ? { parts: { ...this.weather.shown } } : {}) };
   }
 
   // ------------------------------------------------------------------ ambient effects (S4a)
@@ -3280,6 +3347,10 @@ export class PreviewEngine implements RenderEngine {
     this.controls?.dispose();
     this.clearEffects();
     for (const m of this.scattered) m.dispose();
+    for (const l of this.strandLines) {
+      l.geometry.dispose();
+      (l.material as THREE.Material).dispose();
+    }
     this.gizmo.dispose();
     this.mirror.dispose();
     for (const g of this.geometries.values()) g.dispose();

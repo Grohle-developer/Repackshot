@@ -96,7 +96,7 @@ use crate::math::{offset_origin, Frame, Ray, Vec3};
 use crate::pattern::{PatternSetup, Tint};
 use crate::program::{ProgramSetup, Resolved};
 use crate::sampler::{
-    bounce_dim, cutout_dim, PixelSampler, DIM_DISPERSION, OFFSET_BSDF, OFFSET_LIGHT,
+    bounce_dim, cutout_dim, fibre_dim, PixelSampler, DIM_DISPERSION, OFFSET_BSDF, OFFSET_LIGHT,
     OFFSET_LIGHT_SELECT, OFFSET_ROULETTE,
 };
 use crate::scene::PartSet;
@@ -269,6 +269,8 @@ pub struct Prepared {
     pub(crate) mirror_particles: bool,
     /// The scene has particles (S4b: without them a path skips every check of theirs).
     particles: bool,
+    /// The scene has strands (S8: without them a path skips the fibre scattering).
+    pub(crate) strands: bool,
     /// Per instance with an anisotropic material: the world centre and axis of its tangents.
     tangent_axes: Vec<Option<(Vec3, Vec3, Vec3)>>,
     /// The caustics of the scene (`RNDR.caustic_photons` above zero and something to focus
@@ -430,6 +432,7 @@ impl Prepared {
             exit_walls: true,
             mirror_particles: true,
             particles: !scene.geometry.particle_sets().is_empty(),
+            strands: !scene.geometry.strand_sets().is_empty(),
             tangent_axes,
             caustics,
             bevel: BevelSetup::new(scene),
@@ -1802,6 +1805,128 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 };
                 throughput = throughput * weight;
                 alpha_weight *= weight;
+            }
+            // S8: a strand scatters by its fibre's lobes (see [`crate::bsdf::fibre`]): its own vertex.
+            if let Some((h, set)) = hit
+                .filter(|_| exit.is_none() && prepared.strands)
+                .and_then(|h| scene.geometry.strand_set(h.instance).map(|set| (h, set)))
+            {
+                if bounce >= prepared.max_depth {
+                    break;
+                }
+                let Some(s) = set.shade(&ray, h.triangle, h.t) else {
+                    break;
+                };
+                let fibre = set.fibre();
+                let tangent = s.tangent;
+                let normal = (s.normal - tangent * s.normal.dot(tangent)).normalize();
+                let frame = Frame {
+                    x: tangent,
+                    y: normal.cross(tangent),
+                    z: normal,
+                };
+                let wo = frame.to_local(-ray.dir);
+                let point = ray.at(h.t);
+                let dims = bounce_dim(bounce);
+                // Where a ray along `dir` leaves the strand's own tube from: beyond it, so that the
+                // light and the next bounce are not lost in the fibre they came out of.
+                let beyond = |dir: Vec3| -> (Vec3, f32) {
+                    let along = dir.dot(tangent);
+                    let across = (1.0 - along * along).max(1.0e-4).sqrt();
+                    let go = s.radius / across * 1.01 + Ray::EPSILON;
+                    (s.centre + dir * go, (s.centre + dir * go - point).dot(dir))
+                };
+                // Next-event estimation, as at a surface: one light, the fibre's lobes for the BSDF.
+                let selection = lights.select(point);
+                let light_sample = lights.sample_selected(
+                    &selection,
+                    sampler.get1(dims + OFFSET_LIGHT_SELECT),
+                    sampler.get2(dims + OFFSET_LIGHT),
+                );
+                let part = Some(h.instance);
+                if let Some(ls) = light_sample
+                    .filter(|ls| ls.link == NO_LINK || lights.lights_part(ls.link, part))
+                {
+                    let wi = frame.to_local(ls.wi);
+                    let f = fibre.eval(wo, wi);
+                    if peak(f) > 0.0 {
+                        let (from, gone) = beyond(ls.wi);
+                        let distance = ls.distance - gone.max(0.0);
+                        let arrives = if !ls.shadow || distance <= Ray::EPSILON {
+                            Some(Rgb::WHITE)
+                        } else {
+                            *rays += 1;
+                            let shadow = shadow_ray(from, ls.wi, distance);
+                            match lights.shadow_set(ls.link) {
+                                Some(set) => prepared.shadow_linked(scene, tracer, &shadow, set),
+                                None => prepared.shadow(scene, tracer, &shadow),
+                            }
+                        };
+                        if let Some(pass) = arrives {
+                            let pass = match (&prepared.volumes, medium.is_none()) {
+                                (Some(air), true) => {
+                                    let mut draws =
+                                        volume::Draws::new(sampler, bounce, volume::DRAWS_SURFACE);
+                                    pass * air.transmittance(
+                                        &Ray::new(from, ls.wi),
+                                        distance.max(0.0),
+                                        &mut draws,
+                                    )
+                                }
+                                _ => pass,
+                            };
+                            let weight = if ls.delta || !ls.glossy {
+                                1.0
+                            } else {
+                                lights.sampled_weight(ls.pdf, fibre.pdf(wo, wi))
+                            };
+                            let mut c = throughput
+                                * f
+                                * ls.radiance
+                                * (crate::bsdf::fibre::Fibre::cosine(wi) * weight / ls.pdf);
+                            if pass != Rgb::WHITE {
+                                c = c * pass;
+                            }
+                            let added = prepared.add(&mut sum, c, bounce >= 1);
+                            if S::ON {
+                                split.light(added, reflected, ls.group);
+                            }
+                        }
+                    }
+                }
+                // The next direction: the fibre's lobes, one of them chosen by the first number.
+                let dim = fibre_dim(bounce);
+                let (u1, u2) = sampler.get2(dims + OFFSET_BSDF);
+                let Some(bs) = fibre.sample(wo, [sampler.get1(dim), u1, u2, sampler.get1(dim + 1)])
+                else {
+                    break;
+                };
+                throughput = throughput * bs.weight;
+                if bounce >= 2 {
+                    let survive = peak(throughput).clamp(0.05, 1.0);
+                    if sampler.get1(dims + OFFSET_ROULETTE) >= survive {
+                        break;
+                    }
+                    throughput = throughput / survive;
+                }
+                if !(peak(throughput) > 0.0 && peak(throughput).is_finite()) {
+                    break;
+                }
+                let wi = frame.to_world(bs.wi).normalize();
+                let (origin, gone) = beyond(wi);
+                cone_width += prepared.textures.camera().spread() * (offset + t_nearest);
+                bsdf_pdf = Some(bs.pdf);
+                sampled_at = selection;
+                receiver = Receiver::UNKNOWN;
+                primary = false;
+                sharp = sharp && bs.pdf >= SHARP_PDF;
+                crossings = 0;
+                offset = gone.max(0.0);
+                exit_pdf = None;
+                wall = None;
+                ray = Ray::new(origin, wi);
+                bounce += 1;
+                continue;
             }
             let Some(details) = hit.and_then(|h| scene.geometry.hit_details(&ray, h)) else {
                 break;

@@ -1104,7 +1104,11 @@ describe('the viewport of the pool', () => {
     // The engine measures a pass with performance.now(). A virtual clock, moved only by the jobs, makes a pass cost exactly
     // 60 ms a sample and a denoise nothing, whatever the load: the passes then have the one length the rule gives (a
     // wall clock would stretch both, and a slow denoise on a busy machine legitimately allows longer passes).
-    const clock = { now: 1000 };
+    // It continues the real one (never starts at a fixed 1000): the viewport's own stamps (`previousChangeAt`, `tileAt`,
+    // `lastFrameCall`) were taken from the real clock by the view that `viewport()` started, and a virtual clock behind them
+    // makes the engine see changes "in the future", so it stays interactive (scale 2 or 4) until the jobs have advanced the
+    // clock past the real one: on a process that has lived long (a loaded full suite) that never happens in the wait below.
+    const clock = { now: performance.now() + 1000 };
     const timer = vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
     try {
       // A pass costs 60 ms a sample: four samples fill the 250 ms a pass aims at.

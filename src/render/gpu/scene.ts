@@ -20,6 +20,7 @@ import { PATTERN_WOVEN } from '../../core/pattern-recipe';
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
 import { moveRecord, splitMotion, sweptBox } from './motion';
 import { poseRows } from '../../core/scatter';
+import { layStrands, MAX_GPU_SEGMENTS, SET_FLOATS, strandSegments } from './strands';
 import { BRICK, densityOf, unpackFrame } from '../../core/smoke';
 import { ALBEDO, ALBEDO_AVG, BLACKMAN_HARRIS_INV_CDF, SCHLICK, SCHLICK_AVG } from './tables';
 import { changesEmission, hasAlpha, materialBlock, readsUvs, usesImages, type GpuImage } from './textures';
@@ -49,6 +50,10 @@ export interface GpuScene {
    * mesh's BVH once and a BVH over the copies, whatever the mesh has (`instancesOf` lays them among the instances, flagged).
    */
   scatter?: { mesh: number; materialId: number; flags: number; poses: { position: readonly number[]; rotation: readonly number[]; scale: readonly number[] }[] }[];
+  /** S8: the strands (src/io/rsb.ts `RsbStrands`): curves the card does not trace yet (`gpuGaps` says `STRANDS`: the CPU renders them). */
+  strands?: { materialId: number; fibre: { color: readonly number[]; melanin: boolean; eta: number; betaM: number; betaN: number; tiltDeg: number }; counts: Uint32Array; points: Float32Array }[];
+  /** S8: the instance that stands for each set of strands (its record is the set's material), laid by `expandEffects` (never given by the page). */
+  strandPlan?: { instances: number[] };
   /** G10: an IES light (kind 5) carries its profile's file, one character per byte (src/io/rsb.ts `RsbLight.ies`). */
   lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number; ies?: string;
     /** L8: its diffuse and specular weights and its light and shadow links (src/io/rsb.ts `RsbLightLink`). */
@@ -130,7 +135,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'MOTION' | 'INSTANCED' | 'EMPTY';
+export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'MOTION' | 'INSTANCED' | 'STRANDS' | 'EMPTY';
 
 /** The widest and tallest background image every card with WebGPU takes. */
 const MAX_PLATE = 8192;
@@ -273,6 +278,8 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   if (s.lights.some((l) => l.kind > LIGHT.IES || (l.kind === LIGHT.IES && (l.ies === undefined || !iesProfileOf(l.ies))))) out.add('IES');
   // G10: a one-sided part (back faces not hit, a one-sided emitter): the page never writes it. The camera's flag is the GPU's.
   if (s.instances?.some((i) => (i.flags & INSTANCE_ONE_SIDED) !== 0)) out.add('INSTANCE_FLAGS');
+  // S8: the card traces the strands (wgsl-strands.ts), up to what its buffers take; more fall back to the engine's CPU. The section view cuts the card's whole BVH, strands too, which the engine's does not.
+  if (strandSegments(s.strands) > MAX_GPU_SEGMENTS || (strandSegments(s.strands) > 0 && !!s.section)) out.add('STRANDS');
   if (instancesOf(s).length === 0) out.add('EMPTY');
   // S1: a scattered part's bevel and the programs that read the part's edges look at them in the mesh's own space, which the instances share: the CPU's.
   if (s.scatter?.some((g) => g.poses.length > 0 && edgedBy(s, g.materialId))) out.add('INSTANCED');
@@ -791,6 +798,24 @@ const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
  * stands for its material. The particles themselves are records in the BVH (`particleRecords`).
  */
 export function expandEffects(s: GpuScene): GpuScene {
+  return expandStrands(expandEffectsOnly(s));
+}
+
+/** S8: an instance (of a mesh of no triangles) for each set of strands: its record is the set's material, and the strands' records in the BVH name it. */
+function expandStrands(s: GpuScene): GpuScene {
+  const sets = (s.strands ?? []).filter((g) => g.counts.some((c) => c > 1));
+  if (sets.length === 0 || s.strandPlan) return s;
+  const meshes = [...s.meshes, { positions: new Float32Array(0), normals: new Float32Array(0), indices: new Uint32Array(0), materialId: 0 }];
+  const instances = [...instancesOf(s)];
+  const plan: number[] = [];
+  for (const g of sets) {
+    instances.push({ mesh: meshes.length - 1, transform: IDENTITY, materialId: Math.max(0, Math.min(g.materialId, s.materials.length - 1)), flags: 0 });
+    plan.push(instances.length - 1);
+  }
+  return { ...s, meshes, instances, strands: sets, strandPlan: { instances: plan }, scatter: undefined };
+}
+
+function expandEffectsOnly(s: GpuScene): GpuScene {
   const fx = s.fx;
   if (!fx || s.fxPlan) return s;
   const meshes = [...s.meshes];
@@ -849,6 +874,17 @@ function particleRecords(s: Pick<GpuScene, 'fxPlan'>): Float32Array<ArrayBuffer>
   return out;
 }
 
+/** The particles' records and the strands' (S8), after the triangles in the BVH. */
+function allRecords(s: GpuScene): Float32Array<ArrayBuffer> {
+  const particles = particleRecords(s);
+  if (!s.strandPlan || !s.strands) return particles;
+  const strands = layStrands(s.strands, s.strandPlan.instances.map((i) => FIRST_RECORD + i)).records;
+  const out = new Float32Array(particles.length + strands.length);
+  out.set(particles);
+  out.set(strands, particles.length);
+  return out;
+}
+
 export function geometryJob(s: GpuScene): GeometryJob {
   const instances = instancesOf(s);
   const programs = programsFor(s);
@@ -861,7 +897,7 @@ export function geometryJob(s: GpuScene): GeometryJob {
     uvs,
     curvature: instances.map((i) => (i.flags & INSTANCE_INSTANCED) === 0 && !!programs[i.materialId]?.curvature),
     bends: s.meshes.map((_, k) => instances.some((i) => i.mesh === k && !!programs[i.materialId]?.rounded)),
-    prims: particleRecords(s),
+    prims: allRecords(s),
     moving: instances.map((_, k) => movingOf(s).get(k) ?? null),
     instanced: instances.map((i, k) => (i.flags & INSTANCE_INSTANCED) !== 0 && !movingOf(s).has(k)),
   };
@@ -939,6 +975,8 @@ export interface GpuFeatures {
   INSTANCED: boolean;
   /** S5: the scene has ambient volumes (haze, light shafts, ground fog): the free flight and the transmittance of the air. */
   VOLUMES: boolean;
+  /** S8: the scene has strands (wgsl-strands.ts). */
+  STRANDS: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
   PASSES: boolean;
   /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
@@ -1566,6 +1604,9 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const volumes = volumeBlock(s);
   const volumeCount = volumeEntries(s);
   const volAt = causAt + (causBlock?.length ?? 0);
+  // S8: the strands' numbers after the volumes', at a multiple of 16 floats (the shader finds them by a number of those).
+  const laidStrands = s.strandPlan && s.strands ? layStrands(s.strands, s.strandPlan.instances.map((i) => FIRST_RECORD + i)) : null;
+  const strandAt = Math.ceil((volAt + volumes.length) / 16) * 16;
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
     ...forward, ortho ? 1 : 0,
@@ -1599,18 +1640,21 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     ...v3(c.up), 0, ...(cameraClose ? v3(cameraClose.up) : v3(c.up)), 0,
     // S5: where the ambient volumes' numbers start in the tables (0: none), and how many.
     volumes.length > 0 ? volAt : 0, volumeCount, 0, 0,
+    // S8: where the strands' numbers start in the tables, in units of 16 floats (0: none), the sets, and where the segments start in them (also in units of 16).
+    laidStrands ? strandAt / 16 : 0, s.strands?.length ?? 0, laidStrands ? (strandAt + (s.strands?.length ?? 0) * SET_FLOATS) / 16 : 0, laidStrands?.segments ?? 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(volAt + volumes.length);
+  const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : volAt + volumes.length);
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
   tables.set(block, blockAt);
   if (glass) tables.set(clearTables!, causAt - clearTables!.length);
   if (causBlock) tables.set(causBlock, causAt);
   tables.set(volumes, volAt);
+  if (laidStrands) tables.set(laidStrands.block, strandAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PASSES: false, SPLIT: false },
     caustics,
   };
 }

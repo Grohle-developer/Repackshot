@@ -1,12 +1,14 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 296) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 299) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 299.
+299. [ ] **Strands: fur, grass and hair.** Add a plane (*Add ▸ Primitive ▸ Plane*), select it and open its *Strands* section (collapsed at first). Choose the preset *Grass*: in *Fast* the viewport shows thin lines standing on the plane and the status bar says *Strands: approximation (lines)*. Switch to *Full*: after a few seconds of samples the grass has the shading of blades, lit and shadowed by itself. With *Settings ▸ Render engine ▸ Render with ▸ GPU* the graphics card renders it (the meter names the card, not the CPU) and the picture matches *CPU* to the eye: the same blades, highlights and shadows, only noisier or cleaner by the time it took; hair lit from behind (put a light behind the patch and set *Sheen* high) glows through the fibres on both. Try *Short fur*, *Fuzz*, *Brush bristles* and *Long hair*; drag *Length*, *Density* and *Lay* (each drag is one *Undo*) and change *Seed* or press *New arrangement* (another arrangement of the same strands). Set *Density* very high with *Limit* at its maximum (300,000): the page must stay responsive and *Render* must finish. Save the project and open it again: the strands are the same (only the settings are saved; the file stays small). Remove the section with *Remove*. Record: the *Render* time of the *Fuzz* preset at 100,000 strands.
+
+The next points start at 300.
 
 ## v0.2.10
 

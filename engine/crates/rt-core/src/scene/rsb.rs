@@ -135,6 +135,12 @@
 //!             (0); f32 min[3] max[3] (the box it fills, mm); f32 sigma_t (extinction per mm, at
 //!             `base_z` for ground fog) albedo[3] g (Henyey-Greenstein, -0.9 to 0.9) base_z height
 //!             (ground fog: the floor it lies on and the scale height, mm; 0 for a uniform one)
+//! STRN var   strands (S8, new, any number (at most eight are used), written after SMOK, only when
+//!             there are any): u32 material_id flags (bit 0: `color` is melanin); f32 color[3] (the
+//!             fibre's colour, or eumelanin, pheomelanin and 0) eta (1.55) beta_m (0.3) beta_n (0.3)
+//!             tilt_deg (2); u32 strand_count point_count; u32 counts[strand_count] (control points of
+//!             each strand, root to tip); f32 (x y z radius)[point_count] (millimetres). Each pair of
+//!             neighbouring points is a cubic Bézier segment ([`crate::geometry::strands`]).
 //! SMOK var   baked smoke or steam (S6, new, any number (at most two are used), written after VOLM,
 //!             only when one is on): u32 flags (0); f32 min[3] max[3] (the box it fills, mm);
 //!             f32 sigma_max (extinction per mm of a density of 1) albedo[3] g (Henyey-Greenstein,
@@ -558,6 +564,10 @@ pub const TAG_SCAT: [u8; 4] = *b"SCAT";
 pub const TAG_VOLM: [u8; 4] = *b"VOLM";
 /// S6: a baked smoke or steam grid (`SMOK`).
 pub const TAG_SMOK: [u8; 4] = *b"SMOK";
+/// S8: strands (`STRN`).
+pub const TAG_STRN: [u8; 4] = *b"STRN";
+/// S8: the most strand sets a scene uses (the rest of a file's are left out).
+pub const MAX_STRAND_SETS: usize = 8;
 /// `LLNK`: the id of the studio floor in a link's list.
 pub const LINK_FLOOR: u32 = u32::MAX;
 
@@ -918,6 +928,63 @@ fn parse_instance(r: &mut Reader) -> Result<Instance, RsbError> {
         transform: Transform::from_rows(rows),
         material_id: r.u32()?,
         flags: r.u32()?,
+    })
+}
+
+/// What a `STRN` section says, before its BVH is built (an update of a scene reuses the BVH of a
+/// set whose numbers have not changed).
+struct RawStrands {
+    material_id: u32,
+    fibre: crate::bsdf::fibre::FibreParams,
+    points: Vec<[f32; 4]>,
+    counts: Vec<u32>,
+}
+
+impl RawStrands {
+    /// True when `set` was built from exactly these numbers.
+    fn is(&self, set: &crate::geometry::StrandSet) -> bool {
+        self.material_id == set.material_id()
+            && self.fibre.clamped() == *set.fibre_params()
+            && self.counts == set.counts()
+            && self.points == set.points()
+    }
+}
+
+/// A `STRN` section (S8): the fibre, and the strands' control points.
+fn parse_strands(r: &mut Reader) -> Result<RawStrands, RsbError> {
+    use crate::bsdf::fibre::FibreParams;
+    let material_id = r.u32()?;
+    let flags = r.u32()?;
+    let color = [r.f32()?, r.f32()?, r.f32()?];
+    let fibre = FibreParams {
+        color,
+        melanin: flags & 1 != 0,
+        eta: r.f32()?,
+        beta_m: r.f32()?,
+        beta_n: r.f32()?,
+        tilt_deg: r.f32()?,
+    };
+    let strands = r.u32()? as usize;
+    let total = r.u32()? as usize;
+    if strands > r.remaining() / 4 || total > r.remaining() / 16 {
+        return Err(RsbError::SectionTooShort { tag: r.tag });
+    }
+    let mut counts = Vec::with_capacity(strands);
+    for _ in 0..strands {
+        counts.push(r.u32()?);
+    }
+    if total > r.remaining() / 16 {
+        return Err(RsbError::SectionTooShort { tag: r.tag });
+    }
+    let mut points = Vec::with_capacity(total);
+    for _ in 0..total {
+        points.push([r.f32()?, r.f32()?, r.f32()?, r.f32()?]);
+    }
+    Ok(RawStrands {
+        material_id,
+        fibre,
+        points,
+        counts,
     })
 }
 
@@ -1400,6 +1467,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
     let mut volumes: Vec<crate::integrator::volume::Volume> = Vec::new();
     let mut smoke: Vec<crate::integrator::smoke::GridVolume> = Vec::new();
+    let mut strand_raw: Vec<RawStrands> = Vec::new();
     let mut profiles: Vec<Arc<IesProfile>> = Vec::new();
     // The profile each IES light names, by the light's position in `scene.lights`.
     let mut light_profiles: Vec<(usize, u32)> = Vec::new();
@@ -1630,6 +1698,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             }
             TAG_VOLM => volumes.push(parse_volume(&mut r)?),
             TAG_SMOK => smoke.push(parse_smoke(&mut r)?),
+            TAG_STRN => strand_raw.push(parse_strands(&mut r)?),
             _ => {} // Unknown section: skipped for forward compatibility.
         }
     }
@@ -1801,6 +1870,49 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             tag: TAG_FXAM,
             reason: "material_id does not refer to a MATL section",
         });
+    }
+    // S8: the strands name a material that is there and have room among the instances.
+    strand_raw.truncate(MAX_STRAND_SETS);
+    if strand_raw
+        .iter()
+        .any(|s| s.material_id as usize >= materials)
+    {
+        return Err(RsbError::Invalid {
+            tag: TAG_STRN,
+            reason: "material_id does not refer to a MATL section",
+        });
+    }
+    if instances.len() + effects.len() + strand_raw.len() > crate::geometry::MAX_INSTANCES {
+        return Err(RsbError::Invalid {
+            tag: TAG_STRN,
+            reason: "too many instances and strand sets",
+        });
+    }
+    // The sets' BVHs: the kept scene's, for a set whose numbers did not change (a host that moves
+    // the camera sends the same strands again), else built now.
+    let mut strand_sets: Vec<Arc<crate::geometry::StrandSet>> =
+        Vec::with_capacity(strand_raw.len());
+    for raw in strand_raw {
+        let old = kept_geometry
+            .as_deref()
+            .and_then(|g| g.strand_sets().iter().find(|o| raw.is(o)));
+        let set = match old {
+            Some(o) => Arc::clone(o),
+            None => Arc::new(
+                crate::geometry::StrandSet::new(
+                    raw.material_id,
+                    raw.fibre,
+                    raw.points,
+                    raw.counts,
+                    crate::geometry::BvhWidth::native(),
+                )
+                .map_err(|reason| RsbError::Invalid {
+                    tag: TAG_STRN,
+                    reason,
+                })?,
+            ),
+        };
+        strand_sets.push(set);
     }
     if instances.len() + effects.len() > crate::geometry::MAX_INSTANCES {
         return Err(RsbError::Invalid {
@@ -1987,6 +2099,10 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.apply_motion();
     scene.volumes = volumes;
     scene.smoke = smoke;
+    scene.strands = strand_sets;
+    if !scene.strands.is_empty() {
+        scene.apply_section();
+    }
     Ok(scene)
 }
 
@@ -2384,6 +2500,31 @@ impl Scene {
                 w.f32(v.albedo.b);
                 w.f32(v.g);
                 w.buf.extend_from_slice(&v.frame);
+            });
+        }
+        // S8: the strands, only when there are any.
+        for set in &self.strands {
+            w.section(TAG_STRN, |w| {
+                let f = set.fibre_params();
+                w.u32(set.material_id());
+                w.u32(u32::from(f.melanin));
+                for c in f.color {
+                    w.f32(c);
+                }
+                w.f32(f.eta);
+                w.f32(f.beta_m);
+                w.f32(f.beta_n);
+                w.f32(f.tilt_deg);
+                w.u32(set.counts().len() as u32);
+                w.u32(set.points().len() as u32);
+                for &c in set.counts() {
+                    w.u32(c);
+                }
+                for p in set.points() {
+                    for &v in p {
+                        w.f32(v);
+                    }
+                }
             });
         }
         if !self.images.is_empty() {

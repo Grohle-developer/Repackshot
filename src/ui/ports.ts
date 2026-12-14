@@ -97,6 +97,8 @@ export interface EngineStatus {
   volumes?: { haze: boolean; fog: boolean; shafts: boolean };
   /** Preview (S6): the baked smoke and steam drawn as soft points (an approximation: no light, no shadow). Absent: none. */
   smoke?: { shown: number; frame: number; frames: number };
+  /** Preview (S8): the strands drawn as lines (an approximation: no fibre shading, no shadow). Absent: none. */
+  strands?: { shown: number; segments: number };
   /**
    * Preview (S3b): its approximation of the camera's front glass, the engine's drops and motes it draws; `noEngine`
    * without rt.wasm. Absent: no front glass.

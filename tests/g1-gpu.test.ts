@@ -194,7 +194,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, PASSES: false, SPLIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, STRANDS: false, PASSES: false, SPLIT: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -288,8 +288,10 @@ describe('the emitting parts (G4)', () => {
 const movingRecords = (s: GpuScene): number => movingOf(s).size * MOVE_VEC4;
 
 describe('the buffers', () => {
-  it('have whole records, finite numbers and the sizes the shader reads', () => {
-    for (const [name, make] of Object.entries(GPU_CASES)) {
+  // One test per scene, each with its own time, and one expect per buffer rather than per record: S8's fur scenes have
+  // hundreds of thousands of records, and an expect each made the one test run past its time on a loaded machine.
+  for (const [name, make] of Object.entries(GPU_CASES)) {
+    it(`have whole records, finite numbers and the sizes the shader reads: ${name}`, () => {
       const s = make();
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
@@ -300,10 +302,14 @@ describe('the buffers', () => {
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length);
       // (N5: six vec4 for the motion, and S5's one for the volumes, at the end.)
-      expect(p.uniforms.length).toBe(25 * 4);
+      expect(p.uniforms.length).toBe(26 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + instancesOf(s).length) * SURFACE_VEC4);
-      for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
-    }
+      let short = -1;
+      for (let t = 0; t < p.triangles && short < 0; t++) if (!(p.tris[t * 24 + 3] >= 2)) short = t;
+      expect([name, short]).toEqual([name, -1]);
+    });
+  }
+  it('reads the lights at their stride', () => {
     expect(WGSL).toContain(`i * ${LIGHT_VEC4}u`);
   });
 
