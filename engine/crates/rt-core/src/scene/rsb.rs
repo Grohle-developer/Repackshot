@@ -498,8 +498,7 @@ use super::{
     Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
     MaterialTextures, Mesh, PartSet, PixelFootprint, Projection, RenderSettings, Scene,
     SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
-    MATERIAL_FLAG_FILM,
-    NO_BITMAP,
+    MATERIAL_FLAG_FILM, NO_BITMAP,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;

@@ -44,6 +44,7 @@ pub const WAVELENGTH_NM: [f32; SAMPLES] = [
     400.0, 430.0, 460.0, 490.0, 520.0, 550.0, 580.0, 610.0, 640.0, 670.0, 700.0, 730.0,
 ];
 /// Linear sRGB weights of each wavelength (`tools/film-weights.mjs`): every column adds up to one.
+#[allow(clippy::excessive_precision)]
 pub const WEIGHTS: [[f32; 3]; SAMPLES] = [
     [0.0015490, -0.0019628, 0.0185296],
     [0.0548600, -0.0601120, 0.4349609],
@@ -171,9 +172,7 @@ fn reflectance_at(
             }
             let nj = C::new(n, 0.0);
             let etaj = eta(nj, cl[j]);
-            let delta = nj
-                .mul(cl[j])
-                .scale(fmath::TAU * d / wavelength);
+            let delta = nj.mul(cl[j]).scale(fmath::TAU * d / wavelength);
             // cos δ and sin δ of a complex δ = a + ib.
             let (sa, ca) = fmath::sin_cos(delta.re);
             let (eb, emb) = (fmath::exp(delta.im), fmath::exp(-delta.im));
@@ -233,9 +232,17 @@ impl Film {
             let (lo, hi, t) = if l <= METAL_ANCHOR_NM[0] {
                 (b, b, 0.0)
             } else if l <= METAL_ANCHOR_NM[1] {
-                (b, g, (l - METAL_ANCHOR_NM[0]) / (METAL_ANCHOR_NM[1] - METAL_ANCHOR_NM[0]))
+                (
+                    b,
+                    g,
+                    (l - METAL_ANCHOR_NM[0]) / (METAL_ANCHOR_NM[1] - METAL_ANCHOR_NM[0]),
+                )
             } else if l <= METAL_ANCHOR_NM[2] {
-                (g, r, (l - METAL_ANCHOR_NM[1]) / (METAL_ANCHOR_NM[2] - METAL_ANCHOR_NM[1]))
+                (
+                    g,
+                    r,
+                    (l - METAL_ANCHOR_NM[1]) / (METAL_ANCHOR_NM[2] - METAL_ANCHOR_NM[1]),
+                )
             } else {
                 (r, r, 0.0)
             };

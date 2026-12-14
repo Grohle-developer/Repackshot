@@ -184,15 +184,15 @@ describe('studio presets', () => {
 });
 
 describe('light setups', () => {
-  it('has 95 setups with unique keys: the 16 sets of L6 first, then the 72 of the base catalogue with PRESET first, then the 7 of Interior (K1)', () => {
-    expect(LIGHT_SETUPS).toHaveLength(95);
+  it('has 96 setups with unique keys: the 16 sets of L6 first, then the 73 of the base catalogue with PRESET first (the macro mount of M7 closes Product), then the 7 of Interior (K1)', () => {
+    expect(LIGHT_SETUPS).toHaveLength(96);
     expect(unique(LIGHT_SETUPS.map((s) => s.key))).toBe(true);
     expect(LIGHT_SETUPS.slice(0, 16).every((s) => s.style === 'SETS')).toBe(true);
     expect(LIGHT_SETUPS[16].key).toBe('PRESET');
-    expect(LIGHT_SETUPS.slice(88).map((s) => s.key)).toEqual([
+    expect(LIGHT_SETUPS.slice(89).map((s) => s.key)).toEqual([
       'INT_WINDOW_MORNING', 'INT_WINDOW_NOON', 'INT_WINDOW_AFTERNOON', 'INT_OVERCAST', 'INT_NIGHT_LAMPS', 'INT_BLUE_HOUR', 'INT_WHITE_ROOM',
     ]);
-    expect(LIGHT_SETUPS.slice(16, 88).every((s) => s.style !== 'SETS' && s.style !== 'INTERIOR')).toBe(true);
+    expect(LIGHT_SETUPS.slice(16, 89).every((s) => s.style !== 'SETS' && s.style !== 'INTERIOR')).toBe(true);
   });
 
   it('has the 10 styles, SETS first and INTERIOR last, without the "all" filter entry', () => {
@@ -202,7 +202,7 @@ describe('light setups', () => {
   it('has the per-style counts', () => {
     const counts: Record<LightStyle, number> = {
       SETS: 16,
-      PRODUCT: 12,
+      PRODUCT: 13,
       TRADITIONAL: 13,
       CINEMATIC: 11,
       CREATIVE: 8,
@@ -213,9 +213,9 @@ describe('light setups', () => {
       INTERIOR: 7,
     };
     for (const style of STYLES) expect(setupsInStyle(style)).toHaveLength(counts[style]);
-    expect(setupsInStyle('ALL')).toHaveLength(95);
-    expect(setupsInStyle()).toHaveLength(95);
-    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(95);
+    expect(setupsInStyle('ALL')).toHaveLength(96);
+    expect(setupsInStyle()).toHaveLength(96);
+    expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(96);
   });
 
   it('keeps each style in one contiguous block of the catalogue', () => {
@@ -230,7 +230,7 @@ describe('light setups', () => {
     expect(LIGHT_SETUPS.filter((s) => s.world === 'SKY' && s.style === 'INTERIOR').map((s) => s.key)).toEqual([
       'INT_WINDOW_MORNING', 'INT_WINDOW_NOON', 'INT_WINDOW_AFTERNOON', 'INT_BLUE_HOUR',
     ]);
-    expect(LIGHT_SETUPS.filter((s) => s.world === 'STUDIO')).toHaveLength(88);
+    expect(LIGHT_SETUPS.filter((s) => s.world === 'STUDIO')).toHaveLength(89);
     expect(LIGHT_SETUPS.filter((s) => s.world === 'FLAT')).toHaveLength(0);
   });
 
@@ -253,9 +253,9 @@ describe('light setups', () => {
     expect(LIGHT_SETUPS.filter((s) => s.lights === null).map((s) => s.key)).toEqual(['PRESET']);
   });
 
-  it('has 155 recipe lights before L6, whose shares sum to 1 per setup', () => {
+  it('has 158 recipe lights before L6, whose shares sum to 1 per setup', () => {
     const recipes = LIGHT_SETUPS.filter((s) => s.lights !== null && s.style !== 'SETS' && s.style !== 'INTERIOR');
-    expect(recipes.flatMap((s) => s.lights ?? [])).toHaveLength(155);
+    expect(recipes.flatMap((s) => s.lights ?? [])).toHaveLength(158);
     for (const s of recipes) {
       const total = (s.lights ?? []).reduce((a, l) => a + (l.share ?? 0), 0);
       expect(Math.abs(total - 1), s.key).toBeLessThan(1e-9);

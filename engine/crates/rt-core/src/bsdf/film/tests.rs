@@ -42,7 +42,9 @@ fn the_weights_of_every_channel_add_up_to_one() {
         assert!((sum - 1.0).abs() < 2.0e-6, "channel {c}: {sum}");
     }
     // So a reflectance that does not depend on the wavelength comes out as it is.
-    let flat = Film { layers: [(0.0, 1.0); 2] };
+    let flat = Film {
+        layers: [(0.0, 1.0); 2],
+    };
     let r = flat.over_dielectric(1.0, 1.0, 1.5);
     for v in [r.r, r.g, r.b] {
         assert!((v - 0.04).abs() < 2.0e-6, "{v}");
@@ -51,7 +53,9 @@ fn the_weights_of_every_channel_add_up_to_one() {
 
 #[test]
 fn without_layers_the_film_is_the_plain_fresnel_of_the_interface() {
-    let none = Film { layers: [(0.0, 1.0); 2] };
+    let none = Film {
+        layers: [(0.0, 1.0); 2],
+    };
     for (n0, n2) in [(1.0, 1.5), (1.0, 2.4), (1.52, 1.0), (1.33, 1.52)] {
         for cos in [1.0, 0.9, 0.7, 0.5, 0.3, 0.1, 0.02] {
             let r = none.over_dielectric(cos, n0, n2);
@@ -192,7 +196,9 @@ fn a_film_over_a_metal_tints_it_and_never_reflects_more_than_one() {
     let film = Film {
         layers: [(95.0, 1.45), (0.0, 1.0)],
     };
-    let bare = Film { layers: [(0.0, 1.0); 2] };
+    let bare = Film {
+        layers: [(0.0, 1.0); 2],
+    };
     let mut different = false;
     for i in 0..=20 {
         let cos = i as f32 / 20.0;
@@ -212,7 +218,10 @@ fn the_model_is_a_pure_function_of_its_inputs() {
     let film = multicoat(500.0);
     let a = film.over_dielectric(0.77, 1.0, 1.52);
     let b = film.clone().over_dielectric(0.77, 1.0, 1.52);
-    assert_eq!((a.r.to_bits(), a.g.to_bits(), a.b.to_bits()), (b.r.to_bits(), b.g.to_bits(), b.b.to_bits()));
+    assert_eq!(
+        (a.r.to_bits(), a.g.to_bits(), a.b.to_bits()),
+        (b.r.to_bits(), b.g.to_bits(), b.b.to_bits())
+    );
 }
 
 #[test]
@@ -225,19 +234,51 @@ fn the_pages_twin_gives_the_same_numbers() {
         }
     };
     let multi = multicoat(620.0);
-    close(multi.over_dielectric(1.0, 1.0, 1.52), [0.01607, 0.00793, 0.01612], "multicoat head on");
-    close(multi.over_dielectric(0.8, 1.0, 1.52), [0.00784, 0.01469, 0.00426], "multicoat leaning");
-    close(multi.over_dielectric(0.5, 1.0, 1.52), [0.02272, 0.04286, 0.03920], "multicoat far over");
-    close(multi.over_dielectric(0.9, 1.52, 1.0), [0.08016, 0.01429, 0.10124], "multicoat from inside the glass");
+    close(
+        multi.over_dielectric(1.0, 1.0, 1.52),
+        [0.01607, 0.00793, 0.01612],
+        "multicoat head on",
+    );
+    close(
+        multi.over_dielectric(0.8, 1.0, 1.52),
+        [0.00784, 0.01469, 0.00426],
+        "multicoat leaning",
+    );
+    close(
+        multi.over_dielectric(0.5, 1.0, 1.52),
+        [0.02272, 0.04286, 0.03920],
+        "multicoat far over",
+    );
+    close(
+        multi.over_dielectric(0.9, 1.52, 1.0),
+        [0.08016, 0.01429, 0.10124],
+        "multicoat from inside the glass",
+    );
     let dichroic = Film {
         layers: [(240.0, 1.7), (110.0, 2.0)],
     };
-    close(dichroic.over_dielectric(1.0, 1.0, 1.52), [0.0, 0.07529, 0.07422], "dichroic head on");
-    close(dichroic.over_dielectric(0.7, 1.0, 1.52), [0.08164, 0.02974, 0.11917], "dichroic leaning");
+    close(
+        dichroic.over_dielectric(1.0, 1.0, 1.52),
+        [0.0, 0.07529, 0.07422],
+        "dichroic head on",
+    );
+    close(
+        dichroic.over_dielectric(0.7, 1.0, 1.52),
+        [0.08164, 0.02974, 0.11917],
+        "dichroic leaning",
+    );
     let sensor = Film {
         layers: [(130.0, 1.9), (0.0, 1.0)],
     };
     let gold = [(0.16, 3.9), (0.2, 3.4), (1.2, 2.6)];
-    close(sensor.over_metal(1.0, gold), [0.99393, 0.93125, 0.46226], "film over a metal head on");
-    close(sensor.over_metal(0.6, gold), [0.99017, 0.91791, 0.57943], "film over a metal leaning");
+    close(
+        sensor.over_metal(1.0, gold),
+        [0.99393, 0.93125, 0.46226],
+        "film over a metal head on",
+    );
+    close(
+        sensor.over_metal(0.6, gold),
+        [0.99017, 0.91791, 0.57943],
+        "film over a metal leaning",
+    );
 }

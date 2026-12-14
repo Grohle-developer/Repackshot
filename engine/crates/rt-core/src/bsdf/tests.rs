@@ -70,7 +70,11 @@ fn materials() -> Vec<Material> {
         // M7: a thin film over a white dielectric, a metal and half of each, the multicoat of the
         // presets and a thick single layer (the reciprocity and the energy of every lobe it touches).
         for film in [MULTICOAT_620, [320.0, 1.45, 0.0, 1.0]] {
-            for (base, metallic) in [(Rgb::new(0.9, 0.85, 0.8), 0.0), (Rgb::new(0.16, 0.11, 0.3), 0.55), (Rgb::new(0.95, 0.8, 0.5), 1.0)] {
+            for (base, metallic) in [
+                (Rgb::new(0.9, 0.85, 0.8), 0.0),
+                (Rgb::new(0.16, 0.11, 0.3), 0.55),
+                (Rgb::new(0.95, 0.8, 0.5), 1.0),
+            ] {
                 out.push(filmed(
                     Material {
                         base_color: base,
@@ -1152,15 +1156,27 @@ fn a_coated_glass_reflects_the_films_colour_and_transmits_what_is_left_per_chann
         let want = film.over_dielectric(wo.z, 1.0, 1.52);
         let (r, t) = albedo_split(&bsdf, wo, 400_000);
         let eta2 = 1.52 * 1.52;
-        for (c, (rc, tc, wc)) in [(r.r, t.r, want.r), (r.g, t.g, want.g), (r.b, t.b, want.b)].into_iter().enumerate() {
-            assert!((rc - wc).abs() < 0.004 + 0.1 * wc, "{theta} channel {c}: {rc} vs {wc}");
+        for (c, (rc, tc, wc)) in [(r.r, t.r, want.r), (r.g, t.g, want.g), (r.b, t.b, want.b)]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(
+                (rc - wc).abs() < 0.004 + 0.1 * wc,
+                "{theta} channel {c}: {rc} vs {wc}"
+            );
             let total = rc + tc * eta2;
-            assert!((total - 1.0).abs() < 0.012, "{theta} channel {c}: R + T = {total}");
+            assert!(
+                (total - 1.0).abs() < 0.012,
+                "{theta} channel {c}: R + T = {total}"
+            );
         }
     }
     // The coating is a drop of the bare glass's 4.3 %.
     let (r, _) = albedo_split(&bsdf, Vec3::new(0.0, 0.0, 1.0), 400_000);
-    assert!((r.r + r.g + r.b) / 3.0 < 0.5 * fresnel_dielectric(1.0, 1.52), "{r:?} {want:?}");
+    assert!(
+        (r.r + r.g + r.b) / 3.0 < 0.5 * fresnel_dielectric(1.0, 1.52),
+        "{r:?} {want:?}"
+    );
     // And the reflection is coloured: magenta head on, green leaning over (620 nm design).
     assert!(r.g < 0.7 * 0.5 * (r.r + r.b), "{r:?}");
     let (lean, _) = albedo_split(&bsdf, dir(37.0, 15.0), 400_000);
@@ -1169,17 +1185,29 @@ fn a_coated_glass_reflects_the_films_colour_and_transmits_what_is_left_per_chann
 
 #[test]
 fn a_coated_glass_never_gains_energy_in_any_channel_rough_or_smooth_in_or_out() {
-    for film in [MULTICOAT_620, [99.6, 1.38, 0.0, 1.0], [250.0, 2.0, 0.0, 1.0]] {
+    for film in [
+        MULTICOAT_620,
+        [99.6, 1.38, 0.0, 1.0],
+        [250.0, 2.0, 0.0, 1.0],
+    ] {
         for roughness in [0.0f32, 0.1, 0.4] {
             for entering in [true, false] {
                 let bsdf = Bsdf::surface(&coated_glass(roughness, 1.52, film), entering);
                 let eta = if entering { 1.52 } else { 1.0 / 1.52 };
                 for theta in [0.0f32, 30.0, 60.0, 85.0] {
                     let (r, t) = albedo_split(&bsdf, dir(theta, 40.0), 60_000);
-                    for (c, (rc, tc)) in [(r.r, t.r), (r.g, t.g), (r.b, t.b)].into_iter().enumerate() {
+                    for (c, (rc, tc)) in
+                        [(r.r, t.r), (r.g, t.g), (r.b, t.b)].into_iter().enumerate()
+                    {
                         let total = rc + tc * eta * eta;
-                        assert!(total <= 1.015, "{film:?} {roughness} {entering} {theta} channel {c}: {total}");
-                        assert!(total > 0.97, "{film:?} {roughness} {entering} {theta} channel {c}: {total}");
+                        assert!(
+                            total <= 1.015,
+                            "{film:?} {roughness} {entering} {theta} channel {c}: {total}"
+                        );
+                        assert!(
+                            total > 0.97,
+                            "{film:?} {roughness} {entering} {theta} channel {c}: {total}"
+                        );
                     }
                 }
             }
@@ -1193,9 +1221,17 @@ fn a_coated_white_furnace_does_not_gain() {
     // direction of the hemisphere returns at most what arrives, in each channel.
     for roughness in [0.0f32, 0.12, 0.5] {
         for base in [Rgb::WHITE, Rgb::new(0.16, 0.11, 0.3)] {
-            for film in [MULTICOAT_620, [90.0, 1.38, 0.0, 1.0], [180.0, 2.2, 0.0, 1.0]] {
+            for film in [
+                MULTICOAT_620,
+                [90.0, 1.38, 0.0, 1.0],
+                [180.0, 2.2, 0.0, 1.0],
+            ] {
                 let bsdf = Bsdf::principled(&filmed(
-                    Material { base_color: base, roughness, ..Material::default() },
+                    Material {
+                        base_color: base,
+                        roughness,
+                        ..Material::default()
+                    },
                     film,
                 ));
                 for theta in [0.0f32, 45.0, 75.0, 88.0] {
@@ -1214,7 +1250,10 @@ fn a_film_of_no_thickness_renders_what_the_material_did_before() {
     // The flag with no layer, and layers with no flag, are the plain surface bit for bit.
     let plain = Bsdf::principled(&glass(0.2, 1.52));
     let nothing = Bsdf::principled(&filmed(glass(0.2, 1.52), [0.0, 1.38, 0.0, 1.0]));
-    let unflagged = Bsdf::principled(&Material { film: MULTICOAT_620, ..glass(0.2, 1.52) });
+    let unflagged = Bsdf::principled(&Material {
+        film: MULTICOAT_620,
+        ..glass(0.2, 1.52)
+    });
     let mut rng = Pcg32::seeded(5, 5);
     for _ in 0..200 {
         let a = dir(rng.next_f32() * 85.0, rng.next_f32() * 360.0);
@@ -1224,7 +1263,10 @@ fn a_film_of_no_thickness_renders_what_the_material_did_before() {
             let want = plain.eval(a, wi, Lobes::All);
             for other in [&nothing, &unflagged] {
                 let got = other.eval(a, wi, Lobes::All);
-                assert_eq!((got.r.to_bits(), got.g.to_bits(), got.b.to_bits()), (want.r.to_bits(), want.g.to_bits(), want.b.to_bits()));
+                assert_eq!(
+                    (got.r.to_bits(), got.g.to_bits(), got.b.to_bits()),
+                    (want.r.to_bits(), want.g.to_bits(), want.b.to_bits())
+                );
             }
         }
     }
@@ -1232,7 +1274,10 @@ fn a_film_of_no_thickness_renders_what_the_material_did_before() {
     let thin = Bsdf::principled(&filmed(glass(0.2, 1.52), [1.0e-3, 1.38, 0.0, 1.0]));
     for _ in 0..100 {
         let a = dir(rng.next_f32() * 80.0, rng.next_f32() * 360.0);
-        for wi in [dir(rng.next_f32() * 80.0, rng.next_f32() * 360.0), -dir(rng.next_f32() * 80.0, rng.next_f32() * 360.0)] {
+        for wi in [
+            dir(rng.next_f32() * 80.0, rng.next_f32() * 360.0),
+            -dir(rng.next_f32() * 80.0, rng.next_f32() * 360.0),
+        ] {
             let (x, y) = (plain.eval(a, wi, Lobes::All), thin.eval(a, wi, Lobes::All));
             for (p, q) in [(x.r, y.r), (x.g, y.g), (x.b, y.b)] {
                 assert!((p - q).abs() <= 2.0e-3 * p.abs().max(0.05), "{p} vs {q}");
@@ -1265,8 +1310,17 @@ fn coated_glass_reflection_is_reciprocal_and_its_samples_are_eval_cos_over_pdf()
             for _ in 0..40_000 {
                 if let Some(s) = bsdf.sample(wo, (rng.next_f32(), rng.next_f32())) {
                     let expect = bsdf.eval(wo, s.wi, Lobes::All) * (s.wi.z.abs() / s.pdf);
-                    for (e, w) in [(expect.r, s.weight.r), (expect.g, s.weight.g), (expect.b, s.weight.b)] {
-                        assert!((e - w).abs() <= 1.0e-4 * e.max(1.0), "{e} vs {w} rough {roughness} entering {entering} wi {:?} z {}", s.wi, s.wi.z);
+                    for (e, w) in [
+                        (expect.r, s.weight.r),
+                        (expect.g, s.weight.g),
+                        (expect.b, s.weight.b),
+                    ] {
+                        assert!(
+                            (e - w).abs() <= 1.0e-4 * e.max(1.0),
+                            "{e} vs {w} rough {roughness} entering {entering} wi {:?} z {}",
+                            s.wi,
+                            s.wi.z
+                        );
                     }
                     assert!((bsdf.pdf(wo, s.wi) - s.pdf).abs() <= 1.0e-4 * s.pdf);
                 }
@@ -1300,6 +1354,12 @@ fn a_film_over_a_sensors_violet_half_metal_gives_it_a_coloured_sheen_a_plain_one
     };
     let (p40, c40) = (spread(&plain, 40.0), spread(&coated, 40.0));
     let c70 = spread(&coated, 70.0);
-    assert!((p40.0 - c40.0).abs() + (p40.1 - c40.1).abs() > 0.05, "{p40:?} {c40:?}");
-    assert!((c40.0 - c70.0).abs() + (c40.1 - c70.1).abs() > 0.03, "{c40:?} {c70:?}");
+    assert!(
+        (p40.0 - c40.0).abs() + (p40.1 - c40.1).abs() > 0.05,
+        "{p40:?} {c40:?}"
+    );
+    assert!(
+        (c40.0 - c70.0).abs() + (c40.1 - c70.1).abs() > 0.03,
+        "{c40:?} {c70:?}"
+    );
 }

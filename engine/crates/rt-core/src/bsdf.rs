@@ -503,7 +503,8 @@ impl Bsdf {
             .then(|| film::Film::from_numbers(m.film))
             .flatten()
             .map(|film| {
-                let c = conductor.unwrap_or_else(|| conductor::Conductor::from_artist(base, Rgb::WHITE));
+                let c = conductor
+                    .unwrap_or_else(|| conductor::Conductor::from_artist(base, Rgb::WHITE));
                 FilmSurface {
                     film,
                     ior,
@@ -906,7 +907,8 @@ impl Bsdf {
         if self.clear > 0.0 {
             if let Some(f) = &self.film {
                 // M7: the film tints the reflection of the clear part.
-                let mut clear = f.clear(cos_h, self.thin) * (self.clear * self.spec.microfacet(wo, wi, h));
+                let mut clear =
+                    f.clear(cos_h, self.thin) * (self.clear * self.spec.microfacet(wo, wi, h));
                 if let Some(k) = self.clear_compensation(wo.z) {
                     clear = clear * k;
                 }
@@ -952,8 +954,7 @@ impl Bsdf {
         if let Some(film) = &self.film {
             // M7: what the film does not reflect, per channel.
             let t = film.clear(co, false).map(|r| 1.0 - r);
-            let mut value = t
-                * (self.spec.d(h) * g2 * (-ci) * co / (-wi.z * wo.z * denom * denom));
+            let mut value = t * (self.spec.d(h) * g2 * (-ci) * co / (-wi.z * wo.z * denom * denom));
             if let Some(k) = self.clear_compensation(wo.z) {
                 value = value * k;
             }

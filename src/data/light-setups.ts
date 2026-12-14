@@ -623,6 +623,24 @@ export const LIGHT_SETUPS: readonly LightSetup[] = [
         glossy: false },
     ],
   },
+  {
+    // M7: a macro of a mount, a barrel or a socket: the light that gets into the bore is the one that comes from where the camera looks.
+    key: 'MACRO_MOUNT', style: 'PRODUCT', world: 'STUDIO',
+    label: { es: 'Macro de montura', en: 'Macro, mount view' },
+    intent: {
+      es: 'Un relleno casi coaxial con la cámara: deja ver el interior de una montura, un tubo o un cañón',
+      en: 'A fill almost on the camera axis: it lets you see into a lens mount, a tube or a bore',
+    },
+    why: {
+      es: 'Lo que hay dentro de un orificio solo se ve con luz que entra por donde mira la cámara. Un relleno a +3° y +3° de ella, pequeño y cercano, llega al fondo; una clave lateral da el volumen y un contraluz separa el borde.',
+      en: 'What is inside a bore shows only in light that enters where the camera looks. A small, close fill at +3 and +3 degrees from it reaches the bottom; a side key gives the volume and a back light separates the rim.',
+    },
+    lights: [
+      { role: 'FILL', size: 1.4, sizeY: 1.4, az: 3, el: 3, dist: 1.4, share: 0.4, spread: 180 },
+      { role: 'KEY', size: 3, sizeY: 3, az: -50, el: 38, dist: 3, share: 0.4, spread: 150 },
+      { role: 'RIM', size: 0.6, sizeY: 3, az: 150, el: 45, dist: 3, share: 0.2 },
+    ],
+  },
 
   // Traditional
   {

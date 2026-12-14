@@ -1459,7 +1459,9 @@ pub fn m7_film_scene() -> Scene {
             &[0, 1, 2, 3, 4, 5],
         ),
     ];
-    let instances = (0..6).map(|i| Instance::new(i, Transform::IDENTITY, i)).collect();
+    let instances = (0..6)
+        .map(|i| Instance::new(i, Transform::IDENTITY, i))
+        .collect();
     scene.geometry = Geometry::new(meshes, instances).unwrap_or_default();
     // The multicoat of the page's presets: a quarter wave of MgF2 over a half wave of 0.92 of
     // the design wavelength in a 1.8 layer (`coatingLayers` of `src/core/thin-film.ts`).
@@ -1471,7 +1473,11 @@ pub fn m7_film_scene() -> Scene {
         ior: 1.52,
         transmission: 1.0,
         film: film.unwrap_or([0.0; 4]),
-        flags: if film.is_some() { MATERIAL_FLAG_FILM } else { 0 },
+        flags: if film.is_some() {
+            MATERIAL_FLAG_FILM
+        } else {
+            0
+        },
         ..Material::default()
     };
     scene.materials = vec![
