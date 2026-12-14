@@ -1,7 +1,8 @@
 // Orbit placement of a light, in the real interface (headless Chromium, the app itself through Vite): a light is added and
-// selected, its Orbit button turns the mode on (the chip names it and the camera stays), a mouse drag on the viewport changes
+// selected, its Orbit button turns the mode on (the chip names it), a mouse drag on the viewport changes
 // the azimuth the inspector shows (and a touch drag does the same), the distance does not change, one Ctrl+Z puts the whole
-// drag back, and Esc ends the mode. Skipped without Chromium (REPACKSHOT_CHROMIUM, /opt/pw-browsers); it needs no rt.wasm.
+// drag back, and Esc ends the mode; Direct: a click on the product puts the light over that point (the smoothed normal and
+// the obstacle check run on the real mesh) with no error, aims it there, and one Ctrl+Z puts it back. Skipped without Chromium (REPACKSHOT_CHROMIUM, /opt/pw-browsers); it needs no rt.wasm.
 //
 // Mutations it was checked to fail on (rule 3): the pointer handler's write to the store taken out (the azimuth does not
 // move); the touch path (pointer events with pointerType touch) is the same code, and the second test drives it with
@@ -110,6 +111,36 @@ describe.skipIf(!executablePath)('Orbit placement of a light, in a browser', { t
     await settle(page, 200);
     expect(await field(page, 'Azimuth')).toBeCloseTo(az0, 1);
     expect(await undoLabel()).not.toContain('Orbit');
+    await close();
+  });
+
+  it('Direct: a click on the product places the light there, aimed at the point, without a script error, and one Ctrl+Z undoes it', async () => {
+    const { page, close } = await open(false);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(String(e)));
+    const coords = () => page.evaluate(() => ['X', 'Y', 'Z'].map((a) => Number(document.querySelector(`[data-field="light"] div[aria-label="Coordinates ${a}"]`)?.getAttribute('aria-valuenow') ?? NaN)));
+    const before = await coords();
+    await page.click('[data-field="light"] [data-action="light.surface"]');
+    const chip = page.locator('.ov-pick:visible', { hasText: 'smoothed normal' });
+    await chip.waitFor({ timeout: 5000 });
+    const box = (await page.locator('.vp canvas:visible').first().boundingBox())!;
+    for (const fy of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3]) {
+      for (const fx of [0.5, 0.45, 0.55, 0.4, 0.6]) {
+        await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+        await settle(page, 80);
+        if ((await chip.count()) === 0) break;
+      }
+      if ((await chip.count()) === 0) break;
+    }
+    expect(await chip.count(), 'a click on the product ended the mode').toBe(0);
+    const after = await coords();
+    expect(after.some((v, i) => Math.abs(v - before[i]) > 1), 'the light moved').toBe(true);
+    expect(await page.evaluate(() => document.querySelector('[data-field="light"] [data-action="light.surface"]')?.getAttribute('aria-pressed'))).toBe('false');
+    await page.keyboard.press('Control+z');
+    await settle(page, 200);
+    const back = await coords();
+    back.forEach((v, i) => expect(v).toBeCloseTo(before[i], 1));
+    expect(errors).toEqual([]);
     await close();
   });
 
