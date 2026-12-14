@@ -89,6 +89,15 @@ fn a_white_fuzzy_fabric_in_a_uniform_environment_gives_back_no_more_than_the_env
 }
 
 #[test]
+fn the_fuzz_adds_no_feature_bit() {
+    // The fibres are S8's strands (bit 25) over M5a's woven sheen (bit 24): the page grows them,
+    // so an engine that reads those two already draws a fuzzy fabric. The last bit is M7's 26,
+    // and the total is the one `rt-app/tests/server.rs` pins.
+    assert_eq!(crate::FEATURES, 134_217_727);
+    assert_eq!(crate::FEATURE_THIN_FILM, 1 << 26);
+}
+
+#[test]
 fn the_same_fuzz_renders_the_same_bits_every_time() {
     let scene = m5b_fuzz_scene();
     assert_eq!(film_of(&scene, 3), film_of(&scene, 3));
@@ -156,6 +165,43 @@ fn a_fuzzy_fabric_has_a_pinned_hash_on_every_platform() {
 
 /// Pinned hash of the M5b fuzzy fabric at 4 samples per pixel.
 const PINNED_M5B_FUZZ_4SPP: u32 = 0xd9a4_50b7;
+
+/// Prints the time of a sample with and without 100,000 fibres, in the fuzzy fabric seen close
+/// (the cushion fills the picture) and seen from afar (it is a fifth of it), at 160 x 120, one
+/// thread (run it with `--release -- --ignored --nocapture`): the numbers the roadmap quotes.
+#[test]
+#[ignore]
+fn report_the_time_of_a_hundred_thousand_fibres() {
+    use std::time::Instant;
+    let time = |scene: &Scene| {
+        let prepared = Prepared::new(scene);
+        let (w, h) = (scene.render.width, scene.render.height);
+        let mut film = Film::new(w, h);
+        let isa = Isa::detect();
+        // One warm-up sample, then eight.
+        for rect in tile_grid(w, h, 16) {
+            render_tile_prepared(scene, &prepared, rect, 0, &mut film, isa);
+        }
+        let start = Instant::now();
+        for sample in 1..9 {
+            for rect in tile_grid(w, h, 16) {
+                render_tile_prepared(scene, &prepared, rect, sample, &mut film, isa);
+            }
+        }
+        start.elapsed().as_secs_f64() * 1000.0 / 8.0
+    };
+    for (name, back) in [("close", 0.0f32), ("afar", 260.0)] {
+        for fibres in [0u32, 25_000, 100_000] {
+            let mut scene = m5b_fuzz_scene_with(fibres, 0.15);
+            scene.render.width = 160;
+            scene.render.height = 120;
+            scene.camera.position.y -= back;
+            scene.camera.focus_dist = (scene.camera.target - scene.camera.position).length();
+            let ms = time(&scene);
+            eprintln!("{name}: {fibres} fibres: {ms:.2} ms a sample");
+        }
+    }
+}
 
 /// The mean of each 8 x 8 block of an RGB film's green channel.
 fn blocks(film: &[f32], w: usize, h: usize) -> Vec<f32> {

@@ -430,6 +430,42 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
       fibreRoughness: 0.4, highlightWidth: 0.25, sheen: 0.3, frayed: 0 },
   },
 
+  // --- Fuzzy fabrics (M5b): a woven fabric with real fibres standing off it (core/fuzz.ts; ◆ Fable's call: a first look) ---
+  // The fibres are S8's strands, thinned out with distance, the sheen taking their place; `fuzzAmount` is their density as a share of the most
+  // the page grows, `fuzzLengthMm` how far they stand and `fuzzLean` how far they lie over.
+  {
+    key: 'WOVEN_VELVET', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Terciopelo', en: 'Velvet' },
+    params: { threadColor1: [0.3, 0.02, 0.06, 1], threadColor2: [0.26, 0.015, 0.05, 1], weaveType: 'PLAIN',
+      warpCount: 90, weftCount: 70, threadWidth: 0.95, yarnTwist: 0.2, weaveDepth: 0.1,
+      fibreRoughness: 0.7, highlightWidth: 0.7, sheen: 0.7, frayed: 0,
+      fuzzAmount: 0.9, fuzzLengthMm: 1.6, fuzzLean: 0.2 },
+  },
+  {
+    key: 'WOVEN_FLANNEL', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Franela', en: 'Flannel' },
+    params: { threadColor1: [0.2, 0.22, 0.26, 1], threadColor2: [0.17, 0.19, 0.23, 1], weaveType: 'TWILL21',
+      warpCount: 36, weftCount: 30, threadWidth: 0.9, yarnTwist: 0.5, weaveDepth: 0.25,
+      fibreRoughness: 0.65, highlightWidth: 0.55, sheen: 0.35, frayed: 0.15,
+      fuzzAmount: 0.5, fuzzLengthMm: 1.2, fuzzLean: 0.65 },
+  },
+  {
+    key: 'WOVEN_FELT', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Fieltro', en: 'Felt' },
+    params: { threadColor1: [0.45, 0.2, 0.08, 1], threadColor2: [0.4, 0.17, 0.07, 1], weaveType: 'PLAIN',
+      warpCount: 200, weftCount: 200, threadWidth: 0.98, yarnTwist: 0, weaveDepth: 0.05,
+      fibreRoughness: 0.8, highlightWidth: 1, sheen: 0.45, frayed: 0.6,
+      fuzzAmount: 1, fuzzLengthMm: 0.9, fuzzLean: 0.5 },
+  },
+  {
+    key: 'WOVEN_TENNIS_FELT', category: 'FABRIC', family: 'WOVEN',
+    label: { es: 'Fieltro de pelota de tenis', en: 'Tennis-ball felt' },
+    params: { threadColor1: [0.5, 0.62, 0.04, 1], threadColor2: [0.44, 0.56, 0.035, 1], weaveType: 'PLAIN',
+      warpCount: 200, weftCount: 200, threadWidth: 0.98, yarnTwist: 0, weaveDepth: 0.05,
+      fibreRoughness: 0.85, highlightWidth: 1, sheen: 0.4, frayed: 0.7,
+      fuzzAmount: 1, fuzzLengthMm: 1.4, fuzzLean: 0.35 },
+  },
+
   // --- Glass and mirror ---
   // MIRROR lives in this category but is a SIMPLE (fully metallic) material.
   {
