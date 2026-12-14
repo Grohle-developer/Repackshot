@@ -12141,79 +12141,6 @@ add-only now); (4) the units of `MACRO_MOUNT`: the owner gave a distance of
 1.4 m and a size of 1.4, and the catalogue measures in part sizes, so both are
 1.4 part sizes here; (5) the thickness limit (1000 nm) and the 12 wavelengths.
 
-## Y17 · The CLI recommends updating; an app update updates the CLI and MCP — **Opus** — done
-
-**What.** The owner's other project renders with an old portable copy
-(`repackshot-portable\Repackshot-0.2.0\cli\repackshot-cli.mjs`, CLI 0.2.0 while the
-app is at 0.2.11), and its Claude sessions may register the MCP server by an
-absolute, versioned path. The CLI and the MCP drift behind the app with nobody
-noticing. The request: *the CLI recommends updating, and updating the normal app
-always updates the CLI and the MCP too.*
-
-**Done.**
-
-1. **The notice** (`src/cli/update-notice.ts`). Every `repackshot-cli` command
-   (`render`, `scene`, `info`, `mcp`; not `--help` or `--version`) looks beside
-   its work for a newer release: the same feed and rules as *Settings ▸ Updates*
-   (`io/updates.ts`, `core/updates.ts`: `isNewer`, `releases/latest` without drafts
-   or pre-releases). The look is asked **at most once a day** (an answer that
-   failed, after an hour), with a **2 s limit**, and kept in
-   `<data>/cli-update-check.json`; offline it says nothing and does not retry at
-   every command. When a newer version exists it prints **one line on stderr**,
-   with the version, how to update (the app's *Settings ▸ Updates*, or the release
-   page) and how to turn it off. It never touches stdout (JSON, or the MCP
-   protocol). Off with `--no-update-check` or `REPACKSHOT_NO_UPDATE_CHECK=1`.
-   Words in English, and in Spanish when `REPACKSHOT_LANG`, `LC_ALL` or `LANG`
-   say so. `--version` already existed.
-2. **Inside the MCP server.** The notice goes **in the protocol**, never as a
-   loose line: at the end of the `instructions` of `initialize` ("Note for the
-   user: ..."; the assistant can pass it on), as a `notifications/message` log
-   notification once the client has sent `initialized` (the server now declares
-   the `logging` capability and answers `logging/setLevel`), and on stderr.
-3. **The pointer** (`engine/crates/rt-app/src/install_mark.rs`). Each time the
-   desktop launcher starts it writes `<user data>/install.json` (`%LOCALAPPDATA%\Repackshot`,
-   `~/.local/share/repackshot`; also for a portable copy, because a stale copy has to
-   know where to look): version, folder, `cli/repackshot-cli.mjs`, the command, and whether it is
-   portable. An update starts the new launcher, so the pointer follows every
-   update. An older copy opened by chance does not point backwards, and a pointer to something
-   removed is replaced. A stale CLI reads it and says *"this copy is 0.2.0, but Repackshot
-   0.2.12 is installed at ..."* with no network. Not written with `--data-dir` or on Android.
-4. **Same paths, new version.**
-   - *Windows installed*: until now the installer carried **neither `rt.exe` nor the CLI**
-     (so there was no CLI or MCP to update). It now installs `rt.exe`, `repackshot-cli.cmd`
-     and `cli\repackshot-cli.mjs` in the install folder (`%LOCALAPPDATA%\Programs\Repackshot`,
-     no version in it), replacing `cli\` whole on each update, and removes them on uninstall.
-     Settings ▸ CLI and MCP, which gave the paths as null here, now gives them.
-   - *Portables*: the in-place update (P5) already swapped every file of the folder, `cli\`
-     and the launcher included; a Rust test now pins it. The folder keeps its name (it
-     says `0.2.0` in the owner's copy because it was never updated from inside: a
-     new download is a new folder, and its CLI says where the newer one is).
-   - *Linux*: the `.deb` puts `repackshot-cli` in `/usr/bin` and the script in
-     `/opt/repackshot/cli/`, both unversioned; the portable tarball's script resolves its own link.
-   - `packaging/lib/cli-layout.mjs` holds the layout (launchers, the deb shim, the installer's file
-     list); `release.mjs` uses it, and the READMEs of every package say the CLI is updated with the app.
-5. **MCP registration.** Settings ▸ CLI and MCP keeps giving `node <install>\cli\repackshot-cli.mjs mcp`
-   (no shell needed), which for an installed copy and the `.deb` is a path with no version.
-   `docs/CLI.md` says how to re-point an old registration (*Keeping it current*).
-
-**Tests.** `tests/cli-update-notice.test.ts` (newer, same, older, offline, cached, a
-day later, opt-out, Spanish, pointer, stdio cleanliness of the protocol),
-`tests/packaging-cli-layout.test.ts` (the staging, the installer script, no version in a path),
-and the Rust tests of `install_mark` and `update::portable`.
-
-6. **A stale CLI forwards** (the lead's call, 2026-12-14; `src/cli/forward.ts`). When
-   `install.json` names a newer installed version whose script exists, the old copy prints one stderr
-   line ("repackshot-cli 0.2.11: forwarding to the installed 0.2.15 at ...") and runs that script with the
-   same arguments and the same stdin, stdout and stderr (an MCP session passes through untouched), and exits with
-   its exit code. Never to a lower or equal version, to itself, to a missing script (then it runs itself and says where
-   the newer one is, as before), or twice (the child gets `REPACKSHOT_FORWARDED=1`). `--no-forward` or
-   `REPACKSHOT_NO_FORWARD=1` turns it off. Tests: `tests/cli-forward.test.ts`, including an end-to-end run of the built
-   CLI against a fake newer install (exit code, MCP stdio, every refusal).
-
-**What did not fit.** The 0.2.0 copy cannot be changed: it is re-pointed by hand once (`docs/CLI.md`), because it
-predates the notice and the forward. The installer does not put its folder on the `PATH` (the lead: changing a
-user's `PATH` is invasive). A portable folder is not renamed by its own update.
-
 ## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — done
 
 **What** (the owner's request, 2026-12-04, with the tyres; written down and
@@ -22024,6 +21951,19 @@ it changes mean luminance and saturation by less than 0.1 %).
 
 ### Judgement calls (formerly “Decisions for Fable”)
 
+- **Who decides the ◆ calls (the owner, 2026-12-14):** "I trust your judgement for the decisions you have to take."
+  - **What it means.** From then on the session lead takes the ◆ calls itself and records each one here, with its
+    reasons.
+  - **What stays the owner's.** The owner can still overrule any of them. The photographic review of the recipes
+    (L3) stays the owner's eye.
+  - **The calls left open from S5–M7, as built** (these are the lead's decisions now):
+    - the haze, fog and smoke defaults;
+    - the fur and hair colours;
+    - the coatings' design wavelengths;
+    - the network render's parameters;
+    - `MACRO_MOUNT` in part sizes;
+    - `WALNUT` unchanged beside `WALNUT_OILED`.
+
 - **Y17, a stale CLI forwards to the newer installed one (the lead, 2026-12-14):**
   - **A stale `repackshot-cli` hands over** to the install `install.json` points at when it is a newer version and its script exists: same arguments and stdio, its exit code, one stderr line first. This makes a path registered long ago (an old portable, an MCP registration) run the current version.
   - **Never** to a lower or equal version, to itself or in a loop (`REPACKSHOT_FORWARDED`); `--no-forward` or `REPACKSHOT_NO_FORWARD=1` opts out.
@@ -22759,6 +22699,149 @@ captures; `npm run qa` and the engine's gates green.
 8. ◆ The pointer's place and form: a link-style line under the material's name
    and category, before *Change…*.
 
+## Requests from the aintfilm I renders and the owner (2026-12-14)
+
+The owner renders a camera product (aintfilm I) headless with `repackshot-cli`. The session doing those renders sent
+what it had to work around: the materials became **M7** (done). These are the rest. Some of the rest is engine work;
+some is the CLI. The owner asked for the last one (**Y17**) directly.
+
+### E14 · Glass-aware path depth and clamp — **Opus**
+The engine has one depth counter (`RNDR.max_depth`, 8 by default) and its clamp scales every contribution that
+bounced twice. A lens of 4–7 elements needs 20–30 specular events to reach its iris and come back, so its inside
+renders black, and everything seen through two glass surfaces is clamped, which kills the internal highlights.
+- **Separate depths.** One depth for transmission and specular events, about 32–64, and one for diffuse events,
+  about 4–6, both in Advanced.
+- **What the clamp counts.** Only paths that passed a non-specular vertex. A pure delta chain from the camera is not
+  "indirect".
+- **Where.** In the engine and on the card.
+- **Pins.** Off by default would keep every pin; on by default changes the look of glass.
+
+◆ resolved by the lead: on for new projects, off for existing ones, so old projects render as they did.
+
+### E15 · Denoise guides through glass — **Opus**
+The albedo and normal guides stop at the first glass surface, so the denoiser smears what is seen inside a lens.
+- **The guides.** Follow the delta chain to the first non-delta hit, and write throughput × albedo and its normal
+  there.
+- **The pass contract.** These are separate denoise guides, so X2's pass contract stays as it is.
+
+### O7 · Lens generator from prescriptions — **Opus**
+Real spherical elements give a lens its depth. Flat discs reflect a softbox as a rectangle; curved caps compress it
+into arcs, and nested reflections at several depths read as depth.
+- **Geometry.** Analytic clipped spheres (meniscus, biconvex, cemented doublets) from `src/data/lenses.json`'s
+  prescriptions (P5 double Gauss, P9 retrofocus). E9 nesting handles the cemented doublets.
+- **The barrel.** Edges inked with a black absorbing ring, which stops the bright rings of total internal reflection.
+  A 7–9-blade iris between the groups, and black anodised baffles.
+- **The result.** A product-side "lens stack" object, not the camera's own optics.
+
+### Y14 · Import from the CLI keeping part names — **Sonnet**
+`repackshot-cli import <model> -o <project>` for STEP, IGES, GLB, OBJ and 3DM, through the app's own importers, so
+each body keeps its name. Today the aintfilm pipeline converts with occt-import-js and matches names by bounding box.
+
+### Y15 · *Finish by noise* in the CLI — **Sonnet**
+E10's adaptive render from the CLI.
+- **Options.** `--noise <threshold>`, and optionally `--noise-mask <partId…>` to weight glass regions.
+- **Reporting.** It reports the samples reached.
+
+### Y16 · Per-object screen-quad export — **Sonnet**
+For interactive simulators that map a canvas onto a device's screen with a CSS homography.
+- **What it writes.** A JSON with each named part's projected quad corners and its 2-D bounding box, for the
+  camera of the render.
+- **What already exists.** The `partId` pass and its legend.
+
+### Y17 · The CLI recommends updating; an app update updates the CLI and MCP — **Sonnet** — done
+The owner's request.
+- **On every run.** The CLI checks the release feed, cached and never blocking the render. When a newer version
+  exists it says so on stderr, together with how to update.
+- **On an app update.** Updating the desktop app always leaves its CLI and its MCP server at the same version:
+  - every path a user or a Claude configuration points at (a PATH shim, the MCP command) is version-independent;
+  - stale copies are replaced or redirected.
+
+**What.** The owner's other project renders with an old portable copy
+(`repackshot-portable\Repackshot-0.2.0\cli\repackshot-cli.mjs`, CLI 0.2.0 while the
+app is at 0.2.11), and its Claude sessions may register the MCP server by an
+absolute, versioned path. The CLI and the MCP drift behind the app with nobody
+noticing. The request: *the CLI recommends updating, and updating the normal app
+always updates the CLI and the MCP too.*
+
+**Done.**
+
+1. **The notice** (`src/cli/update-notice.ts`). Every `repackshot-cli` command
+   (`render`, `scene`, `info`, `mcp`; not `--help` or `--version`) looks beside
+   its work for a newer release: the same feed and rules as *Settings ▸ Updates*
+   (`io/updates.ts`, `core/updates.ts`: `isNewer`, `releases/latest` without drafts
+   or pre-releases). The look is asked **at most once a day** (an answer that
+   failed, after an hour), with a **2 s limit**, and kept in
+   `<data>/cli-update-check.json`; offline it says nothing and does not retry at
+   every command. When a newer version exists it prints **one line on stderr**,
+   with the version, how to update (the app's *Settings ▸ Updates*, or the release
+   page) and how to turn it off. It never touches stdout (JSON, or the MCP
+   protocol). Off with `--no-update-check` or `REPACKSHOT_NO_UPDATE_CHECK=1`.
+   Words in English, and in Spanish when `REPACKSHOT_LANG`, `LC_ALL` or `LANG`
+   say so. `--version` already existed.
+2. **Inside the MCP server.** The notice goes **in the protocol**, never as a
+   loose line: at the end of the `instructions` of `initialize` ("Note for the
+   user: ..."; the assistant can pass it on), as a `notifications/message` log
+   notification once the client has sent `initialized` (the server now declares
+   the `logging` capability and answers `logging/setLevel`), and on stderr.
+3. **The pointer** (`engine/crates/rt-app/src/install_mark.rs`). Each time the
+   desktop launcher starts it writes `<user data>/install.json` (`%LOCALAPPDATA%\Repackshot`,
+   `~/.local/share/repackshot`; also for a portable copy, because a stale copy has to
+   know where to look): version, folder, `cli/repackshot-cli.mjs`, the command, and whether it is
+   portable. An update starts the new launcher, so the pointer follows every
+   update. An older copy opened by chance does not point backwards, and a pointer to something
+   removed is replaced. A stale CLI reads it and says *"this copy is 0.2.0, but Repackshot
+   0.2.12 is installed at ..."* with no network. Not written with `--data-dir` or on Android.
+4. **Same paths, new version.**
+   - *Windows installed*: until now the installer carried **neither `rt.exe` nor the CLI**
+     (so there was no CLI or MCP to update). It now installs `rt.exe`, `repackshot-cli.cmd`
+     and `cli\repackshot-cli.mjs` in the install folder (`%LOCALAPPDATA%\Programs\Repackshot`,
+     no version in it), replacing `cli\` whole on each update, and removes them on uninstall.
+     Settings ▸ CLI and MCP, which gave the paths as null here, now gives them.
+   - *Portables*: the in-place update (P5) already swapped every file of the folder, `cli\`
+     and the launcher included; a Rust test now pins it. The folder keeps its name (it
+     says `0.2.0` in the owner's copy because it was never updated from inside: a
+     new download is a new folder, and its CLI says where the newer one is).
+   - *Linux*: the `.deb` puts `repackshot-cli` in `/usr/bin` and the script in
+     `/opt/repackshot/cli/`, both unversioned; the portable tarball's script resolves its own link.
+   - `packaging/lib/cli-layout.mjs` holds the layout (launchers, the deb shim, the installer's file
+     list); `release.mjs` uses it, and the READMEs of every package say the CLI is updated with the app.
+5. **MCP registration.** Settings ▸ CLI and MCP keeps giving `node <install>\cli\repackshot-cli.mjs mcp`
+   (no shell needed), which for an installed copy and the `.deb` is a path with no version.
+   `docs/CLI.md` says how to re-point an old registration (*Keeping it current*).
+
+**Tests.** `tests/cli-update-notice.test.ts` (newer, same, older, offline, cached, a
+day later, opt-out, Spanish, pointer, stdio cleanliness of the protocol),
+`tests/packaging-cli-layout.test.ts` (the staging, the installer script, no version in a path),
+and the Rust tests of `install_mark` and `update::portable`.
+
+6. **A stale CLI forwards** (the lead's call, 2026-12-14; `src/cli/forward.ts`). When
+   `install.json` names a newer installed version whose script exists, the old copy prints one stderr
+   line ("repackshot-cli 0.2.11: forwarding to the installed 0.2.15 at ...") and runs that script with the
+   same arguments and the same stdin, stdout and stderr (an MCP session passes through untouched), and exits with
+   its exit code. Never to a lower or equal version, to itself, to a missing script (then it runs itself and says where
+   the newer one is, as before), or twice (the child gets `REPACKSHOT_FORWARDED=1`). `--no-forward` or
+   `REPACKSHOT_NO_FORWARD=1` turns it off. Tests: `tests/cli-forward.test.ts`, including an end-to-end run of the built
+   CLI against a fake newer install (exit code, MCP stdio, every refusal).
+
+**What did not fit.** The 0.2.0 copy cannot be changed: it is re-pointed by hand once (`docs/CLI.md`), because it
+predates the notice and the forward. The installer does not put its folder on the `PATH` (the lead: changing a
+user's `PATH` is invasive). A portable folder is not renamed by its own update.
+
+### X7 · AI post that adds texture without moving anything — **Opus**, after X3d
+A second mode beside today's "shading transfer" ("light"), called "texture":
+1. **Protect.** Mark the parts to protect: text, logos, screens and engravings.
+2. **Generate.** Run the AI pass in tiles.
+3. **Register.** Align the result with ECC or optical flow, and reject it if the residual is over 1 px.
+4. **Check each part.** Low- and mid-band SSIM, Canny F-score and ΔE00.
+5. **Restore.** Put the protected parts back from the original, with a feathered mask.
+6. **Blend.** A Laplacian pyramid: the coarse and middle levels from the original, the finest one or two from the
+   AI, only on materials that take texture.
+
+No generative post for video: it flickers.
+
+**Not proposed:** OIDN. The third-party weights rule keeps the own denoiser; that is the lead's decision until the
+owner says otherwise.
+
 ## Suggested order
 
 1. **U1** (Opus) and **E1** (Sonnet), in parallel: the interface and the
@@ -22849,6 +22932,9 @@ captures; `npm run qa` and the engine's gates green.
         - **E10**'s finish-by-noise criterion waits for its **Fable**
           decision.
     13. **H1** at the close of each version.
+    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** and **L11**; **W1**; **Y17**
+        (the owner's request, brought forward), **Y14**–**Y16**; **E14** and **E15** (glass), **O7**; **K4**; **X7**
+        when X3d is there.
 
     **E13** (MNEE) is not in the list: it was built and not merged (see
     *Judgement calls*).
