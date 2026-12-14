@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Rendering
+
+- **Strands: hair, fur, grass and fuzz (S8).** A part has a *Strands* section: fibres grown over its surface, as settings and not as parts. Density and limit, a minimum distance between roots, length and its variation, thickness and how much thinner the tip is, how far the strands lie over from the surface and which way they are combed, how disordered, curled and clumped they are, how stiff (the tips droop by what the stiffness does not hold up), the fibre's colour and sheen, and a seed; five presets in a photographer's terms (*Short fur*, *Grass*, *Fuzz*, *Brush bristles*, *Long hair*). Each strand is a chain of cubic Bézier segments, a curve primitive of the render engine with its own BVH (a segment is cut into capsules and tested from the ray's closest approach, so a fibre 0.02 mm wide is hit true from 500 mm away), shaded by a fibre's lobes (Marschner's reflection, transmission and internal reflection, with the energy-conserving longitudinal term and the cuticle's tilt; a fibre that absorbs nothing gives back all the light it gets). *Fast* draws the strands as lines and says it is an approximation. The graphics card traces the strands too (the same capsule test, the BVH among the triangles, the same fibre lobes), up to a million segments and without the section view, the two cases the CPU keeps. A new optional scene-file section, `STRN` (feature bit 25). Off costs nothing: a scene without strands renders bit for bit as before.
+
 ### Fixes
 
 - **Android: the page can reach the app's native engine.** The engine started, but the page (served over https) was not allowed to call it over plain http on the device itself; the app now allows exactly that and still refuses plain http anywhere else. The first request gets a few tries while the engine opens its port, and if it still fails, *Settings ▸ Render engine* adds whether the engine is running and what the app's browser logged about the request.

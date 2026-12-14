@@ -194,7 +194,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, PASSES: false, SPLIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, STRANDS: false, PASSES: false, SPLIT: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -300,7 +300,7 @@ describe('the buffers', () => {
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length);
       // (N5: six vec4 for the motion, and S5's one for the volumes, at the end.)
-      expect(p.uniforms.length).toBe(25 * 4);
+      expect(p.uniforms.length).toBe(26 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + instancesOf(s).length) * SURFACE_VEC4);
       for (let t = 0; t < p.triangles; t++) expect(p.tris[t * 24 + 3]).toBeGreaterThanOrEqual(2);
     }

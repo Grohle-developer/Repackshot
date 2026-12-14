@@ -77,6 +77,7 @@ use crate::warp;
 pub mod conductor;
 pub mod energy;
 pub mod energy_table;
+pub mod fibre;
 pub mod forward;
 
 /// Smallest GGX width: roughness 0 renders as an almost perfect mirror.

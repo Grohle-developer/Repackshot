@@ -207,6 +207,17 @@ pub const DIM_LENS_FILTER_LIGHT: u32 = 5 << 20;
 /// before.
 pub const DIM_TIME: u32 = 6 << 20;
 
+/// First logical dimension of the fibre scattering of strands (S8): two per vertex (the lobe and
+/// the azimuth), beyond the Sobol table and every other block, so a scene without strands draws
+/// exactly the numbers it drew before.
+pub const DIM_FIBRE: u32 = 9 << 20;
+
+/// The logical dimensions of the fibre scattering of vertex `bounce` (two).
+#[inline]
+pub const fn fibre_dim(bounce: u32) -> u32 {
+    DIM_FIBRE + bounce * 2
+}
+
 /// First logical dimension of the wavelength chosen at a path's first dispersive glass (E9c).
 pub const DIM_DISPERSION: u32 = 1 << 23;
 

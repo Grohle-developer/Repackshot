@@ -282,7 +282,7 @@ describe('M5a feature bit', () => {
     expect(readsWoven(16777215)).toBe(false);
     expect(readsWoven(undefined)).toBe(false);
     expect(libSource).toMatch(/pub const FEATURE_WOVEN: u32 = 16777216;/);
-    expect(libSource).toMatch(/\|\s+FEATURE_WOVEN;/);
+    expect(libSource).toMatch(/\|\s+FEATURE_WOVEN(;|\s+\|\s+FEATURE_STRANDS;)/);
   });
 });
 
