@@ -13,6 +13,9 @@ export ANDROID_HOME="$BENCH/sdk" ANDROID_SDK_ROOT="$BENCH/sdk"
 export CARGO_HOME="$CI/cargo" RUSTUP_HOME="$CI/rustup"
 export PATH="$CI/node/bin:$CARGO_HOME/bin:$BENCH/gradle/bin:$JAVA_HOME/bin:$PATH"
 export RUSTUP_TOOLCHAIN=1.97.0
+# The release draws its icon with Chromium (setup.sh installs Playwright's).
+chrome="$(ls -d "$BENCH/browsers"/chromium-*/chrome-linux*/chrome 2>/dev/null | head -1)"
+[ -n "$chrome" ] && export REPACKSHOT_CHROMIUM="$chrome"
 work="$BENCH/work"
 rm -rf "$work" && mkdir -p "$work" "$out"
 tar xmf "$tar" -C "$work"

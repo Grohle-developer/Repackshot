@@ -54,6 +54,11 @@ RUSTUP="${CARGO_HOME:-$HOME/.repackshot-ci/cargo}/bin/rustup"
 [ -x "$RUSTUP" ] || RUSTUP=rustup
 RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.repackshot-ci/rustup}" "$RUSTUP" target add --toolchain 1.97.0 aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-unknown-linux-gnu >/dev/null
 
+echo "== Chromium (the release draws its icon with it)"
+if [ -z "$(ls -d "$BENCH/browsers"/chromium-* 2>/dev/null)" ]; then
+  PATH="$HOME/.repackshot-ci/node/bin:$PATH" PLAYWRIGHT_BROWSERS_PATH="$BENCH/browsers" npx --yes playwright@1 install chromium >/dev/null
+fi
+
 echo "== The emulator's virtual device"
 AVD_HOME="$BENCH/avd"
 mkdir -p "$AVD_HOME"
