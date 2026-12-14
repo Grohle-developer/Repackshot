@@ -12201,15 +12201,18 @@ day later, opt-out, Spanish, pointer, stdio cleanliness of the protocol),
 `tests/packaging-cli-layout.test.ts` (the staging, the installer script, no version in a path),
 and the Rust tests of `install_mark` and `update::portable`.
 
-**What did not fit.** A stale CLI **does not forward** itself to the newer one it points at
-(it only says where it is): running a different script than the one registered is a
-decision for the owner. The 0.2.0 copy cannot be changed: it is re-pointed by hand once
-(`docs/CLI.md`). Putting the install folder on the `PATH` from the installer is not done.
-The `stdout` of the built `repackshot-cli` was checked by hand, not by a test that
-spawns it. A portable folder is not renamed by its own update.
+6. **A stale CLI forwards** (the lead's call, 2026-12-14; `src/cli/forward.ts`). When
+   `install.json` names a newer installed version whose script exists, the old copy prints one stderr
+   line ("repackshot-cli 0.2.11: forwarding to the installed 0.2.15 at ...") and runs that script with the
+   same arguments and the same stdin, stdout and stderr (an MCP session passes through untouched), and exits with
+   its exit code. Never to a lower or equal version, to itself, to a missing script (then it runs itself and says where
+   the newer one is, as before), or twice (the child gets `REPACKSHOT_FORWARDED=1`). `--no-forward` or
+   `REPACKSHOT_NO_FORWARD=1` turns it off. Tests: `tests/cli-forward.test.ts`, including an end-to-end run of the built
+   CLI against a fake newer install (exit code, MCP stdio, every refusal).
 
-**◆ For Fable** (rule 11): whether a stale CLI should forward to the newer one it knows
-(this phase only says so), and whether the installer should add its folder to the `PATH`.
+**What did not fit.** The 0.2.0 copy cannot be changed: it is re-pointed by hand once (`docs/CLI.md`), because it
+predates the notice and the forward. The installer does not put its folder on the `PATH` (the lead: changing a
+user's `PATH` is invasive). A portable folder is not renamed by its own update.
 
 ## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — done
 
@@ -22020,6 +22023,11 @@ it changes mean luminance and saturation by less than 0.1 %).
   **Done**: see U14.
 
 ### Judgement calls (formerly “Decisions for Fable”)
+
+- **Y17, a stale CLI forwards to the newer installed one (the lead, 2026-12-14):**
+  - **A stale `repackshot-cli` hands over** to the install `install.json` points at when it is a newer version and its script exists: same arguments and stdio, its exit code, one stderr line first. This makes a path registered long ago (an old portable, an MCP registration) run the current version.
+  - **Never** to a lower or equal version, to itself or in a loop (`REPACKSHOT_FORWARDED`); `--no-forward` or `REPACKSHOT_NO_FORWARD=1` opts out.
+  - **The installer does not add its folder to the `PATH`:** changing a user's `PATH` is invasive.
 
 - **E8, how a whole project is rendered natively (the lead, 2026-12-13):**
   - **`rt` stays an RSB renderer.** Nothing is ported to Rust: `rt` does not read `.repack.json` and does not evaluate animations.

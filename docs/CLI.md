@@ -174,8 +174,13 @@ of `REPACKSHOT_LANG` or `LANG` (English or Spanish). The MCP server gives the sa
 **A copy that is old.** Each time the application starts it writes where it is (`install.json`,
 in `%LOCALAPPDATA%\Repackshot` or `~/.local/share/repackshot`: its version and the path of its
 `cli/repackshot-cli.mjs`). An older `repackshot-cli` that finds a newer install there says so:
-*"this copy is 0.2.0, but Repackshot 0.2.12 is installed at ..."*. It does not run the newer
-one by itself.
+*"this copy is 0.2.11, but Repackshot 0.2.15 is installed at ..."*. By default it also **hands
+over**: it prints `repackshot-cli 0.2.11: forwarding to the installed 0.2.15 at ...` on stderr and
+runs the newer one with the same arguments, input and output, and its exit code, so a path
+registered long ago (an old portable folder, an MCP registration) runs the current version. It
+never hands over to an equal or older version, to a script that is gone, or twice in a row.
+`--no-forward` or `REPACKSHOT_NO_FORWARD=1` keeps the copy you started, which then only says where the
+newer one is. (A copy that predates this feature, such as 0.2.0, can only be re-pointed by hand.)
 
 **Re-pointing an old registration** (a portable folder with a version in its name, or a
 copy you downloaded once) at the current one:

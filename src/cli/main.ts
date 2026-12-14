@@ -22,6 +22,7 @@ import type { ProjectState } from '../core/store';
 import { writeRsb } from '../io/rsb';
 import { fetchLatestRelease } from '../io/updates';
 import { checkForUpdate, knownNotice, NO_CHECK_FLAG, optedOut, realDeps } from './update-notice';
+import { announce, forwardTarget, NO_FORWARD_FLAG, runForward } from './forward';
 import { logNotification } from './mcp';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
@@ -70,6 +71,7 @@ OPTIONS:
     --rt <path>             the rt to run (default: REPACKSHOT_RT, then the one installed with Repackshot, then PATH)
     --json                  info as JSON
     --no-update-check       do not look for a newer Repackshot (also: REPACKSHOT_NO_UPDATE_CHECK=1)
+    --no-forward            do not hand over to a newer installed Repackshot (also: REPACKSHOT_NO_FORWARD=1)
 
 Once a day, at most, the command asks the release feed whether a newer Repackshot exists and, if so, says so in one line
 on stderr (never on stdout). It never delays a command, and it needs no network to work.
@@ -189,6 +191,8 @@ function parse(argv: string[]): Options {
       case '--json':
         o.json = true;
         break;
+      case NO_FORWARD_FLAG:
+        break; // read before the parse (see main); a copy that does not forward ignores it here
       case NO_CHECK_FLAG:
         o.noUpdateCheck = true;
         break;
@@ -581,6 +585,12 @@ async function serveMcp(rtPath?: string, noUpdateCheck = false): Promise<void> {
 // ------------------------------------------------------------------ main
 
 async function main(argv: string[]): Promise<number> {
+  // Y17: a stale copy hands over to the newer install the desktop app points at (same arguments and stdio, its exit code).
+  const target = forwardTarget(VERSION, fileURLToPath(import.meta.url), realDeps((timeoutMs) => fetchLatestRelease({ timeoutMs })), argv.includes(NO_FORWARD_FLAG));
+  if (target) {
+    process.stderr.write(`${announce(VERSION, target, process.env)}\n`);
+    return runForward(target, argv, process.env, process.execPath);
+  }
   const [command, ...rest] = argv;
   if (!command || command === '--help' || command === '-h' || command === 'help') {
     process.stdout.write(USAGE);
