@@ -111,7 +111,7 @@ export function wettabilityFamilyOf(
     default:
       if ((m.params?.coat ?? 0) >= 0.5) return 'PAINT';
       if (m.family === 'GLASS') return 'GLASS';
-      if (m.family === 'FABRIC') return 'FABRIC';
+      if (m.family === 'FABRIC' || m.family === 'WOVEN') return 'FABRIC';
       if (m.family === 'WOOD') return 'WOOD';
       return (m.params?.metallic ?? 0) >= 0.5 ? 'METAL' : 'PAINT';
   }

@@ -214,7 +214,7 @@ src/
     wear.ts                 default wear values; E7: a new material is clean (`newWear`) and the wear of files from before it was drawn is settled on opening (`settleWear`, the mark `wear.drawn`; E7b: and `wear.around`, whether it goes by the scene)
     wear-graph.ts           visible wear (E7): the eight types as a graph of the node catalogue over the material (`buildWearGraph`, cached per instance and variant in `wearGraph`), what each amounts to (`wearAmounts`), a part's variant (`wearVariant`) and the ones in use (`wornVariants`, E7b), the numbers of the look (`WEAR_LOOK`); io/rsb.ts writes its program and render/preview.ts bakes it
     version.ts
-  data/                     CATALOGUES. Only data and types (§3); output-templates.ts: the output templates (R1), with what each shop's official page asks, its address and the day it was read; primitives.json + primitives.ts: the twelve shapes of Add ▸ Primitive (U9); physics.ts: densities per material family and the physics defaults (S2); fabrics.ts: the fabric presets by type and weight, the cloth's limits and defaults, the cap of the simulated sheet (S9); effects.ts: the Ambient presets (S4a; S3 adds the drop, the mix and *Water drops*); front-glass.ts: the front glass values that the interface does not show, the ranges and the start of its controls (S3), and what each effect leaves on the scene-fed glass (`GLASS_FEED`, S3b); wettability.ts: the advancing and receding angles of water per material family and the angle of repose of dust (S3b), and since S3c wood and fabric, how much each family soaks up and how much wetting darkens it, the angle of repose of snow and the material family of a part (`wettabilityFamilyOf`); wet-parts.ts: what each effect leaves on the parts (`PARTS_FEED`), the cell and the sample budget and the cap of a simulation (S3c); liquids.ts: the liquids' presets, how each moves and looks, the particle target and the priorities of the automatic rule (S7)
+  data/                     CATALOGUES. Only data and types (§3); output-templates.ts: the output templates (R1), with what each shop's official page asks, its address and the day it was read; primitives.json + primitives.ts: the twelve shapes of Add ▸ Primitive (U9); physics.ts: densities per material family and the physics defaults (S2); fabrics.ts: the fabric presets by type and weight, the cloth's limits and defaults, the cap of the simulated sheet (S9); weaves.ts: the eight weaves of the woven material, their stable keys and the numbers the engine uses for them, and the woven fabric's defaults and limits (M5a); effects.ts: the Ambient presets (S4a; S3 adds the drop, the mix and *Water drops*); front-glass.ts: the front glass values that the interface does not show, the ranges and the start of its controls (S3), and what each effect leaves on the scene-fed glass (`GLASS_FEED`, S3b); wettability.ts: the advancing and receding angles of water per material family and the angle of repose of dust (S3b), and since S3c wood and fabric, how much each family soaks up and how much wetting darkens it, the angle of repose of snow and the material family of a part (`wettabilityFamilyOf`); wet-parts.ts: what each effect leaves on the parts (`PARTS_FEED`), the cell and the sample budget and the cap of a simulation (S3c); liquids.ts: the liquids' presets, how each moves and looks, the particle target and the priorities of the automatic rule (S7)
   render/                   WEB-SIDE ENGINES. They depend on core, never on ui
     engine.ts               the RenderEngine interface (§5)
     preview.ts              three.js: rasterised preview while the camera moves; `aiFrame` (X4): the Fast-mode frame and its passes
@@ -823,7 +823,8 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   16, `FEATURE_CAMERAS`). Rules in §5.2 quindecies.
 - **`PATN`** (E6, new, repeatable, 108 B): a material's procedural
   pattern (`u32 material kind; f32 color_a[3] color_b[3] scale_mm
-  params[16]; u32 variant seed`, §5.2 octies). `kind` 1 wood, 2 fabric; an
+  params[16]; u32 variant seed`, §5.2 octies). `kind` 1 wood, 2 fabric, 3 woven (M5a, §5.2 octies:
+  `FEATURE_WOVEN`, bit 24, value 16777216; `FEATURES` is now 33554431); an
   unknown type draws nothing; a `material` that does not exist is an error.
 - **`MATL`** (100 B since E9; those of 56, 60, 72 and 76 B are read with the default values
   for what they lack): `kind` 0 main (Lambert + GGX with
@@ -2371,6 +2372,36 @@ side of the cut through the front of the parts' box divided by 512); below that,
 the usual mean colour, without moiré. On the bake (a *Simple*
 material) the family's fuzz is applied (`applyFuzz` of
 `render/materials.ts`, through the `finish` of `GraphBakes.apply`).
+
+**Woven fabric** (`pattern::woven`, `PATN.kind` 3; M5a). The `WOVEN` family, thread by thread, after the model of
+Irawan and Marschner, *Specular Reflection from Woven Cloth* (ACM TOG 31(1), 2012), reduced to what the principled
+BSDF can carry. The pattern lies as the fabric's does (a box projection on the mesh's axes, from the box's corner, blended
+by `|nᵢ|⁸`); inside a projection it is the **weave diagram** that says which thread shows at each crossing, and the thread
+is the paper's yarn: its height is round across (0.4 to 0.98 of its pitch, `threadWidth`), rises where it floats over and
+sinks where it goes under, and carries the slanted grooves of its twist; the highest of the two threads is the visible
+segment. Recipe (`PATN`): `color_a` warp, `color_b` weft, `scale_mm` the distance between warp threads (`10 /
+warpCount`); `params`: relief, yarn twist, the distance between weft threads in mm (0: the warp's), thread width (0:
+0.86), fibre roughness, highlight width, sheen, fraying; `variant` the weave: 0 plain, 1 twill 2/1, 2 twill 3/1,
+3 five-harness satin, 4 basket (panama), 5 herringbone (a 2/2 twill that turns every six warp threads), 6 jersey knit
+(stitches `warpCount` wide and `weftCount` high), 7 gabardine (a steep twill, three crossings in five over). From the
+visible segment the shading takes: the **colour** (warp's or weft's, ±6 % thread by thread, crowns lighter and gaps darker),
+the **fibre roughness** (±10 % by thread) as the material's absolute roughness, the **highlight** (the lobe wide across
+the thread on top and narrow along it, `anisotropy = 1 − highlight width`, its tangent turned about the normal by the fibres'
+pitch, up to 30° at full twist, the warp's one way and the weft's the mirror way), the **relief** (the bump of the height, which
+tilts the normal along a float so the glint moves along it), and the **fibres' sheen**. The sheen is a new lobe of the BSDF
+(`Material.sheen`, not in `MATL`: a woven pattern sets it where it draws): Estevez and Kulla's "Charlie" distribution at
+roughness one half over Neubelt and Pettineo's visibility, `D = sin²θ_h / π`, `f = D / 4 (cos_o + cos_i − cos_o cos_i)`,
+in the thread's colour (`0.3 + 0.7 colour`), sampled with the cosine lobe and counted as part of the diffuse one for the
+lights that are not glossy. Its albedo is at most `SHEEN_ALBEDO_MAX` = 0.36 (tests measure it), and the layers below keep
+`1 − sheen × 0.36`: a white woven material in a white furnace is never brighter than the furnace. **Fraying** pales a share
+of the crossings (the wear's, by a hash of the crossing), makes them rougher, flatter and fuzzier. A material without
+a woven pattern has `sheen` 0 and the same bits as before. What is not the paper's: the closed-form lobe of a tilted
+cylinder is the engine's anisotropic GGX with the recipe's roughness and width, and the visibility of several yarns under
+a pixel is the renderer's own supersampling. The card has the same: `wgsl-patterns.ts` (`wovenSample`, `wUp`), the surface
+record's `sheen` (`wgsl.ts`: `sheenF`, `principled`, `chances`, `respond`) behind the pipeline's `WOVEN` constant, set
+by the scene when a part has a woven pattern. A material with a program (wear layers) draws what its program says, so the
+weave is not drawn under a wear layer. *Fast* shows the mean colour (`wovenMeanColor`), the fibre roughness and
+three.js's sheen (`render/materials.ts`).
 
 ### 5.2 nonies · The traced lens (O2, `rt_core::optics::traced`)
 

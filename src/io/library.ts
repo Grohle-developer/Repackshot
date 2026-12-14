@@ -190,7 +190,7 @@ function lightSpecs(v: unknown, path: string, min: number): LightSpec[] {
   return arr(v, path, min, 32).map((x, i) => lightSpec(x, `${path}[${i}]`));
 }
 
-const FAMILIES = ['SIMPLE', 'GLASS', 'WOOD', 'FABRIC', 'EMISSIVE'] as const;
+const FAMILIES = ['SIMPLE', 'GLASS', 'WOOD', 'FABRIC', 'WOVEN', 'EMISSIVE'] as const;
 const CATEGORIES = ['METAL', 'PLASTIC', 'WOOD', 'FABRIC', 'GLASS', 'EMISSIVE', 'OTHER'] as const;
 const WORLDS: readonly WorldKind[] = ['STUDIO', 'SKY', 'FLAT'];
 const QUALITIES = ['DRAFT', 'PREVIEW', 'FINAL'] as const;

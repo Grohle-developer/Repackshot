@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 240 files: 238 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 242 files: 240 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,15 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-The responsive layout (a fix, no phase).
+The woven material (M5a); the responsive layout (a fix, no phase).
+
+#### M5a · The woven material
+
+<a id="c-m5a-woven"></a><img src="ui/m5a-woven.png" width="480" alt="A sheet of renders of woven fabrics. The top row shows four close-ups of the same red and cream yarn in plain, twill 2/1, twill 3/1 and five-harness satin: a checkerboard of short red and cream bars, a diagonal, a steeper diagonal and long red floats with scattered cream dots. Below, eight pairs of rows: a ball of each catalogue fabric (poplin, twill, denim, satin, panama, herringbone tweed, jersey, gabardine) seen from a metre, soft and a little glowing at its rim, and a twelve-millimetre close-up of its surface where every thread shows: the panama's basket of paired threads, the tweed's zig-zag, the jersey's rows of V-shaped stitches, the denim's blue diagonal over white."><br>
+`m5a-woven.png` · `6b9ad89c` · the woven fabrics of the catalogue (`node tools/woven-sheet.mjs`, the engine at 1024 samples, 256 px balls of 100 mm, half a stop down): one yarn in four weaves at a centimetre, then each fabric from a metre and from a centimetre.
+
+<a id="c-gpu-woven"></a><img src="ui/gpu-woven.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. Seven woven fabrics of the catalogue on a box, a cylinder, a ball and a torus seen from a distance, and the same seen from close under a small lamp, where every thread is three pixels. The first two columns look the same; the third is noise."><br>
+`gpu-woven.png` · `6b9ad89c` · the graphics card against the engine on the woven fabrics (`tools/gpu-check.mjs --only woven,wovenClose --samples 4096 --sheet`): means within 0.02 % and blocks within 0.28 % RMS.
 
 #### The responsive layout (a fix, no phase)
 
@@ -1305,6 +1313,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
 - [`responsive-after-1000.png`](#c-responsive-after-1000) (before: [`responsive-before-1000.png`](#c-responsive-before-1000)) · Unreleased · responsive layout fix
 - [`s5-volumes.png`](#c-s5-volumes) · Unreleased · S5
@@ -1464,6 +1473,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`gpu-woven.png`](#c-gpu-woven) · Unreleased · M5a
 - [`gpu-setting.png`](#c-gpu-setting) · v0.2.0 · G2
 - [`gpu-meter.png`](#c-gpu-meter) · v0.2.0 · G2
 - [`gpu-cpu.png`](#c-gpu-cpu) · v0.2.0 · G1

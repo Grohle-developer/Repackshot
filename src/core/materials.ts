@@ -3,6 +3,7 @@
 
 import { MATERIAL_PRESETS, materialPreset } from '../data/materials';
 import { WEAR_FAMILY_TYPES, wearPreset } from '../data/wear';
+import { WEAVE_KEYS, WOVEN_DEFAULTS, WOVEN_LIMITS } from '../data/weaves';
 import type { MaterialCategory, MaterialFamily, MaterialParams, WearProps, WearType } from '../data/types';
 import { WEAR_PROP_DEFAULTS } from '../data/wear';
 import type { ActionBase, ProjectState } from './store';
@@ -178,6 +179,22 @@ export const FAMILY_PARAMS: Readonly<Record<MaterialFamily, readonly ParamSpec[]
     { key: 'fuzz', kind: 'number', ...unit(0, 1), fallback: 0.3, preview: true },
     { key: 'fuzzRoughness', kind: 'number', ...unit(0, 1), fallback: 0.4, preview: false },
   ],
+  // M5a: the fabric woven thread by thread (rt_core::pattern::woven), and the fibres' sheen. The Fast preview shows its mean colour with the
+  // sheen (and the roughness); Full mode and renders draw the threads at their real size.
+  WOVEN: [
+    { key: 'threadColor1', kind: 'color', fallback: [0.7, 0.7, 0.68, 1], preview: true },
+    { key: 'threadColor2', kind: 'color', fallback: [0.6, 0.6, 0.58, 1], preview: true },
+    { key: 'weaveType', kind: 'select', options: WEAVE_KEYS, fallback: WOVEN_DEFAULTS.weaveType, preview: false, engine: true },
+    { key: 'warpCount', kind: 'number', min: WOVEN_LIMITS.count.min, max: WOVEN_LIMITS.count.max, step: 1, unit: '/cm', fallback: WOVEN_DEFAULTS.warpCount, preview: false, engine: true },
+    { key: 'weftCount', kind: 'number', min: WOVEN_LIMITS.count.min, max: WOVEN_LIMITS.count.max, step: 1, unit: '/cm', fallback: WOVEN_DEFAULTS.weftCount, preview: false, engine: true },
+    { key: 'threadWidth', kind: 'number', ...unit(WOVEN_LIMITS.threadWidth.min, WOVEN_LIMITS.threadWidth.max), fallback: WOVEN_DEFAULTS.threadWidth, preview: false, engine: true, tip: 'param.threadWidth.tip' },
+    { key: 'yarnTwist', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.yarnTwist, preview: false, engine: true, tip: 'param.yarnTwist.tip' },
+    { key: 'weaveDepth', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.weaveDepth, preview: false, engine: true },
+    { key: 'fibreRoughness', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.fibreRoughness, preview: true, tip: 'param.fibreRoughness.tip' },
+    { key: 'highlightWidth', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.highlightWidth, preview: false, engine: true, tip: 'param.highlightWidth.tip' },
+    { key: 'sheen', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.sheen, preview: true, tip: 'param.sheen.tip' },
+    { key: 'frayed', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.frayed, preview: false, engine: true, tip: 'param.frayed.tip' },
+  ],
   EMISSIVE: [
     { key: 'emitKind', kind: 'select', options: ['BLACKBODY', 'COLOR'], fallback: 'BLACKBODY', preview: true },
     { key: 'temperature', kind: 'number', min: 1000, max: 12000, step: 50, unit: 'K', fallback: 5600, preview: true, when: { key: 'emitKind', value: 'BLACKBODY' } },
@@ -186,7 +203,7 @@ export const FAMILY_PARAMS: Readonly<Record<MaterialFamily, readonly ParamSpec[]
   ],
 };
 
-export { fabricMeanColor, WEAVE_WARP_SHARE } from './fabric';
+export { fabricMeanColor, wovenMeanColor, WEAVE_WARP_SHARE } from './fabric';
 
 /** Current value of a parameter, with the family fallback. */
 export function paramValue(mat: MaterialInstance, spec: ParamSpec): unknown {

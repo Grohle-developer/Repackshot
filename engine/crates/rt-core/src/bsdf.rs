@@ -83,6 +83,12 @@ pub mod forward;
 pub const MIN_ALPHA: f32 = 1.0e-3;
 /// Specular reflectance at normal incidence of the clear coat (ior 1.5).
 const COAT_F0: f32 = 0.04;
+/// M5a: the largest albedo of the sheen lobe of unit strength ([`Bsdf::sheen_f`]) over all
+/// directions of `wo` (a test measures it): the layers under a sheen keep one minus this times its
+/// strength, so that the whole stays below one.
+pub const SHEEN_ALBEDO_MAX: f32 = 0.36;
+/// M5a: the share of that a sheen's lobe is given among the others when sampling towards `wo`.
+const SHEEN_CHOICE: f32 = 0.4;
 /// Largest probability of choosing reflection inside the clear lobe (the rest refracts).
 const MAX_REFLECT_PROBABILITY: f32 = 0.99;
 
@@ -355,6 +361,8 @@ pub struct Bsdf {
     diffuse_norm: f32,
     /// The forward lobe of an ambient particle (S4b, [`forward`]); none for any other surface.
     forward: forward::Forward,
+    /// M5a: the sheen of woven fibres, colour times strength (black: none), see [`Bsdf::sheen_f`].
+    sheen: Rgb,
 }
 
 impl Bsdf {
@@ -414,15 +422,22 @@ impl Bsdf {
         } else {
             m.coat.clamp(0.0, 1.0)
         };
+        // M5a: the sheen of woven fibres sits over the rest, which keeps what it leaves.
+        let sheen = if m.sheen > 0.0 && m.kind != MATERIAL_GLASS {
+            base.map(|v| 0.3 + 0.7 * v) * m.sheen.clamp(0.0, 1.0)
+        } else {
+            Rgb::BLACK
+        };
+        let under = 1.0 - peak_of(sheen) * SHEEN_ALBEDO_MAX;
         let mut bsdf = Bsdf {
-            diffuse: base * ((1.0 - metallic) * (1.0 - transmission)),
+            diffuse: base * ((1.0 - metallic) * (1.0 - transmission) * under),
             metal_f0: base,
             metal_f90: base.map(|v| (50.0 * v).min(1.0)),
             conductor: (m.flags & MATERIAL_FLAG_EDGE_TINT != 0 && metallic > 0.0).then(|| {
                 conductor::Conductor::from_artist(base, m.edge_tint.map(|v| v.clamp(0.0, 1.0)))
             }),
             metallic,
-            dielectric: (1.0 - metallic) * (1.0 - transmission),
+            dielectric: (1.0 - metallic) * (1.0 - transmission) * under,
             f0,
             f90: (50.0 * f0).min(1.0),
             spec: Ggx::new((roughness * roughness).max(MIN_ALPHA), anisotropy),
@@ -438,6 +453,7 @@ impl Bsdf {
             coat_layer: energy::Layer::CLEAR,
             diffuse_norm: 1.0,
             forward: forward::Forward::NONE,
+            sheen,
         };
         bsdf.ms = bsdf.multiple_scattering();
         bsdf.layers();
@@ -557,6 +573,7 @@ impl Bsdf {
             coat_layer: energy::Layer::CLEAR,
             diffuse_norm: 1.0,
             forward: forward::Forward::NONE,
+            sheen: Rgb::BLACK,
         }
     }
 
@@ -621,7 +638,8 @@ impl Bsdf {
     fn specular_fresnel(&self, cos: f32) -> Rgb {
         let d = schlick(self.f0, self.f90, cos);
         if self.metallic <= 0.0 && self.clear <= 0.0 {
-            return Rgb::splat(d);
+            // The weight is one but under a sheen (M5a), which leaves the layers below it less.
+            return Rgb::splat(d * self.dielectric);
         }
         let metal = match &self.conductor {
             Some(c) => c.fresnel(cos),
@@ -681,7 +699,10 @@ impl Bsdf {
         } else {
             0.0
         };
-        let diffuse = below * self.diffuse.luminance() * self.base_layer.passes(wo.z);
+        let mut diffuse = below * self.diffuse.luminance() * self.base_layer.passes(wo.z);
+        if self.sheen != Rgb::BLACK {
+            diffuse += below * self.sheen.luminance() * SHEEN_CHOICE;
+        }
         let clear = below * self.clear;
         let mut ms = 0.0;
         if let Some((lobe, colour)) = self.ms.spec {
@@ -711,6 +732,22 @@ impl Bsdf {
         }
     }
 
+    /// M5a: the sheen lobe of woven fibres, after Estevez and Kulla, "Production Friendly
+    /// Microfacet Sheen BRDF" (SIGGRAPH 2017 course notes): the "Charlie" distribution of
+    /// roughness one half, `D(h) = (2 + 1/r) sin(theta_h)^(1/r) / 2 pi = 2 sin^2(theta_h) / pi`,
+    /// over Neubelt and Pettineo's visibility `1 / 4 (cos_o + cos_i - cos_o cos_i)` (2013). It
+    /// peaks where the half vector lies in the surface, so it glows at grazing angles. Its gain
+    /// is one half of the distribution's (`sin^2(theta_h) / pi`): at full strength the fibres add
+    /// about 8 % of the light looking straight on and 40 % at the silhouette, no more.
+    #[inline]
+    fn sheen_f(&self, wo: Vec3, wi: Vec3) -> Rgb {
+        let h = (wo + wi).normalize();
+        let sin2 = (1.0 - h.z * h.z).max(0.0);
+        let d = fmath::FRAC_1_PI * sin2;
+        let v = 1.0 / (4.0 * (wo.z + wi.z - wo.z * wi.z));
+        self.sheen * (d * v)
+    }
+
     /// The surface's part of [`Bsdf::eval`] (everything but the forward lobe of S4b).
     fn eval_surface(&self, wo: Vec3, wi: Vec3, lobes: Lobes) -> Rgb {
         if wo.z <= 0.0 {
@@ -737,6 +774,12 @@ impl Bsdf {
                 * self.base_layer.passes(wo.z)
                 * self.base_layer.passes(wi.z)
                 * self.diffuse_norm);
+        // M5a: the sheen is as broad as the diffuse lobe, and is sampled with it.
+        let diffuse = if self.sheen != Rgb::BLACK {
+            diffuse + self.sheen_f(wo, wi)
+        } else {
+            diffuse
+        };
         if lobes == Lobes::Diffuse {
             return diffuse * attenuation;
         }

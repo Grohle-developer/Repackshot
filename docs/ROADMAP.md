@@ -20308,7 +20308,7 @@ the default rain, 30 mm across, square-on, with a 5 mm bar.
    no category of its own wet as paint; paper and board are known by their
    catalogue keys only (an imported paper-like material wets as paint).
 
-## M5 · Thread-by-thread weave and real fuzz — **Opus**, verdict **Fable** (after E6 and E9; the fuzz after S8)
+## M5 · Thread-by-thread weave and real fuzz — **Opus**, verdict **Fable** (after E6 and E9; the fuzz after S8) — M5a done (the weave); M5b waits for S8
 
 Request: fabric type (*plain weave*, twill…) simulated
 thread by thread and an editable, real fuzz. Two parts:
@@ -20340,6 +20340,126 @@ in the sheet (spheres with `rt`); the satin's highlight is anisotropic and turns
 with the weft (numerical test); energy ≤ 1 (white furnace). M5b: 100 k
 fibres ≤ 1.5× the time per sample; determinism; sheet with four
 densities.
+
+**Done (M5a, the weave).** The `WOVEN` material: eight fabrics woven thread by thread by the engine and by the graphics
+card, with the fibres' sheen. **M5b, the real fuzz, waits for S8 as planned.**
+
+- **Engine** (`rt-core` `pattern/woven.rs`, `bsdf.rs`). `PATN` kind 3 (`PATTERN_WOVEN`), laid like E6's cloth (the box
+  projection on the mesh's axes from its corner, blended by `|nᵢ|⁸`). Inside a projection the **weave diagram** says which
+  thread shows at each crossing and the thread is Irawan and Marschner's yarn (*Specular Reflection from Woven Cloth*,
+  ACM TOG 31(1), 2012, read from the paper): round across (`threadWidth`, 0.4 to 0.98 of its pitch), rising where it
+  floats over and sinking where it goes under, grooved by its twist; the higher of the two threads is the visible
+  segment. The eight weaves, with stable numbers (`PATN.variant`, `data/weaves.ts`): 0 plain, 1 twill 2/1, 2 twill 3/1,
+  3 five-harness satin, 4 basket (panama), 5 herringbone (a 2/2 twill that turns round every six warp threads), 6 jersey
+  knit, 7 gabardine (a steep twill: it moves two weft threads per warp thread, 63°, three crossings in five over).
+  Warp and weft have their own threads per cm (`scale_mm` and `params[2]`). From the visible segment the shading takes its
+  colour (±6 % thread by thread, crowns lighter and gaps darker, normalised so that the mean is the threads' own), its
+  fibre roughness (±10 % by thread; it replaces the material's), its **highlight** (the roughness is wide across the
+  thread on top and narrow along it, `anisotropy = 1 − highlight width`; the tangent is turned about the normal by the
+  fibres' pitch, 30° at full twist, the warp's way and the weft's the mirror way), its **relief** (the bump of the height,
+  which tilts the normal along a float so that the glint moves along it) and its **sheen**. **Fraying** (`params[7]`):
+  that share of the crossings, by a hash of the crossing, turn a quarter of the way to white, rougher (+0.3), flatter
+  (×0.6) and fuzzier. The **sheen** is a new lobe of the principled BSDF (`Material.sheen`, a runtime field that no
+  section carries: a woven pattern sets it where it draws): Estevez and Kulla's "Charlie" distribution at roughness one
+  half (`D = sin²θ_h / π` after a gain of one half) over Neubelt and Pettineo's visibility, in the colour `0.3 + 0.7 ×
+  thread`, sampled with the cosine lobe and counted with the diffuse one for the lights that are not glossy. Its albedo is
+  at most 0.345 (measured; the constant `SHEEN_ALBEDO_MAX` is 0.36), and the layers under it keep `1 − sheen × 0.36`.
+  `FEATURES` bit 24 (`FEATURE_WOVEN`, value 16777216; the total is 33554431, pinned in `rt-app/tests/server.rs`); the
+  RSB needs nothing else. **Off costs nothing**: every pinned hash of the engine is as it was (the 786 tests of `rt-core`
+  pass untouched but for the new ones), because a material without a woven pattern has `sheen` 0 and the same arithmetic.
+- **Interface.** A `WOVEN` family (`FAMILY_PARAMS.WOVEN`: two thread colours, *Weave*, *Warp threads per cm*, *Weft
+  threads per cm*, *Thread width*, *Yarn twist*, *Weave relief*, *Fibre roughness*, *Highlight width*, *Sheen*, *Fraying*,
+  each with its help in `en` and `es`), eight catalogue fabrics in *Fabric* (`WOVEN_POPLIN`, `WOVEN_TWILL`, `WOVEN_DENIM`,
+  `WOVEN_SATIN`, `WOVEN_PANAMA`, `WOVEN_TWEED`, `WOVEN_JERSEY`, `WOVEN_GABARDINE`: one of each weave; E6's fabrics keep their
+  keys and their look; the new ones move as the fabric they are the thread-by-thread version of, `SOFT_MATERIALS`), the
+  recipe (`wovenRecipe` in `core/pattern-recipe.ts`, the same function for the `PATN` and for the tests) and the flat
+  colour and roughness an engine without the bit draws (the weave's mean and the fibre roughness). **Fast** shows that
+  colour, the fibre roughness and three.js's sheen in the thread's colour. Every edit is a `material/setParam`: one undo
+  step each.
+- **GPU** (`wgsl-patterns.ts` `wovenSample`, `wUp`; `wgsl.ts` `sheenF`, `principled`, `chances`, `respond`,
+  `diffuseLobe`). The pipeline constant `WOVEN` (a new `GpuFeatures` entry, set when a part has a woven pattern) switches
+  the weave and the sheen on, so a scene without them compiles the shader it always did. The page has no TypeScript port of
+  the sampler (see below): the shader is written from the Rust.
+- **Measured** (`tools/gpu-check.mjs --samples 4096 --controls`, NVIDIA Blackwell; new scenes `woven`, seven fabrics of the
+  catalogue at their size on the stage's parts, and `wovenClose`, seven of them from close, where a thread is three pixels,
+  under a small lamp):
+
+  | Scene | Means R · G · B | Blocks RMS | Blocks p99 |
+  | --- | --- | --- | --- |
+  | `woven` | 0.01 % · 0.01 % · 0.00 % | 0.28 % | 1.22 % |
+  | `wovenClose` | 0.02 % · 0.01 % · 0.01 % | 0.26 % | 1.19 % |
+
+  The control (the same scene with the shader compiled without `WOVEN`) fails as it must: means 0.73 %, blocks RMS 5.31 %
+  on `woven`. The scenes that were there give what they gave: the whole check at 1024 samples, 139 scenes, 138 within the limits; `ies` (a dim scene) is the one outside them at 1024 samples (means 0.51 %, blocks 6.35 %) and passes at 4096 (0.14 %, 1.65 %), as it must: the limits are for 4096. **A deliberate break on the card**: the sheen's `/ π` written `/ 3.5` (an 11 % weaker lobe) passes `woven` (means −0.45 %) and **fails `wovenClose`** (−0.50 %, blocks 1.36 % at 1024 samples).
+- **Pins** (rule 8b). `m5a_woven_scene` (a satin cushion with a 4 mm bevel, a herringbone ball and a knit one on the example's
+  floor, `rt --write-m5a-example`): **`0x91e70d91`** at 4 spp, the same on every architecture and on any number of threads
+  (`render::tests::the_m5a_woven_scene_has_a_pinned_hash_on_every_platform`, `rt-cli/tests/example.rs`). Measured here: native
+  scalar, SSE2 and AVX2, and `wasm32-wasip1` under Node's WASI, scalar and `+simd128` (`RUSTUP_TOOLCHAIN=1.97.0`, the
+  runner of `engine/tools/wasi-run.mjs` copied to a folder without spaces: it breaks on the path of this checkout); the
+  module `rt_wasm.wasm` of the browser gives the same hash and the same passes (`engine/tools/wasm-parity.mjs`, added to
+  `engine.yml`'s step with the other examples, no trigger touched), and `tests/m5a-woven.test.ts` renders
+  `tests/fixtures/m5a.rsb` through the page's own code to the same number.
+- **Tests.** `rt-core` (`pattern/woven_tests.rs`, `bsdf/tests.rs`): every weave repeats at its period (and at no smaller
+  one) along the warp and along the weft, with different pitches; the diagrams' diagonals (twills run one way, herringbone
+  turns and mirrors, gabardine moves two rows per thread, satin never two wefts side by side, basket in pairs); the
+  warp shares and the mean colour of each weave (30 threads each way); threads per cm of each direction; thread width
+  and gaps; the relief is half the smaller pitch at 1; the fibres' pitch turns the band 30° at full twist, the warp's
+  and the weft's mirrored; **the satin's highlight is stretched across the thread on top and turns with the weft** (the
+  frame's tangent is across the warp where the warp is on top and across the weft at the one crossing in five where the
+  weft is, and the lobe is wider along it than the round one by the anisotropy asked); recipe clamps; wear frays that share
+  of the crossings; **energy**: the sheen's albedo over every angle of `wo` is under its bound and the bound is tight,
+  a white fabric at full sheen (round and stretched, every roughness, every weave, worn) reflects at most 1.01 at every
+  angle, the sheen is sampled with the cosine and its density integrates to the success rate, **reciprocity** of the whole BSDF
+  with sheen and anisotropy (the catalogue of materials of the BSDF tests gained three), and a **white furnace**: a white
+  woven sphere in a world of radiance 1 is never brighter than it (brightest pixel with relief 0: 1.005, with relief 0.6: 1.000).
+  The page (`tests/m5a-woven.test.ts`): the weaves' numbers are those of the Rust source (the enum, the periods, the
+  warp shares are read from `woven.rs`), the catalogue (one of each weave, limits, strings in both languages), the recipe's
+  layout and clamps, `PATN` through the RSB writer and reader, the store (assign, edit, undo and redo each step, a saved
+  project), Fast, the feature bit, and the real `rt.wasm`.
+- **Deliberate breaks** (each restored): eleven, all caught by the tests that name them: the layers under the sheen keeping everything (no `1 − sheen × 0.36`) fails the sheen furnace, the BSDF's "no material reflects more than it receives" and both woven energy tests; a sheen bound of 0.2 fails the sheen test (and the two furnaces); the sheen chosen but never evaluated fails the furnace (a fabric with sheen must reflect more at grazing angles); twill 2/1 repeating at four crossings fails the periods, the diagonals and the warp share; the weft's fibres leaning the warp's way fails the mirror test; the highlight stretched along the thread (axes swapped) fails the satin test; the weft taking the warp's pitch fails the periods, the satin test and the thread counts; a frayed crossing no rougher fails the wear test; the highlight width read as the anisotropy fails the recipe and the material tests; a herringbone that never turns fails the periods and the diagonals; the sheen's gain at 0.9 of itself fails the pinned hash. On the page, swapping two numbers of `wovenRecipe` or a weave's number in `data/weaves.ts` fails `tests/m5a-woven.test.ts` (it reads the numbers of `woven.rs`).
+
+**What did not fit the plan** (rule 12; what is marked ◆ is for Fable, *Judgement calls*):
+
+1. **Not the paper's closed form.** Irawan and Marschner's BRDF integrates the specular lobe of a tilted cylinder analytically
+   (with the segment's length and curvature and the fibres' twist in one expression). The engine's BSDF is a stack of
+   GGX lobes with energy tables, and a new closed form would need its own sampling, tables and WGSL twin. What is
+   implemented is what the paper's picture gives and the stack can carry: the weave diagram and the visible segment, the
+   yarn's round and curved height (its bump moves the glint along a float), the fibres' pitch as the turn of the
+   highlight, an anisotropic lobe wide across the thread, and a sheen lobe. What is lost: the dependence of the highlight's
+   *width* on the angle along the segment, and the colour shift of a fibre's two lobes. ◆
+2. **The plan's `WOVEN` is a family and a `PATN` kind, not a `MATL` kind.** The material record has no room for a thread's
+   own numbers and carries nothing new; the pattern does (16 numbers). An engine without bit 24 draws the material's flat
+   colour (the weave's mean) and roughness, which the writer sets for it.
+3. **Fast shows the sheen and not a procedural normal.** The plan said "a sheen and the pattern as a procedural normal"; the
+   page's way to draw a pattern in Fast is the bake through a graph node (M3d, M3e), and there is no woven node. Fast shows
+   the mean colour, the fibre roughness and three.js's sheen; the "·" dot on the other controls says the render draws them.
+4. **A woven material under a wear layer (E7) draws no weave.** A material with a program draws what the program says
+   (M3b), and the wear's program has no woven node to carry the pattern (E7 has the Wood and Fabric ones). A *Woven*
+   node of the graph (M3c's way) is the fix; it is not in M5a.
+5. **No TypeScript port of the sampler.** The shader was written from the Rust and measured against it by pictures (above);
+   `core/patterns.ts` (the page's reference interpreter, which `gpu-check --cross` compares the shader's numbers with
+   point by point) has no woven recipe, so `--cross` does not cover it. A bug that a picture cannot see (a constant 5 %
+   off in one corner of the weave) would pass: the check found, by accident, the wear's lightening (0.25 on the engine,
+   0.3 in the shader) as means +0.25 % and blocks RMS 1.1 % to 1.5 %, **inside the check's own limits** (0.5 % and 2 %).
+6. **Fraying is its own name** (*Fraying*, `frayed`), not *wear*, so as not to be taken for E7's wear layers.
+7. **The sheet** is `tools/woven-sheet.mjs` (the catalogue's `PATN` through `rt`), not a tab of `rt --pattern-sheet`, whose
+   fixture is written by the interface from the catalogue's woods and fabrics.
+8. **Checklist point 297** (S10 took 296).
+
+**◆ For Fable** (the look is a call; each is a number in a table, easy to change):
+
+- ◆1 *The defaults of the look* (`WOVEN_DEFAULTS`, and the eight presets' values in `data/materials.ts`): thread width 0.86,
+  twist 0.6, relief 0.35, fibre roughness 0.45, highlight width 0.35 (the lobe about two and a half times as wide along
+  the tangent as across), sheen 0.3, no fraying; the presets' counts (poplin 60 × 40 per cm, denim 30 × 22, satin 120 × 80,
+  tweed 18 × 16…) and colours.
+- ◆2 *The sheen*: Charlie at roughness 0.5 with half its gain, the thread's colour lifted 30 % to white, the layers
+  under it giving up `0.36 × sheen` (full sheen adds about 8 % looking straight on and 35 % at the silhouette). Stronger
+  or more neutral sheen is two constants (`SHEEN_ALBEDO_MAX` and the gain in `sheen_f`, with their twins in `wgsl.ts`).
+- ◆3 *The fibres' pitch*: 30° at full twist, warp and weft mirrored (`TWIST_MAX_DEG`).
+- ◆4 *Fraying*: a quarter of the way to white, +0.3 roughness, relief × 0.6, +0.5 sheen on the frayed crossings.
+- ◆5 *The weaves*: herringbone turns every six warp threads; gabardine is a 3-over-2 steep twill (63°); twill 2/1 is
+  warp-faced; jersey's stitches are `warpCount` wide and `weftCount` high.
+- ◆6 *What Fast shows* (the mean colour, the roughness and the sheen, no weave) and *the weave under wear layers* (none).
 
 ## U12 · TIFF and RAW (DNG) output — **Sonnet** — done
 
@@ -22376,7 +22496,7 @@ captures; `npm run qa` and the engine's gates green.
        - **U8**: backup and recovery, access letters, changing shortcuts.
        - **E5b-2**: the floor reflection in Fast, and the render region (done: E5b-2c).
        - **H1**: the contrast pairs.
-    7. **M5a** (the woven material), then **S8** (strands) and **M5b**
+    7. **M5a** (the woven material: done), then **S8** (strands) and **M5b**
        (real fuzz, which needs them).
     8. **Physics:**
        - **S1**: scattering and instances.

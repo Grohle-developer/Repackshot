@@ -153,6 +153,7 @@ impl Resolved {
             roughness_add: 0.0,
             anisotropy: self.material.anisotropy,
             tangent: Some(t),
+            sheen: 0.0,
         }
         .frame(n)
     }

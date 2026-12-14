@@ -99,7 +99,7 @@ interface HeldImages extends Held {
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'LINKS', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS', 'MOTION', 'INSTANCED', 'VOLUMES', 'PASSES', 'SPLIT'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'LINKS', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'WOVEN', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS', 'MOTION', 'INSTANCED', 'VOLUMES', 'PASSES', 'SPLIT'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */
@@ -254,7 +254,7 @@ export class GpuTracer {
     if (this.warmed || !this.warms) return;
     this.warmed = true;
     // G7: but for a program's opacity that varies, which few scenes have: with it the shader takes twice as long to compile.
-    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true, PROGRAMS: true, PATTERNS: true };
+    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true, PROGRAMS: true, PATTERNS: true, WOVEN: true };
     try {
       await this.pipeline(all);
       await this.pipeline({ ...all, ENV_MAP: true });

@@ -4,10 +4,14 @@
 // (`ringDensity` rings per 100 mm times `woodScale`, `threadCount` threads per cm, sizes in millimetres). One function
 // for both, so a Wood node with a material's values draws what the material draws.
 
+import { WOVEN_DEFAULTS, WOVEN_LIMITS, weaveCode } from '../data/weaves';
+
 /** `PATN.kind` 1: wood (rt_core::pattern::wood). */
 export const PATTERN_WOOD = 1;
 /** `PATN.kind` 2: cloth (rt_core::pattern::cloth). */
 export const PATTERN_CLOTH = 2;
+/** `PATN.kind` 3: the woven material (rt_core::pattern::woven, M5a). */
+export const PATTERN_WOVEN = 3;
 /** `PATN.variant` of a wood: its figure (`woodFigure`; unknown: rings). */
 export const WOOD_FIGURES: Readonly<Record<string, number>> = { RINGS: 0, STRIPS: 1, SPECKLE: 2, STREAKED: 3 };
 /** `PATN.variant` of a cloth: its `weave` (unknown: plain). */
@@ -103,6 +107,33 @@ export function fabricRecipe(p: Params, seed: number): PatternRecipe {
   };
 }
 
+/**
+ * M5a: a woven fabric's recipe: warp and weft colours, the warp's threads per cm (`scaleMm`, the distance between warps) and the
+ * weft's (`params[2]`, mm), the relief, the yarn's twist, the thread width, the fibres' roughness, the highlight's width (1: round),
+ * the sheen and the fraying, in the order of rt_core::pattern::woven (`Pattern::recipe`); the weave is the variant (data/weaves.ts).
+ */
+export function wovenRecipe(p: Params, seed: number): PatternRecipe {
+  const count = (v: unknown, d: number) => Math.min(WOVEN_LIMITS.count.max, Math.max(WOVEN_LIMITS.count.min, num(v, d)));
+  const params = new Array<number>(PATN_PARAMS).fill(0);
+  params[0] = clamp01(num(p.weaveDepth, WOVEN_DEFAULTS.weaveDepth));
+  params[1] = clamp01(num(p.yarnTwist, WOVEN_DEFAULTS.yarnTwist));
+  params[2] = CLOTH_SPAN_MM / count(p.weftCount, WOVEN_DEFAULTS.weftCount);
+  params[3] = Math.min(WOVEN_LIMITS.threadWidth.max, Math.max(WOVEN_LIMITS.threadWidth.min, num(p.threadWidth, WOVEN_DEFAULTS.threadWidth)));
+  params[4] = clamp01(num(p.fibreRoughness, WOVEN_DEFAULTS.fibreRoughness));
+  params[5] = clamp01(num(p.highlightWidth, WOVEN_DEFAULTS.highlightWidth));
+  params[6] = clamp01(num(p.sheen, WOVEN_DEFAULTS.sheen));
+  params[7] = clamp01(num(p.frayed, WOVEN_DEFAULTS.frayed));
+  return {
+    kind: PATTERN_WOVEN,
+    colorA: rgbOf(p.threadColor1, [0.7, 0.7, 0.68]),
+    colorB: rgbOf(p.threadColor2, [0.6, 0.6, 0.58]),
+    scaleMm: CLOTH_SPAN_MM / count(p.warpCount, WOVEN_DEFAULTS.warpCount),
+    params,
+    variant: weaveCode(p.weaveType),
+    seed: seedOf(seed),
+  };
+}
+
 /** The 25 constants of a pattern instruction (rt_core::program::PATTERN_CONSTS): the PATN layout. */
 export function recipeConsts(r: PatternRecipe): number[] {
   return [...r.colorA, ...r.colorB, r.scaleMm, ...r.params, r.variant, r.seed];
@@ -110,12 +141,13 @@ export function recipeConsts(r: PatternRecipe): number[] {
 
 /** True when the recipe has a relief to bend the normal by (wood: pores, bamboo's nodes or knots asked; cloth: a relief). */
 export function recipeHasRelief(r: PatternRecipe): boolean {
-  if (r.kind === PATTERN_CLOTH) return r.params[0] > 0;
+  if (r.kind === PATTERN_CLOTH || r.kind === PATTERN_WOVEN) return r.params[0] > 0;
   return (r.params[5] > 0 && r.params[6] > 0) || r.variant === WOOD_FIGURES.STRIPS || r.params[10] > 0;
 }
 
 /** The anisotropy a recipe stretches the roughness by (a wood along its grain, a cloth across its threads). */
 export function recipeAnisotropy(r: PatternRecipe): number {
   if (r.kind === PATTERN_CLOTH) return r.variant === WEAVES.FELT ? 0 : CLOTH_ANISOTROPY;
+  if (r.kind === PATTERN_WOVEN) return 1 - r.params[5];
   return r.params[9];
 }

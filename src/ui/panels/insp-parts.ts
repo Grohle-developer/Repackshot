@@ -294,7 +294,7 @@ function materialSection(ctx: Ctx, scope: Scope, ids: NodeId[], faces: boolean):
           );
           parts.push(fit);
         }
-        if (!mat.graph && (mat.family === 'WOOD' || mat.family === 'FABRIC')) parts.push(h('div', { class: 'note' }, t('material.flatNote')));
+        if (!mat.graph && (mat.family === 'WOOD' || mat.family === 'FABRIC' || mat.family === 'WOVEN')) parts.push(h('div', { class: 'note' }, t('material.flatNote')));
         // S9c: a soft material (a fabric, a leather…) has its physics here: Simulate physics and how the cloth moves.
         // Not at the Faces level: which faces of a part are cloth is the Physics section's.
         const clothBlock = faces ? null : clothMaterialBlock(ctx, sc, mat.id);

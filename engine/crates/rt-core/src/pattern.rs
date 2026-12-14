@@ -25,6 +25,7 @@ pub mod cloth;
 pub mod knots;
 pub mod noise;
 pub mod wood;
+pub mod woven;
 
 use crate::bevel::{ShadingPoint, MIN_FACING};
 use crate::color::Rgb;
@@ -34,11 +35,15 @@ use crate::scene::{Material, Scene};
 use cloth::{Cloth, Weave};
 use knots::{KnotSpec, Knots};
 use wood::Wood;
+use woven::Woven;
 
 /// `PATN.kind` 1: wood ([`wood`]).
 pub const PATTERN_WOOD: u32 = 1;
 /// `PATN.kind` 2: cloth ([`cloth`]).
 pub const PATTERN_CLOTH: u32 = 2;
+
+/// `PATN.kind` 3: the woven material (M5a, [`woven`]).
+pub const PATTERN_WOVEN: u32 = 3;
 
 /// A procedural pattern of a material (`PATN`). See the [`crate::scene::rsb`] documentation for
 /// the layout.
@@ -46,7 +51,8 @@ pub const PATTERN_CLOTH: u32 = 2;
 pub struct Pattern {
     /// The material it belongs to (index among the `MATL` sections).
     pub material: u32,
-    /// [`PATTERN_WOOD`] or [`PATTERN_CLOTH`]; other values draw nothing (newer files).
+    /// [`PATTERN_WOOD`], [`PATTERN_CLOTH`] or [`PATTERN_WOVEN`]; other values draw nothing (newer
+    /// files).
     pub kind: u32,
     /// Wood: the spring wood (light). Cloth: the warp (`threadColor1`). Linear RGB.
     pub color_a: Rgb,
@@ -63,6 +69,7 @@ pub struct Pattern {
     pub params: [f32; PARAMS],
     /// Wood: the figure ([`wood::Figure`]: 0 rings, 1 strips, 2 speckle, 3 streaked). Cloth:
     /// the weave ([`Weave`]: 0 plain, 1 twill 2/2, 2 satin, 3 canvas, 4 knit, 5 felt, 6 twill 3/1).
+    /// Woven: its weave ([`woven::Weave`]).
     pub variant: u32,
     /// The material's seed (where the knots are).
     pub seed: u32,
@@ -95,6 +102,8 @@ pub(crate) enum Recipe {
     Wood(Wood, f32, KnotSpec),
     /// A cloth.
     Cloth(Cloth),
+    /// M5a: a woven fabric.
+    Woven(Woven),
 }
 
 impl Pattern {
@@ -145,6 +154,31 @@ impl Pattern {
                 twist: v[1].clamp(0.0, 1.0),
                 weave: Weave::from_u32(self.variant),
             })),
+            PATTERN_WOVEN => {
+                let weft_mm = if v[2] > 0.0 { v[2] } else { self.scale_mm };
+                Some(Recipe::Woven(
+                    Woven {
+                        warp: self.color_a,
+                        weft: self.color_b,
+                        pitch_warp_mm: self.scale_mm,
+                        pitch_weft_mm: weft_mm,
+                        relief: v[0].min(1.0),
+                        twist: v[1].clamp(0.0, 1.0),
+                        width: if v[3] > 0.0 {
+                            v[3].clamp(0.4, 0.98)
+                        } else {
+                            0.86
+                        },
+                        fibre_roughness: v[4].min(1.0),
+                        anisotropy: (1.0 - v[5].min(1.0)).clamp(0.0, 1.0),
+                        sheen: v[6].min(1.0),
+                        wear: v[7].min(1.0),
+                        weave: woven::Weave::from_u32(self.variant),
+                        tilt: (0.0, 1.0),
+                    }
+                    .with_tilt(),
+                ))
+            }
             _ => None,
         }
     }
@@ -163,6 +197,8 @@ pub struct Tint {
     pub anisotropy: f32,
     /// The world direction the roughness is stretched along (the grain), with `anisotropy`.
     pub tangent: Option<Vec3>,
+    /// M5a: the sheen of the fibres there (0: none; the material's own).
+    pub sheen: f32,
 }
 
 impl Tint {
@@ -175,6 +211,11 @@ impl Tint {
                 self.anisotropy
             } else {
                 material.anisotropy
+            },
+            sheen: if self.sheen > 0.0 {
+                self.sheen
+            } else {
+                material.sheen
             },
             ..material.clone()
         }
@@ -351,7 +392,7 @@ pub(crate) fn place(geometry: &Geometry, instance: u32, recipe: &Recipe) -> Opti
     let size = bounds.max - bounds.min;
     let (origin, axes) = match recipe {
         Recipe::Wood(..) => wood_frame(bounds.min, size, mm),
-        Recipe::Cloth(_) => (bounds.min, AXES),
+        Recipe::Cloth(_) | Recipe::Woven(_) => (bounds.min, AXES),
     };
     let knots = match recipe {
         Recipe::Wood(_, _, spec) if spec.count > 0 => {
@@ -559,6 +600,7 @@ pub(crate) fn sample_at(
                 roughness_add: s.rough_add,
                 anisotropy: *anisotropy,
                 tangent: (*anisotropy > 0.0).then_some(at.axes[2]),
+                sheen: 0.0,
             };
             if !w.has_relief(&at.knots) {
                 return Sampled {
@@ -581,6 +623,7 @@ pub(crate) fn sample_at(
                 height: h0,
             }
         }
+        Recipe::Woven(w) => sample_woven(w, at, p, smooth),
         Recipe::Cloth(c) => {
             let weights = projection_weights(smooth);
             let (mut color, mut rough, mut grad, mut total) =
@@ -624,6 +667,7 @@ pub(crate) fn sample_at(
                     0.0
                 },
                 tangent: tangent.filter(|_| c.has_threads()),
+                sheen: 0.0,
             };
             // The slope of a millimetre relief over millimetres: dimensionless, along the
             // mesh's axes (the bump keeps its part across the normal).
@@ -633,6 +677,58 @@ pub(crate) fn sample_at(
                 height: height * k,
             }
         }
+    }
+}
+
+/// Step of the finite differences of a woven fabric's height, in the smaller pitch.
+const WOVEN_STEP: f32 = 0.05;
+
+/// M5a: the woven fabric `w` at `p` (mesh space), by the box projection of a cloth: the plane's
+/// two axes by how much the surface faces the projection, each sampled thread by thread
+/// ([`woven::Woven::sample`]); the roughness is the fibres' own, wide across the thread on top
+/// (turned by the yarn's twist), narrow along it.
+fn sample_woven(w: &Woven, at: &Placement, p: Vec3, smooth: Vec3) -> Sampled {
+    let weights = projection_weights(smooth);
+    let (mut color, mut rough, mut grad, mut total) = (Rgb::BLACK, 0.0f32, Vec3::ZERO, 0.0f32);
+    let (mut height, mut sheen) = (0.0f32, 0.0f32);
+    let d = (p - at.origin) * at.mm;
+    let coords = [d.x, d.y, d.z];
+    let step = WOVEN_STEP * w.pitch_warp_mm.min(w.pitch_weft_mm);
+    let (mut tangent, mut heaviest) = (None, 0.0f32);
+    for (k, &weight) in weights.iter().enumerate() {
+        if weight < MIN_WEIGHT {
+            continue;
+        }
+        let (a, b) = plane_axes(k);
+        let (u, v) = (coords[a], coords[b]);
+        let s = w.sample(u, v);
+        if weight > heaviest {
+            heaviest = weight;
+            tangent = Some(w.across(&s, AXES[a], AXES[b]));
+        }
+        color += s.color * weight;
+        rough += s.roughness * weight;
+        sheen += s.sheen * weight;
+        height += s.height * weight;
+        total += weight;
+        if w.relief > 0.0 {
+            let du = (w.height(u + step, v) - s.height) / step;
+            let dv = (w.height(u, v + step) - s.height) / step;
+            grad += (AXES[a] * du + AXES[b] * dv) * weight;
+        }
+    }
+    let k = if total > 0.0 { 1.0 / total } else { 1.0 };
+    Sampled {
+        tint: Tint {
+            base_color: color * k,
+            roughness: 0.0,
+            roughness_add: rough * k,
+            anisotropy: w.anisotropy,
+            tangent: tangent.filter(|_| w.anisotropy > 0.0),
+            sheen: sheen * k,
+        },
+        slope: (w.relief > 0.0).then_some(grad * k),
+        height: height * k,
     }
 }
 
@@ -650,3 +746,5 @@ impl Placed {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod woven_tests;

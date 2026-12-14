@@ -11,7 +11,7 @@ import { PATTERN_VEC4, KNOT_VEC4 } from './patterns';
 export const wgslPatterns = (SV: number, PERM: number): string => /* wgsl */ `
 // ---------------------------------------------------------------- wood and cloth (G8; pattern/*.rs)
 /// What a pattern makes of a material at a point (pattern.rs \`Sampled\`): its tint, its grain and its relief's slope, in the part's space.
-struct Patterned { color: vec3f, rough: f32, roughAdd: f32, anisotropy: f32, grain: vec3f, grained: bool, slope: vec3f, sloped: bool, height: f32 }
+struct Patterned { color: vec3f, rough: f32, roughAdd: f32, anisotropy: f32, grain: vec3f, grained: bool, slope: vec3f, sloped: bool, height: f32, sheen: f32 }
 /// The pattern being read: where its numbers are (a vec4 and a number from it), and its placement.
 var<private> patAt: u32;
 var<private> patOff: u32;
@@ -281,11 +281,95 @@ fn clothSample(u: f32, v: f32) -> ClothAt {
   return ClothAt(clamp(color, vec3f(0.0), vec3f(1.0)), 0.9 + 0.2 * hash01(thread, salt + 7, 3u), z * cloth.relief * 0.5 * p, over || cloth.weave == 4u);
 }
 
-/// pattern.rs \`sample_at\`: the pattern of \`kind\` (1 wood, 2 cloth) whose numbers start at \`off\` of the vec4 \`at\`, laid by
+
+// pattern/woven.rs (M5a): the fabric thread by thread; \`wUp\` is Weave::warp_up, \`wovenSample\` is Woven::sample.
+struct WovenP { warp: vec3f, weft: vec3f, pitchU: f32, pitchV: f32, relief: f32, twist: f32, width: f32, fibre: f32, aniso: f32, sheen: f32, wear: f32, weave: u32, tilt: vec2f }
+var<private> woven: WovenP;
+fn loadWoven() {
+  let variant = u32(max(pn(23u), 0.0));
+  let pu = pn(6u);
+  let widthIn = pv(3u);
+  let twist = clamp(pv(1u), 0.0, 1.0);
+  let angle = twist * 30.0 * (PI / 180.0);
+  woven = WovenP(vec3f(pn(0u), pn(1u), pn(2u)), vec3f(pn(3u), pn(4u), pn(5u)), pu, select(pu, pv(2u), pv(2u) > 0.0), min(pv(0u), 1.0), twist,
+    select(0.86, clamp(widthIn, 0.4, 0.98), widthIn > 0.0), min(pv(4u), 1.0), clamp(1.0 - min(pv(5u), 1.0), 0.0, 1.0), min(pv(6u), 1.0), min(pv(7u), 1.0),
+    select(0u, variant, variant <= 7u), vec2f(sin(angle), cos(angle)));
+}
+/** Whether the warp thread i is over the weft thread j. */
+fn wUp(i: i32, j: i32) -> f32 {
+  var up = remE(i + j, 2) == 0;
+  switch (woven.weave) {
+    case 1u: { up = remE(i + j, 3) < 2; }
+    case 2u: { up = remE(i + j, 4) < 3; }
+    case 3u: { up = remE(j - 2 * i, 5) != 0; }
+    case 4u: { up = remE((i >> 1u) + (j >> 1u), 2) == 0; }
+    case 5u: { let m = remE(i, 12); up = remE(select(11 - m, m, m < 6) + j, 4) < 2; }
+    case 7u: { up = remE(j + 2 * i, 5) < 3; }
+    default: {}
+  }
+  return select(0.0, 1.0, up);
+}
+fn roundW(c: f32, w: f32) -> f32 { let t = 2.0 * c / w; if (abs(t) >= 1.0) { return 0.0; } return sqrt(1.0 - t * t); }
+const WOVEN_SHADE = array<f32, 8>(0.904, 0.898, 0.907, 0.907, 0.91, 0.908, 0.881, 0.898);
+struct WovenAt { color: vec3f, rough: f32, height: f32, alongV: bool, sheen: f32 }
+fn wovenSample(u: f32, v: f32) -> WovenAt {
+  let pu = max(woven.pitchU, 1e-3); let pvv = max(woven.pitchV, 1e-3);
+  let x = u / pu; let y = v / pvv;
+  let width = clamp(woven.width, 0.4, 0.98);
+  var i = i32(floor(x)); var j = i32(floor(y));
+  var z = 0.0; var warp = 0.0;
+  if (woven.weave == 6u) {
+    // Jersey: the two legs of each stitch, leaning; the highest one over the point.
+    let i0 = i; let j0 = j;
+    let fx = x - floor(x); let fy = y - floor(y);
+    for (var dj = -1; dj <= 1; dj++) {
+      for (var di = -1; di <= 1; di++) {
+        for (var leg = 0; leg < 2; leg++) {
+          let side = f32(2 * leg - 1);
+          let dx = fx - f32(di) - (0.5 + side * 0.19); let dy = fy - f32(dj) - 0.5;
+          let along = (dx * side * 0.258819 + dy * 0.965926) / 0.62;
+          let across = (dx * 0.965926 - dy * side * 0.258819) / 0.24;
+          let e = along * along + across * across;
+          if (e < 1.0) { let h = sqrt(1.0 - e); if (h > z) { z = h; i = i0 + di; j = j0 + dj; } }
+        }
+      }
+    }
+    warp = hash01(i, j, 11u);
+  } else {
+    let cx = x - floor(x) - 0.5; let cy = y - floor(y) - 0.5;
+    let ym = y - 0.5; let ky = i32(floor(ym));
+    let liftWarp = wUp(i, ky) + (wUp(i, ky + 1) - wUp(i, ky)) * ease(0.0, 1.0, ym - floor(ym));
+    let xm = x - 0.5; let kx = i32(floor(xm));
+    let s0 = 1.0 - wUp(kx, j); let s1 = 1.0 - wUp(kx + 1, j);
+    let liftWeft = s0 + (s1 - s0) * ease(0.0, 1.0, xm - floor(xm));
+    let depth = 0.12 * woven.twist;
+    let zw = (0.35 + 0.65 * liftWarp) * roundW(cx, width) * twistOf(y, cx, depth);
+    let zf = (0.35 + 0.65 * liftWeft) * roundW(cy, width) * twistOf(x, cy, depth);
+    if (zw >= zf) { z = zw; warp = 1.0; } else { z = zf; }
+  }
+  let over = warp > 0.5;
+  let thread = select(j, i, over); let salt = select(2, 1, over);
+  let base = woven.warp * warp + woven.weft * (1.0 - warp);
+  let shade = (0.7 + 0.3 * clamp(z, 0.0, 1.0) * (1.0 / 0.95)) / WOVEN_SHADE[woven.weave];
+  var color = base * (shade * (0.94 + 0.12 * hash01(thread, salt, 40u + woven.weave)));
+  var rough = woven.fibre * (0.9 + 0.2 * hash01(thread, salt + 7, 43u));
+  var relief = 1.0; var sheen = woven.sheen;
+  if (woven.wear > 0.0) {
+    let k = ease(0.0, 0.15, woven.wear - hash01(i, j, 17u));
+    if (k > 0.0) { color = color + (vec3f(1.0) - color) * (0.25 * k); rough += 0.3 * k; relief = 1.0 - 0.4 * k; sheen = min(sheen + 0.5 * k, 1.0); }
+  }
+  return WovenAt(clamp(color, vec3f(0.0), vec3f(1.0)), clamp(rough, 0.0, 1.0), z * woven.relief * relief * 0.5 * min(pu, pvv), over || woven.weave == 6u, sheen);
+}
+/** Woven::across: the direction the roughness is wide along, across the thread on top turned by the fibres' pitch. */
+fn wovenAcross(alongV: bool, a: vec3f, b: vec3f) -> vec3f {
+  return select(b * woven.tilt.y + a * woven.tilt.x, a * woven.tilt.y + b * woven.tilt.x, alongV);
+}
+
+/// pattern.rs \`sample_at\`: the pattern of \`kind\` (1 wood, 2 cloth, 3 woven) whose numbers start at \`off\` of the vec4 \`at\`, laid by
 /// the placement \`placed\`, at p of the part's space; ns: the shading normal there, even: the one its projections go by.
 fn patterned(kind: u32, at: u32, off: u32, placed: u32, p: vec3f, ns: vec3f, even: vec3f) -> Patterned {
   patAt = at; patOff = off; placeAt = placed;
-  var out = Patterned(vec3f(0.0), 1.0, 0.0, 0.0, vec3f(0.0), false, vec3f(0.0), false, 0.0);
+  var out = Patterned(vec3f(0.0), 1.0, 0.0, 0.0, vec3f(0.0), false, vec3f(0.0), false, 0.0, 0.0);
   let origin = surfaces[placed + 1u];
   let a0 = surfaces[placed + 2u].xyz; let a1 = surfaces[placed + 3u].xyz; let a2 = surfaces[placed + 4u].xyz;
   if (kind == 1u) {
@@ -306,6 +390,33 @@ fn patterned(kind: u32, at: u32, off: u32, placed: u32, p: vec3f, ns: vec3f, eve
       g += f[k] * ((woodHeight(vec3f(dot(e, a0), dot(e, a1), dot(e, a2)) * origin.w, s.ring) - s.height) * 50.0);
     }
     out.slope = g; out.sloped = true;
+    return out;
+  }
+  if (kind == 3u) {
+    // M5a: pattern.rs \`sample_woven\`: the cloth's box projection, each plane's thread-by-thread sample.
+    loadWoven();
+    var w = abs(even); w *= w; w *= w; w *= w;
+    let all = w.x + w.y + w.z;
+    if (all > 0.0) { w /= all; } else { w = vec3f(0.0, 0.0, 1.0); }
+    let d = (p - origin.xyz) * origin.w;
+    let pace = 0.05 * min(woven.pitchU, woven.pitchV);
+    var color = vec3f(0.0); var rough = 0.0; var sheen = 0.0; var grad = vec3f(0.0); var total = 0.0; var height = 0.0; var heaviest = 0.0;
+    for (var k = 0u; k < 3u; k++) {
+      if (w[k] < 0.02) { continue; }
+      let a = select(0u, 1u, k == 0u); let b = select(2u, 1u, k == 2u);
+      var here: WovenAt; var du = 0.0; var dv = 0.0;
+      for (var e = 0u; e < select(1u, 3u, woven.relief > 0.0); e++) {
+        let s = wovenSample(d[a] + select(0.0, pace, e == 1u), d[b] + select(0.0, pace, e == 2u));
+        if (e == 0u) { here = s; } else if (e == 1u) { du = (s.height - here.height) / pace; } else { dv = (s.height - here.height) / pace; }
+      }
+      if (w[k] > heaviest) { heaviest = w[k]; out.grain = wovenAcross(here.alongV, axisOf(a), axisOf(b)); }
+      color += here.color * w[k]; rough += here.rough * w[k]; sheen += here.sheen * w[k]; height += here.height * w[k]; total += w[k];
+      grad += (axisOf(a) * du + axisOf(b) * dv) * w[k];
+    }
+    let k = select(1.0, 1.0 / total, total > 0.0);
+    out.color = color * k; out.rough = 0.0; out.roughAdd = rough * k; out.height = height * k; out.sheen = sheen * k;
+    out.anisotropy = woven.aniso; out.grained = heaviest > 0.0 && woven.aniso > 0.0;
+    if (woven.relief > 0.0) { out.slope = grad * k; out.sloped = true; }
     return out;
   }
   loadCloth();

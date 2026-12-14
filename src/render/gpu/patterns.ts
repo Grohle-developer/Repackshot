@@ -5,7 +5,7 @@
 //
 // The patterns of a part, in vec4s of the surfaces' buffer: how many, then each one's placement:
 //
-//   0   where its numbers are among its program's constants (-1: the material's own pattern), its kind (1 wood, 2 cloth),
+//   0   where its numbers are among its program's constants (-1: the material's own pattern), its kind (1 wood, 2 cloth, 3 woven),
 //       its knots, their darkness
 //   1   the frame's origin in the mesh's space, and the millimetres of a unit of it
 //   2-4 the frame's axes
@@ -15,6 +15,7 @@
 import { placeKnots, meetsSurface, woodFrame, type Knot } from '../../core/knots';
 import type { Mat4 } from '../../core/math';
 import { PATTERN_CLOTH, PATTERN_CONSTS, PATTERN_WOOD, recipeOf, type Recipe } from '../../core/patterns';
+import { PATTERN_WOVEN } from '../../core/pattern-recipe';
 
 /** vec4s of a placement before its knots, and of a knot. */
 export const PATTERN_VEC4 = 5;
@@ -46,7 +47,7 @@ export function patternNumbers(p: GpuPattern): number[] {
 }
 
 /** The kinds the engine draws. */
-export const isPatternKind = (kind: number): boolean => kind === PATTERN_WOOD || kind === PATTERN_CLOTH;
+export const isPatternKind = (kind: number): boolean => kind === PATTERN_WOOD || kind === PATTERN_CLOTH || kind === PATTERN_WOVEN;
 
 /** Where a pattern lies on a part. */
 export interface Placed {
@@ -70,13 +71,16 @@ export function placePattern(mesh: PlacedMesh, transform: readonly number[], kin
   if (!of) kept.set(mesh.positions, (of = new Map()));
   const was = of.get(key);
   if (was !== undefined) return was;
-  const made = place(mesh, transform, recipeOf(kind, numbers, at));
+  // M5a: a woven fabric lies as a cloth does (from the box's corner, on the part's axes); the shader draws it, the page has no port of it.
+  const scale = numbers[at + 6];
+  const recipe = kind === PATTERN_WOVEN ? (scale > 0 && Number.isFinite(scale) ? 'WOVEN' : null) : recipeOf(kind, numbers, at);
+  const made = place(mesh, transform, recipe);
   if (of.size > 64) of.clear();
   of.set(key, made);
   return made;
 }
 
-function place(mesh: PlacedMesh, t: readonly number[], recipe: Recipe | null): Placed | null {
+function place(mesh: PlacedMesh, t: readonly number[], recipe: Recipe | 'WOVEN' | null): Placed | null {
   if (!recipe) return null;
   const min: V3 = [Infinity, Infinity, Infinity];
   const max: V3 = [-Infinity, -Infinity, -Infinity];
@@ -90,7 +94,7 @@ function place(mesh: PlacedMesh, t: readonly number[], recipe: Recipe | null): P
   const det = t[0] * (t[5] * t[10] - t[6] * t[9]) - t[1] * (t[4] * t[10] - t[6] * t[8]) + t[2] * (t[4] * t[9] - t[5] * t[8]);
   const scale = Math.cbrt(Math.abs(det));
   const mm = scale > 0 && Number.isFinite(scale) ? scale : 1;
-  if (recipe.kind === 'CLOTH') return { origin: min, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mm, knots: [], darkness: 0 };
+  if (recipe === 'WOVEN' || recipe.kind === 'CLOTH') return { origin: min, axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], mm, knots: [], darkness: 0 };
   const frame = woodFrame(min, size, mm);
   const { knots: ask } = recipe;
   let knots: Knot[] = [];

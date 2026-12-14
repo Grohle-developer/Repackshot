@@ -16,6 +16,7 @@ import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
 import { NOISE_PERMUTATION } from '../../core/patterns';
 import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
+import { PATTERN_WOVEN } from '../../core/pattern-recipe';
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
 import { moveRecord, splitMotion, sweptBox } from './motion';
 import { poseRows } from '../../core/scatter';
@@ -906,6 +907,8 @@ export interface GpuFeatures {
   SEE_PROGRAMS: boolean;
   /** G8: some part has a wood or a cloth, its material's or its program's. */
   PATTERNS: boolean;
+  /** M5a: some part has a woven fabric: the shader weaves it thread by thread, and its surfaces have the fibres' sheen. */
+  WOVEN: boolean;
   /** G9: some part is a solid with a scattering medium inside (wax, milk, soap). */
   MEDIA: boolean;
   /** G9: some part is a clear solid in a scene where materials have priorities (a liquid in its glass). */
@@ -1358,6 +1361,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     return own;
   });
   let patterned = false;
+  let woven = false;
   let glass = false;
   let passable = false;
   let textures = false;
@@ -1443,7 +1447,10 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
       const placements: number[][] = [];
       if (own) {
         const placed = placePattern(s.meshes[inst.mesh], inst.transform, own.kind, patternNumbers(own));
-        if (placed) placements.push(placementRecord(-1, own.kind, placed));
+        if (placed) {
+          placements.push(placementRecord(-1, own.kind, placed));
+          if (own.kind === PATTERN_WOVEN) woven = true;
+        }
       }
       for (const { k, kind } of program?.patterns ?? []) {
         const placed = placePattern(s.meshes[inst.mesh], inst.transform, kind, program!.decoded.program.consts, k);
@@ -1603,7 +1610,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   tables.set(volumes, volAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

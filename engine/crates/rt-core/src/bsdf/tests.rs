@@ -40,6 +40,20 @@ fn materials() -> Vec<Material> {
             coat_roughness: 0.6,
             ..Material::default()
         });
+        // M5a: a woven fabric's sheen, round and stretched, coloured and white.
+        for (base, anisotropy, sheen) in [
+            (Rgb::new(0.6, 0.2, 0.15), 0.0, 0.5),
+            (Rgb::WHITE, 0.7, 1.0),
+            (Rgb::new(0.2, 0.3, 0.7), 0.5, 1.0),
+        ] {
+            out.push(Material {
+                base_color: base,
+                roughness,
+                anisotropy,
+                sheen,
+                ..Material::default()
+            });
+        }
         // M4: a metal with an edge tint (gold's), whole and half metal, bare and under a coat.
         for (metallic, coat) in [(1.0, 0.0), (0.5, 0.0), (1.0, 1.0)] {
             out.push(Material {
@@ -957,4 +971,134 @@ fn an_edge_tinted_white_metal_still_reflects_everything_once_compensated() {
             }
         }
     }
+}
+
+/// `∫ f_sheen cos dωi` of a unit sheen, by a midpoint grid over the hemisphere.
+fn sheen_albedo(bsdf: &Bsdf, wo: Vec3) -> f32 {
+    let (nt, np) = (180, 360);
+    let mut sum = 0.0f64;
+    for i in 0..nt {
+        let theta = (i as f32 + 0.5) / nt as f32 * 90.0;
+        for k in 0..np {
+            let wi = dir(theta, (k as f32 + 0.5) / np as f32 * 360.0);
+            // dω = sin θ dθ dφ.
+            let d = (std::f32::consts::FRAC_PI_2 / nt as f32)
+                * (std::f32::consts::TAU / np as f32)
+                * fmath::sin(theta * fmath::DEG_TO_RAD);
+            sum += f64::from(bsdf.sheen_f(wo, wi).g * wi.z * d);
+        }
+    }
+    sum as f32
+}
+
+#[test]
+fn the_sheen_lobe_glows_at_grazing_angles_and_its_albedo_is_the_bound_the_layers_leave_it() {
+    // A white woven material at full sheen: the lobe is the fibres' (0.3 + 0.7 white = 1).
+    let b = Bsdf::principled(&Material {
+        base_color: Rgb::WHITE,
+        sheen: 1.0,
+        ..Material::default()
+    });
+    let mut peak = 0.0f32;
+    for theta in [0.0, 20.0, 40.0, 60.0, 75.0, 85.0, 89.0] {
+        let e = sheen_albedo(&b, dir(theta, 0.0));
+        eprintln!("sheen albedo at {theta} degrees: {e}");
+        peak = peak.max(e);
+        assert!(e <= SHEEN_ALBEDO_MAX, "{theta}: {e}");
+    }
+    // The bound is tight (within 5 %), not a loose guess that would dim the fabric for nothing.
+    assert!(peak > 0.95 * SHEEN_ALBEDO_MAX, "{peak}");
+    // Looking straight down the lobe is dim, at grazing angles it is the strongest: the
+    // velvet's glow at the silhouette.
+    let (down, graze) = (
+        sheen_albedo(&b, dir(0.0, 0.0)),
+        sheen_albedo(&b, dir(85.0, 0.0)),
+    );
+    assert!(graze > 2.0 * down, "{down} vs {graze}");
+    // The sheen is a retro-reflection of the fibres' ends: the light back along the eye's
+    // direction at a grazing angle (the half vector nearly in the surface) is the brightest,
+    // light from the opposite side (the half vector on the normal) is not there at all.
+    let wo = dir(80.0, 0.0);
+    let back = b.sheen_f(wo, wo).g;
+    let through = b.sheen_f(wo, dir(80.0, 180.0)).g;
+    let above = b.sheen_f(dir(0.0, 0.0), dir(0.0, 0.0)).g;
+    assert!(back > 5.0 * above, "{back} vs {above}");
+    assert!(through < 0.01 * back, "{through} vs {back}");
+    // No sheen, no lobe: the same bits as a material that never had one.
+    let plain = Bsdf::principled(&Material::default());
+    assert_eq!(plain.sheen, Rgb::BLACK);
+    assert_eq!(
+        plain,
+        Bsdf::principled(&Material {
+            sheen: 0.0,
+            ..Material::default()
+        })
+    );
+}
+
+#[test]
+fn a_fabric_with_sheen_is_a_white_furnace_that_never_gains_energy() {
+    // The roughest white fabric under full sheen, isotropic and stretched, at every angle: under
+    // one (the layers beneath keep what the sheen leaves them).
+    for anisotropy in [0.0, 0.8] {
+        for roughness in [0.3, 0.7, 1.0] {
+            let b = Bsdf::principled(&Material {
+                base_color: Rgb::WHITE,
+                roughness,
+                anisotropy,
+                sheen: 1.0,
+                ..Material::default()
+            });
+            for theta in [0.0, 40.0, 70.0, 85.0] {
+                let a = albedo(&b, dir(theta, 25.0), 60_000);
+                assert!(
+                    a.g <= 1.01 && a.r <= 1.01 && a.b <= 1.01,
+                    "aniso {anisotropy} rough {roughness} at {theta}: {a:?}"
+                );
+            }
+        }
+    }
+    // And the sheen changes the picture: a fabric with it reflects more at grazing angles than
+    // the same without, though never more than one.
+    let with = |sheen| {
+        Bsdf::principled(&Material {
+            base_color: Rgb::splat(0.3),
+            roughness: 0.8,
+            sheen,
+            ..Material::default()
+        })
+    };
+    let (a, b) = (
+        albedo(&with(0.0), dir(80.0, 0.0), 40_000),
+        albedo(&with(1.0), dir(80.0, 0.0), 40_000),
+    );
+    assert!(b.g > a.g + 0.05, "{a:?} vs {b:?}");
+}
+
+#[test]
+fn sheen_is_sampled_with_the_cosine_and_its_density_is_one() {
+    let b = Bsdf::principled(&Material {
+        base_color: Rgb::new(0.7, 0.3, 0.2),
+        roughness: 0.6,
+        anisotropy: 0.6,
+        sheen: 0.8,
+        ..Material::default()
+    });
+    let wo = dir(55.0, 200.0);
+    let mut rng = Pcg32::seeded(5, 5);
+    let (n, mut found) = (200_000, 0u32);
+    for _ in 0..n {
+        if let Some(s) = b.sample(wo, (rng.next_f32(), rng.next_f32())) {
+            assert!((b.pdf(wo, s.wi) - s.pdf).abs() <= 1.0e-5 * s.pdf.max(1.0));
+            let direct = b.eval(wo, s.wi, Lobes::All) * (s.wi.z / s.pdf);
+            assert!((direct.g - s.weight.g).abs() <= 1.0e-4 * direct.g.max(1.0));
+            found += 1;
+        }
+    }
+    let integral = sphere_integral(&b, wo, 2_000_000);
+    let success = f64::from(found) / f64::from(n);
+    assert!(
+        (integral / success - 1.0).abs() < 0.03,
+        "{integral} vs {success}"
+    );
 }

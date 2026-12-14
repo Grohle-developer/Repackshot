@@ -1,6 +1,6 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 291) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 296) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
@@ -12,7 +12,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 296. [ ] **The liquid's options.** Right-click a part ▸ *Convert to liquid* ▸ *Water*, select the new liquid and look at its *Liquid* section: *Thickness* and *Surface tension* (both 1.00 ×) and *Surface* (*Standard*). Set *Surface* to *Smooth* and press *Start* in the Physics bar, let it run a couple of seconds and stop: the liquid's skin must look smoother than before on a pool at rest (no faint pattern of the particles), with nothing missing. Press *Ctrl+Z*: *Surface* goes back to *Standard* in one step. Change *Thickness* to 10: the run already on the timeline stays as it was (it is a recording) and *Start* records a new one, the water flowing visibly more slowly. Record the time a second of simulation takes with *Smooth* and with *Standard* (it should be about the same).
 
-The next points start at 297.
+297. [ ] **Woven fabrics.** Select a part, *Materials ▸ Fabric* and pick *Woven satin*, then *Woven denim*, *Herringbone tweed* and *Woven jersey* in turn. In the *Fast* view each reads as a fabric with a soft glow at the rim; in the inspector the controls with a "·" dot (*Weave*, the two thread counts, *Thread width*, *Yarn twist*, *Weave relief*, *Highlight width*, *Fraying*) say the render draws them. Render a frame (or switch the viewport to *Full*) and zoom to 100 %: every thread must be there, a satin shows long floats with a narrow highlight across them, denim a diagonal of blue threads with the white weft in between, the tweed a zig-zag that turns every few threads, the jersey rows of V-shaped stitches. Change *Weave* to each of the eight and check the pattern changes at once; raise *Yarn twist* and *Sheen*, then *Fraying* (pale rough patches appear on some crossings and the rest stays); each change is one undo step. Do the same with *Render with ▸ GPU*: it must look the same as the engine's render (a card and a render that disagree is what to report, with the card's name from the meter). Record the card and the time of a 1920 x 1080 render of a satin sphere at 256 samples on the engine and on the card.
+
+The next points start at 298.
 
 ## v0.2.8
 

@@ -1582,6 +1582,33 @@ mod tests {
     pub(crate) const PINNED_E6_CLOTH_4SPP: u32 = 0x53e6_a855;
 
     #[test]
+    fn the_m5a_woven_scene_has_a_pinned_hash_on_every_platform() {
+        // M5a: woven fabrics thread by thread (crate::pattern::woven) with their fibres' sheen
+        // (crate::bsdf): a satin cushion, a herringbone ball and a knit one. Through an RSB round
+        // trip. The same hash natively and in WASI, scalar and simd128: `cargo test` on
+        // `wasm32-wasip1` runs this very test. No hash of any other scene changed with it.
+        let scene = crate::example::m5a_woven_scene();
+        assert_eq!(Scene::from_rsb(&scene.to_rsb()).as_ref(), Ok(&scene));
+        for isa in Isa::available() {
+            let hash = scene_4spp_hash(&scene, isa);
+            eprintln!("M5a woven at 4 spp on {}: {hash:#010x}", isa.name());
+            assert_eq!(hash, PINNED_M5A_WOVEN_4SPP, "woven on {}", isa.name());
+        }
+        // Without its patterns, or with the fibres' sheen off, it is another image.
+        let mut flat = scene.clone();
+        flat.patterns.clear();
+        assert_ne!(scene_4spp_hash(&flat, Isa::detect()), PINNED_M5A_WOVEN_4SPP);
+        let mut dull = scene.clone();
+        for p in &mut dull.patterns {
+            p.params[6] = 0.0;
+        }
+        assert_ne!(scene_4spp_hash(&dull, Isa::detect()), PINNED_M5A_WOVEN_4SPP);
+    }
+
+    /// Pinned hash of the M5a woven example at 4 samples per pixel.
+    pub(crate) const PINNED_M5A_WOVEN_4SPP: u32 = 0x91e7_0d91;
+
+    #[test]
     fn the_m2b_textures_have_a_pinned_hash_on_every_platform() {
         // M2b added the image textures and labels of the shading (crate::texture): the IMGS
         // images and their mipmaps, every projection, normal and height maps, a cut-out, an

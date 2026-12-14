@@ -233,6 +233,17 @@ export function readsSmoke(features: number | undefined): boolean {
 }
 
 /**
+ * M5a: bit 24 of the engine's features (rt_core::FEATURE_WOVEN): it draws the woven material (`PATN` kind 3: thread by thread, with
+ * the fibres' sheen). An engine without it draws no pattern for that kind and renders the material's flat colour (the fabric's mean).
+ */
+export const ENGINE_FEATURE_WOVEN = 16777216;
+
+/** True when an engine of `features` draws the woven material (M5a). */
+export function readsWoven(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_WOVEN) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.
