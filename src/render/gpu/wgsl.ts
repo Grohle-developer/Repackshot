@@ -243,6 +243,8 @@ override SEE_PROGRAMS: bool = false;
 override PATTERNS: bool = false;
 // M5a: some part has a woven fabric (its threads, and the sheen of its fibres).
 override WOVEN: bool = false;
+// M7: some material has a thin film (a lens coating, a sensor's passivation).
+override FILM: bool = false;
 // G9: some part is a solid with a scattering medium inside; some clear solid nests in another by priority.
 override MEDIA: bool = false;
 override NESTED: bool = false;
@@ -616,6 +618,82 @@ fn passes(f0: f32, f90: f32, strength: f32, alpha: f32, ms: f32, mu: f32) -> f32
   return 1.0 - clamp(e * strength, 0.0, 1.0);
 }
 
+// ---------------------------------------------------------------- M7: thin films (bsdf/film.rs)
+// One or two transparent layers over a dielectric or a metal: the characteristic matrix of Born and Wolf (Macleod's admittances), at 12 wavelengths
+// summed into linear sRGB. film = (d1, n1, d2, n2): thicknesses in nm and indices, from the outside in; 0: no layer.
+const FILM_L = array<f32, 12>(400.0, 430.0, 460.0, 490.0, 520.0, 550.0, 580.0, 610.0, 640.0, 670.0, 700.0, 730.0);
+const FILM_W = array<vec3f, 12>(vec3f(0.0015490, -0.0019628, 0.0185296), vec3f(0.0548600, -0.0601120, 0.4349609), vec3f(-0.0025592, -0.0315263, 0.5214308), vec3f(-0.1379470, 0.1216643, 0.1304402), vec3f(-0.2637185, 0.3833587, -0.0139759), vec3f(-0.0353346, 0.4201970, -0.0452686), vec3f(0.4354699, 0.2052624, -0.0319869), vec3f(0.6175339, -0.0078343, -0.0110737), vec3f(0.2823225, -0.0272040, -0.0023410), vec3f(0.0454163, -0.0024712, -0.0005962), vec3f(0.0023988, 0.0005481, -0.0001097), vec3f(0.0000090, 0.0000801, -0.0000094));
+fn cmul(a: vec2f, b: vec2f) -> vec2f { return vec2f(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+fn cdiv(a: vec2f, b: vec2f) -> vec2f { let d = max(dot(b, b), 1e-30); return vec2f(a.x * b.x + a.y * b.y, a.y * b.x - a.x * b.y) / d; }
+fn csqrt(a: vec2f) -> vec2f {
+  let m = sqrt(dot(a, a)); let re = sqrt(max(0.5 * (m + a.x), 0.0)); let im = sqrt(max(0.5 * (m - a.x), 0.0));
+  return vec2f(re, select(im, -im, a.y < 0.0));
+}
+/// cos of the ray in a medium of index n (Snell from s0 = n0 sin t0), on the branch of the wave that does not grow.
+fn cosIn(n: vec2f, s0: f32) -> vec2f {
+  let q = cdiv(vec2f(s0 * s0, 0.0), cmul(n, n));
+  var c = csqrt(vec2f(1.0 - q.x, -q.y));
+  let y = cmul(n, c);
+  if (y.y > 0.0 || (y.y == 0.0 && y.x < 0.0)) { c = -c; }
+  return c;
+}
+/// The reflectance of the stack at one wavelength, averaged over the two polarisations (reflectance_at).
+fn filmAt(l: f32, cos0: f32, n0: f32, film: vec4f, sub: vec2f) -> f32 {
+  let c0 = clamp(cos0, 1e-4, 1.0);
+  let s0 = n0 * sqrt(max(0.0, 1.0 - c0 * c0));
+  let cs = cosIn(sub, s0);
+  var cl0 = vec2f(1.0, 0.0); var cl1 = vec2f(1.0, 0.0);
+  if (film.x > 0.0) { cl0 = cosIn(vec2f(film.y, 0.0), s0); }
+  if (film.z > 0.0) { cl1 = cosIn(vec2f(film.w, 0.0), s0); }
+  var total = 0.0;
+  for (var pol = 0u; pol < 2u; pol++) {
+    let p = pol == 1u;
+    var eta0 = vec2f(n0 * c0, 0.0); if (p) { eta0 = vec2f(n0 / c0, 0.0); }
+    var b = vec2f(1.0, 0.0);
+    var c = cmul(sub, cs); if (p) { c = cdiv(sub, cs); }
+    for (var j = 1; j >= 0; j--) {
+      var d = film.x; var n = film.y; var cj = cl0;
+      if (j == 1) { d = film.z; n = film.w; cj = cl1; }
+      if (d <= 0.0) { continue; }
+      let nj = vec2f(n, 0.0);
+      var etaj = cmul(nj, cj); if (p) { etaj = cdiv(nj, cj); }
+      let delta = cmul(nj, cj) * (TAU * d / l);
+      let a = delta.x - TAU * floor(delta.x / TAU);
+      let eb = exp(delta.y); let emb = exp(-delta.y);
+      let ch = 0.5 * (eb + emb); let sh = 0.5 * (eb - emb);
+      let cosD = vec2f(cos(a) * ch, -sin(a) * sh);
+      let sinD = vec2f(sin(a) * ch, cos(a) * sh);
+      let iSin = vec2f(-sinD.y, sinD.x);
+      let nb = cmul(cosD, b) + cmul(cdiv(iSin, etaj), c);
+      let nc = cmul(cmul(iSin, etaj), b) + cmul(cosD, c);
+      b = nb; c = nc;
+    }
+    let eb0 = cmul(eta0, b);
+    let num = eb0 - c; let den = eb0 + c;
+    total += dot(num, num) / max(dot(den, den), 1e-30);
+  }
+  return clamp(0.5 * total, 0.0, 1.0);
+}
+/// The film's reflectance in linear sRGB over a dielectric of index n2, from a medium of index n0.
+fn filmDielectric(film: vec4f, cos0: f32, n0: f32, n2: f32) -> vec3f {
+  var o = vec3f(0.0);
+  for (var i = 0u; i < 12u; i++) { o += FILM_W[i] * filmAt(FILM_L[i], cos0, n0, film, vec2f(n2, 0.0)); }
+  return clamp(o, vec3f(0.0), vec3f(1.0));
+}
+/// ... and over a metal of (n, k) per channel, in air: nk interpolated between the anchors of blue (450 nm), green (550) and red (620).
+fn filmMetal(film: vec4f, cos0: f32, nkR: vec2f, nkG: vec2f, nkB: vec2f) -> vec3f {
+  var o = vec3f(0.0);
+  for (var i = 0u; i < 12u; i++) {
+    let l = FILM_L[i];
+    var nk = nkR;
+    if (l <= 450.0) { nk = nkB; }
+    else if (l <= 550.0) { nk = mix(nkB, nkG, (l - 450.0) / 100.0); }
+    else if (l <= 620.0) { nk = mix(nkG, nkR, (l - 550.0) / 70.0); }
+    o += FILM_W[i] * filmAt(l, cos0, 1.0, film, vec2f(nk.x, -nk.y));
+  }
+  return clamp(o, vec3f(0.0), vec3f(1.0));
+}
+
 // ---------------------------------------------------------------- the surface (bsdf.rs, opaque)
 struct Surface {
   diffuse: vec3f, metallic: f32, f0m: vec3f, dielectric: f32, f90m: vec3f, f0: f32,
@@ -628,14 +706,17 @@ struct Surface {
   edge: vec3f, conductor: f32,
   // M5a: the sheen of woven fibres, its colour times its strength (black: none).
   sheen: vec3f,
+  // M7: the thin film (d1, n1, d2, n2; d1 and d2 both 0: none) and the index of the dielectric under it.
+  film: vec4f, filmIor: f32,
 }
 fn load(i: u32) -> Surface {
   let b = i * ${SURFACE_VEC4}u;
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v4 = surfaces[b + 4u]; let v5 = surfaces[b + 5u];
   let v6 = surfaces[b + 6u]; let v7 = surfaces[b + 7u]; let v8 = surfaces[b + 8u]; let v9 = surfaces[b + 9u];
   return Surface(v0.xyz, v0.w, v1.xyz, v1.w, v2.xyz, v2.w, v3.x, v3.y, v3.z, v3.w, v4.x, v4.y, v4.z, v4.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w,
-    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0), surfaces[b + 26u].xyz, surfaces[b + 26u].w, vec3f(0.0));
+    v7, v8.x, v8.y, v8.z, v8.w, v9.xyz, v9.w, surfaces[b + 10u].xyz, surfaces[b + 11u].xyz, 0.0, 1.0, -1.0, 0.0, vec3f(1.0), surfaces[b + 26u].xyz, surfaces[b + 26u].w, vec3f(0.0), surfaces[b + 27u], surfaces[b + 28u].x);
 }
+fn filmOn(film: vec4f) -> bool { return FILM && film.x + film.z > 0.0; }
 fn basePasses(s: Surface, mu: f32) -> f32 { return passes(s.base.x, s.base.y, s.base.z, s.base.w, s.baseMs, mu); }
 fn coatPasses(s: Surface, mu: f32) -> f32 { return passes(0.04, 1.0, s.coatLS, s.coatLA, s.coatLMs, mu); }
 fn ggxD(h: vec3f, ax: f32, ay: f32, a2: f32, iso: bool) -> f32 {
@@ -688,6 +769,15 @@ fn conductorAverage3(reflectivity: vec3f, edge: vec3f) -> vec3f {
   return sum;
 }
 fn fresnel(s: Surface, c: f32) -> vec3f {
+  if (filmOn(s.film)) {
+    // M7: the film's reflectance over the dielectric and over the metal (its conductor, the brightest edge when it has no tint), by their weights.
+    var o = filmDielectric(s.film, c, 1.0, s.filmIor) * s.dielectric;
+    if (s.metallic > 0.0) {
+      let e = select(vec3f(1.0), s.edge, s.conductor > 0.5);
+      o += filmMetal(s.film, c, artistNk(s.f0m.x, e.x), artistNk(s.f0m.y, e.y), artistNk(s.f0m.z, e.z)) * s.metallic;
+    }
+    return o;
+  }
   let m = fifth(c);
   let d = vec3f(s.f0 + (s.f90 - s.f0) * m);
   if (!GLASS && s.metallic <= 0.0) { return d * s.dielectric; }
@@ -705,7 +795,16 @@ fn dielectricF(cosine: f32, eta: f32) -> f32 {
   let t = sqrt(1.0 - s2); let a = (c - eta * t) / (c + eta * t); let b = (eta * c - t) / (eta * c + t);
   return 0.5 * (a * a + b * b);
 }
-fn clearFresnel(s: Surface, c: f32) -> f32 { let r = dielectricF(c, s.eta); return select(r, 2.0 * r / (1.0 + r), s.thin > 0.5); }
+fn clearFresnel(s: Surface, c: f32) -> f32 {
+  if (filmOn(s.film)) { return clamp(lum(clearFilm(s, c)), 0.0, 1.0); }
+  let r = dielectricF(c, s.eta); return select(r, 2.0 * r / (1.0 + r), s.thin > 0.5);
+}
+/// M7: the film's reflectance of the clear part's interface (R' of the sheet when it is a thin wall), per channel; the plain Fresnel without a film.
+fn clearFilm(s: Surface, c: f32) -> vec3f {
+  if (!filmOn(s.film)) { let p = dielectricF(c, s.eta); return vec3f(select(p, 2.0 * p / (1.0 + p), s.thin > 0.5)); }
+  let r = filmDielectric(s.film, c, max(1.0, 1.0 / s.eta), max(1.0, s.eta));
+  return select(r, 2.0 * r / (vec3f(1.0) + r), s.thin > 0.5);
+}
 fn reflectChance(s: Surface, wo: vec3f, ch: f32) -> f32 { if (s.clearA >= 0.0) { return clearFresnel(s, ch); } return min(clearFresnel(s, wo.z), 0.99); }
 /// energy.rs \`clear_albedo\`, and what the lobe is times for it.
 fn giveBack(s: Surface, mu: f32) -> f32 {
@@ -719,6 +818,12 @@ fn giveBack(s: Surface, mu: f32) -> f32 {
 fn straight(m: Mat, cosine: f32) -> vec3f {
   if (m.thin < 0.5 && m.ior >= 1.0001) { return vec3f(0.0); }
   let c = min(abs(cosine), 1.0); let r = dielectricF(c, max(1.0, m.ior));
+  if (filmOn(m.film)) {
+    // M7: what the film does not reflect, per channel.
+    let rf = filmDielectric(m.film, c, 1.0, max(1.0, m.ior));
+    let metallic = select(clamp(m.metallic, 0.0, 1.0), 0.0, m.glass > 0.5);
+    return clamp(m.base, vec3f(0.0), vec3f(1.0)) * ((1.0 - metallic) * clamp(m.transmission, 0.0, 1.0) * (1.0 - clamp(m.coat, 0.0, 1.0) * (0.04 + 0.96 * fifth(c)))) * (vec3f(1.0) - 2.0 * rf / (vec3f(1.0) + rf));
+  }
   let metallic = select(clamp(m.metallic, 0.0, 1.0), 0.0, m.glass > 0.5);
   return clamp(m.base, vec3f(0.0), vec3f(1.0)) * ((1.0 - metallic) * clamp(m.transmission, 0.0, 1.0) * (1.0 - clamp(m.coat, 0.0, 1.0) * (0.04 + 0.96 * fifth(c))) * (1.0 - 2.0 * r / (1.0 + r)));
 }
@@ -755,8 +860,10 @@ fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool) -> Eva
     let iso = s.iso > 0.5; let d = ggxD(h, s.ax, s.ay, s.a2, iso); let lo = lambda(wo, s.ax, s.ay, s.a2, iso); let li = lambda(wi, s.ax, s.ay, s.a2, iso);
     let den = co + s.eta * ci;
     let k = d * -ci * co / (wo.z * den * den);
-    let f = (1.0 - dielectricF(co, s.eta)) * k * giveBack(s, wo.z) / ((1.0 + lo + li) * -wi.z);
-    return Eval(s.tint * select(s.clear * coatPasses(s, wo.z) * f, 0.0, diffuseOnly), w.w * (1.0 - reflectChance(s, wo, co)) * k * s.eta * s.eta / (1.0 + lo));
+    var kept = vec3f(1.0 - dielectricF(co, s.eta));
+    if (filmOn(s.film)) { kept = vec3f(1.0) - clearFilm(s, co); }
+    let f = kept * (k * giveBack(s, wo.z) / ((1.0 + lo + li) * -wi.z));
+    return Eval(s.tint * select(s.clear * coatPasses(s, wo.z) * f, vec3f(0.0), diffuseOnly), w.w * (1.0 - reflectChance(s, wo, co)) * k * s.eta * s.eta / (1.0 + lo));
   }
   if (wo.z <= 0.0 || wi.z <= 0.0) { return Eval(vec3f(0.0), 0.0); }
   let under = coatPasses(s, wo.z) * coatPasses(s, wi.z);
@@ -775,7 +882,7 @@ fn respond(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool) -> Eva
       pdf += w.y * d / ((1.0 + lo) * 4.0 * wo.z);
     }
     if (GLASS && s.clear > 0.0) {
-      below += vec3f(s.clear * clearFresnel(s, c) * giveBack(s, wo.z) * d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z));
+      below += clearFilm(s, c) * (s.clear * giveBack(s, wo.z) * d / ((1.0 + lo + li) * 4.0 * wo.z * wi.z));
       pdf += w.w * reflectChance(s, wo, c) * d / ((1.0 + lo) * 4.0 * wo.z);
     }
   }
@@ -839,10 +946,12 @@ struct Mat {
   medium: f32,
   // M5a: the sheen of its fibres, set by a woven pattern (0: none).
   sheen: f32,
+  // M7: its thin film (d1, n1, d2, n2) and its dielectric's index.
+  film: vec4f, filmIor: f32,
 }
 fn matAt(b: u32) -> Mat {
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v5 = surfaces[b + 5u]; let v6 = surfaces[b + 6u];
-  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w, 0.0);
+  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w, 0.0, surfaces[b + 27u], surfaces[b + 28u].x);
 }
 const MIN_ALPHA = 1e-3;
 const MIN_COMPENSATED = 2e-3;
@@ -879,6 +988,13 @@ fn principled(m: Mat, was: Surface, outside: bool) -> Surface {
   opaque *= kept;
   let r = (max(1.0, m.ior) - 1.0) / (max(1.0, m.ior) + 1.0);
   s.f0 = r * r; s.f90 = min(1.0, 50.0 * s.f0);
+  // M7 (Bsdf::surface_at): the energy tables know the film by its largest reflectance over the dielectric, at a few angles.
+  s.film = m.film; s.filmIor = max(1.0, m.ior);
+  if (filmOn(m.film) && (1.0 - s.metallic) * (1.0 - clamp(m.transmission, 0.0, 1.0)) > 0.0) {
+    var peakF = 0.0;
+    for (var i = 0u; i < 3u; i++) { peakF = max(peakF, peak(filmDielectric(m.film, 1.0 - 0.2 * f32(i), 1.0, s.filmIor))); }
+    s.f0 = clamp(peakF, 0.0, 1.0); s.f90 = min(1.0, 50.0 * s.f0);
+  }
   let rough = clamp(m.roughness, 0.0, 1.0); let alpha = max(MIN_ALPHA, rough * rough);
   let a = clamp(m.anisotropy, 0.0, 1.0);
   s.ax = alpha; s.ay = alpha; s.a2 = alpha * alpha; s.iso = 1.0; s.mean = alpha;

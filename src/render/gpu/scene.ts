@@ -8,6 +8,7 @@
 import { FX_PARTICLE_WORDS, type FxMesh, type FxSet, type GpuEffects } from './effects';
 import { Words, instanceBox, packFloor, packPart, packSection, sectionPlane, type SectionBox, type WetFloor, type WetPart } from './effects-pack';
 import { artistToNk, conductorAverage } from '../../core/conductor';
+import { filmOverDielectric, sanitizeFilm } from '../../core/thin-film';
 import { iesEfficiency, iesIntensityDir, iesProfileOf, type IesProfile } from '../../core/ies';
 import { extractBends, type MeshBends } from './bends';
 import { buildBvh, inOrder } from './bvh';
@@ -41,7 +42,7 @@ export interface GpuScene {
     fovXDeg?: number; fovYDeg?: number;
     /** G11: the camera prepared by the engine for the card (rt-core `optics::gpu_camera_block`, read by camera.ts): the traced lens's focusing and pupil bounds, the pupil, the filters' tables, the front glass's drops. Absent: not asked of the engine (a lens or a pane is then `LENS`); empty: the camera has none of it. */
     gpu?: Float32Array };
-  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; edgeTint?: Vec; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
+  materials: { kind: number; baseColor: Vec; metallic: number; roughness: number; ior: number; transmission: number; coat: number; coatRoughness: number; emission: Vec; emissionPower: number; flags: number; opacity: number; anisotropy: number; bevelMm: number; absorptionMm?: number; scatterMm?: number; scatterColor?: Vec; scatterG?: number; abbe?: number; edgeTint?: Vec; film?: readonly number[]; textures?: { slots: GpuSlot[]; emissionTint: Vec; labels: GpuLabel[] } }[];
   meshes: { positions: ArrayLike<number>; normals: ArrayLike<number>; indices: ArrayLike<number>; materialId: number; uvs?: ArrayLike<number>; uvs2?: ArrayLike<number> }[];
   instances: { mesh: number; transform: number[]; materialId: number; flags: number }[] | null;
   /**
@@ -416,7 +417,7 @@ function jointNorm(below: Layer, above: Layer): number {
 // ------------------------------------------------------------------ materials
 
 /** vec4s of a surface record (wgsl.ts `Surface`). */
-export const SURFACE_VEC4 = 27;
+export const SURFACE_VEC4 = 29;
 
 interface Axes {
   centre: Vec;
@@ -430,9 +431,16 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
   const metallic = clamp(m.metallic, 0, 1);
   const transmission = clamp(m.transmission, 0, 1);
   const ior = Math.max(1, m.ior);
-  const f0 = ((ior - 1) / (ior + 1)) ** 2;
-  const f90 = Math.min(1, 50 * f0);
+  let f0 = ((ior - 1) / (ior + 1)) ** 2;
+  let f90 = Math.min(1, 50 * f0);
   const dielectric = (1 - metallic) * (1 - transmission);
+  // M7: a thin film. The energy tables know it by its largest reflectance over the dielectric at a few angles (Bsdf::surface_at).
+  const film = sanitizeFilm(m.film);
+  if (film && dielectric > 0) {
+    const peak = Math.min(1, Math.max(0, ...[1, 0.8, 0.6].map((c) => Math.max(...filmOverDielectric(film, c, 1, ior)))));
+    f0 = peak;
+    f90 = Math.min(1, 50 * peak);
+  }
   const rough = clamp(m.roughness, 0, 1);
   const alpha = Math.max(MIN_ALPHA, rough * rough);
   const anisotropy = clamp(m.anisotropy, 0, 1);
@@ -484,6 +492,8 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     0, 0, 0, 0, // G12: its particles' forward lobe (share, asymmetry), its porosity: packScene
     0, 0, 0, 0, // G14: the light group of its emission: packScene
     ...(edge ?? [0, 0, 0]), edge ? 1 : 0, // M4: the edge tint of its metal, and that it has one
+    ...(film ?? [0, 0, 0, 0]), // M7: its thin film (d1, n1, d2, n2)
+    ior, 0, 0, 0, // M7: the index of the dielectric under it
   ];
 }
 
@@ -909,6 +919,8 @@ export interface GpuFeatures {
   PATTERNS: boolean;
   /** M5a: some part has a woven fabric: the shader weaves it thread by thread, and its surfaces have the fibres' sheen. */
   WOVEN: boolean;
+  /** M7: some material has a thin film: the shader sums its reflectance over 12 wavelengths where the surface's Fresnel is. */
+  FILM: boolean;
   /** G9: some part is a solid with a scattering medium inside (wax, milk, soap). */
   MEDIA: boolean;
   /** G9: some part is a clear solid in a scene where materials have priorities (a liquid in its glass). */
@@ -1362,6 +1374,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   });
   let patterned = false;
   let woven = false;
+  const filmed = s.materials.some((m) => sanitizeFilm(m.film) !== null);
   let glass = false;
   let passable = false;
   let textures = false;
@@ -1610,7 +1623,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   tables.set(volumes, volAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

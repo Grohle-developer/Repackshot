@@ -13,6 +13,7 @@
 
 import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe, wovenRecipe } from '../core/pattern-recipe';
 import { WOVEN_DEFAULTS } from '../data/weaves';
+import { coatingOf } from '../core/thin-film';
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
 import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
@@ -136,6 +137,8 @@ export const LINK_FLOOR = 0xffffffff;
  * before skips the section and draws the metal with Schlick between its colour and white.
  */
 export const TAG_MEDG = 'MEDG';
+/** M7: the thin films of the materials. */
+export const TAG_MFLM = 'MFLM';
 /** `INST.flags` bit 1: the section view does not cut this instance (the studio, not the model). Written only with a section. */
 export const INSTANCE_NO_SECTION = 2;
 /** `INST.flags` bit 2 (K3): the camera does not see this instance; everything else does (rt-core `INSTANCE_NO_CAMERA`). */
@@ -503,6 +506,12 @@ export interface RsbMaterial {
    * normal incidence) and its Fresnel is the artist-friendly conductor curve (core/conductor.ts); absent: Schlick, as always.
    */
   edgeTint?: RsbVec;
+  /**
+   * M7: a thin film over the surface (core/thin-film.ts, rt-core `bsdf::film`): `[d1, n1, d2, n2]`, two layers from the outside
+   * in, each a thickness in nanometres and an index (0: no layer). Present: the Fresnel term of the specular lobe and of the
+   * clear part of glass is the film's tinted reflectance (`MFLM`); absent: the plain Fresnel, as always.
+   */
+  film?: [number, number, number, number];
   /** M2a: the texture block, written only when the scene carries textures (`RsbScene.textures`). */
   textures?: RsbTextures;
 }
@@ -1212,6 +1221,9 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   // M4: the edge tints, only for the materials that have one.
   const tinted = scene.materials.flatMap((m, i) => (m.edgeTint ? [{ id: i, tint: m.edgeTint }] : []));
   if (tinted.length > 0) size += 8 + 4 + 16 * tinted.length;
+  // M7: the thin films, only for the materials that have one.
+  const filmed = scene.materials.flatMap((m, i) => (m.film ? [{ id: i, film: m.film }] : []));
+  if (filmed.length > 0) size += 8 + 4 + 20 * filmed.length;
   // K8: the light groups; a light whose LGHT is not written (an IES one without its profile) takes its group with it.
   const groups = scene.lightGroups ?? null;
   const groupLights = groups ? scene.lights.flatMap((l, i) => (written.includes(l) ? [groups.lights[i] ?? 0] : [])) : [];
@@ -1336,6 +1348,15 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       for (const t of tinted) {
         w.u32(t.id);
         w.vec(t.tint);
+      }
+    });
+  }
+  if (filmed.length > 0) {
+    w.section(TAG_MFLM, 4 + 20 * filmed.length, () => {
+      w.u32(filmed.length);
+      for (const f of filmed) {
+        w.u32(f.id);
+        for (const v of f.film) w.f32(v);
       }
     });
   }
@@ -1935,6 +1956,7 @@ export function materialToRsb(inst: MaterialInstance | null | undefined, opts: {
       m.transmission = clamp01(num(p.transmission, 0));
       m.opacity = clamp01(num(p.opacity, 1));
       m.anisotropy = clamp01(num(p.anisotropic, 0));
+      m.film = coatingOf(p) ?? undefined;
       break;
     case 'GLASS':
       m.kind = MATERIAL_GLASS;
@@ -1950,6 +1972,7 @@ export function materialToRsb(inst: MaterialInstance | null | undefined, opts: {
       m.scatterColor = rgbOf(p.scatterColor, [1, 1, 1]).map(clamp01) as RsbVec;
       m.scatterG = Math.min(SCATTER_G_MAX, Math.max(-SCATTER_G_MAX, num(p.scatterG, 0)));
       m.abbe = Math.max(0, num(p.abbe, 0));
+      m.film = coatingOf(p) ?? undefined;
       break;
     case 'WOOD': {
       const a = rgbOf(p.woodColor1, [0.56, 0.38, 0.21]);

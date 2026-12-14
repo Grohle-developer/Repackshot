@@ -666,6 +666,98 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
     params: { baseColor: [0.0324, 0.0305, 0.0276, 1], roughness: 0.816, ior: 1.52 },
     graph: TYRE_GRAPHS.TYRE_OLD,
   },
+
+  // M7: thin-film coatings and the materials of optics and electronics. The numbers are looks measured on a camera product
+  // (the lens coatings, the elements' tints, the flocked tube, the sensor, the black ceramic and the dead-front acrylic);
+  // the coatings are real thin films (core/thin-film.ts): the Fresnel reflections they tint are the interference of the layers.
+  {
+    // A two-layer multicoat designed at 620 nm: magenta head on, green as the angle opens, about 1 % reflected instead of 4.3 %.
+    key: 'GLASS_COATED_MULTI', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Vidrio con multicapa (magenta y verde)', en: 'Multicoated glass (magenta and green)' },
+    params: { baseColor: [1, 1, 1, 1], roughness: 0, ior: 1.52, transmission: 1, coating: 'MULTICOAT', coatingNm: 620 },
+  },
+  {
+    // Designed at 410 nm: an amber-orange residue, redder head on.
+    key: 'GLASS_COATED_AMBER', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Vidrio con multicapa ámbar', en: 'Amber multicoated glass' },
+    params: { baseColor: [1, 1, 1, 1], roughness: 0, ior: 1.52, transmission: 1, coating: 'MULTICOAT', coatingNm: 410 },
+  },
+  {
+    // Designed at 700 nm: a blue-violet residue.
+    key: 'GLASS_COATED_BLUE', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Vidrio con multicapa azul', en: 'Blue multicoated glass' },
+    params: { baseColor: [1, 1, 1, 1], roughness: 0, ior: 1.52, transmission: 1, coating: 'MULTICOAT', coatingNm: 700 },
+  },
+  // The elements of a lens: dense optical glass (ior 1.6 to 1.7) with a slight tint, as the stack of a lens shows them.
+  {
+    key: 'LENS_ELEMENT', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Elemento de lente (violeta)', en: 'Lens element (violet)' },
+    params: { baseColor: [0.86, 0.8, 0.96, 1], roughness: 0, ior: 1.62, transmission: 1 },
+  },
+  {
+    key: 'LENS_ELEMENT_GREEN', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Elemento de lente (verde)', en: 'Lens element (green)' },
+    params: { baseColor: [0.8, 0.95, 0.86, 1], roughness: 0, ior: 1.65, transmission: 1 },
+  },
+  {
+    key: 'LENS_ELEMENT_AMBER', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Elemento de lente (ámbar)', en: 'Lens element (amber)' },
+    params: { baseColor: [0.96, 0.88, 0.74, 1], roughness: 0, ior: 1.68, transmission: 1 },
+  },
+  {
+    key: 'LENS_ELEMENT_BLUE', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Elemento de lente (azul)', en: 'Lens element (blue)' },
+    params: { baseColor: [0.8, 0.86, 0.97, 1], roughness: 0, ior: 1.7, transmission: 1 },
+  },
+  {
+    // The filter in front of a sensor: its glass cuts the red, and its dichroic film reflects the cyan band.
+    key: 'GLASS_IRCUT', category: 'GLASS', family: 'GLASS',
+    label: { es: 'Vidrio corta-IR (reflejo cian)', en: 'IR-cut glass (cyan reflection)' },
+    params: { baseColor: [0.72, 0.92, 0.96, 1], roughness: 0, ior: 1.52, transmission: 1, coating: 'DICHROIC', coatingNm: 500 },
+  },
+  {
+    key: 'ACRYLIC_DEADFRONT_BLACK', category: 'PLASTIC', family: 'SIMPLE',
+    label: { es: 'Acrílico negro dead-front', en: 'Dead-front black acrylic' },
+    params: { baseColor: [0.012, 0.012, 0.013, 1], roughness: 0.06, coat: 0.8, coatRoughness: 0.03 },
+  },
+  {
+    // A satin gold, for frames and bonds: GOLD at the roughness of a brushed finish.
+    key: 'GOLD_SATIN', category: 'METAL', family: 'SIMPLE',
+    label: { es: 'Oro satinado', en: 'Satin gold' },
+    params: metalParams('GOLD', { roughness: 0.25 }),
+  },
+  {
+    // WALNUT is pale in studio light (it reads beige); this is the oiled, dark wood of a camera grip.
+    key: 'WALNUT_OILED', category: 'WOOD', family: 'WOOD',
+    label: { es: 'Nogal aceitado', en: 'Oiled walnut' },
+    params: { woodColor1: [0.13, 0.07, 0.038, 1], woodColor2: [0.045, 0.022, 0.012, 1], ringDensity: 33,
+      ringVariation: 0.4, ringNoise: 0.5, axialNoise: 0.35, colorNoise: 0.3, woodScale: 0.55, roughness: 0.38,
+      ringContrast: 0.45, poreSize: 0.25, poreDepth: 0.35, poreBand: 0, knotCount: 0 },
+  },
+  {
+    // Lens barrels and light traps: the flocking that absorbs nearly everything.
+    key: 'FLOCK_BLACK', category: 'OTHER', family: 'SIMPLE',
+    label: { es: 'Flocado negro', en: 'Black flock' },
+    params: { baseColor: [0.008, 0.008, 0.008, 1], metallic: 0, roughness: 0.95 },
+  },
+  {
+    // A sensor: a violet half metal under a clear coat and a thin film of passivation, which gives it its violet and rainbow sheen.
+    key: 'SILICON_SENSOR', category: 'OTHER', family: 'SIMPLE',
+    label: { es: 'Sensor de silicio', en: 'Silicon sensor' },
+    params: { baseColor: [0.16, 0.11, 0.3, 1], metallic: 0.55, roughness: 0.32, coat: 1, coatRoughness: 0.03,
+      coating: 'CUSTOM', coatingNm: 130, coatingIndex: 1.9 },
+  },
+  {
+    key: 'CERAMIC_BLACK', category: 'OTHER', family: 'SIMPLE',
+    label: { es: 'Cerámica negra', en: 'Black ceramic' },
+    params: { baseColor: [0.05, 0.05, 0.055, 1], roughness: 0.4, coat: 0.3, coatRoughness: 0.2 },
+  },
+  {
+    // The burst of a flash: the cool LED at 1500 (behind a frosted acrylic window it reads as a real flash).
+    key: 'FLASH_LED', category: 'EMISSIVE', family: 'EMISSIVE',
+    label: { es: 'Flash LED', en: 'LED flash' },
+    params: { emitKind: 'BLACKBODY', temperature: 6500, emitPower: 1500 },
+  },
 ];
 
 const BY_KEY: ReadonlyMap<string, MaterialPreset> = new Map(MATERIAL_PRESETS.map((m) => [m.key, m]));

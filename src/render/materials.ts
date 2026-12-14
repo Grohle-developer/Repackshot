@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { kelvinToRgb } from '../core/light-math';
 import { schlickColourOf } from '../core/conductor';
+import { coatingOf } from '../core/thin-film';
 import { fabricMeanColor, wovenMeanColor, type MaterialInstance } from '../core/materials';
 import { WOVEN_DEFAULTS } from '../data/weaves';
 import { EMIT_RADIANCE_PER_WATT } from '../core/photometry';
@@ -71,6 +72,24 @@ export function fastMetalColour(p: MaterialInstance['params']): readonly number[
   const base = rgbOf(p.baseColor, [0.8, 0.8, 0.8]);
   if (!Array.isArray(p.edgeTint) || p.edgeTint.length < 3) return base;
   return schlickColourOf({ reflectivity: base, edgeTint: p.edgeTint as number[] });
+}
+
+/**
+ * M7: a coating as three.js's own thin-film iridescence (its Fresnel is Belcour and Barla's, the model the engine's film is a
+ * generalisation of): ONE layer, the outer one of the coating (the multicoat's MgF2, the dichroic's first layer), at its
+ * thickness and index. An approximation: the engine's film has up to two layers, and its colours differ a little (three.js
+ * integrates its own spectrum); what Fast shows is that the surface is coated and the hue it shifts through, not the exact
+ * numbers. Full mode and renders draw the film itself.
+ */
+export function applyCoating(m: THREE.MeshPhysicalMaterial, p: MaterialInstance['params']): void {
+  m.iridescence = 0;
+  m.iridescenceIOR = 1.3;
+  m.iridescenceThicknessRange = [100, 400];
+  const film = coatingOf(p);
+  if (!film) return;
+  m.iridescence = 1;
+  m.iridescenceIOR = Math.max(1, film[1]);
+  m.iridescenceThicknessRange = [film[0], film[0]];
 }
 
 /** Writes an instance into a physical material (in place; three bumps versions when needed). */
@@ -194,6 +213,8 @@ export function applyMaterial(m: THREE.MeshPhysicalMaterial, inst: MaterialInsta
       break;
     }
   }
+  // M7: only the standard and the glass families have a coating (the others reset what a coating left).
+  applyCoating(m, inst.family === 'SIMPLE' || inst.family === 'GLASS' ? p : {});
   m.needsUpdate = true;
 }
 

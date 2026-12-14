@@ -596,6 +596,11 @@ pub enum Command {
         /// RSB file to write.
         path: PathBuf,
     },
+    /// Write the M7 thin-film scene (`rt_core::example::m7_film_scene`) as an RSB file.
+    WriteM7Example {
+        /// RSB file to write.
+        path: PathBuf,
+    },
     /// Write the M2b texture scene (`rt_core::example::m2b_scene`) as an RSB file.
     WriteM2bExample {
         /// RSB file to write.
@@ -1607,6 +1612,12 @@ pub fn run(command: Command) -> Result<(), String> {
         }
         Command::WriteM5aExample { path } => {
             let bytes = rt_core::example::m5a_woven_scene().to_rsb();
+            std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("wrote {} ({} bytes)", path.display(), bytes.len());
+            Ok(())
+        }
+        Command::WriteM7Example { path } => {
+            let bytes = rt_core::example::m7_film_scene().to_rsb();
             std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
             println!("wrote {} ({} bytes)", path.display(), bytes.len());
             Ok(())

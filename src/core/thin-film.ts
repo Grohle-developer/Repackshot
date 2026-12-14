@@ -5,9 +5,9 @@
 // coating is.
 
 /** What a material's coating is (`coating` parameter of the SIMPLE and GLASS families). */
-export type CoatingKind = 'NONE' | 'MULTICOAT' | 'AR' | 'CUSTOM';
+export type CoatingKind = 'NONE' | 'MULTICOAT' | 'AR' | 'CUSTOM' | 'DICHROIC';
 
-export const COATING_KINDS: readonly CoatingKind[] = ['NONE', 'MULTICOAT', 'AR', 'CUSTOM'];
+export const COATING_KINDS: readonly CoatingKind[] = ['NONE', 'MULTICOAT', 'AR', 'CUSTOM', 'DICHROIC'];
 
 /** Index of magnesium fluoride, the single-layer anti-reflective coating of the catalogue. */
 export const MGF2_INDEX = 1.38;
@@ -18,8 +18,8 @@ export const MULTICOAT_INNER_RATIO = 0.92;
 /** The largest thickness the engine reads for a layer. */
 export const MAX_FILM_NM = 1000;
 
-/** The wavelength a coating is a quarter of by default, nanometres (the middle of the green). */
-export const DEFAULT_DESIGN_NM = 540;
+/** The default of the `coatingNm` parameter of each kind: a quarter wave of green MgF2 (99.6 nm), the multicoat's design wavelength (the one that reads magenta head on and green leaning over), a custom film. */
+export const DEFAULT_COATING_NM: Readonly<Record<CoatingKind, number>> = { NONE: 0, MULTICOAT: 620, AR: 99.6, CUSTOM: 120, DICHROIC: 500 };
 
 /** `[d1, n1, d2, n2]`: two layers from the outside in, each a thickness in nanometres and an index (0: no layer). */
 export type FilmLayers = [number, number, number, number];
@@ -27,7 +27,7 @@ export type FilmLayers = [number, number, number, number];
 /**
  * The layers of a coating. `nm` is the thickness of `AR` and `CUSTOM`, and the wavelength a `MULTICOAT` is a quarter of
  * (a quarter-wave of MgF2 over a half-wave of a 1.8 layer: magenta head on and green leaning over at 620 nm). `index` is the
- * index of `CUSTOM`. `null` is no film.
+ * index of `CUSTOM`. `DICHROIC` is the two-layer stack of an infrared-cut filter, `nm` the centre of the cyan it reflects. `null` is no film.
  */
 export function coatingLayers(kind: CoatingKind, nm: number, index: number): FilmLayers | null {
   const clampNm = (v: number) => Math.min(Math.max(Number.isFinite(v) ? v : 0, 0), MAX_FILM_NM);
@@ -44,7 +44,29 @@ export function coatingLayers(kind: CoatingKind, nm: number, index: number): Fil
     if (!(l > 0)) return null;
     return [clampNm(l / (4 * MGF2_INDEX)), MGF2_INDEX, clampNm((MULTICOAT_INNER_RATIO * l) / (2 * MULTICOAT_INNER_INDEX)), MULTICOAT_INNER_INDEX];
   }
+  if (kind === 'DICHROIC') {
+    // A two-layer stack (n 1.7 over n 2.0, 240 and 110 nm at 500 nm) that reflects a cyan band, and none of the red: the coating of an
+    // infrared-cut filter. `nm` is the centre of the band it reflects, the layers scale with it.
+    const l = clampNm(nm);
+    return l > 0 ? [clampNm((240 * l) / 500), 1.7, clampNm((110 * l) / 500), 2.0] : null;
+  }
   return null;
+}
+
+const finite = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+
+/** The film of a material's coating parameters (`coating`, `coatingNm`, `coatingIndex`), or null when it has none. */
+export function coatingOf(p: Readonly<Record<string, unknown>>): FilmLayers | null {
+  const kind = typeof p.coating === 'string' && (COATING_KINDS as readonly string[]).includes(p.coating) ? (p.coating as CoatingKind) : 'NONE';
+  return coatingLayers(kind, finite(p.coatingNm, DEFAULT_COATING_NM[kind]), finite(p.coatingIndex, MGF2_INDEX));
+}
+
+/** `Film::from_numbers` of the engine: the layers as it reads them (thicknesses to 0..MAX_FILM_NM, indices to 1..4, a layer that is not finite or thick is none), or null when both are none. */
+export function sanitizeFilm(v: readonly number[] | undefined | null): FilmLayers | null {
+  if (!v || v.length < 4) return null;
+  const layer = (d: number, n: number): [number, number] => (Number.isFinite(d) && Number.isFinite(n) && d > 0 ? [Math.min(d, MAX_FILM_NM), Math.min(Math.max(n, 1), 4)] : [0, 1]);
+  const [a, b] = [layer(v[0], v[1]), layer(v[2], v[3])];
+  return a[0] > 0 || b[0] > 0 ? [a[0], a[1], b[0], b[1]] : null;
 }
 
 /** The thickness of a quarter wave of `lambda` nm in a layer of index `n`. */

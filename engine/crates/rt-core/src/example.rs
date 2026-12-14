@@ -1439,6 +1439,61 @@ pub fn m5a_woven_scene() -> Scene {
     scene
 }
 
+/// The M7 thin-film scene (`render.rs` pins its hash): on the floor of the example, under its
+/// light, four glass balls of 22 mm (bare, then coated with the multicoat designed at 620 nm, at
+/// 430 nm and at 700 nm: magenta turning green, amber, blue) and a slab of a sensor's violet half
+/// metal under a coat with a film over it. Instances: 0 floor, 1 bare glass, 2 multicoat, 3 amber,
+/// 4 blue, 5 sensor.
+pub fn m7_film_scene() -> Scene {
+    use crate::scene::MATERIAL_FLAG_FILM;
+    let mut scene = e6_scene();
+    let meshes = vec![
+        floor_quad(0.0, 900.0, 0),
+        icosphere(Vec3::new(-96.0, 10.0, 22.0), 22.0, 3),
+        icosphere(Vec3::new(-48.0, 10.0, 22.0), 22.0, 3),
+        icosphere(Vec3::new(0.0, 10.0, 22.0), 22.0, 3),
+        icosphere(Vec3::new(48.0, 10.0, 22.0), 22.0, 3),
+        split_box(
+            Vec3::new(-60.0, -70.0, 0.0),
+            Vec3::new(80.0, -30.0, 6.0),
+            &[0, 1, 2, 3, 4, 5],
+        ),
+    ];
+    let instances = (0..6).map(|i| Instance::new(i, Transform::IDENTITY, i)).collect();
+    scene.geometry = Geometry::new(meshes, instances).unwrap_or_default();
+    // The multicoat of the page's presets: a quarter wave of MgF2 over a half wave of 0.92 of
+    // the design wavelength in a 1.8 layer (`coatingLayers` of `src/core/thin-film.ts`).
+    let multicoat = |l: f32| [l / (4.0 * 1.38), 1.38, 0.92 * l / (2.0 * 1.8), 1.8];
+    let glass = |film: Option<[f32; 4]>| Material {
+        kind: crate::scene::MATERIAL_GLASS,
+        base_color: Rgb::WHITE,
+        roughness: 0.0,
+        ior: 1.52,
+        transmission: 1.0,
+        film: film.unwrap_or([0.0; 4]),
+        flags: if film.is_some() { MATERIAL_FLAG_FILM } else { 0 },
+        ..Material::default()
+    };
+    scene.materials = vec![
+        scene.materials[0].clone(),
+        glass(None),
+        glass(Some(multicoat(620.0))),
+        glass(Some(multicoat(430.0))),
+        glass(Some(multicoat(700.0))),
+        Material {
+            base_color: Rgb::new(0.16, 0.11, 0.3),
+            metallic: 0.55,
+            roughness: 0.32,
+            coat: 1.0,
+            coat_roughness: 0.03,
+            film: [130.0, 1.6, 0.0, 1.0],
+            flags: MATERIAL_FLAG_FILM,
+            ..Material::default()
+        },
+    ];
+    scene
+}
+
 /// M3c: `scene` with every patterned material drawn by the program a graph of its pattern node
 /// gives instead of its `PATN` ([`crate::program::build::Builder::pattern_material`]: the node's
 /// colour, roughness and normal into the output, the material's own values elsewhere).

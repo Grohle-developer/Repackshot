@@ -297,22 +297,22 @@ describe('light setups', () => {
 });
 
 describe('materials', () => {
-  it('has 7 categories and 103 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres, the eight woven fabrics of M5a)', () => {
+  it('has 7 categories and 118 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres, the eight woven fabrics of M5a, the fifteen of M7: coated glass, lens elements, the sensor and its kin)', () => {
     expect(MATERIAL_CATEGORIES.map((c) => c.key)).toEqual(CATEGORIES);
-    expect(MATERIAL_PRESETS).toHaveLength(103);
+    expect(MATERIAL_PRESETS).toHaveLength(118);
     expect(unique(MATERIAL_PRESETS.map((m) => m.key))).toBe(true);
   });
 
   it('pins the per-category counts', () => {
     const counts = Object.fromEntries(CATEGORIES.map((c) => [c, materialsInCategory(c).length]));
     expect(counts).toEqual({
-      METAL: 12,
-      PLASTIC: 17,
-      WOOD: 13,
+      METAL: 13,
+      PLASTIC: 18,
+      WOOD: 14,
       FABRIC: 19,
-      GLASS: 7,
-      EMISSIVE: 14,
-      OTHER: 21,
+      GLASS: 15,
+      EMISSIVE: 15,
+      OTHER: 24,
     });
   });
 
@@ -331,6 +331,9 @@ describe('materials', () => {
       'PC_CLEAR', 'PMMA', 'PMMA_TINT', 'HDPE_WHITE', 'PP_NATURAL', 'PMMA_FROST',
       'GLASS_CLEAR', 'GLASS_FROST', 'GLASS_TINT', 'GLASS_SMOKE', 'CRYSTAL',
       'WAX', 'SOAP_GLYCERIN', 'MILK', 'JUICE_ORANGE', 'JUICE_APPLE', 'CREAM',
+      // M7: the coated glass, the lens elements and the IR-cut filter close the list.
+      'GLASS_COATED_MULTI', 'GLASS_COATED_AMBER', 'GLASS_COATED_BLUE', 'LENS_ELEMENT', 'LENS_ELEMENT_GREEN',
+      'LENS_ELEMENT_AMBER', 'LENS_ELEMENT_BLUE', 'GLASS_IRCUT',
     ]);
     for (const m of glass) {
       expect(m.params.transmission, m.key).toBeDefined();

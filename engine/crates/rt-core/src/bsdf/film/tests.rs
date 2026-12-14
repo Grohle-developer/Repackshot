@@ -214,3 +214,30 @@ fn the_model_is_a_pure_function_of_its_inputs() {
     let b = film.clone().over_dielectric(0.77, 1.0, 1.52);
     assert_eq!((a.r.to_bits(), a.g.to_bits(), a.b.to_bits()), (b.r.to_bits(), b.g.to_bits(), b.b.to_bits()));
 }
+
+#[test]
+fn the_pages_twin_gives_the_same_numbers() {
+    // `src/core/thin-film.ts` is this model in TypeScript (f64): these are its numbers, which
+    // `tests/m7-thin-film.test.ts` pins on its side. The two must not drift apart.
+    let close = |got: Rgb, want: [f32; 3], what: &str| {
+        for (g, w) in [got.r, got.g, got.b].into_iter().zip(want) {
+            assert!((g - w).abs() < 2.0e-4, "{what}: {got:?} vs {want:?}");
+        }
+    };
+    let multi = multicoat(620.0);
+    close(multi.over_dielectric(1.0, 1.0, 1.52), [0.01607, 0.00793, 0.01612], "multicoat head on");
+    close(multi.over_dielectric(0.8, 1.0, 1.52), [0.00784, 0.01469, 0.00426], "multicoat leaning");
+    close(multi.over_dielectric(0.5, 1.0, 1.52), [0.02272, 0.04286, 0.03920], "multicoat far over");
+    close(multi.over_dielectric(0.9, 1.52, 1.0), [0.08016, 0.01429, 0.10124], "multicoat from inside the glass");
+    let dichroic = Film {
+        layers: [(240.0, 1.7), (110.0, 2.0)],
+    };
+    close(dichroic.over_dielectric(1.0, 1.0, 1.52), [0.0, 0.07529, 0.07422], "dichroic head on");
+    close(dichroic.over_dielectric(0.7, 1.0, 1.52), [0.08164, 0.02974, 0.11917], "dichroic leaning");
+    let sensor = Film {
+        layers: [(130.0, 1.9), (0.0, 1.0)],
+    };
+    let gold = [(0.16, 3.9), (0.2, 3.4), (1.2, 2.6)];
+    close(sensor.over_metal(1.0, gold), [0.99393, 0.93125, 0.46226], "film over a metal head on");
+    close(sensor.over_metal(0.6, gold), [0.99017, 0.91791, 0.57943], "film over a metal leaning");
+}
