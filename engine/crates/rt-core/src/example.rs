@@ -222,6 +222,7 @@ pub fn scene() -> Scene {
         priorities: Vec::new(),
         light_groups: None,
         light_links: None,
+        light_shapes: None,
         motion: None,
         volumes: Vec::new(),
         smoke: Vec::new(),
@@ -1749,6 +1750,92 @@ pub fn l5_scene() -> Scene {
         flags: LIGHT_FLAG_GLOSSY,
         ies: Some(profile(IES_WALL_WASHER)),
     });
+    scene
+}
+
+/// L11: a gobo mask made here (no image file in the repository): 64 x 64 linear grey, a grid of
+/// round holes in a dark plate (255 open, 0 closed), the A6 gobos' convention.
+pub fn l11_gobo_mask() -> crate::texture::TextureImage {
+    use crate::texture::image::COLOR_LINEAR;
+    let data: Vec<u8> = (0..64u32)
+        .flat_map(|y| {
+            (0..64u32).map(move |x| {
+                let fx = (x % 16) as f32 + 0.5 - 8.0;
+                let fy = (y % 16) as f32 + 0.5 - 8.0;
+                if fx * fx + fy * fy < 5.5 * 5.5 {
+                    255
+                } else {
+                    0
+                }
+            })
+        })
+        .collect();
+    crate::texture::TextureImage::new(64, 64, 1, COLOR_LINEAR, data).expect("a valid gobo mask")
+}
+
+/// The L11 scene (`render.rs` pins its hash; `rt --write-l11-example` writes it for
+/// `tools/wasm-parity.mjs`): the example at 160 x 120 under a key panel with a feathered edge, a
+/// hot centre and barn doors, a spot that projects a gobo of round holes turned by 20 degrees,
+/// and a flag (a box, hidden to the camera) that cuts the key's light from the small sphere.
+/// Instances: 0 sphere, 1 floor, 2 small sphere, 3 the flag.
+pub fn l11_scene() -> Scene {
+    use crate::scene::{Gobo, LightShape};
+    use std::sync::Arc;
+    let mut scene = scene();
+    scene.render.width = 160;
+    scene.render.height = 120;
+    scene.lights[0].power = 4.0;
+    let from = Vec3::new(-520.0, -380.0, 640.0);
+    scene.lights.push(Light {
+        kind: LightKind::Spot,
+        position: from,
+        direction: (Vec3::new(-60.0, 40.0, 0.0) - from).normalize(),
+        up: Vec3::new(0.0, 0.0, 1.0),
+        size_x: 20.0,
+        size_y: 20.0,
+        color: Rgb::new(1.0, 0.9, 0.75),
+        power: 22.0,
+        spread_deg: 38.0,
+        angle_deg: 0.0,
+        flags: LIGHT_FLAG_GLOSSY,
+        ies: None,
+    });
+    scene.light_shapes = Some(vec![
+        LightShape {
+            edge: 0.3,
+            hot: 0.5,
+            barn_deg: 40.0,
+            barn_soft: 0.4,
+            ..LightShape::default()
+        },
+        LightShape {
+            gobo: Some(Gobo {
+                image: 0,
+                fov_deg: 38.0,
+                depth: 0.0,
+                rotation_deg: 20.0,
+                blur: 0.15,
+            }),
+            ..LightShape::default()
+        },
+    ]);
+    scene.images = vec![Arc::new(l11_gobo_mask())];
+    let mut meshes = scene.geometry.meshes().to_vec();
+    let mut instances = scene.geometry.instances().to_vec();
+    meshes.push(split_box(
+        Vec3::new(40.0, -330.0, 160.0),
+        Vec3::new(200.0, -300.0, 300.0),
+        &[0, 1, 2, 3, 4, 5],
+    ));
+    let mut flag = Instance::new(2, Transform::IDENTITY, 3);
+    flag.flags = crate::geometry::INSTANCE_NO_CAMERA;
+    instances.push(flag);
+    scene.materials.push(Material {
+        base_color: Rgb::splat(0.0),
+        roughness: 1.0,
+        ..Material::default()
+    });
+    scene.geometry = Geometry::new(meshes, instances).unwrap_or_default();
     scene
 }
 
