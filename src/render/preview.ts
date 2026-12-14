@@ -34,6 +34,7 @@ import { fitImageRect, getImage, gradientPixels, GRADIENT_COLUMNS, GRADIENT_ROWS
 import { iesProfileOf, iesSpot } from '../core/ies';
 import { isSphereLike, lightFrame, rigPivot, skySunDirection, SPOT_DEFAULTS, type LightInstance } from '../core/lighting';
 import { boxCenter, boxMaxDim, isEmptyBox, normalize, transformPoint, type Vec3 } from '../core/math';
+import type { Triangle } from '../core/light-placement';
 import { lensOf } from '../core/lens-coc';
 import { getMesh } from '../core/meshes';
 import { posedCloth, type PosedCloth } from '../core/cloth';
@@ -2965,6 +2966,37 @@ export class PreviewEngine implements RenderEngine {
     const normal = face.normal.clone().transformDirection(hit.object.matrixWorld);
     const n = fromThree(normal);
     return { node, face: hit.faceIndex ?? 0, point: fromThree(hit.point), normal: [n[0], n[1], n[2]] };
+  }
+
+  /**
+   * L10: the triangles of part `node` whose centre is within `radius` (mm) of `point` (model space), in model space: the
+   * neighbourhood the smoothed normal of a Direct placement is averaged over (core/light-placement.ts). Null for a node that
+   * is not a mesh of the view. A scan of the part's triangles, once per click.
+   */
+  surfaceTriangles(node: NodeId, point: Vec3, radius: number): Triangle[] | null {
+    const obj = this.objects.get(node);
+    if (!(obj instanceof THREE.Mesh) || !this.state) return null;
+    this.modelRoot.updateMatrixWorld(true);
+    obj.updateWorldMatrix(true, false);
+    const pos = obj.geometry.getAttribute('position');
+    if (!pos) return null;
+    const index = obj.geometry.getIndex();
+    const count = index ? index.count : pos.count;
+    const m = obj.matrixWorld;
+    const v = new THREE.Vector3();
+    const world = (i: number): Vec3 => fromThree(v.fromBufferAttribute(pos, index ? index.getX(i) : i).applyMatrix4(m));
+    const out: Triangle[] = [];
+    const r2 = radius * radius;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const a = world(i);
+      const b = world(i + 1);
+      const c = world(i + 2);
+      const cx = (a[0] + b[0] + c[0]) / 3 - point[0];
+      const cy = (a[1] + b[1] + c[1]) / 3 - point[1];
+      const cz = (a[2] + b[2] + c[2]) / 3 - point[2];
+      if (cx * cx + cy * cy + cz * cz <= r2) out.push([a, b, c]);
+    }
+    return out;
   }
 
   /** F1: a material that takes rays on both faces, for `pickAlong` (the engine's triangles have no back). */

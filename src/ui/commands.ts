@@ -66,6 +66,7 @@ import {
   type LensItem,
 } from '../core/library';
 import { IES_MAX_BYTES, iesTextOf, parseIes, type IesError } from '../core/ies';
+import { smoothRadius, smoothedNormal, directPlacement } from '../core/light-placement';
 import { LIBRARY_PREFIX, isLibraryKey, presetRefOf, typeLightsUntouched, type NewLightKind } from '../core/lighting';
 import { resolvePreset } from '../core/rig';
 import { activeSet, setBackground, type SetPieceNames } from '../core/sets';
@@ -1562,11 +1563,40 @@ export function pickSurface(ctx: Ctx, id: string): void {
   ctx.ui.set({ pickMode: pm?.kind === 'surface' && pm.light === id ? null : { kind: 'surface', light: id } });
 }
 
+/**
+ * L10, Direct: the light goes over `point` of `node` along the surface's smoothed normal (averaged over the neighbourhood, so a
+ * faceted CAD part does not throw it off), at the distance it had from its aim, aiming at the point. If another part is in the
+ * way (or the light would be inside one) it is pushed along its ray to just in front of it, and a toast says so; with no room
+ * it stays where it was asked and the toast warns. One undo entry.
+ */
+export function directLight(ctx: Ctx, id: string, node: NodeId, point: Vec3, facet: Vec3): void {
+  const s = ctx.store.get();
+  const light = s.studio.lights.find((l) => l.id === id);
+  if (!light) return;
+  const port = ctx.services.viewport;
+  const tris = port?.surfaceTriangles?.(node, point, smoothRadius(s.scene.partSizeMm));
+  const normal = tris ? smoothedNormal(tris, point, facet, smoothRadius(s.scene.partSizeMm)) : facet;
+  const placed = directPlacement(s, light, point, normal, port?.castRay ? (o, d) => port.castRay!(o, d) : null);
+  if (!placed) return;
+  ctx.store.dispatch({ type: 'studio/placeOnSurface', id, point, normal: placed.normal, reach: placed.reach, label: L('undo.placeDirect', { name: lightLabel(s, id) }) });
+  const o = placed.obstacle;
+  if (o.status === 'clear') return;
+  const name = lightName(s, id, getLang());
+  const what = (o.node && s.scene.nodes[o.node]?.name) || t('light.obstacle.part');
+  ctx.ui.toast(t(o.status === 'pushed' ? 'light.obstacle.pushed' : 'light.obstacle.blocked', { light: name, part: what }));
+}
+
+/** Orbit: a drag on the viewport carries the light around the product (or the point a click picks); again, or Esc, ends it. */
+export function pickOrbit(ctx: Ctx, id: string): void {
+  const pm = ctx.ui.get().pickMode;
+  ctx.ui.set({ pickMode: pm?.kind === 'orbit' && pm.light === id ? null : { kind: 'orbit', light: id, centre: null } });
+}
+
 /** The click of an aim or surface pick mode, on a point of a part (`node`). */
 export function finishLightPick(ctx: Ctx, pm: { kind: 'aim' | 'surface'; light: string; part?: boolean }, node: NodeId, point: Vec3, normal: Vec3): void {
   const s = ctx.store.get();
   if (pm.kind === 'surface') {
-    ctx.store.dispatch({ type: 'studio/placeOnSurface', id: pm.light, point, normal, label: L('undo.placeSurface', { name: lightLabel(s, pm.light) }) });
+    directLight(ctx, pm.light, node, point, normal);
     return;
   }
   const b = pm.part ? boundsOf(s, [node]) : null;

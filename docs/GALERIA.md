@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7).
+Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10).
 
 #### M5b · Fuzz
 
@@ -35,7 +35,6 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 
 <a id="c-gpu-fuzz"></a><img src="ui/gpu-fuzz.png" width="480" alt="Three rows of three pictures: GPU, CPU (rt) and their difference times ten. The top row shows a pink velvet box, a grey flannel one and a yellow-green tennis-ball ball, all furry. The middle row shows two dark balls, one red and one olive green, lit from behind, with a bright furry rim. The bottom row shows a small pink ball far away on a grey floor. In each row the GPU and the CPU pictures look the same and the difference is speckle.">
 `gpu-fuzz.png` · `d46c450c` · the graphics card against the engine on the fuzz (`tools/gpu-check.mjs --only fuzzFabrics,fuzzGrazing,fuzzBlend --sheet`): three fuzzy fabrics from close, two balls lit from behind at a grazing angle, and a velvet ball far enough that half of its fibres are grown; at 4,096 samples the means are within 0.1 % and the blocks within 0.38 % (RMS) in the first, 0.06 % in the last and 1.58 % in the backlit one (the noise of fibres lit through).
-
 #### M7 · Thin-film coatings and optics/electronics materials
 
 <a id="c-m7-films"></a><img src="ui/m7-films.png" width="480" alt="A sheet of renders of coatings and optics materials. The top row shows five 80 mm balls of glass over a dark floor: a violet lens element whose reflections of the lights are white, and four coated glasses whose reflections are tinted by the film, a green and magenta multicoat, an amber one, a blue one, and an IR-cut glass with a cyan reflection and a blue-green body, each with a rainbow sheen at the rim. The middle row shows a violet silicon sensor slab with its film, with a sheen turning to magenta at the right edge, the same slab without it in a flatter lilac, a satin gold ball, a black flocked ball and a black ceramic ball. The bottom row shows a lens stack in a black flocked tube seen from slightly off its axis: with uncoated elements it reflects white and a violet tint, with multicoated ones the reflections are green, yellow and magenta.">
@@ -43,6 +42,14 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 
 <a id="c-gpu-film"></a><img src="ui/gpu-film.png" width="480" alt="Three pictures side by side: GPU, CPU (rt) and their difference times ten. Four glass balls, one bare and three with a multicoat designed at 620, 410 and 700 nanometres, a half disc of IR-cut glass and a violet sensor slab on a dark floor. The two renders show the same tinted reflections; the difference is noise.">
 `gpu-film.png` · `8995a892` · the graphics card against the engine on the coated glass and the sensor (`tools/gpu-check.mjs --only thinFilm --samples 4096 --sheet --controls`): means within 0.16 % and blocks within 0.97 % RMS (99th percentile 5.3 %); with the film switched off in the shader the same scene differs by 3 % in the mean and 24 % in the blocks, as it must.
+
+#### L10 · Direct and Orbit light placement
+
+<a id="c-l10-direct"></a><img src="ui/l10-direct.png" width="480" alt="The Repackshot window with the example bottle in the middle of the viewport, and, on the right, the inspector of a light called Area with three buttons side by side at its foot: Place by reflection, Direct and Orbit.">
+`l10-direct.png` · `71719f77` · **Direct**, from the real interface (`node tools/l10-placement-sheet.mjs`, the Fast preview): a new rectangle light after a click on the bottle's body; it stands over that point along the smoothed normal of the surface and aims at it. The inspector's foot shows the three placement buttons.
+
+<a id="c-l10-orbit"></a><img src="ui/l10-orbit.png" width="480" alt="The same window while a drag is under way: a light grey hint over the top of the viewport reads Drag to carry Area around the product, click a part to orbit that point, click on nothing for the centre, Esc ends.">
+`l10-orbit.png` · `71719f77` · **Orbit**: the hint over the viewport while a drag carries the light around the product; its azimuth changes and its distance and aim stay.
 
 ### v0.2.11 · 2026-12-14
 
@@ -1416,6 +1423,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`l10-direct.png`](#c-l10-direct) · Unreleased · L10
+- [`l10-orbit.png`](#c-l10-orbit) · Unreleased · L10
 - [`environments.png`](#c-environments) · v0.2.7 · W2
 - [`light-mix.png`](#c-light-mix) · v0.2.0 · K8
 - [`light-mix-evening.png`](#c-light-mix-evening) · v0.2.0 · K8
