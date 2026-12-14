@@ -112,7 +112,7 @@ try {
       const r = rot(s.normals.slice(i, i + 3));
       normals.push(r[0], r[1], r[2] - 40);
     }
-    return render(`flat-${key}`, { camera: camera([0, -300, 70], [0, 0, 40], 85), materials: [rsbOf(instanceFromPreset('m', key, 100))], meshes: [{ positions, normals, indices: s.indices, materialId: 0 }], render: frame });
+    return render(`flat-${key}`, { camera: camera([0, -170, 95], [0, 0, 40], 50), materials: [rsbOf(instanceFromPreset('m', key, 100))], meshes: [{ positions, normals, indices: s.indices, materialId: 0 }], render: frame });
   };
   for (const key of BALLS) pictures[key] = ballOf(key);
   for (const key of OTHERS) pictures[key] = key === 'GOLD_SATIN' || key === 'FLOCK_BLACK' || key === 'CERAMIC_BLACK' ? ballOf(key) : flatOf(key);
@@ -132,7 +132,7 @@ try {
       const r = rot(s.normals.slice(i, i + 3));
       normals.push(r[0], r[1], r[2] - 40);
     }
-    pictures.SENSOR_BARE = render('flat-SENSOR_BARE', { camera: camera([0, -300, 70], [0, 0, 40], 85), materials: [materialToRsb(inst)], meshes: [{ positions, normals, indices: s.indices, materialId: 0 }], render: frame });
+    pictures.SENSOR_BARE = render('flat-SENSOR_BARE', { camera: camera([0, -170, 95], [0, 0, 40], 50), materials: [materialToRsb(inst)], meshes: [{ positions, normals, indices: s.indices, materialId: 0 }], render: frame });
   }
   // The lens stack: a flocked tube along Y (open towards the camera), with three elements (flattened balls) inside.
   const tube = (r0, r1, y0, y1, seg = 96) => {
@@ -209,7 +209,7 @@ h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:#444}
 figure{margin:0}figcaption{text-align:center;padding:2px 0 8px;color:#222;font-size:12px}.gap{height:10px}
 </style>
 <h1>Thin-film coatings and the materials of optics and electronics${NO_FILM ? ' (control: no film)' : ''} (M7)</h1>
-<p>Rendered by the engine at ${SAMPLES} samples, ${EV} EV, over a dark floor under a soft box and a strip. In a ball the middle is looked at head on and the rim leaning over: the multicoat reads magenta in the middle and green towards the rim.</p>
+<p>Rendered by the engine at ${SAMPLES} samples, ${EV} EV, over a dark floor under a soft box and a strip. In a ball the middle is looked at head on and the rim leaning over: the reflections of the lights take the tint of the film, and it changes with the angle.</p>
 ${row('Glass', BALLS)}<div class="gap"></div>${row('Others', ['SILICON_SENSOR', 'SENSOR_BARE', 'GOLD_SATIN', 'FLOCK_BLACK', 'CERAMIC_BLACK'])}<div class="gap"></div>${row('Lens stack', ['STACK_PLAIN', 'STACK_COATED'])}`;
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true });
 try {

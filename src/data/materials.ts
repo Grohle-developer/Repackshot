@@ -741,11 +741,11 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
     params: { baseColor: [0.008, 0.008, 0.008, 1], metallic: 0, roughness: 0.95 },
   },
   {
-    // A sensor: a violet half metal under a clear coat and a thin film of passivation, which gives it its violet and rainbow sheen.
+    // A sensor: a violet half metal under a clear coat and a thin film of silica (225 nm, index 1.46: its passivation), which gives it a deeper violet head on and a sheen that runs through magenta and rose as the angle opens.
     key: 'SILICON_SENSOR', category: 'OTHER', family: 'SIMPLE',
     label: { es: 'Sensor de silicio', en: 'Silicon sensor' },
     params: { baseColor: [0.16, 0.11, 0.3, 1], metallic: 0.55, roughness: 0.32, coat: 1, coatRoughness: 0.03,
-      coating: 'CUSTOM', coatingNm: 130, coatingIndex: 1.9 },
+      coating: 'CUSTOM', coatingNm: 225, coatingIndex: 1.46 },
   },
   {
     key: 'CERAMIC_BLACK', category: 'OTHER', family: 'SIMPLE',

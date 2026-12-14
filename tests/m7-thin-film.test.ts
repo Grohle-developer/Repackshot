@@ -222,7 +222,7 @@ describe('M7: the RSB (MFLM)', () => {
   });
 
   it('sends the sensor\'s coating over its coat and its metal, and nothing for the other families', () => {
-    expect(materialToRsb(instanceFromPreset('m', 'SILICON_SENSOR', 100)).film).toEqual([130, 1.9, 0, 1]);
+    expect(materialToRsb(instanceFromPreset('m', 'SILICON_SENSOR', 100)).film).toEqual([225, 1.46, 0, 1]);
     expect(materialToRsb(instanceFromPreset('m', 'WALNUT_OILED', 100)).film).toBeUndefined();
     expect(materialToRsb(instanceFromPreset('m', 'FLASH_LED', 100)).film).toBeUndefined();
     const inst = instanceFromPreset('m', 'OAK', 100)!;
@@ -250,7 +250,7 @@ describe('M7: Fast and the GPU', () => {
     expect(m.iridescence).toBe(0);
     applyMaterial(m, instanceFromPreset('m', 'SILICON_SENSOR', 100)!, 100);
     expect(m.iridescence).toBe(1);
-    expect(m.iridescenceIOR).toBe(1.9);
+    expect(m.iridescenceIOR).toBe(1.46);
     applyMaterial(m, instanceFromPreset('m', 'WALNUT_OILED', 100)!, 100);
     expect(m.iridescence).toBe(0);
   });
