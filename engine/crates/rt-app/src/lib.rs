@@ -26,6 +26,7 @@ pub mod files;
 pub mod handoff;
 pub mod hardware;
 pub mod http;
+pub mod install_mark;
 pub mod instance;
 pub mod json;
 pub mod kept;

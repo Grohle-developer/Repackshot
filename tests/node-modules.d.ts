@@ -21,6 +21,11 @@ declare module 'node:path' {
   export function basename(path: string): string;
   export function dirname(path: string): string;
   export const delimiter: string;
+  interface PathApi {
+    join(...parts: string[]): string;
+  }
+  export const posix: PathApi;
+  export const win32: PathApi;
 }
 declare module 'node:url' {
   export function fileURLToPath(url: string | URL): string;

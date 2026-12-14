@@ -12141,6 +12141,76 @@ add-only now); (4) the units of `MACRO_MOUNT`: the owner gave a distance of
 1.4 m and a size of 1.4, and the catalogue measures in part sizes, so both are
 1.4 part sizes here; (5) the thickness limit (1000 nm) and the 12 wavelengths.
 
+## Y17 · The CLI recommends updating; an app update updates the CLI and MCP — **Opus** — done
+
+**What.** The owner's other project renders with an old portable copy
+(`repackshot-portable\Repackshot-0.2.0\cli\repackshot-cli.mjs`, CLI 0.2.0 while the
+app is at 0.2.11), and its Claude sessions may register the MCP server by an
+absolute, versioned path. The CLI and the MCP drift behind the app with nobody
+noticing. The request: *the CLI recommends updating, and updating the normal app
+always updates the CLI and the MCP too.*
+
+**Done.**
+
+1. **The notice** (`src/cli/update-notice.ts`). Every `repackshot-cli` command
+   (`render`, `scene`, `info`, `mcp`; not `--help` or `--version`) looks beside
+   its work for a newer release: the same feed and rules as *Settings ▸ Updates*
+   (`io/updates.ts`, `core/updates.ts`: `isNewer`, `releases/latest` without drafts
+   or pre-releases). The look is asked **at most once a day** (an answer that
+   failed, after an hour), with a **2 s limit**, and kept in
+   `<data>/cli-update-check.json`; offline it says nothing and does not retry at
+   every command. When a newer version exists it prints **one line on stderr**,
+   with the version, how to update (the app's *Settings ▸ Updates*, or the release
+   page) and how to turn it off. It never touches stdout (JSON, or the MCP
+   protocol). Off with `--no-update-check` or `REPACKSHOT_NO_UPDATE_CHECK=1`.
+   Words in English, and in Spanish when `REPACKSHOT_LANG`, `LC_ALL` or `LANG`
+   say so. `--version` already existed.
+2. **Inside the MCP server.** The notice goes **in the protocol**, never as a
+   loose line: at the end of the `instructions` of `initialize` ("Note for the
+   user: ..."; the assistant can pass it on), as a `notifications/message` log
+   notification once the client has sent `initialized` (the server now declares
+   the `logging` capability and answers `logging/setLevel`), and on stderr.
+3. **The pointer** (`engine/crates/rt-app/src/install_mark.rs`). Each time the
+   desktop launcher starts it writes `<user data>/install.json` (`%LOCALAPPDATA%\Repackshot`,
+   `~/.local/share/repackshot`; also for a portable copy, because a stale copy has to
+   know where to look): version, folder, `cli/repackshot-cli.mjs`, the command, and whether it is
+   portable. An update starts the new launcher, so the pointer follows every
+   update. An older copy opened by chance does not point backwards, and a pointer to something
+   removed is replaced. A stale CLI reads it and says *"this copy is 0.2.0, but Repackshot
+   0.2.12 is installed at ..."* with no network. Not written with `--data-dir` or on Android.
+4. **Same paths, new version.**
+   - *Windows installed*: until now the installer carried **neither `rt.exe` nor the CLI**
+     (so there was no CLI or MCP to update). It now installs `rt.exe`, `repackshot-cli.cmd`
+     and `cli\repackshot-cli.mjs` in the install folder (`%LOCALAPPDATA%\Programs\Repackshot`,
+     no version in it), replacing `cli\` whole on each update, and removes them on uninstall.
+     Settings ▸ CLI and MCP, which gave the paths as null here, now gives them.
+   - *Portables*: the in-place update (P5) already swapped every file of the folder, `cli\`
+     and the launcher included; a Rust test now pins it. The folder keeps its name (it
+     says `0.2.0` in the owner's copy because it was never updated from inside: a
+     new download is a new folder, and its CLI says where the newer one is).
+   - *Linux*: the `.deb` puts `repackshot-cli` in `/usr/bin` and the script in
+     `/opt/repackshot/cli/`, both unversioned; the portable tarball's script resolves its own link.
+   - `packaging/lib/cli-layout.mjs` holds the layout (launchers, the deb shim, the installer's file
+     list); `release.mjs` uses it, and the READMEs of every package say the CLI is updated with the app.
+5. **MCP registration.** Settings ▸ CLI and MCP keeps giving `node <install>\cli\repackshot-cli.mjs mcp`
+   (no shell needed), which for an installed copy and the `.deb` is a path with no version.
+   `docs/CLI.md` says how to re-point an old registration (*Keeping it current*).
+
+**Tests.** `tests/cli-update-notice.test.ts` (newer, same, older, offline, cached, a
+day later, opt-out, Spanish, pointer, stdio cleanliness of the protocol),
+`tests/packaging-cli-layout.test.ts` (the staging, the installer script, no version in a path),
+and the Rust tests of `install_mark` and `update::portable`.
+
+**What did not fit.** A stale CLI **does not forward** itself to the newer one it points at
+(it only says where it is): running a different script than the one registered is a
+decision for the owner. The 0.2.0 copy cannot be changed: it is re-pointed by hand once
+(`docs/CLI.md`). Putting the install folder on the `PATH` from the installer is not done.
+The `stdout` of the built `repackshot-cli` was checked by hand, not by a test that
+spawns it. A portable folder is not renamed by its own update.
+
+**◆ For Fable** (rule 11): whether a stale CLI should forward to the newer one it knows
+(this phase only says so), and whether the installer should add its folder to the `PATH`.
+
 ## E7c · Brush mode: painting effects and materials on the UVs — **Opus**, look **Fable** (after E7b) — done
 
 **What** (the owner's request, 2026-12-04, with the tyres; written down and

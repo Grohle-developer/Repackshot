@@ -3,7 +3,7 @@
 Repackshot renders from the command line too, for automated renders: a batch of
 projects at night, a render farm, a pipeline that makes catalogue images, or an
 assistant that renders for you. Two programs ship with the Linux package, the
-Linux portable and the Windows portable (not yet with the Windows installer):
+Linux portable, the Windows portable and the Windows installer:
 
 | Program | What it renders | Needs |
 | --- | --- | --- |
@@ -15,6 +15,7 @@ Where they are:
 - **Linux package (`.deb`)**: `repackshot-cli` and `repackshot-rt` on the `PATH`.
 - **Linux portable**: `./repackshot-cli` and `./rt` in the folder.
 - **Windows portable**: `repackshot-cli.cmd` and `rt.exe` in the folder.
+- **Windows installed**: the same two files in the install folder, `%LOCALAPPDATA%\Programs\Repackshot`.
 
 `repackshot-cli` finds `rt` by itself (beside it in the packages). Elsewhere
 name it with `--rt <path>` or the `REPACKSHOT_RT` environment variable.
@@ -142,7 +143,52 @@ claude mcp add repackshot -- repackshot-cli mcp
 
 On Windows, or with the portable, give the full path: `"command":
 "C:\\Repackshot\\repackshot-cli.cmd"`, or `"command": "node", "args":
-["/path/to/Repackshot/cli/repackshot-cli.mjs", "mcp"]`.
+["/path/to/Repackshot/cli/repackshot-cli.mjs", "mcp"]`. *Settings ▸ CLI and MCP*
+in the application gives both ready to copy, with the paths of your copy.
+
+## Keeping it current
+
+The command line and the MCP server are part of the application: **updating
+Repackshot updates them**, and the paths do not change.
+
+| Copy | Where the command is (same after every update) |
+| --- | --- |
+| Windows, installed | `%LOCALAPPDATA%\Programs\Repackshot\repackshot-cli.cmd` and `...\cli\repackshot-cli.mjs` (the installer replaces `cli\` with each update) |
+| Windows or Linux portable | `repackshot-cli.cmd` / `repackshot-cli` and `cli/repackshot-cli.mjs` in the folder. *Settings ▸ Updates* swaps them in place, in the same folder (a new download is a new folder: see below) |
+| Debian, Ubuntu (`.deb`) | `/usr/bin/repackshot-cli` and `/opt/repackshot/cli/repackshot-cli.mjs` (a new `.deb` replaces them) |
+
+**It tells you when it is behind.** Each command looks, at most once a day, whether
+a newer Repackshot exists (the same release feed as *Settings ▸ Updates*; it sends
+nothing about you or your projects) and, if so, prints one line on **stderr**:
+
+```text
+repackshot-cli: Repackshot 0.2.12 is available (this is 0.2.11). Update in the app: Settings > Updates, or download it from https://github.com/...
+```
+
+It never goes to stdout, so `--json` output and the MCP protocol are untouched; it never
+delays a command (2 seconds at most, once a day; offline it says nothing); and it is off with
+`--no-update-check` or the environment variable `REPACKSHOT_NO_UPDATE_CHECK=1`. In the language
+of `REPACKSHOT_LANG` or `LANG` (English or Spanish). The MCP server gives the same notice to the assistant (in the
+`instructions` it returns at `initialize`, and as a log notification) and on stderr.
+
+**A copy that is old.** Each time the application starts it writes where it is (`install.json`,
+in `%LOCALAPPDATA%\Repackshot` or `~/.local/share/repackshot`: its version and the path of its
+`cli/repackshot-cli.mjs`). An older `repackshot-cli` that finds a newer install there says so:
+*"this copy is 0.2.0, but Repackshot 0.2.12 is installed at ..."*. It does not run the newer
+one by itself.
+
+**Re-pointing an old registration** (a portable folder with a version in its name, or a
+copy you downloaded once) at the current one:
+
+```bash
+claude mcp remove repackshot
+claude mcp add repackshot -- node "<install folder>/cli/repackshot-cli.mjs" mcp
+```
+
+and, for a JSON file (Claude Desktop and others), change `command`/`args` to the same path.
+*Settings ▸ CLI and MCP* shows the exact lines for the copy you are running. For scripts, change
+the path of `repackshot-cli` (or of the `.cmd`) to the installed one; with the installed copy
+or the `.deb` it never changes again.
 
 ## `rt`
 
