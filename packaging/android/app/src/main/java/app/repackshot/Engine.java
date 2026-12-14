@@ -46,6 +46,20 @@ final class Engine {
             answer = "";
             problem = "";
         }
+        // The Android test bench (tools/android-bench), in a debug build only: an engine the bench started itself, as
+        // the app's user, whose address and token it left here. The page then reaches it exactly as it reaches the
+        // app's own launcher (the WebView's rules are what the bench tests).
+        File bench = new File(new File(context.getFilesDir(), "engine"), "bench-engine.json");
+        if ((context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && bench.isFile()) {
+            try {
+                String text = new String(java.nio.file.Files.readAllBytes(bench.toPath()), StandardCharsets.UTF_8).trim();
+                Log.i(TAG, "engine: the bench's, " + text);
+                settle(text, null);
+                return;
+            } catch (IOException e) {
+                Log.w(TAG, "engine: the bench's file: " + e);
+            }
+        }
         File exe = new File(context.getApplicationInfo().nativeLibraryDir, "librepackshot.so");
         if (!exe.isFile()) {
             fail("no engine in this package (" + exe + ")", null);

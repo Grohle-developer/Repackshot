@@ -100,6 +100,9 @@ public class MainActivity extends Activity {
     }
 
     private void createWebView() {
+        // A debug build (the Android test bench's, tools/android-bench) lets a computer inspect the page over adb; the
+        // published APK is not debuggable, so its page cannot be.
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(Color.BLACK);
         WebSettings s = web.getSettings();
