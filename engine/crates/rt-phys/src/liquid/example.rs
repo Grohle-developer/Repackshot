@@ -88,6 +88,7 @@ pub const LITRE_SPACING: f32 = 100.0 / 12.0;
 pub fn litre_spec(params: LiquidParams) -> LiquidSpec {
     let cube = box_mesh(Vec3::splat(50.0));
     LiquidSpec {
+        styles: Vec::new(),
         meshes: vec![
             glass_mesh(
                 LITRE_INNER + 3.0,
@@ -135,6 +136,7 @@ pub fn tank_spec(params: LiquidParams) -> LiquidSpec {
     let block = box_mesh(TANK_BLOCK * 0.5);
     let at_left = Vec3::new(-0.5 * TANK.x + 0.5 * TANK_BLOCK.x, 0.0, 0.5 * TANK_BLOCK.z);
     LiquidSpec {
+        styles: Vec::new(),
         meshes: vec![tank, block],
         statics: vec![StaticPiece {
             mesh: 0,
@@ -158,6 +160,7 @@ pub const POUR_STEPS: u32 = 60;
 /// with the floor.
 pub fn pour_spec() -> LiquidSpec {
     LiquidSpec {
+        styles: Vec::new(),
         meshes: vec![
             glass_mesh(28.0, 25.0, 60.0, 3.0, 32),
             box_mesh(Vec3::splat(16.0)),
@@ -333,6 +336,7 @@ pub fn tap(origin: Vec3, direction: Vec3) -> super::Emitter {
 /// the glass of the pour scene, for half a second.
 pub fn tap_spec() -> LiquidSpec {
     LiquidSpec {
+        styles: Vec::new(),
         meshes: vec![glass_mesh(28.0, 25.0, 60.0, 3.0, 32)],
         statics: vec![StaticPiece {
             mesh: 0,
@@ -354,6 +358,7 @@ pub fn jet_spec(speed: f32) -> LiquidSpec {
     e.speed = speed;
     e.stop = 0.1;
     LiquidSpec {
+        styles: Vec::new(),
         floor: Some(0.0),
         emitters: vec![e],
         ..LiquidSpec::default()

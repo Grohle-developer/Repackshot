@@ -3,7 +3,7 @@
 
 import { convertible, type LiquidEmitter } from '../core/liquid';
 import type { NodeId } from '../core/scene';
-import { DEFAULT_LIQUID, liquidPreset } from '../data/liquids';
+import { DEFAULT_LIQUID, liquidPreset, type LiquidSurface } from '../data/liquids';
 import { targetLabel } from './names';
 import type { Ctx } from './reactive';
 import { L, t } from './strings';
@@ -51,6 +51,11 @@ export function setSource(ctx: Ctx, ids: readonly NodeId[], emitter: Partial<Liq
 /** The Liquid section: a new preset for the liquid parts `ids`. */
 export function setLiquidPreset(ctx: Ctx, ids: readonly NodeId[], preset: string): void {
   ctx.store.dispatch({ type: 'liquid/set', ids: [...ids], preset, label: L('undo.liquid', { target: targetLabel(ctx.store.get(), [...ids]) }) });
+}
+
+/** S10, the Liquid section: how the surface is built, the multiple of the preset's viscosity and of its surface tension (`null`: the preset's own); a drag of a field is one gesture. */
+export function setLiquidLook(ctx: Ctx, ids: readonly NodeId[], look: { surface?: LiquidSurface; thickness?: number | null; tension?: number | null }, gesture?: string): void {
+  ctx.store.dispatch({ type: 'liquid/set', ids: [...ids], ...look, gesture, label: L('undo.liquid', { target: targetLabel(ctx.store.get(), [...ids]) }) });
 }
 
 /** The Liquid section: the particle spacing (null: automatic); a drag of the field is one gesture. */

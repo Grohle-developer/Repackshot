@@ -10,7 +10,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 295. [ ] **The panels' edges.** Between each side panel and the viewport there must be a small grey grip, halfway down the edge. Drag it with the mouse: the panel follows and stops at its narrowest and widest. On a touch screen (a touch laptop or the Android tablet app), drag it with a finger: the panel must follow the finger the whole way, not stop after a few pixels or scroll the panel instead. Click the edge and press the arrow keys: the panel grows and shrinks (Shift for bigger steps). Record: the device and whether the finger drag worked.
 
-The next points start at 296.
+296. [ ] **The liquid's options.** Right-click a part ▸ *Convert to liquid* ▸ *Water*, select the new liquid and look at its *Liquid* section: *Thickness* and *Surface tension* (both 1.00 ×) and *Surface* (*Standard*). Set *Surface* to *Smooth* and press *Start* in the Physics bar, let it run a couple of seconds and stop: the liquid's skin must look smoother than before on a pool at rest (no faint pattern of the particles), with nothing missing. Press *Ctrl+Z*: *Surface* goes back to *Standard* in one step. Change *Thickness* to 10: the run already on the timeline stays as it was (it is a recording) and *Start* records a new one, the water flowing visibly more slowly. Record the time a second of simulation takes with *Smooth* and with *Standard* (it should be about the same).
+
+The next points start at 297.
 
 ## v0.2.8
 

@@ -55,8 +55,11 @@
 //! **What the page gets.** Each frame, per liquid, the particles quantised to 16 bits in the
 //! world box ([`LiquidWorld::frame`], the `LQF1` record) and the surface rebuilt from that record
 //! by marching cubes ([`surface`], [`mesh_from_frame`]): the page records the first and renders
-//! the second, so a frame shows the same mesh live and when it is played back.
+//! the second, so a frame shows the same mesh live and when it is played back. **S10:** a liquid
+//! may ask for the smooth surface ([`aniso`], anisotropic kernels): its records are `LQF2`
+//! ([`SurfaceStyle`]) and [`mesh_from_frame`] draws each as its magic number says.
 
+pub mod aniso;
 pub mod example;
 pub mod fill;
 pub mod surface;
@@ -72,8 +75,43 @@ pub const MAGIC: &[u8; 4] = b"LIQ1";
 pub const VERSION: u32 = 1;
 /// The version of a scene with sources: the same, then the emitters.
 pub const VERSION_SOURCES: u32 = 2;
+/// The version of a scene that says how each liquid's surface is built (S10): the sources' layout
+/// (a count that may be zero), then a style for each liquid and each source.
+pub const VERSION_STYLES: u32 = 3;
 /// The magic number of a frame record.
 pub const FRAME_MAGIC: &[u8; 4] = b"LQF1";
+/// The magic number of a frame record whose surface is the smooth one (S10): the same record,
+/// the same bytes after it, so the frame says how it is to be drawn wherever it is read.
+pub const FRAME_MAGIC_SMOOTH: &[u8; 4] = b"LQF2";
+
+/// How a liquid's surface is built from its particles (S10).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SurfaceStyle {
+    /// The isotropic field of S7: round bumps on each particle ([`surface::surface`]).
+    #[default]
+    Standard,
+    /// The anisotropic field of S10: ellipsoids that follow the neighbourhoods
+    /// ([`aniso::surface_smooth`]).
+    Smooth,
+}
+
+impl SurfaceStyle {
+    /// The style a scene's byte stands for (0 standard, 1 smooth).
+    pub fn from_u32(v: u32) -> Option<SurfaceStyle> {
+        match v {
+            0 => Some(SurfaceStyle::Standard),
+            1 => Some(SurfaceStyle::Smooth),
+            _ => None,
+        }
+    }
+
+    fn magic(self) -> &'static [u8; 4] {
+        match self {
+            SurfaceStyle::Standard => FRAME_MAGIC,
+            SurfaceStyle::Smooth => FRAME_MAGIC_SMOOTH,
+        }
+    }
+}
 /// Bytes of a frame record before its particles.
 pub const FRAME_HEADER: usize = 36;
 /// Substeps per step of 1/240 s.
@@ -271,11 +309,18 @@ impl Emitter {
 /// u32 emitters; per emitter: f32 origin[3], f32 direction[3], f32 flow (mm³/s), f32 speed (mm/s),
 ///             f32 spread (rad), f32 start (s), f32 stop (s), f32 spacing (mm), f32 density,
 ///             f32 viscosity, f32 cohesion, f32 surface_tension, f32 adhesion
+/// version 3 only (S10): the emitters as in version 2 (their count may be zero), then
+/// u32 styles (the liquids and then the emitters); per style: u32 (0 standard surface, 1 smooth)
 /// ```
 ///
-/// A scene without emitters is written as version 1, byte for byte what it was before them.
+/// A scene without emitters is written as version 1, byte for byte what it was before them, and
+/// a scene whose liquids all have the standard surface as version 1 or 2 (S10 changes nothing for
+/// it).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LiquidSpec {
+    /// How each liquid's surface is built, the filled liquids first and then the sources; a
+    /// liquid past its end is [`SurfaceStyle::Standard`] (S10).
+    pub styles: Vec<SurfaceStyle>,
     /// The meshes.
     pub meshes: Vec<SceneMesh>,
     /// The containers.
@@ -350,9 +395,9 @@ impl LiquidSpec {
             return Err("LIQ1: not a liquid scene".into());
         }
         let version = r.u32()?;
-        if version != VERSION && version != VERSION_SOURCES {
+        if version != VERSION && version != VERSION_SOURCES && version != VERSION_STYLES {
             return Err(format!(
-                "LIQ1: version {version}, this simulator reads {VERSION} and {VERSION_SOURCES}"
+                "LIQ1: version {version}, this simulator reads {VERSION}, {VERSION_SOURCES} and {VERSION_STYLES}"
             ));
         }
         let mut spec = LiquidSpec::default();
@@ -411,7 +456,7 @@ impl LiquidSpec {
                 params,
             });
         }
-        if version == VERSION_SOURCES {
+        if version >= VERSION_SOURCES {
             let emitters = r.count(68)?;
             for _ in 0..emitters {
                 let origin = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
@@ -445,10 +490,32 @@ impl LiquidSpec {
                 });
             }
         }
+        if version == VERSION_STYLES {
+            let n = r.count(4)?;
+            let liquids = spec.liquids.len() + spec.emitters.len();
+            if n != liquids {
+                return Err(format!("LIQ1: {n} surface styles for {liquids} liquids"));
+            }
+            for _ in 0..n {
+                let v = r.u32()?;
+                let style = SurfaceStyle::from_u32(v)
+                    .ok_or_else(|| format!("LIQ1: a surface style {v}"))?;
+                spec.styles.push(style);
+            }
+        }
         if r.at != bytes.len() {
             return Err(format!("LIQ1: {} bytes after the end", bytes.len() - r.at));
         }
         Ok(spec)
+    }
+
+    /// The style of liquid `i` (the filled liquids, then the sources).
+    pub fn style(&self, i: usize) -> SurfaceStyle {
+        self.styles.get(i).copied().unwrap_or_default()
+    }
+
+    fn has_styles(&self) -> bool {
+        self.styles.iter().any(|&s| s != SurfaceStyle::Standard)
     }
 
     /// Writes the scene as `LIQ1`.
@@ -466,7 +533,9 @@ impl LiquidSpec {
         out.extend_from_slice(MAGIC);
         u(
             &mut out,
-            if self.emitters.is_empty() {
+            if self.has_styles() {
+                VERSION_STYLES
+            } else if self.emitters.is_empty() {
                 VERSION
             } else {
                 VERSION_SOURCES
@@ -508,7 +577,7 @@ impl LiquidSpec {
                 f(&mut out, v);
             }
         }
-        if !self.emitters.is_empty() {
+        if !self.emitters.is_empty() || self.has_styles() {
             u(&mut out, self.emitters.len() as u32);
             for e in &self.emitters {
                 let p = &e.params;
@@ -533,6 +602,13 @@ impl LiquidSpec {
                 ] {
                     f(&mut out, v);
                 }
+            }
+        }
+        if self.has_styles() {
+            let n = self.liquids.len() + self.emitters.len();
+            u(&mut out, n as u32);
+            for i in 0..n {
+                u(&mut out, self.style(i) as u32);
             }
         }
         out
@@ -875,6 +951,8 @@ struct Fluid {
     contacts: Vec<f32>,
     /// The source this liquid comes out of (S7b), if it is one.
     source: Option<Source>,
+    /// How its surface is built (S10).
+    style: SurfaceStyle,
 }
 
 /// A source at work: its emitter, its frame and how far it has got.
@@ -985,6 +1063,7 @@ impl Fluid {
             list: Vec::new(),
             contacts: Vec::new(),
             source: None,
+            style: SurfaceStyle::Standard,
         }
     }
 
@@ -1385,12 +1464,15 @@ impl LiquidWorld {
             let (mut points, spacing) = fill::fill(&world, &mesh.indices, l.spacing);
             points.truncate(MAX_PARTICLES.saturating_sub(total));
             total += points.len();
-            fluids.push(Fluid::new(points, spacing, l.params));
+            let mut f = Fluid::new(points, spacing, l.params);
+            f.style = spec.style(fluids.len());
+            fluids.push(f);
         }
         // The sources: liquids of their own, empty until they run.
         for e in &spec.emitters {
             let mut f = Fluid::new(Vec::new(), e.spacing, e.params);
             f.source = Some(Source::new(*e));
+            f.style = spec.style(fluids.len());
             fluids.push(f);
         }
         // The box: the liquid's, grown by its size (at least DOMAIN_MIN_SPACINGS spacings), down
@@ -1655,7 +1737,11 @@ impl LiquidWorld {
     /// The record of liquid `i` now (`LQF1`, see [`frame_bytes`]).
     pub fn frame(&self, i: usize) -> Vec<u8> {
         let (lo, hi) = self.domain();
-        frame_bytes(self.particles(i), self.spacing(i), lo, hi)
+        let style = self
+            .fluids
+            .get(i)
+            .map_or(SurfaceStyle::Standard, |f| f.style);
+        frame_bytes_styled(self.particles(i), self.spacing(i), lo, hi, style)
     }
 
     /// The surface of liquid `i` now, as the page draws it: rebuilt from its frame record.
@@ -1668,8 +1754,20 @@ impl LiquidWorld {
 /// high[3], then each particle as three `u16` (its place in the box, in 65535ths), zero padding
 /// to a multiple of 12 bytes (so a run of records is whole groups of base64).
 pub fn frame_bytes(points: &[Vec3], spacing: f32, lo: Vec3, hi: Vec3) -> Vec<u8> {
+    frame_bytes_styled(points, spacing, lo, hi, SurfaceStyle::Standard)
+}
+
+/// [`frame_bytes`] of a liquid whose surface is built as `style` says (S10): `LQF1` for the
+/// standard one, `LQF2` for the smooth one, the same bytes after the magic number.
+pub fn frame_bytes_styled(
+    points: &[Vec3],
+    spacing: f32,
+    lo: Vec3,
+    hi: Vec3,
+    style: SurfaceStyle,
+) -> Vec<u8> {
     let mut out = Vec::with_capacity(frame_len(points.len()));
-    out.extend_from_slice(FRAME_MAGIC);
+    out.extend_from_slice(style.magic());
     out.extend_from_slice(&(points.len() as u32).to_le_bytes());
     for v in [spacing, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z] {
         out.extend_from_slice(&v.to_le_bytes());
@@ -1701,7 +1799,17 @@ pub fn frame_len(n: usize) -> usize {
 
 /// The particles of a frame record and their spacing.
 pub fn read_frame(bytes: &[u8]) -> Result<(Vec<Vec3>, f32), String> {
-    if bytes.len() < FRAME_HEADER || &bytes[..4] != FRAME_MAGIC {
+    read_frame_styled(bytes).map(|(points, spacing, _)| (points, spacing))
+}
+
+/// [`read_frame`], and the style the record's magic number says (S10).
+pub fn read_frame_styled(bytes: &[u8]) -> Result<(Vec<Vec3>, f32, SurfaceStyle), String> {
+    let style = match bytes.get(..4) {
+        Some(m) if m == FRAME_MAGIC => SurfaceStyle::Standard,
+        Some(m) if m == FRAME_MAGIC_SMOOTH => SurfaceStyle::Smooth,
+        _ => return Err("LQF1: not a liquid frame".into()),
+    };
+    if bytes.len() < FRAME_HEADER {
         return Err("LQF1: not a liquid frame".into());
     }
     let word = |i: usize| [bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]];
@@ -1727,11 +1835,15 @@ pub fn read_frame(bytes: &[u8]) -> Result<(Vec<Vec3>, f32), String> {
             lo.z + q(4) * step.z,
         ));
     }
-    Ok((points, spacing))
+    Ok((points, spacing, style))
 }
 
-/// The surface of a frame record, by marching cubes ([`surface::surface`]).
+/// The surface of a frame record, by marching cubes: [`surface::surface`] for an `LQF1` record,
+/// [`aniso::surface_smooth`] for an `LQF2` one.
 pub fn mesh_from_frame(bytes: &[u8]) -> Result<surface::SurfaceMesh, String> {
-    let (points, spacing) = read_frame(bytes)?;
-    Ok(surface::surface(&points, spacing))
+    let (points, spacing, style) = read_frame_styled(bytes)?;
+    Ok(match style {
+        SurfaceStyle::Standard => surface::surface(&points, spacing),
+        SurfaceStyle::Smooth => aniso::surface_smooth(&points, spacing),
+    })
 }

@@ -4854,6 +4854,28 @@ the one recorded is drawn as it is.
 
 ### 5.6 ter · Liquids (S7, `rt_phys::liquid`, LIQ1, LQF1) and nested dielectrics (`NEST`)
 
+**The smooth surface (S10).** A liquid's surface is built either by S7's
+isotropic field (`surface::surface`: a round kernel on each particle) or by
+the anisotropic one (`aniso::surface_smooth`, Yu and Turk 2013, from the
+paper): each particle gets an ellipsoid from the weighted covariance of its
+neighbours within 2.5 spacings (cyclic Jacobi, a fixed 6 sweeps, `sqrt` the
+only function, a counting-sort neighbour grid: deterministic, no threads), wide
+along the surface and thin across it, of the sphere's volume; its centre moves
+half way to the neighbours' mean; a particle with fewer than 12 neighbours stays
+a sphere. The same marching cubes, at level 0.40. The style is per liquid and
+travels in `LIQ1` version 3 (version 2's layout, with a possibly empty emitter
+list, then `u32 n` and a `u32` style per liquid, filled ones first, then the
+sources: 0 standard, 1 smooth; a scene with no smooth liquid is written as
+version 1 or 2, byte for byte as before) and in the frame record's magic number
+(`LQF2` for a smooth liquid: the same bytes as `LQF1` after it), so a frame is
+drawn as its liquid asked wherever it is read (`mesh_from_frame`, `liq_mesh`),
+live or played back. The style does not touch the simulation (the particles'
+hash is the same). No `RSB` section or feature bit: the surface is a mesh
+the page already hands the renderer. The page's Liquid section also carries
+*Thickness* and *Surface tension*, multiples of the preset's viscosity and
+surface tension (`liquidNumbers`), which only change the numbers written to
+`LIQ1`.
+
 **Sources (S7b).** A liquid may come out of a mouth over time instead of
 filling a part. In `rt_phys::liquid`, an `Emitter` is the mouth (a point and a
 direction), the flow (mm³/s), the exit speed (mm/s), the cone, when it opens

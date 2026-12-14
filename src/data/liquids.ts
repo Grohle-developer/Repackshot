@@ -145,6 +145,28 @@ export const LIQUID_TARGET_PARTICLES = 4000;
 export const LIQUID_SPACING_LIMITS = { min: 1, max: 50 } as const;
 
 /**
+ * S10: how a liquid's surface is built from its particles. Standard is S7's (round bumps on each particle); Smooth is
+ * the anisotropic one (Yu and Turk 2013: ellipsoids that follow the neighbourhoods: a flat pool without the lattice's
+ * ripple, a thin film that stays). Keys stable: added, never renamed.
+ */
+export const LIQUID_SURFACES = ['STANDARD', 'SMOOTH'] as const;
+export type LiquidSurface = (typeof LIQUID_SURFACES)[number];
+export const LIQUID_SURFACE_LABELS: Record<LiquidSurface, Label> = {
+  STANDARD: { en: 'Standard', es: 'Estándar' },
+  SMOOTH: { en: 'Smooth', es: 'Suave' },
+};
+/** A liquid's own Surface when it has none stated. */
+export const DEFAULT_LIQUID_SURFACE: LiquidSurface = 'STANDARD';
+
+/**
+ * S10: the multiples of its preset's numbers a liquid may be given (◆): its thickness (the viscosity times this: honey
+ * at 0.1 pours like a syrup, water at 10 like an oil) and its surface tension (the coefficient times this: 0 has no
+ * beading, 4 pulls drops round).
+ */
+export const LIQUID_THICKNESS_LIMITS = { min: 0.1, max: 10 } as const;
+export const LIQUID_TENSION_LIMITS = { min: 0, max: 4 } as const;
+
+/**
  * Nested dielectrics (◆): the priority a liquid's material gets, and the one every other clear material without a
  * priority of its own counts as in a scene with a liquid (higher wins where solids overlap: the glass holds the
  * liquid, and the liquid's surface that reaches into the glass's wall is glass there).
