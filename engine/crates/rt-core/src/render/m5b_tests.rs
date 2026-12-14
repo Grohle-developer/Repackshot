@@ -7,8 +7,8 @@
 
 use super::*;
 use crate::color::Rgb;
-use crate::math::Vec3;
 use crate::example::{m5b_fuzz_scene, m5b_fuzz_scene_coloured, m5b_fuzz_scene_with};
+use crate::math::Vec3;
 use crate::scene::{EnvKind, Environment, FloorMode, BACKGROUND_ENVIRONMENT};
 
 /// What the page takes of a fabric's sheen when a share `c` of its fuzz is in view: the fibres take
@@ -88,7 +88,10 @@ fn a_white_fuzzy_fabric_in_a_uniform_environment_gives_back_no_more_than_the_env
     assert!(fuzzy >= l * 0.9, "{fuzzy}");
     // White fibres lose and gain nothing: over a white fabric they only move light about, so the
     // fuzzy picture is the bare one to within 2 % of the environment.
-    assert!((fuzzy - bare).abs() <= 0.02 * l, "fuzzy {fuzzy} bare {bare}");
+    assert!(
+        (fuzzy - bare).abs() <= 0.02 * l,
+        "fuzzy {fuzzy} bare {bare}"
+    );
 }
 
 #[test]

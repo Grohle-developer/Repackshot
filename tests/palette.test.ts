@@ -35,8 +35,8 @@ describe('command palette search', () => {
   });
 
   it('lists every catalogue entry', () => {
-    // L6: the five set materials and the 16 sets; E9: ten materials; K1: the 7 setups of Interior; M5a: eight woven fabrics.
-    expect(items.filter((i) => i.category === 'palette.cat.material')).toHaveLength(118);
+    // L6: the five set materials and the 16 sets; E9: ten materials; K1: the 7 setups of Interior; M5a: eight woven fabrics; M5b: four fuzzy ones.
+    expect(items.filter((i) => i.category === 'palette.cat.material')).toHaveLength(122);
     expect(items.filter((i) => i.category === 'palette.cat.setup')).toHaveLength(96);
     expect(items.filter((i) => i.category === 'palette.cat.product')).toHaveLength(16);
   });
