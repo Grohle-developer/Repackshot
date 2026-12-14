@@ -204,8 +204,10 @@ export function texturesImageIds(t: MaterialTextures): string[] {
 }
 
 /** The images every material of a project uses, by id: its slots, its labels and its graph's image nodes (M3a). */
-export function textureImages(state: Pick<ProjectState, 'materials'>): Map<string, ImageRef> {
+export function textureImages(state: Pick<ProjectState, 'materials'> & { studio?: Pick<ProjectState['studio'], 'lights'> }): Map<string, ImageRef> {
   const out = new Map<string, ImageRef>();
+  // L11: the images of the gobos the person imported (the catalogue's are read from the assets, not kept in the project).
+  for (const l of state.studio?.lights ?? []) if (l.gobo?.image && !out.has(l.gobo.image.id)) out.set(l.gobo.image.id, l.gobo.image);
   for (const m of Object.values(state.materials)) {
     const t = m.textures;
     for (const k of TEXTURE_SLOTS) {

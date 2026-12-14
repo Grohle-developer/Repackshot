@@ -58,7 +58,9 @@ export interface GpuScene {
   /** G10: an IES light (kind 5) carries its profile's file, one character per byte (src/io/rsb.ts `RsbLight.ies`). */
   lights: { kind: number; position: Vec; direction: Vec; up: Vec; sizeX: number; sizeY: number; color: Vec; power: number; spreadDeg: number; angleDeg: number; flags: number; ies?: string;
     /** L8: its diffuse and specular weights and its light and shadow links (src/io/rsb.ts `RsbLightLink`). */
-    link?: { diffuse: number; specular: number; lit?: { include: boolean; ids: number[] }; shadow?: { include: boolean; ids: number[] } } }[];
+    link?: { diffuse: number; specular: number; lit?: { include: boolean; ids: number[] }; shadow?: { include: boolean; ids: number[] } };
+    /** L11: its profile and gobo (src/io/rsb.ts `RsbLightShape`). */
+    shape?: { edge: number; hot: number; barnDeg: number; barnSoft: number; gridDeg: number; gobo?: { image: number; fovDeg: number; depth: number; rotationDeg: number; blur: number } } }[];
   environment: {
     kind: number; floor: number; horizon: number; zenith: number; strength: number; rotationDeg: number; backgroundColor: Vec; backgroundMode: number;
     hdriMap: number; backplateMap: number; backplateFit: number; backplateRect: readonly number[]; skyTurbidity: number; sunAzimuthDeg: number; sunElevationDeg: number; skyModel: number;
@@ -572,7 +574,7 @@ function makeEmitter(positions: ArrayLike<number>, indices: ArrayLike<number>, t
 }
 
 /** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. `start`: where the records go, in vec4. */
-function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[], spheres: readonly Sphere[] | null): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean; links: boolean; photons: PhotonSource[] } {
+function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[], spheres: readonly Sphere[] | null): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean; links: boolean; shapes: boolean; photons: PhotonSource[] } {
   const centre = add(lo, hi).map((v) => v / 2) as V3;
   const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
   const reach = (p: Vec, normal: Vec | null): number => {
@@ -580,7 +582,7 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     const d = Math.max(length(to) * 1e-3, radius * 1e-3);
     return (normal ? 0.05 + 0.95 * Math.max(0, dot(normal, unit(to))) : 1) / (d * d);
   };
-  const list: { record: number[]; weight: number; ies?: string; group: number; link?: GpuLink; linkAt?: number }[] = [];
+  const list: { record: number[]; weight: number; ies?: string; group: number; link?: GpuLink; linkAt?: number; shape?: GpuShape; shapeIn?: number }[] = [];
   // G13: the lights that send caustic photons, by the weight caustics.rs `CausticSetup::new` chooses them with (and where each is in the list).
   const photons: PhotonSource[] = [];
   for (const [lightIndex, l] of s.lights.entries()) {
@@ -605,8 +607,9 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const exponent = l.spreadDeg >= 180 ? 0 : -1 / Math.log2(Math.cos((Math.max(1, l.spreadDeg) / 2) * DEG));
       const flux = (lum(color) * power * 2) / (exponent + 2);
       if (!(flux > 0)) continue;
-      if (spheres && glossy && !link) photons.push({ kind: 0, light: list.length, weight: lum(radiance) * area * MM2_TO_M2 * towards(spheres, l.position, z) });
-      list.push({ group, link, weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera && l.flags & FLAG_CLEAR_FIELD ? 2 : camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
+      const shape = shapeOf(l.shape);
+      if (spheres && glossy && !link && !shape) photons.push({ kind: 0, light: list.length, weight: lum(radiance) * area * MM2_TO_M2 * towards(spheres, l.position, z) });
+      list.push({ group, link, shape, shapeIn: disk ? hx : Math.max(hx, hy), weight: flux * reach(l.position, z), record: [disk ? 1 : 0, glossy, camera && l.flags & FLAG_CLEAR_FIELD ? 2 : camera, shadow, ...v3(l.position), hx, ...x, hy, ...y, area, ...z, exponent, ...radiance, lum(radiance) * area * 1e-6, 0, 0, 0, disk ? hx : Math.hypot(hx, hy), 0, 0, 0, 0] });
     } else if (l.kind === LIGHT.SUN) {
       const to = unit(v3(l.direction).map((v) => -v) as V3);
       const irradiance = times(power);
@@ -645,8 +648,11 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
         const t = clamp((c - outer) / (inner - outer || 1), 0, 1);
         toward = 0.05 + 0.95 * (!spot ? 1 : c <= outer ? 0 : c >= inner ? 1 : t * t * (3 - 2 * t));
       }
-      const axes: number[] = frame ? [...frame[0], 0, ...frame[1], 0, ...frame[2], 0] : [0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0];
-      list.push({ group, link, weight: flux * toward * reach(l.position, null), ies: profile ? l.ies : undefined, record: [3, glossy, camera, shadow, ...v3(l.position), r, ...axes, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
+      // L11: a spot's gobo is projected in the frame of its axis and its up, laid where an IES light keeps its own (x, y, then the axis).
+      const shape = spot ? shapeOf(l.shape) : undefined;
+      const spotFrame = shape ? lightFrame(l.direction, l.up) : null;
+      const axes: number[] = frame ? [...frame[0], 0, ...frame[1], 0, ...frame[2], 0] : spotFrame ? [...spotFrame[0], 0, ...spotFrame[1], 0, ...axis, 0] : [0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0];
+      list.push({ group, link, shape, shapeIn: 1, weight: flux * toward * reach(l.position, null), ies: profile ? l.ies : undefined, record: [3, glossy, camera, shadow, ...v3(l.position), r, ...axes, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
     }
   }
   // G4: the emitting parts, after the lights, and their triangles, after every record.
@@ -700,6 +706,20 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     l.linkAt = head + 1;
     at += block.length / 4;
   }
+  // L11: the profiles and gobos of the lights that have any, after the links: three vec4 each (the feather, the hot centre, the barn doors' tangent and softness; the grid's tangent, the gobo's image and the scale of its window, one over the depth in mm; the turn's cosine and sine, the blur's level), the place in the record's vec4 7.
+  const shapeBlocks: number[][] = [];
+  for (const l of list) {
+    if (!l.shape) continue;
+    const g = l.shape.gobo;
+    const depth = g ? g.depth * (l.shapeIn ?? 1) : 0;
+    const turn = g ? g.rotationDeg * DEG : 0;
+    shapeBlocks.push([l.shape.edge, l.shape.hot, tanOf(l.shape.barnDeg), l.shape.barnSoft, tanOf(l.shape.gridDeg), g ? g.image + 1 : 0, g ? 1 / Math.tan((clamp(g.fovDeg, 1, 170) / 2) * DEG) : 0, depth > 0 ? 1 / depth : 0, Math.cos(turn), Math.sin(turn), g ? clamp(g.blur, 0, 1) * 6 : 0, 0]);
+    l.shapeIn = at;
+    const kind = l.record[0];
+    if (kind === 3) l.record[31] = at;
+    else l.record[28] = at;
+    at += 3;
+  }
   const e = s.environment;
   const k = Math.max(0, e.strength);
   const flat = e.kind === ENV_FLAT;
@@ -719,8 +739,9 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
   } else weights.forEach(() => cdf.push(0));
   const share = (i: number): number => (total > 0 ? Math.fround(cdf[i] - (i === 0 ? 0 : cdf[i - 1])) : 0);
   return {
-    records: [list.flatMap((l, i) => [...l.record, share(i), cdf[i], l.group, l.linkAt ?? 0]), ...triangles, ...blocks, ...linkBlocks].flat(),
+    records: [list.flatMap((l, i) => [...l.record, share(i), cdf[i], l.group, l.linkAt ?? 0]), ...triangles, ...blocks, ...linkBlocks, ...shapeBlocks].flat(),
     links: linkBlocks.length > 0,
+    shapes: shapeBlocks.length > 0,
     count: list.length,
     emitters,
     ies: profiles.size > 0,
@@ -732,6 +753,12 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
 
 /** L8: the weights and links of a light (src/io/rsb.ts `RsbLightLink`). */
 type GpuLink = NonNullable<GpuScene['lights'][number]['link']>;
+/** L11: the profile and gobo of a light (src/io/rsb.ts `RsbLightShape`). */
+type GpuShape = NonNullable<GpuScene['lights'][number]['shape']>;
+/** L11: a light's profile when it changes anything (as `LightShape::is_plain` in rt-core), else none. */
+const shapeOf = (shape: GpuShape | undefined): GpuShape | undefined => (shape && (shape.edge !== 0 || shape.hot !== 0 || (shape.barnDeg > 0 && shape.barnDeg < 90) || shape.gridDeg > 0 || shape.gobo !== undefined) ? shape : undefined);
+/** L11: `tan` of an angle in degrees, 0 for one that opens nothing (shaping.rs `tan_of`). */
+const tanOf = (deg: number): number => (deg > 0 && deg < 90 ? Math.fround(Math.tan(deg * DEG)) : 0);
 /** The id of the studio floor in a link's list (src/io/rsb.ts `LINK_FLOOR`). */
 const LINK_FLOOR = 0xffffffff;
 /** L8: a light's link when it changes anything (weights other than 1, or a set of parts), else none: as `LightLink::is_plain`. */
@@ -945,6 +972,8 @@ export interface GpuFeatures {
   EMIT: boolean;
   /** L8: some light has weights or links. */
   LINKS: boolean;
+  /** L11: some panel or spot has a profile or a gobo. */
+  SHAPES: boolean;
   TEXTURES: boolean;
   PASSABLE: boolean;
   GLASS: boolean;
@@ -1667,7 +1696,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (laidStrands) tables.set(laidStrands.block, strandAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PASSES: false, SPLIT: false },
     caustics,
   };
 }
