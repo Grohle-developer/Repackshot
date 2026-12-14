@@ -65,6 +65,8 @@ public class MainActivity extends Activity {
     /** When the page's renderer last went, and how many times in a row within a minute. */
     private long goneAt;
     private int goneCount;
+    /** The WebView console's last warnings and errors (Chrome.onConsoleMessage), for the page's diagnosis. */
+    private final java.util.ArrayDeque<String> consoleTail = new java.util.ArrayDeque<>();
     /** More restarts than this within a minute and the app stops trying (a page that cannot run here). */
     private static final int MAX_RESTARTS = 3;
 
@@ -113,6 +115,9 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setSupportMultipleWindows(false);
+        // The page (https, the app's own origin) calls its engine on this device's loopback over plain http: allowed
+        // here, and every other plain http request is refused in Client.shouldInterceptRequest.
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.addJavascriptInterface(new Bridge(), "RepackshotAndroid");
         web.setWebViewClient(new Client());
         web.setWebChromeClient(new Chrome());
@@ -191,6 +196,8 @@ public class MainActivity extends Activity {
         @Override
         public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
             Uri u = req.getUrl();
+            // Plain http only to the engine on this device: the mixed content the page is allowed is that and nothing else.
+            if ("http".equals(u.getScheme()) && !"127.0.0.1".equals(u.getHost())) return notFound();
             if (!"https".equals(u.getScheme()) || !HOST.equals(u.getHost())) return null;
             String path = u.getPath() == null || u.getPath().equals("/") ? "/index.html" : u.getPath();
             if (path.contains("..")) return notFound();
@@ -297,6 +304,14 @@ public class MainActivity extends Activity {
         @Override
         public boolean onConsoleMessage(ConsoleMessage m) {
             if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e(TAG, m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+            // What the WebView says of a refused request (mixed content, CORS, cleartext...) is only in its console:
+            // the last warnings and errors are kept for the page to show where the person can read them.
+            if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                synchronized (consoleTail) {
+                    consoleTail.addLast(m.message());
+                    while (consoleTail.size() > 40) consoleTail.removeFirst();
+                }
+            }
             return true;
         }
     }
@@ -329,6 +344,26 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String engine() {
             return engine.answer(4000);
+        }
+
+        /** Whether the engine's process is still running and its log's last line, as JSON (src/io/native.ts). */
+        @JavascriptInterface
+        public String engineState() {
+            return engine.state();
+        }
+
+        /** The WebView console's last warnings and errors that mention `needle`, newest last, as a JSON list of strings. */
+        @JavascriptInterface
+        public String console(String needle) {
+            StringBuilder b = new StringBuilder("[");
+            synchronized (consoleTail) {
+                for (String line : consoleTail) {
+                    if (needle != null && !needle.isEmpty() && !line.contains(needle)) continue;
+                    if (b.length() > 1) b.append(',');
+                    b.append(Engine.json(line.length() > 400 ? line.substring(0, 400) : line));
+                }
+            }
+            return b.append(']').toString();
         }
 
         // Updating from inside the app (src/io/android-update.ts); each answers a JSON text.

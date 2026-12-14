@@ -180,10 +180,11 @@ function clock(seconds: number): string {
 }
 
 /** G2: the meter's line about the GPU ('' when there is nothing to say). */
-export function gpuNote(st: Pick<EngineStatus, 'gpu' | 'gpuWhy'>, choice: 'AUTO' | 'CPU' | 'GPU', card: string | null | undefined): string {
+export function gpuNote(st: Pick<EngineStatus, 'gpu' | 'gpuWhy' | 'gpuFailure'>, choice: 'AUTO' | 'CPU' | 'GPU', card: string | null | undefined): string {
   if (st.gpu || choice === 'CPU') return '';
   const why = st.gpuWhy ?? [];
-  if (why.includes('FAILED')) return t('viewport.gpuFailed');
+  // Why, when it is known: what the person can pass on.
+  if (why.includes('FAILED')) return st.gpuFailure ? t('viewport.gpuFailedWhy', { reason: st.gpuFailure }) : t('viewport.gpuFailed');
   if (choice !== 'GPU') return '';
   if (card === null) return t('viewport.gpuNone');
   const named = [...new Set(why.filter((w) => w !== 'NO_GPU').map((w) => t(dyn(`viewport.gpuWhy.${w}`))))];

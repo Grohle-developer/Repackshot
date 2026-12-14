@@ -7,6 +7,7 @@ import { DualEngine } from '../src/render/gpu/dual';
 import type { GpuReason } from '../src/render/gpu/choice';
 import type { NativeEngine } from '../src/render/native';
 import type { PathTracerEngine } from '../src/render/pathtracer';
+import { gpuSumsProblem } from '../src/render/gpu/tracer';
 import { gpuNote } from '../src/ui/panels/viewport-overlays';
 import { getLang, setLang } from '../src/ui/strings';
 
@@ -114,9 +115,23 @@ describe('what the meter says of the GPU', () => {
     expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'AUTO', card)).toBe('');
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'AUTO', card)).toMatch(/failed/);
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'CPU', card)).toBe('');
+    // Why it failed, when it is known: the person can read it and pass it on (an Android tablet's card gave a grey image).
+    expect(gpuNote({ gpuWhy: ['FAILED'], gpuFailure: 'the graphics card returned an empty image' }, 'GPU', card)).toBe('The graphics card failed (the graphics card returned an empty image): the CPU renders');
     expect(gpuNote({}, 'GPU', null)).toMatch(/No graphics card/);
     expect(gpuNote({}, 'AUTO', null)).toBe('');
     setLang('es');
     expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'GPU', card)).toMatch(/efectos de ambiente/);
+  });
+});
+
+describe('a card whose driver computes the shader wrongly', () => {
+  it('has its image refused: values that are not numbers, or nothing at all after samples', () => {
+    const image = new Float32Array([0.2, 0.3, 0.1, 1, 0, 0, 0, 1]);
+    expect(gpuSumsProblem(image, 4)).toBeNull();
+    // A transparent pixel over an empty set is a real zero; only an image with nothing anywhere is refused.
+    expect(gpuSumsProblem(new Float32Array([0, 0, 0, 0, 0.5, 0.5, 0.5, 1]), 4)).toBeNull();
+    expect(gpuSumsProblem(new Float32Array(8), 4)).toMatch(/empty image/);
+    expect(gpuSumsProblem(new Float32Array(8), 0)).toBeNull();
+    expect(gpuSumsProblem(new Float32Array([NaN, 0.3, 0.1, 1, Infinity, 0, 0, 1]), 4)).toMatch(/2 values that are not numbers/);
   });
 });

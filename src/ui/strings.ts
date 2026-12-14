@@ -265,6 +265,7 @@ const TABLE = {
   'viewport.native': ['Native · {threads} threads · {isa}', 'Nativo · {threads} hilos · {isa}'],
   'viewport.gpu': ['GPU · {name}', 'GPU · {name}'],
   'viewport.gpuFailed': ['The graphics card failed: the CPU renders', 'La tarjeta gráfica ha fallado: renderiza la CPU'],
+  'viewport.gpuFailedWhy': ['The graphics card failed ({reason}): the CPU renders', 'La tarjeta gráfica ha fallado ({reason}): renderiza la CPU'],
   'viewport.gpuNone': ['No graphics card to render with here: the CPU renders', 'No hay tarjeta gráfica con la que renderizar: lo hace la CPU'],
   'viewport.gpuCpu': ['The CPU renders this scene. Not on the GPU yet: {list}', 'Esta escena la renderiza la CPU. Aún no en la GPU: {list}'],
 

@@ -137,6 +137,8 @@ export interface EngineStatus {
   gpu?: { name: string };
   /** G2: why the CPU renders, when the GPU may be asked for (render/gpu/choice.ts `GpuReason`). */
   gpuWhy?: string[];
+  /** Why the card failed (its driver's error, or an image it computed wrongly), when it did. */
+  gpuFailure?: string;
 }
 
 export type { DisplayPrefs, NavigationPrefs } from '../core/settings';

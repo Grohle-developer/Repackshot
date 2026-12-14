@@ -1581,6 +1581,7 @@ export class PathTracerEngine implements RenderEngine {
       ...(issue ? { issue } : {}),
       ...(acc && this.accGpu ? { gpu: this.accGpu } : {}),
       ...(acc && !this.accGpu && this.accWhy.length > 0 ? { gpuWhy: this.accWhy } : {}),
+      ...(this.gpu?.failed ? { gpuFailure: this.gpu.failed } : {}),
       passes: this.passes,
       watchdog: this.watchdog.fires,
       ...(this.shownKey ? { shownKey: this.shownKey } : {}),
