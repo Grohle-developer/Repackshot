@@ -68,7 +68,8 @@ export function fuzzOf(family: string, params: MaterialParams): FuzzSettings | n
 /** The Strands section the fabric's fuzz is: S8's own generator grows it. `seed` is the part's (two parts of one fabric grow different fuzz). */
 export function fuzzSpec(fuzz: FuzzSettings, params: MaterialParams, seed: number): StrandSpec {
   const mean = wovenMeanColor(params);
-  const radius = clamp(fuzz.lengthMm * RADIUS_PER_LENGTH, 0.006, 0.04);
+  // ◆ A fibre of cloth is about 0.012 mm across at least (a short pile keeps its fibres, not thinner ones: coverage stays solid).
+  const radius = clamp(fuzz.lengthMm * RADIUS_PER_LENGTH, 0.012, 0.04);
   return sanitizeStrands({
     ...STRAND_DEFAULTS,
     density: FUZZ_MAX_DENSITY * fuzz.amount,
@@ -82,7 +83,7 @@ export function fuzzSpec(fuzz: FuzzSettings, params: MaterialParams, seed: numbe
     lay: fuzz.lean,
     combDeg: 0,
     messy: 0.6,
-    curl: 0.3,
+    curl: fuzz.lengthMm < 1 ? 0.1 : 0.3,
     curlRadius: 0.12,
     clump: 0,
     stiffness: 0.8,

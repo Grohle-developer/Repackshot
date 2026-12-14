@@ -51,6 +51,6 @@ describe.skipIf(!RT_WASM)('the engine reads the page’s fuzzy fabric', () => {
   it('gives the pinned image of the page’s fuzzy felt', async () => {
     const rt = await loadRt();
     const { image } = renderWithPasses(rt, patch(1, true), W, H, SPP, 0);
-    expect(fnv1a(resolveRgb(image, SPP))).toBe(2_960_011_230);
+    expect(fnv1a(resolveRgb(image, SPP))).toBe(2_823_315_570);
   });
 });

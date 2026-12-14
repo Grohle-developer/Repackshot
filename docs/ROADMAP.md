@@ -20761,9 +20761,9 @@ bound it (the caps, the level of detail that drops the fibres a pixel cannot sho
 
 | scene | means (r, g, b) | 8 x 8 blocks RMS | p99 | card | `rt` (all cores) |
 |---|---|---|---|---|---|
-| `fuzzFabrics` a velvet box, a flannel one and a tennis ball's felt from close, 120,000 fibres | -0.02 / -0.01 / 0.00 % | 0.41 % | 1.73 % | 19.4 s | 62.4 s |
-| `fuzzGrazing` two balls lit from behind at a grazing angle (the rim's glow), 120,000 fibres | +0.04 / +0.06 / +0.03 % | 1.48 % | 7.55 % | 24.1 s | 77.6 s |
-| `fuzzBlend` a velvet ball far enough for half its fibres (30,000) and half the sheen | -0.01 / 0.00 / 0.00 % | 0.09 % | 0.29 % | 3.3 s | 12.3 s |
+| `fuzzFabrics` a velvet box, a flannel one and a tennis ball's felt from close, 120,000 fibres | 0.00 / 0.00 / +0.01 % | 0.38 % | 1.79 % | 18.5 s | 51.8 s |
+| `fuzzGrazing` two balls lit from behind at a grazing angle (the rim's glow), 120,000 fibres | +0.09 / +0.10 / +0.10 % | 1.58 % | 8.07 % | 21.1 s | 56.5 s |
+| `fuzzBlend` a velvet ball far enough for half its fibres (30,000) and half the sheen | 0.00 / 0.00 / 0.00 % | 0.06 % | 0.19 % | 0.6 s | 8.9 s |
 
 (4,096 samples; the same three at 2,048 samples before the velvet's colour was darkened: 0.54 / 2.07 / 0.17 % blocks. The backlit scene is
 the noisy one, as S8's `furBehind` is: the fibres lit through (TT) and along. The card is 3 to 4 times faster than `rt` on this machine.)
@@ -20787,7 +20787,7 @@ roots' spread by chi-square, the length, the lean ordered, the colour lighter, d
 detail (monotone, quantised, no jump, the farther view's fibres are the nearer one's first, none far off), the sheen blend (bounds,
 monotone, no jump along the whole distance, the project's materials untouched), what the engine is sent (near, far and between),
 the status note, the strings in both languages and the missing feature bit. `tests/m5b-fuzz-engine.test.ts` (with `rt.wasm`): the page's
-felt through the engine, differing from the bare one, and the pinned hash `2_960_011_230`.
+felt through the engine, differing from the bare one, and the pinned hash `2_823_315_570`.
 
 **Deliberate breaks, each caught** (restored after each):
 
@@ -20811,7 +20811,7 @@ next step, and a candidate for a phase of its own); the comb direction (fixed al
 the `STRN` sets' part ids in the passes (as S8). The M5 line *100 k fibres at most 1.5 times* is met in the distant and patch views only.
 
 **Judgement calls ◆** (Fable's, rule 11; the numbers are mine, a first look): 1. the fuzz controls' ranges and the four fabrics'
-numbers (velvet 0.9 amount, 1.6 mm, nearly upright; flannel 0.5, 1.2 mm, lying over; felt 1, 0.9 mm; tennis-ball felt 1, 1.4 mm); 2. the
+numbers, retuned after review to real piles (velvet 1, 0.5 mm, lean 0.15; flannel 1, 0.65 mm, lean 0.3; felt 1, 0.4 mm, lean 0.5; tennis-ball felt 1, 1.4 mm, lean 0.35); 2. the
 caps (60,000 and 120,000 fibres), taken from the measured cost above, and `FUZZ_MAX_DENSITY` 4,000 a cm²; 3. the level of detail's ends,
 a quarter of a pixel and two pixels, and the sixteen steps; 4. **the sheen the fibres replace**, half (`SHEEN_REPLACED`), chosen
 *without* a measurement that picks it, and that is the honest finding: the engine's sheen is a faint lobe (about 8 % straight on and 35 % at the
@@ -22073,6 +22073,15 @@ it changes mean luminance and saturation by less than 0.1 %).
     - the network render's parameters;
     - `MACRO_MOUNT` in part sizes;
     - `WALNUT` unchanged beside `WALNUT_OILED`.
+
+- **M5b, the fuzz (the lead, 2026-12-14):**
+  - **The look (retuned).** Real velvet and felt on a 10 cm object are a short, dense pile, not fur: *Velvet* 0.5 mm, upright (lean 0.15); *Felt* 0.4 mm
+    (lean 0.5); *Flannel* 0.65 mm (lean 0.3); each at amount 1 and with low curl below 1 mm; a fibre is at least 0.012 mm thick so that coverage stays
+    solid. *Tennis-ball felt* stays 1.4 mm, lean 0.35: its nap really is longer and wilder. On a ball of 36 mm the 60,000-fibre cap binds (about
+    1,470 a cm² against the 4,000 asked for), so the trade-off is the fibre thickness, not more fibres.
+  - **The caps (60,000 a part, 120,000 a scene) and 4,000 a cm² at amount 1; the level of detail's ends (a quarter of a pixel, two pixels; sixteen steps);**
+    **half the sheen replaced by the fibres** (no measurement picks the share: the sheen is faint and the fibres dominate the difference); **the fibres' colour
+    20 % lighter than the fabric's mean** (a factor, so a dark velvet stays dark); **the sheen taken from the nearest part when parts share a fabric.**
 
 - **Y17, a stale CLI forwards to the newer installed one (the lead, 2026-12-14):**
   - **A stale `repackshot-cli` hands over** to the install `install.json` points at when it is a newer version and its script exists: same arguments and stdio, its exit code, one stderr line first. This makes a path registered long ago (an old portable, an MCP registration) run the current version.
