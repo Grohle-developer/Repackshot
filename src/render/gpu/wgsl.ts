@@ -946,12 +946,12 @@ struct Mat {
   medium: f32,
   // M5a: the sheen of its fibres, set by a woven pattern (0: none).
   sheen: f32,
-  // M7: its thin film (d1, n1, d2, n2) and its dielectric's index.
+  // M7: its thin film (d1, n1, d2, n2) and its dielectric's index. Not in the material's block but in the part's record: whoever calls straight() sets it from there.
   film: vec4f, filmIor: f32,
 }
 fn matAt(b: u32) -> Mat {
   let v0 = surfaces[b]; let v1 = surfaces[b + 1u]; let v2 = surfaces[b + 2u]; let v3 = surfaces[b + 3u]; let v5 = surfaces[b + 5u]; let v6 = surfaces[b + 6u];
-  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w, 0.0, surfaces[b + 27u], surfaces[b + 28u].x);
+  return Mat(v0.xyz, v0.w, v1.x, v1.y, v1.z, v1.w, v2.x, v2.y, v2.z, v2.w, v3.xyz, v3.w, v5.xyz, v5.w, v6.x, v6.y, v6.z, v6.w, 0.0, vec4f(0.0), 1.0);
 }
 const MIN_ALPHA = 1e-3;
 const MIN_COMPENSATED = 2e-3;
@@ -989,10 +989,10 @@ fn principled(m: Mat, was: Surface, outside: bool) -> Surface {
   let r = (max(1.0, m.ior) - 1.0) / (max(1.0, m.ior) + 1.0);
   s.f0 = r * r; s.f90 = min(1.0, 50.0 * s.f0);
   // M7 (Bsdf::surface_at): the energy tables know the film by its largest reflectance over the dielectric, at a few angles.
-  s.film = m.film; s.filmIor = max(1.0, m.ior);
-  if (filmOn(m.film) && (1.0 - s.metallic) * (1.0 - clamp(m.transmission, 0.0, 1.0)) > 0.0) {
+  s.film = was.film; s.filmIor = max(1.0, m.ior);
+  if (filmOn(was.film) && (1.0 - s.metallic) * (1.0 - clamp(m.transmission, 0.0, 1.0)) > 0.0) {
     var peakF = 0.0;
-    for (var i = 0u; i < 3u; i++) { peakF = max(peakF, peak(filmDielectric(m.film, 1.0 - 0.2 * f32(i), 1.0, s.filmIor))); }
+    for (var i = 0u; i < 3u; i++) { peakF = max(peakF, peak(filmDielectric(was.film, 1.0 - 0.2 * f32(i), 1.0, s.filmIor))); }
     s.f0 = clamp(peakF, 0.0, 1.0); s.f90 = min(1.0, 50.0 * s.f0);
   }
   let rough = clamp(m.roughness, 0.0, 1.0); let alpha = max(MIN_ALPHA, rough * rough);
@@ -1951,7 +1951,7 @@ fn keepAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, n: vec3
   if (EFFECTS && pt.w > 0.5 && (setFlags(id) & 8u) != 0u) { m.thin = 1.0; }
   let there = clamp(m.opacity, 0.0, 1.0);
   var kept = vec3f(1.0 - there);
-  if (GLASS) { kept += straight(m, dot(n, d)) * there; }
+  if (GLASS) { m.film = surfaces[id * ${SURFACE_VEC4}u + 27u]; kept += straight(m, dot(n, d)) * there; }
   return kept;
 }
 /// Prepared::walk: what a straight ray keeps of its light up to the first surface that stops it, and where that is (FAR: nothing does; not nearest: only whether something does).
@@ -2751,7 +2751,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     // Straight through a thin wall: not scattering, the path keeps the density and the distance of its last vertex.
     let passes0 = GLASS && l.z < 0.0 && s.thin > 0.5 && !ex;
     var wi = d; var density = 0.0;
-    if (passes0) { through *= straight(m, wo.z) / (w.w * (1.0 - reflectChance(s, wo, 1.0))); if (dot(wi, ng) >= 0.0) { break; } }
+    if (passes0) { m.film = s.film; through *= straight(m, wo.z) / (w.w * (1.0 - reflectChance(s, wo, 1.0))); if (dot(wi, ng) >= 0.0) { break; } }
     else {
       var e: Eval;
       if (ex) { e = Eval(vec3f(exitEta2 / PI), -l.z / PI); } else { e = respondF(s, wo, l, w, false, fs, fg, fa); }
