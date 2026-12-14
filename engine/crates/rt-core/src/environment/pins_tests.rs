@@ -75,8 +75,14 @@ fn a_pins_power_is_what_its_stops_say() {
         (pin(PinShape::Disc, 20.0, 35.0, [12.0, 0.0], 0.0, 0.0), 1.0),
         (pin(PinShape::Disc, -70.0, 10.0, [25.0, 0.0], 0.6, 1.5), 1.0),
         (pin(PinShape::Disc, 0.0, 85.0, [4.0, 0.0], 0.3, -2.0), 2.0),
-        (pin(PinShape::Rect, 135.0, 20.0, [40.0, 25.0], 0.0, 0.0), 1.0),
-        (pin(PinShape::Rect, -30.0, 50.0, [60.0, 40.0], 0.5, 2.0), 0.5),
+        (
+            pin(PinShape::Rect, 135.0, 20.0, [40.0, 25.0], 0.0, 0.0),
+            1.0,
+        ),
+        (
+            pin(PinShape::Rect, -30.0, 50.0, [60.0, 40.0], 0.5, 2.0),
+            0.5,
+        ),
         // A strip: a soft box of 90 by 8 degrees.
         (pin(PinShape::Rect, 90.0, 30.0, [90.0, 8.0], 0.4, 1.0), 1.0),
         (pin(PinShape::Rect, 10.0, 60.0, [6.0, 6.0], 0.0, 3.0), 1.0),
@@ -85,9 +91,7 @@ fn a_pins_power_is_what_its_stops_say() {
         let light = pins_of(&[p], strength);
         let n = direction(p.az_deg, p.el_deg);
         let got = illuminance(&light, n, 2048);
-        let want = f64::from(strength)
-            * std::f64::consts::PI
-            * 2.0f64.powf(f64::from(p.stops));
+        let want = f64::from(strength) * std::f64::consts::PI * 2.0f64.powf(f64::from(p.stops));
         // A hard edge is a step the grid cannot resolve better than a cell of it.
         let tolerance = if p.feather == 0.0 { 8.0e-3 } else { 3.0e-3 };
         assert!(
@@ -255,7 +259,10 @@ fn a_small_hot_pin_is_sampled_steadily() {
             })
             .collect();
         let mean = runs.iter().sum::<f64>() / runs.len() as f64;
-        let worst = runs.iter().map(|r| (r / mean - 1.0).abs()).fold(0.0, f64::max);
+        let worst = runs
+            .iter()
+            .map(|r| (r / mean - 1.0).abs())
+            .fold(0.0, f64::max);
         (mean, worst)
     };
     let (mean, worst) = spread(&with, true);

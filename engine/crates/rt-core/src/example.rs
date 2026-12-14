@@ -1501,6 +1501,36 @@ pub fn m7_film_scene() -> Scene {
     scene
 }
 
+/// The W1 pins scene (`render.rs` pins its hash): the E6 scene (a box, a polished metal cylinder and
+/// a thin plate on the floor) lit by its environment and by two pins painted on it: a soft strip
+/// of 70 by 9 degrees at azimuth -40 and elevation 35, and a small hot warm disc of 3 degrees at
+/// azimuth 75 and elevation 25. The cylinder shows both as they are, sharp and exact.
+pub fn w1_pins_scene() -> Scene {
+    use crate::scene::{EnvPin, PinShape};
+    let mut scene = e6_scene();
+    scene.environment.pins = vec![
+        EnvPin {
+            shape: PinShape::Rect,
+            az_deg: -40.0,
+            el_deg: 35.0,
+            size: [70.0, 9.0],
+            feather: 0.5,
+            stops: 1.2,
+            color: Rgb::WHITE,
+        },
+        EnvPin {
+            shape: PinShape::Disc,
+            az_deg: 75.0,
+            el_deg: 25.0,
+            size: [3.0, 0.0],
+            feather: 0.2,
+            stops: 2.5,
+            color: Rgb::new(1.1, 0.95, 0.7),
+        },
+    ];
+    scene
+}
+
 /// M3c: `scene` with every patterned material drawn by the program a graph of its pattern node
 /// gives instead of its `PATN` ([`crate::program::build::Builder::pattern_material`]: the node's
 /// colour, roughness and normal into the output, the material's own values elsewhere).

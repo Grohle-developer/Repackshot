@@ -2,9 +2,9 @@
 //! pixel pins and the cost of having none.
 
 use super::tests::{film_mean, floor_quad, lambert, ortho_down, render, render_tweaked, settings};
+use crate::color::Rgb;
 use crate::light::Techniques;
 use crate::render::TileRect;
-use crate::color::Rgb;
 use crate::scene::{
     EnvKind, EnvPin, Environment, Geometry, Material, PinShape, Scene, BACKGROUND_ENVIRONMENT,
 };
@@ -79,11 +79,17 @@ fn pins_are_unbiased_with_either_technique_and_with_both() {
     let scenes = [
         floor_scene(
             lambert(0.8),
-            vec![disc(30.0, 40.0, 9.0, 0.3, 1.5), disc(-120.0, 25.0, 25.0, 0.8, 0.0)],
+            vec![
+                disc(30.0, 40.0, 9.0, 0.3, 1.5),
+                disc(-120.0, 25.0, 25.0, 0.8, 0.0),
+            ],
         ),
         floor_scene(
             glossy(0.35),
-            vec![rect(20.0, 78.0, 50.0, 14.0, 0.4, 1.0), disc(0.0, 60.0, 6.0, 0.0, 2.0)],
+            vec![
+                rect(20.0, 78.0, 50.0, 14.0, 0.4, 1.0),
+                disc(0.0, 60.0, 6.0, 0.0, 2.0),
+            ],
         ),
     ];
     for (i, scene) in scenes.iter().enumerate() {
@@ -128,10 +134,7 @@ fn a_diffuse_floor_under_a_pin_gets_the_illuminance_the_pin_has() {
 
 #[test]
 fn rendering_with_pins_is_deterministic() {
-    let scene = floor_scene(
-        glossy(0.4),
-        vec![rect(0.0, 70.0, 40.0, 10.0, 0.3, 1.0)],
-    );
+    let scene = floor_scene(glossy(0.4), vec![rect(0.0, 70.0, 40.0, 10.0, 0.3, 1.0)]);
     let a = render(&scene, 32).resolve();
     let b = render(&scene, 32).resolve();
     assert_eq!(a, b);

@@ -514,10 +514,10 @@
 
 use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, EnvPin, Environment, Floor, FloorMode,
-    Geometry, PinShape, MAX_ENV_PINS, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
-    MaterialTextures, Mesh, PartSet, PixelFootprint, Projection, RenderSettings, Scene,
+    Geometry, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
+    MaterialTextures, Mesh, PartSet, PinShape, PixelFootprint, Projection, RenderSettings, Scene,
     SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
-    MATERIAL_FLAG_FILM, NO_BITMAP,
+    MATERIAL_FLAG_FILM, MAX_ENV_PINS, NO_BITMAP,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;
@@ -3199,6 +3199,101 @@ mod tests {
             .filter(|(t, _)| t != b"MFLM")
             .count();
         assert_eq!(skipped, sections(&plain.to_rsb()).len());
+    }
+
+    #[test]
+    fn environment_pins_travel_in_envp_and_only_when_there_are_some() {
+        use crate::scene::{EnvPin, PinShape};
+        // W1: without a pin the file has no ENVP (the bytes of before W1).
+        let plain = full_scene();
+        assert!(sections(&plain.to_rsb()).iter().all(|(t, _)| t != b"ENVP"));
+        let mut scene = full_scene();
+        scene.environment.pins = vec![
+            EnvPin {
+                shape: PinShape::Disc,
+                az_deg: -35.5,
+                el_deg: 40.0,
+                size: [6.0, 0.0],
+                feather: 0.25,
+                stops: 1.5,
+                color: Rgb::new(1.0, 0.9, 0.7),
+            },
+            EnvPin {
+                shape: PinShape::Rect,
+                az_deg: 120.0,
+                el_deg: 10.0,
+                size: [80.0, 7.0],
+                feather: 0.5,
+                stops: -0.5,
+                color: Rgb::WHITE,
+            },
+        ];
+        let bytes = scene.to_rsb();
+        let parts = sections(&bytes);
+        let envp: Vec<_> = parts.iter().filter(|(t, _)| t == b"ENVP").collect();
+        assert_eq!(envp.len(), 1);
+        assert_eq!(envp[0].1.len(), 4 + 2 * 40);
+        // After ENVR, before FLOR.
+        let tags: Vec<[u8; 4]> = parts.iter().map(|(t, _)| *t).collect();
+        let at = tags.iter().position(|t| t == b"ENVP").unwrap();
+        assert_eq!(tags[at - 1], TAG_ENVR);
+        assert_eq!(tags[at + 1], *b"FLOR");
+        assert_eq!(Scene::from_rsb(&bytes), Ok(scene.clone()));
+        // The ENVR section is the same bytes with and without: the pins are all in ENVP.
+        let env = |b: &[u8]| {
+            sections(b)
+                .into_iter()
+                .find(|(t, _)| t == b"ENVR")
+                .unwrap()
+                .1
+        };
+        assert_eq!(env(&bytes), env(&plain.to_rsb()));
+        // An engine of before skips the unknown section and reads the environment without pins.
+        let mut old = bytes[..8].to_vec();
+        for (tag, payload) in &parts {
+            if tag != b"ENVP" {
+                old.extend(unknown_section(tag, payload));
+            }
+        }
+        assert_eq!(Scene::from_rsb(&old).unwrap().environment.pins, vec![]);
+        // A second ENVP, too many pins, an unknown shape, a short payload and a NaN make it invalid.
+        let envp_with = |base: &[u8], count: u32, edit: &dyn Fn(&mut Vec<u8>)| {
+            let mut payload = count.to_le_bytes().to_vec();
+            for _ in 0..count.min(40) {
+                payload.extend(0u32.to_le_bytes());
+                for v in [0.0f32, 30.0, 5.0, 0.0, 0.2, 1.0, 1.0, 1.0, 1.0] {
+                    payload.extend(v.to_le_bytes());
+                }
+            }
+            edit(&mut payload);
+            let mut file = base.to_vec();
+            file.extend(unknown_section(b"ENVP", &payload));
+            Scene::from_rsb(&file)
+        };
+        let nothing = |_: &mut Vec<u8>| {};
+        assert!(envp_with(&plain.to_rsb(), 3, &nothing).is_ok());
+        assert!(matches!(
+            envp_with(&bytes, 1, &nothing),
+            Err(RsbError::DuplicateSection { tag: TAG_ENVP })
+        ));
+        assert!(matches!(
+            envp_with(&plain.to_rsb(), 17, &nothing),
+            Err(RsbError::Invalid { tag: TAG_ENVP, .. })
+        ));
+        assert!(matches!(
+            envp_with(&plain.to_rsb(), 1, &|p| p[4..8]
+                .copy_from_slice(&7u32.to_le_bytes())),
+            Err(RsbError::Invalid { tag: TAG_ENVP, .. })
+        ));
+        assert!(matches!(
+            envp_with(&plain.to_rsb(), 2, &|p| p.truncate(60)),
+            Err(RsbError::SectionTooShort { tag: TAG_ENVP })
+        ));
+        assert!(matches!(
+            envp_with(&plain.to_rsb(), 1, &|p| p[8..12]
+                .copy_from_slice(&f32::NAN.to_le_bytes())),
+            Err(RsbError::Invalid { tag: TAG_ENVP, .. })
+        ));
     }
 
     #[test]

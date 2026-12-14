@@ -497,8 +497,7 @@ impl EnvLight {
         };
         // One number chooses the family and, rescaled, the member.
         let (dir, _) = if u.0 < o.share {
-            o.pins
-                .sample(((u.0 / o.share).min(0.999_999_94), u.1))?
+            o.pins.sample(((u.0 / o.share).min(0.999_999_94), u.1))?
         } else {
             self.source_sample((
                 ((u.0 - o.share) / (1.0 - o.share)).clamp(0.0, 0.999_999_94),
