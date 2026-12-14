@@ -83,7 +83,9 @@
 // other; a PHYSICS clip of a liquid part holds its recorded run (`liquid`: the frame records as base64,
 // core/liquid.ts) in place of a track. A file from before S7 has neither and opens as it always did; on open a
 // spacing out of range is brought within it, a source that is not in the scene is none, and a clip whose liquid track
-// does not decode is left out. The schema stays at 2.
+// does not decode is left out. S10: the Liquid section may also carry `surface` ('SMOOTH'), `thickness` and `tension`
+// (multiples of the preset's viscosity and surface tension); each is absent at its default, a file without them is as
+// before, and on open each is brought within its range. The schema stays at 2.
 //
 // IES lights (L5): an own light of type IES keeps its photometric profile in `studio.lights[].ies` (`{ name, text, base }`: the
 // file's text, one character per byte, and the power the light came in with), so the project opens elsewhere without the
@@ -156,7 +158,7 @@ import { normaliseFocusStack } from '../core/focus-stack';
 import { migrateRender, syncOutputSize } from '../core/render';
 import { isAnchor, isTrack, type PhysicsProps } from '../core/physics';
 import { isGlassTrack } from '../core/wet';
-import { isLiquidTrack, sanitizeEmitter, type LiquidEmitter, type LiquidProps } from '../core/liquid';
+import { isLiquidTrack, sanitizeEmitter, sanitizeLiquidOptions, type LiquidEmitter, type LiquidProps } from '../core/liquid';
 import { LIQUID_SPACING_LIMITS } from '../data/liquids';
 import { isPartsTrack } from '../core/wet-parts';
 import { isClothTrack, sanitizeClothProps } from '../core/cloth';
@@ -446,6 +448,8 @@ function checkState(raw: RawState): ProjectState {
         props.source = typeof lq.source === 'string' && isObject(nodes[lq.source]) && lq.source !== id ? lq.source : null;
         // S7b: a source's fields, each within its range (a file from before has none: a filled liquid).
         if (isObject(lq.emitter)) props.emitter = sanitizeEmitter(lq.emitter as Partial<LiquidEmitter>);
+        // S10: its surface, thickness and surface tension (a file from before has none: Standard, the preset's own).
+        Object.assign(props, sanitizeLiquidOptions(lq));
         fixed.liquid = props;
       }
       emptied[id] = fixed;
