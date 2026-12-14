@@ -168,6 +168,13 @@ describe('M5a recipe', () => {
     expect(patternToRsb(instanceFromPreset('m', 'ALU_ANOD', 100)!, 100, 0)).toBeNull();
   });
 
+  it('writes one yarn in four weaves as four patterns that differ in their weave and in nothing else', () => {
+    const base = instanceFromPreset('m', 'WOVEN_POPLIN', 100)!;
+    const made = ['PLAIN', 'TWILL21', 'TWILL31', 'SATIN5'].map((weaveType) => patternToRsb({ ...base, params: { ...base.params, weaveType } }, 100, 0)!);
+    expect(made.map((p) => p.variant)).toEqual([0, 1, 2, 3]);
+    for (const p of made) expect({ ...p, variant: 0 }).toEqual({ ...made[0], variant: 0 });
+  });
+
   it('writes the material as what an engine without the woven material draws: the mean colour and the fibres’ roughness', () => {
     const inst = instanceFromPreset('m', 'WOVEN_SATIN', 100)!;
     const m = materialToRsb(inst);

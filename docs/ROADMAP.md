@@ -20444,7 +20444,7 @@ card, with the fibres' sheen. **M5b, the real fuzz, waits for S8 as planned.**
 6. **Fraying is its own name** (*Fraying*, `frayed`), not *wear*, so as not to be taken for E7's wear layers.
 7. **The sheet** is `tools/woven-sheet.mjs` (the catalogue's `PATN` through `rt`), not a tab of `rt --pattern-sheet`, whose
    fixture is written by the interface from the catalogue's woods and fabrics.
-8. **Checklist point 296**; S10 may have taken it: renumber at the merge.
+8. **Checklist point 297** (S10 took 296).
 
 **◆ For Fable** (the look is a call; each is a number in a table, easy to change):
 

@@ -677,3 +677,67 @@ fn a_white_woven_sphere_in_a_white_furnace_is_never_brighter_than_the_furnace() 
     // And it is not nothing: the fabric is a visible fraction of white.
     assert!(flat_mean > 0.6, "{flat_mean}");
 }
+
+/// The surface of a fabric of one yarn (0.5 mm threads both ways) as a grid of "warp on top" over `n` x `n`
+/// crossings, by the visible segment the pattern gives at each crossing's centre, through the `PATN` of a
+/// part (the weave is `PATN.variant`, as the interface writes it).
+fn surface_map(weave: u32, n: i32) -> Vec<Vec<bool>> {
+    let mut p = pattern(weave);
+    p.scale_mm = 0.5;
+    p.params[2] = 0.5;
+    let Some(Recipe::Woven(w)) = p.recipe() else {
+        panic!("woven")
+    };
+    (0..n)
+        .map(|j| {
+            (0..n)
+                .map(|i| {
+                    flat(&w, (i as f32 + 0.5) * 0.5, (j as f32 + 0.5) * 0.5)
+                        .tint
+                        .base_color
+                        .r
+                        > 0.4
+                })
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn one_yarn_in_four_weaves_gives_four_different_surfaces_and_the_twill_shows_its_diagonal() {
+    // Red warp, blue weft (`pattern`): the colour at the middle of a crossing says which thread is on top.
+    // 0 plain, 1 twill 2/1, 2 twill 3/1, 3 satin, as the sheet's top row asks them.
+    let maps: Vec<_> = [0u32, 1, 2, 3]
+        .iter()
+        .map(|&v| surface_map(v, 24))
+        .collect();
+    for a in 0..4 {
+        for b in a + 1..4 {
+            assert_ne!(maps[a], maps[b], "weaves {a} and {b} drew the same surface");
+        }
+    }
+    let share =
+        |m: &Vec<Vec<bool>>| m.iter().flatten().filter(|&&x| x).count() as f32 / (24.0 * 24.0);
+    // The warp on top at 1/2, 2/3, 3/4 and 4/5 of the crossings.
+    for (m, want) in maps.iter().zip([0.5f32, 2.0 / 3.0, 0.75, 0.8]) {
+        assert!((share(m) - want).abs() < 0.02, "{} vs {want}", share(m));
+    }
+    // Plain: a checkerboard. Twill: every crossing equals the one a column right and a row up (the diagonal
+    // rib), at its period of 3 or 4, and is not a checkerboard. Satin: no two wefts side by side.
+    let at = |m: &Vec<Vec<bool>>, i: usize, j: usize| m[j][i];
+    for j in 0..20 {
+        for i in 0..20 {
+            assert_ne!(at(&maps[0], i, j), at(&maps[0], i + 1, j));
+            for twill in [1usize, 2] {
+                assert_eq!(
+                    at(&maps[twill], i, j + 1),
+                    at(&maps[twill], i + 1, j),
+                    "twill {twill} at {i},{j}"
+                );
+            }
+            assert_eq!(at(&maps[1], i, j), at(&maps[1], i + 3, j));
+            assert_eq!(at(&maps[2], i, j), at(&maps[2], i + 4, j));
+            assert!(at(&maps[3], i, j) || (at(&maps[3], i + 1, j) && at(&maps[3], i, j + 1)));
+        }
+    }
+}

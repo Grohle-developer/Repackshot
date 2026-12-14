@@ -78,10 +78,10 @@ try {
     pictures[key] = { far: render(`${key}-far`, inst, false), near: render(`${key}-near`, inst, true) };
     console.log(key);
   }
-  // The same yarn in four weaves (a red warp, a cream weft, 24 threads per cm each way): plain, twill 2/1, twill 3/1 and satin tell apart at a centimetre.
+  // The same yarn in four weaves (a navy warp, a yellow weft, 10 threads per cm each way): plain, twill 2/1, twill 3/1 and satin tell apart at a centimetre.
   for (const weave of SAME_YARN) {
     const inst = instanceFromPreset('m', 'WOVEN_POPLIN', 100);
-    inst.params = { ...inst.params, threadColor1: [0.5, 0.06, 0.06, 1], threadColor2: [0.78, 0.7, 0.55, 1], weaveType: weave, warpCount: 24, weftCount: 24, threadWidth: 0.86, yarnTwist: 0.6, weaveDepth: 0.4, fibreRoughness: 0.45, highlightWidth: 0.35, sheen: 0.3 };
+    inst.params = { ...inst.params, threadColor1: [0.04, 0.07, 0.3, 1], threadColor2: [0.85, 0.7, 0.2, 1], weaveType: weave, warpCount: 10, weftCount: 10, threadWidth: 0.94, yarnTwist: 0.3, weaveDepth: 0.35, fibreRoughness: 0.5, highlightWidth: 0.5, sheen: 0.15 };
     pictures[weave] = { near: render(`same-${weave}`, inst, true) };
   }
   const { MATERIAL_PRESETS } = await server.ssrLoadModule('/src/data/materials.ts');
@@ -105,7 +105,7 @@ h1{font-size:16px;margin:0 0 4px}p{margin:0 0 12px;color:#444}
 figure{margin:0}figcaption{text-align:center;padding:2px 0 8px;color:#222;font-size:12px}.gap{height:10px}
 </style>
 <h1>The woven fabrics of the catalogue${NO_SHEEN ? ' (control: no sheen)' : ''} (M5a)</h1>
-<p>One 100 mm ball of each, rendered by the engine at ${SAMPLES} samples, ${EV} EV. The top row is one yarn (a red warp, a cream weft, 24 threads per cm each way) in four weaves, from a centimetre (a 12 mm field): plain, twill and satin tell apart. Then each fabric from a metre (the fibres' sheen, the weave a fine texture) and from a centimetre (every thread, the highlight across it).</p>
+<p>One 100 mm ball of each, rendered by the engine at ${SAMPLES} samples, ${EV} EV. The top row is one yarn (a navy warp, a yellow weft, 10 threads per cm each way) in four weaves, from a centimetre (a 12 mm field, a hundred crossings): plain is a checkerboard, twill a diagonal, satin long floats. Then each fabric from a metre (the fibres' sheen, the weave a fine texture) and from a centimetre (every thread, the highlight across it).</p>
 ${row('Same yarn at 1 cm', 'near', SAME_YARN)}<div class="gap"></div>${row('At 1 m', 'far', KEYS.slice(0, 4))}${row('At 1 cm', 'near', KEYS.slice(0, 4))}<div class="gap"></div>${row('At 1 m', 'far', KEYS.slice(4))}${row('At 1 cm', 'near', KEYS.slice(4))}`;
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true });
 try {
