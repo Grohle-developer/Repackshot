@@ -461,6 +461,13 @@ impl Response {
         self
     }
 
+    /// Whether the answer already has a header of that name (any case).
+    pub fn has_header(&self, name: &str) -> bool {
+        self.headers
+            .iter()
+            .any(|(n, _)| n.eq_ignore_ascii_case(name))
+    }
+
     /// The body length.
     pub fn len(&self) -> u64 {
         match &self.body {

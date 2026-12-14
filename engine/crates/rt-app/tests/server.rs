@@ -908,7 +908,10 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
         b"",
     );
     assert_eq!(pre.status, 204);
-    assert_eq!(pre.header("access-control-allow-origin"), Some(app));
+    // Once each: the Android page's WebView refused a preflight that said its origin twice
+    // ("contains multiple values"), and the app's page never reached its engine.
+    assert_eq!(pre.header_values("access-control-allow-origin"), vec![app]);
+    assert_eq!(pre.header_values("vary"), vec!["Origin"]);
     assert!(pre
         .header("access-control-allow-headers")
         .is_some_and(|h| h.contains("X-Repackshot-Token")));
@@ -923,7 +926,7 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
         b"",
     );
     assert_eq!(info.status, 200);
-    assert_eq!(info.header("access-control-allow-origin"), Some(app));
+    assert_eq!(info.header_values("access-control-allow-origin"), vec![app]);
     assert_eq!(
         t.raw("GET", "/api/info", &[("Origin", app)], b"").status,
         401
