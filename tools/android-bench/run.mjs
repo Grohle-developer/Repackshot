@@ -1,6 +1,6 @@
 // The Android test bench (tools/android-bench/README.md): the Android app on an emulator, inspected from inside.
 //
-//   node tools/android-bench/run.mjs <app.apk> [--keep] [--out <dir>]
+//   node tools/android-bench/run.mjs <app.apk> [--keep] [--out <dir>] [--abi arm64-v8a] [--outside-engine]
 //
 // In WSL or on Linux, after setup.sh. It boots the bench's Android 15 x86_64 emulator (KVM, no window), installs the
 // APK (a debug build, `node packaging/release.mjs --linux-only --android-debug`, so its WebView can be inspected),
@@ -16,7 +16,6 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium } from 'playwright-core';
 
 const argv = process.argv.slice(2);
 const apk = argv.find((a) => a.endsWith('.apk'));
@@ -25,6 +24,13 @@ if (!apk) {
   process.exit(2);
 }
 const keep = argv.includes('--keep');
+// --abi arm64-v8a: the ARM engine, run by the x86_64 image's ARM translation (as a tablet runs it, slower).
+const abiAt = argv.indexOf('--abi');
+const abi = abiAt >= 0 ? argv[abiAt + 1] : null;
+// --outside-engine: the app's own x86_64 engine, started by the bench as the app's user but outside the app's process
+// (whose system-call filter refuses the legacy calls a static x86_64 build makes), its address handed to the app
+// (Engine.java reads files/engine/bench-engine.json in a debug build). What it tests is the page's way to the engine.
+const outside = argv.includes('--outside-engine');
 const outAt = argv.indexOf('--out');
 const OUT = resolve(outAt >= 0 ? argv[outAt + 1] : 'out/android-bench');
 mkdirSync(OUT, { recursive: true });
@@ -67,6 +73,73 @@ async function boot() {
   return emu;
 }
 
+/**
+ * The page of a WebView over the Chrome DevTools Protocol, by hand: Playwright's connectOverCDP asks the browser for
+ * contexts, which a WebView does not have. `evaluate` runs a function in the page and awaits its promise.
+ */
+async function cdpPage(base, urlPart) {
+  let target = null;
+  for (let i = 0; i < 60 && !target; i++) {
+    try {
+      const list = await (await fetch(`${base}/json`)).json();
+      target = list.find((t) => t.type === 'page' && String(t.url).includes(urlPart)) ?? null;
+    } catch {
+      // The socket is not answering yet.
+    }
+    if (!target) await sleep(1000);
+  }
+  if (!target) throw new Error('the app’s page is not among the WebView’s');
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((ok, fail) => ((ws.onopen = ok), (ws.onerror = () => fail(new Error('DevTools socket error')))));
+  let id = 0;
+  const waiting = new Map();
+  ws.onmessage = (e) => {
+    const m = JSON.parse(String(e.data));
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    if (m.error) w.fail(new Error(m.error.message));
+    else w.ok(m.result);
+  };
+  const send = (method, params = {}) =>
+    new Promise((ok, fail) => {
+      const n = ++id;
+      waiting.set(n, { ok, fail });
+      ws.send(JSON.stringify({ id: n, method, params }));
+    });
+  return {
+    async evaluate(fn) {
+      const r = await send('Runtime.evaluate', { expression: `(${fn.toString()})()`, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+      return r.result.value;
+    },
+    async screenshot() {
+      const r = await send('Page.captureScreenshot', { format: 'png' });
+      return Buffer.from(r.data, 'base64');
+    },
+    close: () => ws.close(),
+  };
+}
+
+/** The app's x86_64 engine, started as the app's user from the bench (--outside-engine): its address and token. */
+async function startOutsideEngine() {
+  const dir = adb('shell', 'pm', 'path', PKG).replace(/^package:/, '').replace(/\/base\.apk$/, '');
+  const exe = `${dir}/lib/x86_64/librepackshot.so`;
+  const script = `mkdir -p files/engine/bench; rm -f files/engine/bench/out.txt; (sleep 3600 | ${exe} --serve-only --host android --data-dir files/engine/bench --app-dir files/engine/bench/app > files/engine/bench/out.txt 2> files/engine/bench/err.txt &) ; sleep 1`;
+  adb('shell', `run-as ${PKG} sh -c '${script}'`);
+  let line = '';
+  for (let i = 0; i < 30 && !/#token=/.test(line); i++) {
+    await sleep(500);
+    line = adb('shell', 'run-as', PKG, 'cat', 'files/engine/bench/out.txt');
+  }
+  const m = line.match(/^(http:\/\/127\.0\.0\.1:\d+)\/#token=([0-9a-f]{32})/);
+  if (!m) throw new Error(`the outside engine did not start: ${line || adb('shell', 'run-as', PKG, 'cat', 'files/engine/bench/err.txt')}`);
+  const answer = JSON.stringify({ url: m[1], token: m[2] });
+  adb('shell', `run-as ${PKG} sh -c 'echo ${Buffer.from(answer).toString('base64')} | base64 -d > files/engine/bench-engine.json'`);
+  log(`outside engine at ${m[1]}`);
+  return { url: m[1] };
+}
+
 async function main() {
   const emu = await boot();
   const report = { apk, started: new Date().toISOString() };
@@ -75,9 +148,12 @@ async function main() {
     report.abi = adb('shell', 'getprop', 'ro.product.cpu.abi');
     report.webview = adb('shell', 'dumpsys', 'webviewupdate').match(/Current WebView package \(name, version\): \(([^)]*)\)/)?.[1] ?? null;
     log(`installing ${apk}`);
-    adb('install', '-r', '-g', apk);
+    adb('install', '-r', '-g', ...(abi ? ['--abi', abi] : []), apk);
+    report.installedAbi = abi ?? 'default';
     adb('logcat', '-c');
     adb('shell', 'am', 'force-stop', PKG);
+    adb('shell', 'run-as', PKG, 'rm', '-f', 'files/engine/bench-engine.json');
+    if (outside) report.outsideEngine = await startOutsideEngine();
     adb('shell', 'am', 'start', '-W', '-n', `${PKG}/.MainActivity`);
     // The page's DevTools socket: webview_devtools_remote_<pid>.
     let socket = null;
@@ -89,10 +165,8 @@ async function main() {
     }
     if (!socket) throw new Error('the app has no WebView DevTools socket: is the APK a debug build (--android-debug)?');
     adb('forward', 'tcp:9333', `localabstract:${socket}`);
-    const browser = await chromium.connectOverCDP('http://127.0.0.1:9333');
-    const page = browser.contexts()[0]?.pages().find((p) => p.url().includes('appassets.androidplatform.net'));
-    if (!page) throw new Error('the app’s page is not among the WebView’s');
-    await page.waitForSelector('#app[data-ready="1"]', { timeout: 180000 });
+    const page = await cdpPage('http://127.0.0.1:9333', 'appassets.androidplatform.net');
+    for (let i = 0; i < 180 && !(await page.evaluate(() => document.querySelector('#app[data-ready="1"]') !== null)); i++) await sleep(1000);
     log('the interface painted');
     report.page = await page.evaluate(async () => {
       const bridge = window.RepackshotAndroid;
@@ -125,8 +199,8 @@ async function main() {
       const el = document.querySelector('.status');
       return { status: el?.textContent?.replace(/\s+/g, ' ').trim() ?? null };
     });
-    await page.screenshot({ path: join(OUT, 'page.png') });
-    await browser.close().catch(() => {});
+    writeFileSync(join(OUT, 'page.png'), await page.screenshot());
+    page.close();
   } catch (err) {
     report.error = err instanceof Error ? err.message : String(err);
   } finally {
