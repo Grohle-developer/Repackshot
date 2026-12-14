@@ -1662,7 +1662,10 @@ mod tests {
         // of plain shapes is the bare scene bit for bit.
         let mut bare = scene.clone();
         bare.light_shapes = None;
-        assert_ne!(scene_4spp_hash(&bare, Isa::detect()), PINNED_L11_LIGHTS_4SPP);
+        assert_ne!(
+            scene_4spp_hash(&bare, Isa::detect()),
+            PINNED_L11_LIGHTS_4SPP
+        );
         let mut plain = scene.clone();
         plain.light_shapes = Some(vec![crate::scene::LightShape::default(); 2]);
         assert_eq!(
@@ -1674,7 +1677,10 @@ mod tests {
         if let Some(list) = &mut no_gobo.light_shapes {
             list[1].gobo = None;
         }
-        assert_ne!(scene_4spp_hash(&no_gobo, Isa::detect()), PINNED_L11_LIGHTS_4SPP);
+        assert_ne!(
+            scene_4spp_hash(&no_gobo, Isa::detect()),
+            PINNED_L11_LIGHTS_4SPP
+        );
     }
 
     /// Pinned hash of the L11 light scene at 4 samples per pixel.

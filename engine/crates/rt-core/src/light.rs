@@ -282,7 +282,7 @@ impl AreaLight {
         let q = p - self.centre;
         let (px, py) = (q.dot(self.frame.x), q.dot(self.frame.y));
         let wz = w.dot(self.frame.z);
-        if !(wz > 0.0) {
+        if !positive(wz) {
             return 0.0;
         }
         let m = match self.shape {

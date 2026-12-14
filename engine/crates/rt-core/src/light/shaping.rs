@@ -176,7 +176,7 @@ impl Shaper {
             f *= 1.0 - self.hot * s * s;
         }
         if let Some(g) = &self.gobo {
-            if !(lz > 0.0) {
+            if lz.is_nan() || lz <= 0.0 {
                 return 0.0;
             }
             f *= g.transmit(0.0, 0.0, lx / lz, ly / lz);

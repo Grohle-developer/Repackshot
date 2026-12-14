@@ -515,10 +515,10 @@
 
 use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, Environment, Floor, FloorMode, Geometry,
-    Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
-    MaterialTextures, Mesh, PartSet, LightShape, Gobo, NO_GOBO, PixelFootprint, Projection, RenderSettings, Scene,
+    Gobo, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, LightShape,
+    Material, MaterialTextures, Mesh, PartSet, PixelFootprint, Projection, RenderSettings, Scene,
     SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
-    MATERIAL_FLAG_FILM, NO_BITMAP,
+    MATERIAL_FLAG_FILM, NO_BITMAP, NO_GOBO,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;

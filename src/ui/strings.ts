@@ -3446,6 +3446,7 @@ const TABLE = {
   'strands.none': ['No strands: the part has no surface for them', 'Sin hebras: la pieza no tiene superficie para ellas'],
   'strands.note': ['The strands are made again from these numbers when the project opens, so only the settings are saved. Render draws them as curves with a fibre\'s highlights; Fast draws lines. Up to {limit} strands.', 'Las hebras se rehacen con estos números al abrir el proyecto: solo se guardan los ajustes. Render las dibuja como curvas con los brillos de una fibra; Rápido dibuja líneas. Hasta {limit} hebras.'],
   'strands.noEngine': ['This engine does not read strands: they are not rendered', 'Este motor no lee hebras: no se renderizan'],
+  'status.shapesApprox': ['Light shapes: a spot’s gobo is a projected map, profiles and panel gobos in Full and Render', 'Formas de luz: el gobo de un foco es un mapa proyectado, perfiles y gobos de panel en Completo y Render'],
   'status.strandsApprox': ['Strands: approximation (lines) · fibre shading and shadows in Full and Render', 'Hebras: aproximación (líneas) · brillos de fibra y sombras en Completo y Render'],
   'viewport.gpuWhy.STRANDS': ['more strands than the card takes (a million segments), or strands with the section view', 'más hebras de las que admite la tarjeta (un millón de segmentos), o hebras con la vista de sección'],
   'undo.liquid': ['Liquid of {target}', 'Líquido de {target}'],

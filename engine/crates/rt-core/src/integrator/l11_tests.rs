@@ -11,8 +11,7 @@ use crate::image::Film;
 use crate::light::Techniques;
 use crate::render::TileRect;
 use crate::scene::{
-    Geometry, Gobo, Instance, Light, LightKind, LightShape, Material, Transform,
-    LIGHT_FLAG_GLOSSY,
+    Geometry, Gobo, Instance, Light, LightKind, LightShape, Material, Transform, LIGHT_FLAG_GLOSSY,
 };
 use crate::texture::TextureImage;
 use std::sync::Arc;
@@ -115,7 +114,10 @@ fn a_gobo_on_a_spot_lights_the_floor_with_the_mean_of_its_mask() {
         s.render.max_depth = 1;
     }
     let (h, o) = (render(&holes, 64), render(&open, 64));
-    let (mh, mo) = (mean_where(&h, 1, |_, _| true), mean_where(&o, 1, |_, _| true));
+    let (mh, mo) = (
+        mean_where(&h, 1, |_, _| true),
+        mean_where(&o, 1, |_, _| true),
+    );
     assert!(mo > 0.0);
     let want = {
         let image = l11_gobo_mask();
@@ -134,7 +136,10 @@ fn a_gobo_on_a_spot_lights_the_floor_with_the_mean_of_its_mask() {
         lo = lo.min(px[i]);
         hi = hi.max(px[i]);
     }
-    assert!(hi > 0.0 && lo < 0.25 * hi, "the pattern is projected: {lo} .. {hi}");
+    assert!(
+        hi > 0.0 && lo < 0.25 * hi,
+        "the pattern is projected: {lo} .. {hi}"
+    );
 }
 
 #[test]
@@ -164,7 +169,12 @@ fn a_gobo_turns_and_softens() {
         let m = g.iter().sum::<f64>() / g.len() as f64;
         (g.iter().map(|v| (v - m) * (v - m)).sum::<f64>() / g.len() as f64).sqrt() / m
     };
-    assert!(spread(&blurred) < 0.7 * spread(&plain), "{} vs {}", spread(&blurred), spread(&plain));
+    assert!(
+        spread(&blurred) < 0.7 * spread(&plain),
+        "{} vs {}",
+        spread(&blurred),
+        spread(&plain)
+    );
 }
 
 /// A flag (instance 1, a slab 140 mm square 150 mm above the floor) between the panel and the
@@ -182,10 +192,7 @@ fn flagged(hidden: bool, flag: bool) -> Scene {
         scene.geometry = Geometry::new(
             vec![
                 floor_quad(3000.0),
-                box_mesh(
-                    Vec3::new(-70.0, -70.0, 150.0),
-                    Vec3::new(70.0, 70.0, 156.0),
-                ),
+                box_mesh(Vec3::new(-70.0, -70.0, 150.0), Vec3::new(70.0, 70.0, 156.0)),
             ],
             vec![Instance::new(0, Transform::IDENTITY, 0), instance],
         )
@@ -203,12 +210,22 @@ fn a_flag_blocks_the_light() {
     assert!(centre(&open) > 0.0 && corner(&open) > 0.0);
     // Hidden to the camera: the floor shows, in the shadow of the flag, and the rest is as before.
     let cut = render(&flagged(true, true), 256);
-    assert!(centre(&cut) < 0.02 * centre(&open), "{} vs {}", centre(&cut), centre(&open));
+    assert!(
+        centre(&cut) < 0.02 * centre(&open),
+        "{} vs {}",
+        centre(&cut),
+        centre(&open)
+    );
     assert!((corner(&cut) / corner(&open) - 1.0).abs() < 0.02);
     // Not hidden: the camera sees the flag's top, lit and white, so the flag is what blocks and
     // the hiding is what shows the floor.
     let seen = render(&flagged(false, true), 256);
-    assert!(centre(&seen) > 2.0 * centre(&open), "{} vs {}", centre(&seen), centre(&open));
+    assert!(
+        centre(&seen) > 2.0 * centre(&open),
+        "{} vs {}",
+        centre(&seen),
+        centre(&open)
+    );
 }
 
 #[test]
@@ -294,8 +311,16 @@ fn the_profile_and_the_gobo_agree_between_the_techniques() {
             m(Techniques::BsdfOnly),
         );
         assert!(both > 0.001);
-        assert!((lights / both - 1.0).abs() < 0.02, "lights {lights} vs MIS {both} ({})", scene.lights[0].size_x);
-        assert!((bsdf / both - 1.0).abs() < 0.02, "BSDF {bsdf} vs MIS {both} ({})", scene.lights[0].size_x);
+        assert!(
+            (lights / both - 1.0).abs() < 0.02,
+            "lights {lights} vs MIS {both} ({})",
+            scene.lights[0].size_x
+        );
+        assert!(
+            (bsdf / both - 1.0).abs() < 0.02,
+            "BSDF {bsdf} vs MIS {both} ({})",
+            scene.lights[0].size_x
+        );
     }
 }
 
