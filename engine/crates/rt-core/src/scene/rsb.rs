@@ -46,6 +46,7 @@
 //!             f32 sky_turbidity (3) sun_azimuth_deg (0) sun_elevation_deg (45)
 //!             backplate_rect[4] (0 0 1 1)                                          (80 B)
 //!             |||| u32 sky_model (0 physical)                                      (84 B)
+//! ENVP  4 B+  u32 count; count x 40 B (W1, new, only when the environment has pins; see below)
 //! BMAP  16 B  u32 format width height byte_len; u8 data[byte_len]; zero padding to 4 (E5, new)
 //! FLOR  20 B  u32 mode; f32 z; f32 color[3]                                        (E3, new)
 //! RNDR  28 B  u32 width height max_samples seed; f32 max_seconds exposure_ev; u32 tonemap
@@ -148,7 +149,7 @@
 //!             of the 8x8x8 bricks that are stored, the bricks; each voxel is round(255 sqrt(d)))
 //! ```
 //!
-//! `CAMR`, `ENVR`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK` and `MOTN` may appear at most once (a missing one means
+//! `CAMR`, `ENVR`, `ENVP`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK` and `MOTN` may appear at most once (a missing one means
 //! "defaults"; a missing `LENS` is the plain thin lens);
 //! `MESH`, `MATL`, `LGHT`, `INST`, `BMAP`, `PATN`, `FXAM`, `IESP`, `PROG`, `WETP` and `WTP2` repeat. A mesh refers to a material by its position
 //! among the `MATL` sections, an instance to a mesh by its position among the `MESH` sections, the
@@ -284,6 +285,18 @@
 //! section and draws the plain Fresnel ([`crate::FEATURE_THIN_FILM`] says which engine reads it).
 //! A second `MFLM`, a material that is not there, or a thickness above
 //! [`crate::bsdf::film::MAX_THICKNESS_NM`] or an index outside `1..=4`, make the file invalid.
+//!
+//! **Environment pins** (W1). `ENVP` (`u32 count; count x (u32 shape; f32 az_deg, el_deg, size_0,
+//! size_1, feather, stops; f32 color[3])`, 40 bytes each, after `ENVR`, written only when the
+//! environment has pins) paints analytic light shapes on the environment
+//! ([`crate::environment::pins`]): shape 0 a soft disc of angular radius `size_0`, 1 a rectangle
+//! (a strip is a thin one) of `size_0 x size_1` degrees; `stops` is the illuminance it gives to a
+//! card that faces it relative to pi; `color` its relative colour. The pins are added to the
+//! environment's radiance where they are, they are importance sampled, and the environment's
+//! rotation turns them. A file without `ENVP` renders bit for bit as before W1; an engine of
+//! before skips the section and draws the environment without them
+//! ([`crate::FEATURE_ENV_PINS`] says which engine reads it). A second `ENVP`, more than
+//! [`crate::scene::MAX_ENV_PINS`] pins or an unknown shape make the file invalid.
 //!
 //! **Light groups** (K8). `LGRP` says which of the eight `light` passes
 //! ([`crate::passes::PASS_LIGHTS`]) the light of every light, of every material's emission, of the
@@ -500,8 +513,8 @@
 //!   `CAMR.sensor_mm`), so a viewport and the render see the same lens.
 
 use super::{
-    particle_sets, AmbientParams, Bitmap, Camera, EnvKind, Environment, Floor, FloorMode, Geometry,
-    Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
+    particle_sets, AmbientParams, Bitmap, Camera, EnvKind, EnvPin, Environment, Floor, FloorMode,
+    Geometry, PinShape, MAX_ENV_PINS, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
     MaterialTextures, Mesh, PartSet, PixelFootprint, Projection, RenderSettings, Scene,
     SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
     MATERIAL_FLAG_FILM, NO_BITMAP,
@@ -565,6 +578,8 @@ pub const TAG_NEST: [u8; 4] = *b"NEST";
 pub const TAG_MEDG: [u8; 4] = *b"MEDG";
 /// The thin films of the materials (M7).
 pub const TAG_MFLM: [u8; 4] = *b"MFLM";
+/// The pins of the environment (W1).
+pub const TAG_ENVP: [u8; 4] = *b"ENVP";
 /// The light groups (K8).
 pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 /// The weights and links of the lights (L8).
@@ -1301,7 +1316,33 @@ fn parse_environment(r: &mut Reader) -> Result<Environment, RsbError> {
             r.opt_f32(1.0)?,
         ],
         sky_model: SkyModel::from_u32(r.opt_u32(SkyModel::Physical.to_u32())?),
+        pins: Vec::new(),
     })
+}
+
+fn parse_env_pins(r: &mut Reader) -> Result<Vec<EnvPin>, RsbError> {
+    let count = r.u32()? as usize;
+    if count > MAX_ENV_PINS {
+        return Err(r.invalid("more environment pins than the engine takes"));
+    }
+    if count * 40 > r.remaining() {
+        return Err(RsbError::SectionTooShort { tag: r.tag });
+    }
+    (0..count)
+        .map(|_| {
+            let shape =
+                PinShape::from_u32(r.u32()?).ok_or_else(|| r.invalid("unknown pin shape"))?;
+            Ok(EnvPin {
+                shape,
+                az_deg: r.f32()?,
+                el_deg: r.f32()?,
+                size: [r.f32()?, r.f32()?],
+                feather: r.f32()?,
+                stops: r.f32()?,
+                color: r.rgb()?,
+            })
+        })
+        .collect()
 }
 
 fn parse_bitmap(r: &mut Reader) -> Result<Bitmap, RsbError> {
@@ -1478,6 +1519,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut edge_tints: Option<Vec<(u32, Rgb)>> = None;
     let mut films: Option<Vec<(u32, [f32; 4])>> = None;
     let mut light_groups: Option<LightGroups> = None;
+    let mut env_pins: Option<Vec<EnvPin>> = None;
     let mut light_links: Option<Vec<LightLink>> = None;
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
     let mut volumes: Vec<crate::integrator::volume::Volume> = Vec::new();
@@ -1508,6 +1550,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             TAG_CAMR => set_once(&mut camera, tag, parse_camera(&mut r)?)?,
             TAG_LENS => set_once(&mut lens, tag, parse_lens(&mut r)?)?,
             TAG_ENVR => set_once(&mut environment, tag, parse_environment(&mut r)?)?,
+            TAG_ENVP => set_once(&mut env_pins, tag, parse_env_pins(&mut r)?)?,
             TAG_FLOR => set_once(&mut floor, tag, parse_floor(&mut r)?)?,
             TAG_RNDR => set_once(&mut render, tag, parse_render(&mut r)?)?,
             TAG_MESH => {
@@ -2131,6 +2174,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.glass = glass.map(|(p, layout)| FrontGlass::laid_out(p, layout, &camera));
     scene.camera = camera;
     scene.environment = environment;
+    scene.environment.pins = env_pins.unwrap_or_default();
     scene.floor = floor.unwrap_or_default();
     scene.render = render;
     scene.effects = effects;
@@ -2641,6 +2685,20 @@ impl Scene {
             }
             w.u32(e.sky_model.to_u32());
         });
+        // W1: the pins of the environment, only when it has any (the bytes of before W1 else).
+        if !self.environment.pins.is_empty() {
+            w.section(TAG_ENVP, |w| {
+                let pins = &self.environment.pins;
+                w.u32(pins.len().min(MAX_ENV_PINS) as u32);
+                for p in pins.iter().take(MAX_ENV_PINS) {
+                    w.u32(p.shape.to_u32());
+                    for v in [p.az_deg, p.el_deg, p.size[0], p.size[1], p.feather, p.stops] {
+                        w.f32(v);
+                    }
+                    w.rgb(p.color);
+                }
+            });
+        }
         w.section(TAG_FLOR, |w| {
             let f = &self.floor;
             w.u32(f.mode.to_u32());
@@ -2880,6 +2938,7 @@ mod tests {
                 sun_azimuth_deg: -30.0,
                 sun_elevation_deg: 12.0,
                 backplate_rect: [0.1, 0.05, 0.9, 0.95],
+                pins: Vec::new(),
             },
             floor: Floor {
                 mode: FloorMode::ShadowCatcher,
