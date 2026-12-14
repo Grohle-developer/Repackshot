@@ -52,7 +52,7 @@ fi
 echo "== Rust targets of the APK's engines"
 RUSTUP="${CARGO_HOME:-$HOME/.repackshot-ci/cargo}/bin/rustup"
 [ -x "$RUSTUP" ] || RUSTUP=rustup
-RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.repackshot-ci/rustup}" "$RUSTUP" target add aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-unknown-linux-gnu >/dev/null
+RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.repackshot-ci/rustup}" "$RUSTUP" target add --toolchain 1.97.0 aarch64-unknown-linux-musl x86_64-unknown-linux-musl x86_64-unknown-linux-gnu >/dev/null
 
 echo "== The emulator's virtual device"
 AVD_HOME="$BENCH/avd"
