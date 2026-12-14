@@ -125,7 +125,9 @@ async function cdpPage(base, urlPart) {
 async function startOutsideEngine() {
   const dir = adb('shell', 'pm', 'path', PKG).replace(/^package:/, '').replace(/\/base\.apk$/, '');
   const exe = `${dir}/lib/x86_64/librepackshot.so`;
-  const script = `mkdir -p files/engine/bench; rm -f files/engine/bench/out.txt; (sleep 3600 | ${exe} --serve-only --host android --data-dir files/engine/bench --app-dir files/engine/bench/app > files/engine/bench/out.txt 2> files/engine/bench/err.txt &) ; sleep 1`;
+  // Detached, every stream redirected: adb shell would otherwise wait for it. Its standard input stays open an hour.
+  const run = `sleep 3600 | ${exe} --serve-only --host android --data-dir files/engine/bench --app-dir files/engine/bench/app > files/engine/bench/out.txt 2> files/engine/bench/err.txt`;
+  const script = `mkdir -p files/engine/bench; rm -f files/engine/bench/out.txt; nohup sh -c "${run}" </dev/null >/dev/null 2>&1 &`;
   adb('shell', `run-as ${PKG} sh -c '${script}'`);
   let line = '';
   for (let i = 0; i < 30 && !/#token=/.test(line); i++) {
