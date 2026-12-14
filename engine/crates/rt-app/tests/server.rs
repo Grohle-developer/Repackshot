@@ -184,9 +184,11 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_SMOKE, 8388608);
     // M5a: and the woven material (`PATN` kind 3: thread by thread, with the fibres' sheen).
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_WOVEN, 16777216);
+    // S8: and the strands (the `STRN` section: hair, fur, grass and fuzz as curves).
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_STRANDS, 33554432);
     // M7: and the thin films of the materials (the `MFLM` section).
-    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_THIN_FILM, 33554432);
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(67108863.0));
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_THIN_FILM, 67108864);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(134217727.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }

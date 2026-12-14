@@ -249,7 +249,7 @@ fn particleCoverage(k: u32) -> f32 {
 }
 /// The record's index of whatever a hit is on.
 fn recordOf(h: Hit) -> u32 { if (h.tri == CAP) { return u32(h.b.x); } if (INSTANCED && h.inst != NOINST) { return u32(tris[h.inst].p0.w); } return u32(tris[h.tri].p0.w); }
-fn isParticle(h: Hit) -> bool { return EFFECTS && h.tri != CAP && h.tri != NONE && tris[h.tri].n0.w < -0.5; }
+fn isParticle(h: Hit) -> bool { return EFFECTS && h.tri != CAP && h.tri != NONE && tris[h.tri].n0.w < -0.5 && tris[h.tri].n0.w > -2.5; }
 
 // ---------------------------------------------------------------- the triangle a hit stands for
 /// A hit on a cap of the section, or on a particle, has no triangle: this one, on its point with its normal (facing the ray's side by the winding the record says), stands for it, read at the barycentrics (1, 0, 0).
@@ -270,7 +270,7 @@ fn hitTri(h: Hit, o: vec3f, d: vec3f) -> Tri {
     return standIn(at - pl.xyz * (dot(pl.xyz, at) - pl.w), pl.xyz, u32(h.b.x), 0.0);
   }
   let t = tris[h.tri];
-  if (EFFECTS && t.n0.w < -0.5) { let p = o + d * h.t; return standIn(p, particleNormal(h.tri, p), u32(t.p0.w), t.p1.w); }
+  if (EFFECTS && t.n0.w < -0.5 && t.n0.w > -2.5) { let p = o + d * h.t; return standIn(p, particleNormal(h.tri, p), u32(t.p0.w), t.p1.w); }
   return t;
 }
 

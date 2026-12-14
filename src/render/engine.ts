@@ -209,6 +209,18 @@ export function readsScatter(features: number | undefined): boolean {
 }
 
 /**
+ * S8: bit 25 of the engine's features (rt_core::FEATURE_STRANDS): it reads the strands (the STRN section: control points root to tip
+ * and a fibre; hair, fur, grass and fuzz as curves). The page writes it only for it (io/rsb.ts `SceneView.strands`); an engine without
+ * it draws none of them, which the Strands section says.
+ */
+export const ENGINE_FEATURE_STRANDS = 33554432;
+
+/** True when an engine of `features` reads the strands (S8). */
+export function readsStrands(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_STRANDS) !== 0;
+}
+
+/**
  * S5: bit 22 of the engine's features (rt_core::FEATURE_VOLUMES): it reads the ambient volumes (the VOLM section: haze, light shafts,
  * ground fog). The page writes it only for it (io/rsb.ts `SceneView.volumes`); an engine without it renders clear air, which the
  * Ambient section says.
@@ -244,11 +256,11 @@ export function readsWoven(features: number | undefined): boolean {
 }
 
 /**
- * M7: bit 25 of the engine's features (rt_core::FEATURE_THIN_FILM): it reads the thin films of the materials (`MFLM`) and gives
+ * M7: bit 26 of the engine's features (rt_core::FEATURE_THIN_FILM): it reads the thin films of the materials (`MFLM`) and gives
  * their specular lobe, and the clear part of their glass, the film's tinted reflectance. An engine without it skips the section
  * and draws the plain Fresnel: the coating shows in the Fast preview only, and the render says so.
  */
-export const ENGINE_FEATURE_THIN_FILM = 33554432;
+export const ENGINE_FEATURE_THIN_FILM = 67108864;
 
 /** True when an engine of `features` draws the thin films (M7). */
 export function readsThinFilm(features: number | undefined): boolean {
@@ -398,6 +410,8 @@ export interface EngineStatus {
   volumes?: { haze: boolean; fog: boolean; shafts: boolean };
   /** Preview (S6): the baked smoke and steam drawn as soft points (an approximation: no light in them, no shadow). Absent: none. */
   smoke?: { shown: number; frame: number; frames: number };
+  /** Preview (S8): the strands drawn as lines, one polyline for each (an approximation: no fibre shading, no shadow). Absent: none. */
+  strands?: { shown: number; segments: number };
 }
 
 export interface RenderOptions {

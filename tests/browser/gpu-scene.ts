@@ -16,6 +16,8 @@ import type { GpuFeatures } from '../../src/render/gpu/scene';
 import type { MeshData } from '../../src/core/meshes';
 import { METALS, type MetalKey } from '../../src/data/metals';
 import { box, cylinder, moved, sphere } from './programs-scene';
+import { targetOf } from '../../src/core/scatter';
+import { fibreOf, growStrands, sanitizeStrands, STRAND_DEFAULTS, type StrandSpec } from '../../src/core/strands';
 
 const GLOSSY = 1;
 const CAMERA = 2;
@@ -26,6 +28,17 @@ const at = (x: number, y: number, z: number): number[] => [1, 0, 0, x, 0, 1, 0, 
 export const material = (m: Partial<RsbMaterial>): RsbMaterial => ({ ...defaultMaterial(), ...m });
 const light = (l: Partial<RsbLight>): RsbLight => ({ ...defaultLight(), flags: GLOSSY, spreadDeg: 180, angleDeg: 0, color: [1, 1, 1], ...l });
 const KEY = light({ kind: 0, position: [-260, -220, 320], direction: [0.62, 0.5, -0.65], up: [0, 0, 1], sizeX: 220, sizeY: 160, power: 5 });
+
+/** S8: `scene` with strands grown by the page's generator (core/strands.ts) over a flat patch of the floor, centred on `at`, `size` mm across. */
+function furOn(scene: RsbScene, patch: Partial<StrandSpec>, at: [number, number], size: [number, number]): RsbScene {
+  const [cx, cy] = at;
+  const [w, d] = size;
+  const positions = Float32Array.from([cx - w / 2, cy - d / 2, 0, cx + w / 2, cy - d / 2, 0, cx + w / 2, cy + d / 2, 0, cx - w / 2, cy + d / 2, 0]);
+  const target = targetOf(positions, Uint32Array.from([0, 1, 2, 0, 2, 3]), { min: [cx - w / 2, cy - d / 2, 0], max: [cx + w / 2, cy + d / 2, 0] }, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  const spec = sanitizeStrands({ ...STRAND_DEFAULTS, ...patch });
+  const grown = growStrands(spec, target);
+  return { ...scene, strands: [{ materialId: 0, fibre: fibreOf(spec), counts: grown.counts, points: grown.points }] };
+}
 
 /** A box, a cylinder on it, two balls beside them, on a visible floor, under a soft box and the studio's ramp. */
 export function base(materials: Partial<RsbMaterial>[], patch: Partial<RsbScene> = {}, render: Partial<RsbScene['render']> = {}): RsbScene {
@@ -117,7 +130,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio', STRANDS: 'furPatch' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -527,6 +540,27 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(mats, { lights: [{ ...KEY, power: 7 }], environment: DIM });
     const withGlass = { ...s, instances: s.instances!.map((i, k) => (k === 3 ? { ...i, materialId: 4 } : i)) };
     return { ...withGlass, volumes: [volume({ sigmaT: 0.0003 })], smoke: [smokeGrid([40, 40, 40], [-200, -200, 0], [200, 200, 400], (x, y, z) => Math.exp(-((x - 0.5) ** 2 + (y - 0.5) ** 2 + (z - 0.4) ** 2) * 10), { albedo: [1, 0.9, 0.8], g: -0.3 })] };
+  },
+  /** S8: a patch of coarse fur on the floor in front of the parts (6,400 strands, 25,600 segments): the curves, the BVH among triangles, the fibre's lobes, the strands' shadows. */
+  furPatch: () => {
+    const s = base(MIXED, { lights: [{ ...KEY, power: 6 }], environment: DIM });
+    return furOn({ ...s, camera: { ...s.camera, position: [60, -330, 120], target: [0, -140, 5] } }, { density: 40, limit: 20000, lengthMm: 10, radiusMm: 0.25, seed: 4 }, [0, -150], [160, 100]);
+  },
+  /** S8: stiff upright strands seen from straight above: a ray along a strand's axis meets only its end caps. */
+  furTips: () => {
+    const s = base(MIXED, { lights: [{ ...KEY, power: 6 }], environment: DIM });
+    return furOn({ ...s, camera: { ...s.camera, position: [0, -150.01, 300], target: [0, -150, 5], up: [0, 1, 0], focalMm: 100 } }, { density: 8, limit: 2000, lengthMm: 1.5, radiusMm: 0.8, taper: 0, detail: 3, lay: 0, messy: 0, stiffness: 1, curl: 0, clump: 0, lengthVar: 0, seed: 6 }, [0, -150], [60, 45]);
+  },
+  /** S8: fur filling the view (the camera close over a long patch): every path meets strands, several times, and they shade each other (84,000 segments). */
+  furFull: () => {
+    const s = base(MIXED, { lights: [{ ...KEY, power: 6 }], environment: DIM });
+    return furOn({ ...s, camera: { ...s.camera, position: [0, -110, 60], target: [0, -20, 4] } }, { density: 60, limit: 40000, lengthMm: 12, radiusMm: 0.2, lay: 0.6, seed: 9 }, [0, -20], [220, 160]);
+  },
+  /** S8: fair, glossy hair lit from behind: the light goes through the fibre (the TT lobe) and comes out the camera's side. */
+  furBehind: () => {
+    const back = light({ kind: 0, position: [0, 220, 110], direction: [0, -0.9, -0.4], up: [0, 0, 1], sizeX: 260, sizeY: 160, power: 9 });
+    const s = base(MIXED, { lights: [back], environment: DIM });
+    return furOn({ ...s, camera: { ...s.camera, position: [0, -300, 70], target: [0, 0, 12] } }, { density: 50, limit: 20000, lengthMm: 24, radiusMm: 0.16, lay: 0.3, stiffness: 0.6, color: [0.75, 0.6, 0.35], shine: 0.7, seed: 2 }, [0, 0], [150, 90]);
   },
   /** S1: ten thousand pebbles lying on the floor around the parts (one mesh, ten thousand poses: the card keeps the mesh's BVH once and a BVH over the pebbles). */
   scatterPebbles: () => scattered({ ...base(MIXED), camera: { ...base(MIXED).camera, position: [0, -230, 150], target: [0, -10, 5] } }, blob(), 3, pebblePoses(10000, 7, [105, 85], 2.2)),

@@ -12021,8 +12021,8 @@ numbers that worked for them as the starting values.
 - **The file.** A new section `MFLM` (`count × (u32 material; f32 d1, n1, d2,
   n2)`, at most one, after `MEDG`) and the memory-only flag `MATERIAL_FLAG_FILM`
   (bit 3), written only for the materials that have a film: **every pinned hash
-  and every file without a coating are unchanged**. **Feature bit 25**
-  (`FEATURE_THIN_FILM`, 33554432; `FEATURES` is 67108863); the page knows it
+  and every file without a coating are unchanged**. **Feature bit 26**
+  (`FEATURE_THIN_FILM`, 67108864; `FEATURES` is 134217727); the page knows it
   (`readsThinFilm`).
 - **The page.** *Coating* on the standard and glass families: *None*,
   *Anti-reflective multicoat* (two layers: a quarter wave of MgF₂ over a half wave
@@ -18503,6 +18503,104 @@ see a mesh as they saw one, so there is no GPU parity to measure and none was.
 3. ◆ The ranges of *Thickness* (0.1 to 10 times the preset) and *Surface
    tension* (0 to 4 times), and their name in the interface.
 
+### S8 · Strands — **Opus** (engine, interface) — done (engine, card and page)
+
+**What.** Hair, fur, grass and fuzz: a **curve primitive** in the engine, a **fibre BSDF**, a generator over a part's
+surface and a *Strands* section. **v1 scope** (this phase had no section before; it is what the research row asked for
+minus the dynamics): ray-curve intersection, a BVH over the segments, the R / TT / TRT / residual fibre lobes with a
+melanin or colour parameterisation, growth with density, length and variation, lay and comb, curl, clump, droop and a
+seed, five presets, the `STRN` section with feature bit 25, a lines preview in *Fast*. **Not in v1:** strand dynamics
+and hand grooming (`[MKC12]`), the section view and motion blur for strands, per-strand colour
+variation, a strand-aware denoiser. M5b (real fuzz) builds on it: `StrandSet`, `Fibre` and the *Fuzz* preset.
+
+**Done.**
+
+- **The primitive** (`engine/crates/rt-core/src/geometry/strands.rs`). A strand is control points `(x, y, z, radius)`; each pair is a
+  cubic Bézier segment (Catmull-Rom through the points, one-sided at the ends, linear radius), and the segment is the BVH's primitive
+  (the instances' builder and walk; one more entry of the top level after the particle sets, hits reporting the instances plus the
+  particle sets plus the set's index and the segment's id). A segment is cut into 1 to 16 pieces by how far it bends from its chord
+  against its radius, each a capsule tested from the ray's closest approach to its axis (the quadratic's discriminant loses a fibre
+  0.02 mm wide at 500 mm to `f32`); the pieces share their end points bit for bit. The box is the four control points grown by the
+  radius. Scalar `+ - * / sqrt` only: bit-exact on any architecture and thread count. Instancing for S1 is not wired (a strand set is
+  its own entry; scattering a mesh that carries strands is not offered).
+- **The fibre** (`bsdf/fibre.rs`), from Marschner 2003, d'Eon 2011 and Chiang 2016: R, TT, TRT and a residual lobe, the normalised
+  longitudinal term, the trimmed logistic azimuth, Bravais' index, the cuticle's tilt, `h` from the hit's geometry, melanin or colour
+  absorption. The integrator gives a strand hit a vertex of its own (next-event estimation, MIS against the lobes' rays, shadow and
+  bounce rays that start beyond the strand's own tube; `sampler::fibre_dim`). Strands are opaque to shadow rays.
+- **The file** (`STRN`, bit 25, `FEATURES` is now `67108863`, pinned in `rt-app/tests/server.rs`; `Scene::to_rsb` writes it back; an
+  update with unchanged strands keeps their BVH).
+- **The page**: `core/strands.ts` (spec, ranges, generator over S1's placement with a stream of numbers for each strand, store actions
+  `strands/set` and `strands/clear`), `data/strands.ts` (five presets, stable keys `FUR_SHORT`, `GRASS`, `FUZZ`, `BRISTLES`,
+  `LONG_HAIR`), `ui/panels/insp-strands.ts`, the section in `io/rsb.ts`, lines in *Fast* with *Strands: approximation* in the status bar,
+  and strings in `en` and `es`.
+- **The card** (`render/gpu/strands.ts`, `wgsl-strands.ts`, `override STRANDS`): a segment is a record in the card's one BVH
+  among the triangles (box in the corners, marker -3 in `n0.w`, its number in `n1.x`), the same way a particle is, so the BVH builder and
+  `walkBvh` are the card's own; its four Bezier points, radii, pieces and set are 16 floats in the tables (`sc.strand` in the
+  uniforms), the sets' fibres 16 floats each. `strandHit` is the same capsule test from the ray's closest approach, `sgLobes`,
+  `fibreEval`, `fibrePdf` and `fibreSample` are `fibre.rs` line by line, and a strand hit is a vertex of its own in the path loop
+  beside the air's (next-event estimation, the lobes for the next direction, rays that start beyond the strand's tube).
+  **Parity** (`node tools/gpu-check.mjs --only furPatch,furFull,furBehind,furTips --samples 4096`, an NVIDIA Blackwell against `rt`,
+  240 x 180; the page's own generator over the floor):
+
+  | scene | means (r, g, b) | 8 x 8 blocks RMS | p99 | card | `rt` (all cores) |
+  |---|---|---|---|---|---|
+  | `furPatch` coarse fur beside the parts, 25,600 segments | +0.01 / +0.01 / 0.00 % | 0.36 % | 1.31 % | 6.3 s | 43.7 s |
+  | `furFull` fur filling the view, 84,000 segments | +0.01 / +0.01 / 0.00 % | 0.40 % | 1.49 % | 8.7 s | 81.1 s |
+  | `furBehind` fair glossy hair lit from behind (TT) | +0.01 / 0.00 / 0.00 % | 1.34 % | 6.28 % | 9.4 s | 26.7 s |
+  | `furTips` upright strands seen along their axes (end caps) | -0.01 / -0.01 / 0.00 % | 0.16 % | 0.50 % | 1.0 s | 10.2 s |
+
+  The card is 7 to 9 times faster than `rt` on the fur that fills the view and 2.8 times on the hair lit from behind. The control
+  with `STRANDS` off (`--controls`) fails (means +27 / +50 / +66 %). **Deliberate breaks on the card** (1,024 samples, each restored
+  after): no end caps (`furTips`: means +2.3 / +2.6 / +2.8 %, RMS 5.9 %), a BVH box without the radius (`furPatch` +4.7 %, `furFull`
+  +1.0 %), the TT lobe on the wrong side (all three: `furFull` +4 / +6.5 / +5.8 %, `furBehind` RMS 4.1 %), no residual lobe
+  (`furPatch` -0.7 / -0.4 / -0.2 %, `furFull` -0.4 / -0.5 / -0.2 %): each fails the check. (The end caps were first tried on
+  scenes where they do not matter, which passed: that is why `furTips` exists.)
+  **Limits:** past 1,000,000 segments the CPU renders (`gpuGaps` says `STRANDS`; the card's records are 96 bytes and its numbers 64
+  a segment, 160 MB, and its buffers may be smaller), and so with the section view (the card cuts its whole BVH, the engine does
+  not cut strands). Not ported: the light links' lit/shadow part sets for a strand (a link's weights and shadow set apply, its
+  "lit" part test does not), and the part pass of a strand names its stand-in material, not a part.
+
+**Checks.** `geometry/strands/tests.rs` (8): the distance to a straight fibre against the f64 cylinder from 500 mm, the ends, a
+ray aimed at every point of a strongly curved strand never slips between pieces (both widths), the BVH against a loop over every
+segment (5,000 rays, both widths, every SIMD path, nearest and any-hit), the shading frame, bad input, the piece count.
+`bsdf/fibre/tests.rs` (11): `M` and the azimuthal term integrate to 1; **white furnace** (a fibre that absorbs nothing gives back 1 from
+five directions, three roughnesses, tilted or not, by quadrature of 2.5 million directions) and an absorbing one gives `ΣA_p`; the
+density integrates to 1 and the samples follow it (histograms); light through an index-matched fibre goes straight on; **reciprocity**
+over the fibre's width is exact (1e-3) for equal longitudinal angles and within 30 % otherwise (the model's lobes use `θo` for the
+attenuation, as the literature's do), and a tilt of the scales breaks the exact one by more than 1 %. `render/s8_tests.rs` (8): a white
+fur under a flat sky gives back the sky (3 %, both a thin and a dense patch), dark fur shades its floor, a scene without strands is
+the same bits, the section round-trips, the update keeps the BVH, and the **pinned hash** `3_331_882_877` of a lit fur, equal on every
+SIMD path here, native, **WASI scalar and WASI `+simd128`** (the two named lines in `engine.yml`). `tests/s8-strands.test.ts` (30): the
+count and the spread of the roots, lengths, lay, disorder, droop, curl, clump, taper, determinism, the seed, the section, undo, the
+project file, the section's bytes, the gap, the words. `tests/s8-strands-engine.test.ts` (with `rt.wasm`): the page's fur through the
+engine, the pinned hash `799_331_065`.
+
+**Deliberate breaks, each caught** (restored after each): no end spheres (the watertight test), a box without the radius (the watertight
+and the BVH-against-loop tests), distances 10 % short (three), no residual lobe (the furnace and the reciprocity tests), the TT lobe
+centred on the wrong side (the index-matched test; the furnace is blind to it), next-event estimation without its MIS weight (the fur
+furnace); on the page: the seed left out of a strand's own stream, the density counted twice, a clump that pulls nothing. A shared
+stream for every strand is **not** caught: with a fixed number of draws a strand, it is the same numbers (so the claim is only that a
+strand does not depend on later ones, which the prefix test checks).
+
+**Performance** (release, native Windows x64, one thread, BVH8). BVH build: **100,000 segments 61 ms, 1,000,000 segments 756 ms**.
+Render time of a sample at 160 x 120, 6 bounces: the engine's example scene (a sphere, a small one, a floor, three lights) **14.1 ms
+without strands and 25.9 ms with 100,000 segments of 8 mm fur on its floor (1.84 times)**; a floor under a sun and sky, which is
+analytic and so a baseline of 7 ms, goes to 189 ms with 100,000 segments covering most of the view (44 ms with one bounce): about half
+a microsecond a ray. M5b's *100 k fibres at most 1.5 times the time a sample* is therefore **not met** in the scene where the fur is
+most of the picture, and is not far in the one where it is a patch; the fibre's lobes (four `exp`/`ln` terms each) are the cost to cut.
+
+**Judgement calls ◆** (Fable's, rule 11; the numbers are mine, a first look): 1. the defaults and the five presets' numbers (densities,
+lengths, radii, lay, clump, colours: the fur and the hair of the sheet are paler than a coat); 2. the mapping of *Sheen* to the
+roughnesses (`β_m = 0.8 − 0.65 s`, `β_n = 0.7 − 0.45 s`; index 1.55, tilt 2°); 3. strands opaque to shadows (real hair lets a little
+light through: the lobes' TT is lit from behind only by what the sky and the lights give past the neighbours); 4. the density cap of
+300,000 strands in the page.
+
+**What did not fit** (rule 12): strands on a scattered mesh (S1) and instances of strand sets; the section view,
+motion blur and the passes' part ids for strands (the material id of the set is the part's; the part pass is not named); a strand
+widened to the pixel (sub-pixel fuzz is noisy and wants samples); a hair that lets light through its shadow; grooming and dynamics.
+The reference growth in `strands/grow.rs` is a flat patch for the tests, not the page's generator (a second implementation: the
+engine draws what the file says).
+
 ### S3 · Rain and dust on the set and on the lens — **Opus** (after S4a and S2) — first part done (the drop, the shape mix and the front glass); the second, S3b (the glass fed by the scene); the rest, S3c
 
 Request (2026-10-14): S4a's rain falling onto the set and the
@@ -20485,8 +20583,7 @@ sheen and the pattern as a procedural normal. It replaces E6's procedural
 cloth as the “realistic cloth”; E6's remains as the “simple
 cloth” (stable keys, nothing is renamed).
 
-**M5b · Fuzz.** After **S8** (curve primitive, curve BVH and
-fibre shading in the engine): **geometric** fuzz generated in the
+**M5b · Fuzz.** After **S8** (done: `StrandSet`, its BVH and `Fibre`, see S8): **geometric** fuzz generated in the
 engine from parameters (like `FXAM`: density per cm², length ±
 variation, radius, curl, gravity, seed, only on visible faces) in the
 *Fuzz* material of the inspector, with a point preview in the viewport.
@@ -22654,7 +22751,7 @@ captures; `npm run qa` and the engine's gates green.
        - **U8**: backup and recovery, access letters, changing shortcuts.
        - **E5b-2**: the floor reflection in Fast, and the render region (done: E5b-2c).
        - **H1**: the contrast pairs.
-    7. **M5a** (the woven material: done), then **S8** (strands) and **M5b**
+    7. **M5a** (the woven material: done), then **S8** (strands: done) and **M5b**
        (real fuzz, which needs them).
     8. **Physics:**
        - **S1**: scattering and instances.

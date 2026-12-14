@@ -230,9 +230,9 @@ describe('M7: the RSB (MFLM)', () => {
   });
 
   it('is a feature bit the page knows', () => {
-    expect(ENGINE_FEATURE_THIN_FILM).toBe(2 ** 25);
-    expect(readsThinFilm(2 ** 25)).toBe(true);
-    expect(readsThinFilm(2 ** 25 - 1)).toBe(false);
+    expect(ENGINE_FEATURE_THIN_FILM).toBe(2 ** 26);
+    expect(readsThinFilm(2 ** 26)).toBe(true);
+    expect(readsThinFilm(2 ** 26 - 1)).toBe(false);
     expect(readsThinFilm(undefined)).toBe(false);
   });
 });

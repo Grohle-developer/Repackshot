@@ -27,6 +27,7 @@ pub mod particles;
 pub mod scatter;
 mod section;
 mod solid;
+pub mod strands;
 mod transform;
 mod traverse;
 pub mod triangle;
@@ -41,6 +42,7 @@ pub use mesh::{Mesh, MeshError, MAX_TRIANGLES, MAX_UV_SETS};
 pub use particles::{is_clear_material, ParticleSet, PixelFootprint, ScreenProjection, MIN_PIXELS};
 pub use section::{SectionPlane, CAP_TRIANGLE};
 pub use solid::Solid;
+pub use strands::{StrandSet, StrandShade};
 pub use transform::Transform;
 pub use triangle::{intersect_triangle, Cull, TriangleHit};
 
@@ -54,6 +56,7 @@ use triangle::{watertight, PreparedRay};
 use crate::math::{Aabb, Ray, Vec3};
 use crate::simd::Isa;
 use std::fmt;
+use std::sync::Arc;
 
 /// Instance flag: back faces (as wound in the mesh) are not hit.
 pub const INSTANCE_ONE_SIDED: u32 = 1;
@@ -273,6 +276,10 @@ pub struct Geometry {
     bounds: Aabb,
     /// The particle sets of the ambient effects (S4a), in effect order.
     particles: Vec<ParticleSet>,
+    /// The strand sets (S8), in file order: each is one more entry of the top level after the
+    /// particle sets; a hit on one reports as its `instance` the number of instances plus the
+    /// number of particle sets plus the set's index, and as its `triangle` the segment's id.
+    strands: Vec<Arc<StrandSet>>,
     /// The section view (Q1): a plane that removes one side of the model, capping the cut. None
     /// until [`Geometry::set_section`], and then every query sees the cut model.
     section: Option<Section>,
@@ -405,6 +412,7 @@ impl Geometry {
             tlas_instances,
             bounds,
             particles,
+            strands: Vec::new(),
             section: None,
             motion: None,
         })
@@ -449,8 +457,38 @@ impl Geometry {
     pub fn material_of(&self, instance: u32) -> Option<u32> {
         match self.instances.get(instance as usize) {
             Some(i) => Some(i.material_id),
-            None => self.particle_set(instance).map(ParticleSet::material_id),
+            None => match self.particle_set(instance) {
+                Some(set) => Some(set.material_id()),
+                None => self.strand_set(instance).map(StrandSet::material_id),
+            },
         }
+    }
+
+    /// Puts the strand sets (S8) in the geometry, replacing the ones it had: they join the bounds
+    /// and are hit by every query that sees them (all of them but the section view's).
+    pub fn set_strands(&mut self, sets: Vec<Arc<StrandSet>>) {
+        self.strands = sets;
+        for set in &self.strands {
+            if !set.is_empty() {
+                self.bounds = self.bounds.union(set.bounds());
+            }
+        }
+    }
+
+    /// The strand sets, in file order.
+    pub fn strand_sets(&self) -> &[Arc<StrandSet>] {
+        &self.strands
+    }
+
+    /// The strand set whose hits report `instance` (`instances().len() + particle_sets().len() +
+    /// k` for set `k`).
+    #[inline(always)]
+    pub fn strand_set(&self, instance: u32) -> Option<&StrandSet> {
+        if self.strands.is_empty() {
+            return None;
+        }
+        let k = (instance as usize).checked_sub(self.instances.len() + self.particles.len())?;
+        self.strands.get(k).map(|s| &**s)
     }
 
     /// Number of particles of every set.
@@ -894,6 +932,25 @@ impl Geometry {
                 barycentrics: [1.0, 0.0, 0.0],
                 front_face,
                 outside: front_face,
+            });
+        }
+        if let Some(set) = self.strand_set(hit.instance) {
+            let s = set.shade(ray, hit.triangle, hit.t)?;
+            let n = if s.normal.dot(ray.dir) > 0.0 {
+                -s.normal
+            } else {
+                s.normal
+            };
+            return Some(Hit {
+                instance: hit.instance,
+                triangle: hit.triangle,
+                t: hit.t,
+                point: ray.at(hit.t),
+                normal: n,
+                geometric_normal: n,
+                barycentrics: [1.0, 0.0, 0.0],
+                front_face: true,
+                outside: true,
             });
         }
         let (mesh, prepared) = self.instance_parts(hit.instance)?;

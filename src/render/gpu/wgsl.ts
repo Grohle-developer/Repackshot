@@ -15,6 +15,7 @@ import { wgslEffects } from './wgsl-effects';
 import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
 import { wgslVolumes } from './wgsl-volumes';
+import { wgslStrands } from './wgsl-strands';
 
 /** The traversal's stack. */
 export const STACK = 64;
@@ -224,6 +225,7 @@ struct Scene {
   upv0: vec4f,     // N5: its up direction when the shutter opens, and closes (upv1)
   upv1: vec4f,
   vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many
+  strand: vec4f,    // S8, the strands: where the sets' numbers start in the tables and where the segments' do (both in units of 16 floats; 0: none), the sets and the segments
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -264,6 +266,8 @@ override EFFECTS: bool = false;
 override CAUSTICS: bool = false;
 // S5: the scene has ambient volumes (haze, light shafts, ground fog).
 override VOLUMES: bool = false;
+// S8: some part grows strands: curves in the BVH, shaded by a fibre's lobes.
+override STRANDS: bool = false;
 // S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
 override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
@@ -431,6 +435,11 @@ fn walkBvh(root: u32, o: vec3f, d: vec3f, lo: f32, tmax: f32, any: bool, kind: u
     let n = nodes[at];
     if (n.count > 0u) {
       for (var k = n.next; k < n.next + n.count; k++) {
+        if (STRANDS && tris[k].n0.w < -2.5) {
+          let t = strandHit(k, o, d, first, h.t);
+          if (t < h.t) { h = Hit(t, k, vec2f(0.0), NOINST); if (any) { return h; } }
+          continue;
+        }
         if (EFFECTS && tris[k].n0.w < -0.5) {
           if (sees(tris[k].p0.w, kind)) {
             let t = particleHit(k, o, d, kind == KIND_CAMERA, first, h.t);
@@ -1436,6 +1445,7 @@ ${wgslCamera()}
 ${wgslEffects(SURFACE_VEC4)}
 ${wgslCaustics(SURFACE_VEC4)}
 ${wgslVolumes()}
+${wgslStrands()}
 // ---------------------------------------------------------------- the environment (environment.rs: the ramp; G4, the image)
 fn ramp(z: f32) -> f32 { return select(mix(sc.env.y, sc.env.z, z), mix(sc.env.y, sc.env.x, -z), z < 0.0); }
 /// Where the image has a direction of the world.
@@ -2376,6 +2386,61 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         giveParts(through, lit, added);
       }
       break;
+    }
+    // S8: a strand hit scatters by its fibre's lobes (integrator/mod.rs, bsdf/fibre.rs): a vertex of its own, like the air's: next-event estimation, the lobes for the next direction, and the shadow and bounce rays start beyond the strand's own tube.
+    if (STRANDS && tf >= h.t && h.tri != NONE && h.tri != CAP && tris[h.tri].n0.w < -2.5) {
+      if (bounce >= depth) { break; }
+      let rec = u32(tris[h.tri].p0.w); let fset = u32(tris[h.tri].n1.y);
+      let sh = strandShade(h.tri, o, d, h.t);
+      let nrm = normalize(sh.normal - sh.tangent * dot(sh.normal, sh.tangent));
+      let fx = sh.tangent; let fy = cross(nrm, sh.tangent); let fz = nrm;
+      let wo = vec3f(dot(-d, fx), dot(-d, fy), dot(-d, fz));
+      let p = o + d * h.t;
+//#passes
+      if (PASSES && firstOnly) { fhKind = 2u; fhT = h.t; fhNormal = nrm; fhId = rec; fhTri = 0u; fhAlbedo = load(rec).f0m; return vec4f(0.0); }
+//#end
+      linkKnown = false; linkShare = vec3f(0.0);
+      let here = choose(p);
+      let us = rnd(); let ls = lightSample(here, us, rnd2());
+      let dropNee = CAUSTICS && cstate == 2u;
+      if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && !(dropNee && ls.photon)) {
+        let wl = vec3f(dot(ls.wi, fx), dot(ls.wi, fy), dot(ls.wi, fz));
+        let f = fibreEval(fset, wo, wl);
+        if (peak(f) > 0.0) {
+          let across = sqrt(max(1.0e-4, 1.0 - dot(ls.wi, sh.tangent) * dot(ls.wi, sh.tangent)));
+          let go = sh.radius / across * 1.01 + EPS;
+          let org = sh.centre + ls.wi * go;
+          let gone = dot(org - p, ls.wi);
+          let dist = ls.distance - max(gone, 0.0);
+          var kept = vec3f(1.0);
+          if (ls.shadow && dist > EPS) { kept = arrives(org, ls.wi, dist, select(0u, ls.link, LINKS)); }
+          if (peak(kept) > 0.0) {
+            if (VOLUMES) { kept *= volThrough(org, ls.wi, max(dist, 0.0)); }
+            var k = 1.0;
+            if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, fibrePdf(fset, wo, wl)); }
+            let added = capped(through * kept * f * ls.radiance * (sgCosine(wl) * k / ls.pdf), bounce >= 1u);
+            sum += added;
+//#passes
+            if (SPLIT) { giveOne(added, vec3f(0.0), ls.group); }
+//#end
+          }
+        }
+      }
+      let fs = fibreSample(fset, wo, vec4f(rnd(), rnd(), rnd(), rnd()));
+      if (!(fs.pdf > 0.0)) { break; }
+      through *= fs.weight;
+      if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+      if (!(peak(through) > 0.0 && finite(through))) { break; }
+      let wn = normalize(fx * fs.wi.x + fy * fs.wi.y + fz * fs.wi.z);
+      let acrossN = sqrt(max(1.0e-4, 1.0 - dot(wn, sh.tangent) * dot(wn, sh.tangent)));
+      let origin = sh.centre + wn * (sh.radius / acrossN * 1.01 + EPS);
+      cone += sc.cone.y * (offset + h.t);
+      pdf = fs.pdf; prior = here; sharp = sharp && fs.pdf >= 100.0; crossings = 0u;
+      offset = max(dot(origin - p, wn), 0.0);
+      linkKnown = false; linkShare = vec3f(0.0);
+      exitPdf = -1.0; wallId = NONE;
+      o = origin; d = wn; bounce++;
+      continue;
     }
     var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
 //#passes

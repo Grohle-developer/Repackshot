@@ -1634,6 +1634,18 @@ room. Each change is one undo step (a drag of a field is one); a part is never i
 source. Hide the source part to show only the copies. In *Fast* the copies are drawn as one
 instanced mesh and take no click; *Full* and the render draw them through the engine.
 
+**With one part selected** (phase S8; `SPEC.md` *Strands*), the **Strands** section, folded until it is wanted,
+after *Scatter*: **Preset** (*Short fur*, *Grass*, *Fuzz*, *Brush bristles*, *Long hair*: it sets the numbers
+below, never the seed); **Grow on** (*All faces* or *Up faces*); **Density** (per cm²) and **Limit**; **Minimum
+distance** (mm); **Length** and **Length variation**; **Thickness at the root (radius)** and **Taper to the tip**;
+**Smoothness (points per strand)**; **Lay**, **Combed towards** (degrees) and **Messiness**; **Curl (turns)** and
+**Curl width**; **Clumping** and **Clump size**; **Stiffness**; **Sheen**; **Seed**; **Colour** (a swatch); **New
+arrangement** (another seed) and **Remove**. Under them, in auxiliary text, how many strands and curve segments
+that makes (*600 strands · 2,400 curve segments*), or how many against the number asked when the minimum distance
+leaves no room. Each change is one undo step (a drag of a field is one). In *Fast* the strands are lines (the
+status bar says *Strands: approximation (lines)*); *Full* and the render draw them through the engine, on the card too
+(up to a million segments and without the section view; past them the CPU renders and the viewport says *Not on the GPU yet*).
+
 **With a liquid part selected** (phase S7; `SPEC.md` §3.1 *Liquids*), after
 *Part*, the **Liquid** section: **Liquid**, the preset (a list: its motion, and
 its look on the liquid's own material), and below it in auxiliary text how it

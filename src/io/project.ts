@@ -129,6 +129,7 @@ import { sanitizeVideo } from '../core/video-edit';
 import { sanitizeVariants } from '../core/variants';
 import { sanitizeSimulation } from '../core/physics';
 import { sanitizeScatter } from '../core/scatter';
+import { sanitizeStrands } from '../core/strands';
 import { normalizeSceneType, normalizeTypeBase } from '../core/scene-type';
 import { buildExample } from '../core/example';
 import {
@@ -474,6 +475,14 @@ function checkState(raw: RawState): ProjectState {
         if (spec.source !== null && (!nodes[spec.source] || spec.source === id)) spec.source = null;
         fixed.scatter = spec;
       }
+      emptied[id] = fixed;
+    }
+    if (n.strands !== undefined) {
+      // A Strands section (S8): the parameters only, each within its range; the strands are worked out again from them
+      // (core/strands.ts).
+      const fixed: SceneNode = { ...(emptied[id] ?? n) };
+      if (n.kind !== 'PART' || !isObject(n.strands as unknown)) delete fixed.strands;
+      else fixed.strands = sanitizeStrands(n.strands);
       emptied[id] = fixed;
     }
   }

@@ -26,6 +26,13 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+Strands: hair, fur, grass and fuzz (S8).
+
+#### S8 · Strands
+
+<a id="c-s8-strands"></a><img src="ui/s8-strands.png" width="480" alt="Five renders of a small patch of ground with fibres growing on it, in two rows of three and two. Top left: short light-brown fur lying over, a dense pile that catches the light. Top centre: tall, thin, bright green grass blades in clumps, standing and bending. Top right: a flat haze of very short pale grey fibres. Bottom left: stiff, even, upright grey-brown brush bristles. Bottom centre: long, curling, orange-brown hair falling over the patch.">
+`s8-strands.png` · `3c0cacec` · the five presets of the *Strands* section grown over a 100 x 80 mm patch of ground beside the example product and rendered by the engine (`node tools/s8-sheet.mjs`, 480 x 360 at 96 samples, denoised): *Short fur*, *Grass*, *Fuzz*, *Brush bristles* and *Long hair*. Each strand is a chain of cubic Bézier segments shaded by a fibre's lobes; the patch is 32,000 (fur), 12,000 (grass), 96,000 (fuzz), 20,000 (bristles) and 9,600 (hair) strands. The densities, lengths, thicknesses and colours are ◆ a first look (Fable's call), not a photographic decision: the fur and the hair are paler than a real coat, which the colour and the sheen set.
+
 Thin-film coatings and the materials of optics and electronics (M7).
 
 #### M7 · Thin-film coatings and optics/electronics materials
@@ -1332,6 +1339,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
 - [`responsive-after-1000.png`](#c-responsive-after-1000) (before: [`responsive-before-1000.png`](#c-responsive-before-1000)) · Unreleased · responsive layout fix
+- [`s8-strands.png`](#c-s8-strands) · Unreleased · S8
 - [`s5-volumes.png`](#c-s5-volumes) · Unreleased · S5
 - [`s6-smoke.png`](#c-s6-smoke) · Unreleased · S6
 - [`s1-scatter.png`](#c-s1-scatter) · Unreleased · S1

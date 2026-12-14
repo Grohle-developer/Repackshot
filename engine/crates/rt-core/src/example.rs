@@ -225,6 +225,7 @@ pub fn scene() -> Scene {
         motion: None,
         volumes: Vec::new(),
         smoke: Vec::new(),
+        strands: Vec::new(),
     }
 }
 
