@@ -28,7 +28,7 @@
 // Options: --skip-build (reuse dist/ and the engine builds), --no-installer,
 // --linux-only (the Linux portable and the .deb, without mingw-w64 or NSIS),
 // --no-windows-arm (no Windows on ARM packages, P12: they need llvm-mingw),
-// --no-android. The APK is built when ANDROID_HOME (or ANDROID_SDK_ROOT) names
+// --no-android, --android-debug (the bench's debuggable APK). The APK is built when ANDROID_HOME (or ANDROID_SDK_ROOT) names
 // an Android SDK and `gradle` is on the PATH (packaging/android/README.md); it
 // is signed with REPACKSHOT_ANDROID_KEYSTORE and its passwords when they are
 // set, else with Android's debug key.
@@ -414,9 +414,11 @@ function android(x64) {
     mkdirSync(join(jni, abi), { recursive: true });
     copyFileSync(bin, join(jni, abi, 'librepackshot.so'));
   }
-  run('gradle', ['--no-daemon', '-p', project, 'assembleRelease', `-PrepackshotVersion=${VERSION}`, `-PrepackshotAssets=${assets}`, `-PrepackshotJni=${jni}`]);
-  const apk = join(OUT, `${NAME}-android-tablet.apk`);
-  copyFileSync(join(project, 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk'), apk);
+  // --android-debug: the debuggable build the Android test bench inspects (tools/android-bench); never published.
+  const variant = args.has('--android-debug') ? 'debug' : 'release';
+  run('gradle', ['--no-daemon', '-p', project, variant === 'debug' ? 'assembleDebug' : 'assembleRelease', `-PrepackshotVersion=${VERSION}`, `-PrepackshotAssets=${assets}`, `-PrepackshotJni=${jni}`]);
+  const apk = join(OUT, `${NAME}-android-tablet${variant === 'debug' ? '-debug' : ''}.apk`);
+  copyFileSync(join(project, 'app', 'build', 'outputs', 'apk', variant, `app-${variant}.apk`), apk);
   return apk;
 }
 
