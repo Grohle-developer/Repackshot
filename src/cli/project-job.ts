@@ -179,6 +179,7 @@ export function projectSceneOf(state: ProjectState, req: SceneRequest = {}): Pro
     scatter: true,
     volumes: true,
     smoke: true,
+    strands: true,
   });
 }
 

@@ -236,9 +236,9 @@ describe('what the card packs', () => {
     expect(pack(GPU_CASES.linkNone() as unknown as GpuScene).features.VOLUMES).toBe(false);
     // The numbers are at the end of the tables, where the uniforms say.
     const packed = pack(room('hazeStudio'));
-    const at = packed.uniforms[packed.uniforms.length - 4];
+    const at = packed.uniforms[packed.uniforms.length - 8];
     expect(at).toBe(packed.tables.length - VOLUME_FLOATS);
-    expect(packed.uniforms[packed.uniforms.length - 3]).toBe(1);
+    expect(packed.uniforms[packed.uniforms.length - 7]).toBe(1);
   });
 });
 

@@ -468,10 +468,10 @@ describe('what the card packs', () => {
     for (const name of ['smokeBlob', 'smokePlume', 'smokeHazeGlass']) expect(gpuGaps(smokeScene(name)), name).toEqual([]);
     for (const name of ['smokeBlob', 'smokePlume']) expect(pack(smokeScene(name)).features.VOLUMES, name).toBe(true);
     const packed = pack(smokeScene('smokeBlob'));
-    const at = packed.uniforms[packed.uniforms.length - 4];
+    const at = packed.uniforms[packed.uniforms.length - 8];
     expect(packed.tables.length - at).toBe(volumeBlock(smokeScene('smokeBlob')).length);
-    expect(packed.uniforms[packed.uniforms.length - 3]).toBe(1);
-    expect(pack(smokeScene('hazeStudio')).uniforms[pack(smokeScene('hazeStudio')).uniforms.length - 3]).toBe(1);
+    expect(packed.uniforms[packed.uniforms.length - 7]).toBe(1);
+    expect(pack(smokeScene('hazeStudio')).uniforms[pack(smokeScene('hazeStudio')).uniforms.length - 7]).toBe(1);
   });
 });
 

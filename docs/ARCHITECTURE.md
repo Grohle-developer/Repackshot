@@ -775,6 +775,32 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   BVH over the copies whose leaves are records (box, the copy's own surface record, the
   mesh's root and the world-to-mesh rows): a ray is taken to the mesh's space by them and
   walks the mesh's BVH (`walkInstances`, `Hit.inst`, `render/gpu/scene.ts`).
+- **`STRN`** (S8, new, any number, at most eight used; an earlier engine skips it and draws no
+  strands): hair, fur, grass or fuzz as curves, variable: a 44-byte head, `u32 material_id`, `u32 flags`
+  (bit 0: `color` is melanin), `f32 color[3]` (the fibre's colour, or eumelanin, pheomelanin and 0), `eta`
+  (1.55), `beta_m` and `beta_n` (the longitudinal and azimuthal roughness, 0.05 to 1) and `tilt_deg`
+  (the cuticle's scales, 2), `u32 strand_count point_count`; then `u32 counts[strand_count]` (the control
+  points of each strand, root to tip) and `f32 (x y z radius)[point_count]` (mm). Between two neighbouring
+  points of a strand the engine has a **cubic Bézier segment** (the Catmull-Rom spline through the points,
+  the radius linear along it) and that segment is the primitive of a wide BVH of its own
+  (`geometry/strands.rs`, the builder and the walk of the instances and the particles, one more entry of the
+  top level after the particle sets; a hit reports as its `instance` the instances plus the particle sets
+  plus the set's index and as its `triangle` the segment's id). The test cuts a segment into 1 to 16
+  pieces by how far it bends from its chord compared with its radius (a straight segment is one) and each
+  piece is a capsule, tested from the ray's closest approach to its axis (not the discriminant of the
+  quadratic, which `f32` cannot keep for a fibre 0.02 mm wide at 500 mm); the pieces share their end points
+  bit for bit and the spheres cover the joints. A segment's box is the box of its four control points
+  grown by the larger radius (the Bézier lies in their hull), so the tree cannot cut a hit off. Everything
+  is scalar `+ - * / sqrt`: the same pixels on any architecture, SIMD path and thread count. A strand hit
+  is not shaded as a surface: `integrator/mod.rs` gives it a vertex of its own with the **fibre BSDF**
+  (`bsdf/fibre.rs`: R, TT, TRT and a residual lobe, the longitudinal term of d'Eon et al. 2011 and the
+  azimuthal logistic of Chiang et al. 2016, `h` from the geometry of the hit, one sample for the lobe, two
+  for the longitudinal angle and one for the azimuth, `sampler::fibre_dim`), next-event estimation and the
+  lobes' own rays weighed against each other as at any surface, and shadow and bounce rays that start
+  beyond the strand's own tube. A set's strands are opaque to shadow rays. `rt_features` and `/api/info`
+  raise bit 25 (value 33554432, `FEATURE_STRANDS`). The growth (roots by S1's placement, length, lay, curl,
+  clump, droop) is the page's (`core/strands.ts`); the engine's `grow` is the small reference the tests and
+  the benchmark use. The card traces them (`render/gpu/wgsl-strands.ts`, `strands.ts`): a segment is a record in the card's one BVH among the triangles (box in the corners, marker -3 in `n0.w`), its four points, radii, pieces and set are 16 floats in the tables, the same capsule test from the ray's closest approach and the same lobes (`override STRANDS`, `sc.strand` in the uniforms); the strand vertex is its own branch of the path loop, like the air's. Over 1,000,000 segments, or with the section view (whose cut the card applies to its whole BVH), `gpuGaps` says `STRANDS` and the CPU renders.
 - **`VOLM`** (S5, any number, at most four used; an earlier engine skips it and renders clear
   air): an ambient volume (haze, light shafts, ground fog), 60 bytes: `u32 kind` (0 the same
   density everywhere in the box, 1 ground fog), `u32 flags` (0), `f32 min[3] max[3]` (the box, mm),
