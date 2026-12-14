@@ -20,6 +20,10 @@ import { cameraLabel, cameraOutput, finishArgument, freeOutput, openProject, par
 import type { PassFormat } from '../core/pass-files';
 import type { ProjectState } from '../core/store';
 import { writeRsb } from '../io/rsb';
+import { fetchLatestRelease } from '../io/updates';
+import { checkForUpdate, knownNotice, NO_CHECK_FLAG, optedOut, realDeps } from './update-notice';
+import { announce, forwardTarget, NO_FORWARD_FLAG, runForward } from './forward';
+import { logNotification } from './mcp';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -66,6 +70,11 @@ OPTIONS:
                             its profile; a DNG carries its own colour matrix and takes no other space
     --rt <path>             the rt to run (default: REPACKSHOT_RT, then the one installed with Repackshot, then PATH)
     --json                  info as JSON
+    --no-update-check       do not look for a newer Repackshot (also: REPACKSHOT_NO_UPDATE_CHECK=1)
+    --no-forward            do not hand over to a newer installed Repackshot (also: REPACKSHOT_NO_FORWARD=1)
+
+Once a day, at most, the command asks the release feed whether a newer Repackshot exists and, if so, says so in one line
+on stderr (never on stdout). It never delays a command, and it needs no network to work.
 
 The output's extension also chooses EXR (.exr): linear light, not denoised. Passes and EXR need the engine (rt).
 An animation is written as numbered images: the video encoders are the browser's, so no MP4 or WebM is made here.
@@ -97,12 +106,13 @@ interface Options {
   transparent: boolean;
   space?: ColourSpace;
   json: boolean;
+  noUpdateCheck: boolean;
   rt?: string;
   files: string[];
 }
 
 function parse(argv: string[]): Options {
-  const o: Options = { animation: false, denoise: false, transparent: false, json: false, files: [] };
+  const o: Options = { animation: false, denoise: false, transparent: false, json: false, noUpdateCheck: false, files: [] };
   const value = (i: number, name: string): string => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new UsageError(`${name} needs a value`);
@@ -180,6 +190,11 @@ function parse(argv: string[]): Options {
         break;
       case '--json':
         o.json = true;
+        break;
+      case NO_FORWARD_FLAG:
+        break; // read before the parse (see main); a copy that does not forward ignores it here
+      case NO_CHECK_FLAG:
+        o.noUpdateCheck = true;
         break;
       default:
         if (a.startsWith('-')) throw new UsageError(`unknown option ${a}`);
@@ -527,8 +542,34 @@ function tools(rtPath?: string): Tool[] {
   ];
 }
 
-async function serveMcp(rtPath?: string): Promise<void> {
-  const server = createMcpServer({ name: 'repackshot', version: VERSION }, tools(rtPath));
+async function serveMcp(rtPath?: string, noUpdateCheck = false): Promise<void> {
+  // Y17: a newer Repackshot is told to the assistant inside the protocol (the instructions, and a log notification once the
+  // client is ready) and on stderr; never as a loose line on stdout, which is the protocol's.
+  const deps = realDeps((timeoutMs) => fetchLatestRelease({ timeoutMs }));
+  const on = !optedOut(process.env, noUpdateCheck);
+  let notice: string | null = on ? knownNotice(VERSION, deps) : null;
+  let initialized = false;
+  let told: string | null = null;
+  const server = createMcpServer({ name: 'repackshot', version: VERSION }, tools(rtPath), { notice: () => notice });
+  const tell = () => {
+    if (initialized && notice && notice !== told) {
+      told = notice;
+      process.stdout.write(`${logNotification(notice)}\n`);
+    }
+  };
+  server.whenReady(() => {
+    initialized = true;
+    tell();
+  });
+  if (on) {
+    if (notice) process.stderr.write(`${notice}\n`);
+    void checkForUpdate(VERSION, deps).then((fresh) => {
+      if (!fresh || fresh === notice) return;
+      notice = fresh;
+      process.stderr.write(`${fresh}\n`);
+      tell();
+    });
+  }
   const lines = createInterface({ input: process.stdin });
   // One message at a time, in order (rendering is long: a client waits for its answer).
   let chain = Promise.resolve();
@@ -544,6 +585,12 @@ async function serveMcp(rtPath?: string): Promise<void> {
 // ------------------------------------------------------------------ main
 
 async function main(argv: string[]): Promise<number> {
+  // Y17: a stale copy hands over to the newer install the desktop app points at (same arguments and stdio, its exit code).
+  const target = forwardTarget(VERSION, fileURLToPath(import.meta.url), realDeps((timeoutMs) => fetchLatestRelease({ timeoutMs })), argv.includes(NO_FORWARD_FLAG));
+  if (target) {
+    process.stderr.write(`${announce(VERSION, target, process.env)}\n`);
+    return runForward(target, argv, process.env, process.execPath);
+  }
   const [command, ...rest] = argv;
   if (!command || command === '--help' || command === '-h' || command === 'help') {
     process.stdout.write(USAGE);
@@ -555,6 +602,18 @@ async function main(argv: string[]): Promise<number> {
   }
   const o = parse(rest);
   const log = (line: string) => process.stderr.write(`${line}\n`);
+  // Y17: the update notice runs beside the command (never in its way) and is said last, on stderr. `mcp` does it inside its protocol.
+  const check = command === 'mcp' || optedOut(process.env, o.noUpdateCheck) ? null : checkForUpdate(VERSION, realDeps((timeoutMs) => fetchLatestRelease({ timeoutMs })));
+  try {
+    return await run(command, o, log);
+  } finally {
+    // The check has its own short time limit; a command that was quicker waits for it no longer than that.
+    const line = check ? await check : null;
+    if (line) log(line);
+  }
+}
+
+async function run(command: string, o: Options, log: (line: string) => void): Promise<number> {
   switch (command) {
     case 'info': {
       if (o.files.length !== 1) throw new UsageError('info takes one project');
@@ -589,7 +648,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     case 'mcp':
-      await serveMcp(o.rt);
+      await serveMcp(o.rt, o.noUpdateCheck);
       return 0;
     default:
       throw new UsageError(`unknown command ${command}`);

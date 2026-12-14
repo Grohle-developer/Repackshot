@@ -95,6 +95,12 @@ pub fn run(opts: RunOptions) -> Result<(), String> {
         );
     }
 
+    // Y17: the user's data folder points at the copy in use, so a stale `repackshot-cli` can say where
+    // the current one is. Not with `--data-dir` (a test or a trial run), not on Android.
+    if opts.host == crate::cli::Host::Desktop && opts.data_dir.is_none() {
+        crate::install_mark::record(&app_version(), &paths);
+    }
+
     if let Some(file) = &opts.open_file {
         crate::log!("opening {}", file.display());
     }

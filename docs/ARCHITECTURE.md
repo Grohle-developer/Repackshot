@@ -251,6 +251,7 @@ src/
   cli/                      THE COMMAND LINE (P8, docs/CLI.md): repackshot-cli for Node 22, built apart by vite.cli.config.ts into dist-cli/. A composition root of its own: it depends on core, data and io; nothing imports it
     project-job.ts          open a .repack with no browser (own PNG decoder for the images), its cameras and info, the RSB of a camera as Export scene writes it, rt's arguments
     mcp.ts                  the MCP server (JSON-RPC 2.0 on stdio, one message per line): initialize, ping, tools/list, tools/call; own, from the public specification
+    update-notice.ts        Y17: the one-line notice on stderr when a newer Repackshot exists (the release feed once a day, with its cache; the `install.json` pointer the desktop launcher writes; opt-out), all through injected files, network and clock
     main.ts                 the commands (render, scene, info, mcp), the file system, finding and running rt
   plugins/                  PLUGINS (P6, §9). They depend on core and data; the interface sees them through ui/ports.ts, like io
     rpk.ts                  the .rpk format: header, AES-256-GCM, container, key; shared by the page and the tools

@@ -6,7 +6,8 @@
 //! The packages put them beside the program: `cli/repackshot-cli.mjs` and `rt` (`rt.exe`) next
 //! to `repackshot`; the Linux portable adds a `repackshot-cli` script, the Windows portable
 //! `repackshot-cli.cmd`; the `.deb` (`package.txt` beside the program) puts `repackshot-cli` and
-//! `repackshot-rt` in `/usr/bin`. The Windows installer carries neither yet: everything is null.
+//! `repackshot-rt` in `/usr/bin`. (Y17: the Windows installer carries them too, in the install folder, whose path
+//! never holds a version: what an MCP client registers keeps working across updates.)
 
 use crate::json::Object;
 use crate::process;

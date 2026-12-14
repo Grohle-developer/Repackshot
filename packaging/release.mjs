@@ -45,6 +45,7 @@ import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, re
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect, targz, zip } from './lib/archive.mjs';
+import { DEB_CLI_SHIM, cliFiles } from './lib/cli-layout.mjs';
 import { deb } from './lib/deb.mjs';
 import { ico, isAchromatic, renderIcon } from './lib/icon.mjs';
 import { thirdPartyNotices } from './lib/notices.mjs';
@@ -60,11 +61,6 @@ const NAME = `Repackshot-${VERSION}`;
 const CLI = join(ROOT, 'dist-cli', 'repackshot-cli.mjs');
 /** Y12: the Blender add-on's folder (tools/blender/repackshot_link), zipped into every package under addons/blender/. */
 const BLENDER_ADDON = join(ROOT, 'tools', 'blender', 'repackshot_link');
-/** The command line's launcher beside a portable's program: `cli/repackshot-cli.mjs` finds `rt` one folder up. */
-const cliFiles = (win) =>
-  win
-    ? { 'repackshot-cli.cmd': { text: '@echo off\r\nnode "%~dp0cli\\repackshot-cli.mjs" %*\r\n' } }
-    : { 'repackshot-cli': { text: '#!/bin/sh\nexec node "$(dirname "$(readlink -f "$0")")/cli/repackshot-cli.mjs" "$@"\n' } };
 const WIN = 'x86_64-pc-windows-gnu';
 const LINUX = 'x86_64-unknown-linux-musl';
 /** P11: the launcher inside the Android app, for ARM tablets: static (musl), linked by Rust's own linker (no NDK). */
@@ -187,10 +183,14 @@ Run ${exe}. ${opens} and renders with
 every core of the computer. Close the window to quit.
 ${win ? '\nThe program is not signed: the first time, Windows SmartScreen may warn\n("More info", then "Run anyway").\n' : portable ? `\nTo add it to the applications menu: ./install-desktop-entry.sh
 (it installs icon.png and a copy of repackshot.desktop pointing here).\n` : '\nIt is in the applications menu; from a terminal: repackshot.\n'}
-${win && !portable ? '' : `Automated renders, with no window: ${cliName} render project.repack -o out.png
+${`Automated renders, with no window: ${cliName} render project.repack -o out.png
 renders a project with its own settings (--camera all, --size, --samples...);
 ${cliName} mcp serves it to an assistant as MCP tools (needs Node.js 22).
 ${rtName} renders a scene exported from Repackshot (.rsb). Each has --help.
+The command line and the MCP server are part of the app: updating Repackshot
+updates them, and ${cliName} stays where it is (so does an MCP registration
+that points at it). It says in one line on stderr when a newer Repackshot
+exists; --no-update-check turns that off.
 `}
 ${portable ? `Portable: settings, AI models and logs stay in the "data" folder next to the
 program, because portable.txt is here. Delete portable.txt to keep them in
@@ -206,10 +206,14 @@ Third-party licences: THIRD-PARTY-NOTICES.txt.
 Ejecuta ${exe}. ${abre}
 y renderiza con todos los núcleos del equipo. Cierra la ventana para salir.
 ${win ? '\nEl programa no está firmado: la primera vez, Windows SmartScreen puede\navisar ("Más información" y luego "Ejecutar de todas formas").\n' : portable ? '\nPara añadirlo al menú de aplicaciones: ./install-desktop-entry.sh\n' : '\nEstá en el menú de aplicaciones; desde un terminal: repackshot.\n'}
-${win && !portable ? '' : `Renders automáticos, sin ventana: ${cliName} render proyecto.repack -o salida.png
+${`Renders automáticos, sin ventana: ${cliName} render proyecto.repack -o salida.png
 renderiza un proyecto con sus ajustes (--camera all, --size, --samples...);
 ${cliName} mcp lo sirve a un asistente como herramientas MCP (necesita Node.js 22).
 ${rtName} renderiza una escena exportada desde Repackshot (.rsb). Cada uno tiene --help.
+La línea de comandos y el servidor MCP forman parte de la aplicación: al
+actualizar Repackshot se actualizan, y ${cliName} sigue donde estaba (y también
+un registro MCP que apunte a él). Avisa en una línea por stderr cuando hay un
+Repackshot más nuevo; --no-update-check lo desactiva.
 `}
 ${portable ? `Portable: los ajustes, los modelos de IA y los registros se quedan en la carpeta
 "data" junto al programa, porque está portable.txt. Bórralo para guardarlos en
@@ -292,13 +296,17 @@ function windows(icon, notices, licence, mtime) {
       const instDir = join(BUILD, `installer-${w.arch}`);
       stage(instDir, {
         'repackshot.exe': exe,
+        // Y17: the command line and the MCP server are installed (and replaced by every update) beside the program, at
+        // paths that hold no version: see packaging/lib/cli-layout.mjs.
+        'rt.exe': rtExe,
+        ...cliFiles(true),
         'WebView2Loader.dll': loaderDll,
         'repack-file.ico': icon.fileIco,
         LICENSE: licence,
         'THIRD-PARTY-NOTICES.txt': winNotices,
         'README.txt': { text: readme('windows', false) },
         'licence.txt': { text: `﻿${crlf(readFileSync(licence, 'utf8'))}` },
-      }, mtime, false);
+      }, mtime);
       const setup = join(OUT, `${NAME}-${w.setup}`);
       const v4 = [...VERSION.split(/[.+-]/).slice(0, 3).map((n) => Number.parseInt(n, 10) || 0), 0].join('.');
       run('makensis', [
@@ -349,7 +357,7 @@ function debian({ bin, rt, icon, notices, licence, mtime }) {
   };
   put('usr/bin/repackshot', { text: wrapper('repackshot') });
   put('usr/bin/repackshot-rt', { text: wrapper('rt') });
-  put('usr/bin/repackshot-cli', { text: '#!/bin/sh\nexec node /opt/repackshot/cli/repackshot-cli.mjs "$@"\n' });
+  put('usr/bin/repackshot-cli', { text: DEB_CLI_SHIM });
   put('usr/share/applications/repackshot.desktop', join(ROOT, 'packaging', 'linux', 'repackshot.desktop'));
   put('usr/share/icons/hicolor/256x256/apps/repackshot.png', icon.png);
   // The project file type (.repack): dpkg's triggers refresh the MIME and desktop caches.
