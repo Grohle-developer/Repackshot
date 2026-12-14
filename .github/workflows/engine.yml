@@ -394,7 +394,7 @@ jobs:
         env:
           REPACK_REQUIRE_RT_WASM: '1'
           REPACK_RT_WASM: engine/target/wasm32-unknown-unknown/release/rt_wasm.wasm
-        run: npx vitest run tests/passes-engine.test.ts tests/denoise.test.ts tests/effects-rsb.test.ts tests/antialias.test.ts tests/textures-engine.test.ts tests/programs-engine.test.ts tests/adaptive.test.ts tests/section-rsb.test.ts tests/ies-engine.test.ts tests/interior-camera.test.ts tests/lens-o4.test.ts tests/s3-drops.test.ts tests/s3b-wet.test.ts tests/s3c-parts.test.ts tests/s3d-flight.test.ts tests/s3f-organic.test.ts tests/s3e-floor.test.ts tests/s3g-water.test.ts tests/s7-liquids.test.ts tests/s7b-liquid-source.test.ts tests/m5a-woven.test.ts
+        run: npx vitest run tests/passes-engine.test.ts tests/denoise.test.ts tests/effects-rsb.test.ts tests/antialias.test.ts tests/textures-engine.test.ts tests/programs-engine.test.ts tests/adaptive.test.ts tests/section-rsb.test.ts tests/ies-engine.test.ts tests/interior-camera.test.ts tests/lens-o4.test.ts tests/s3-drops.test.ts tests/s3b-wet.test.ts tests/s3c-parts.test.ts tests/s3d-flight.test.ts tests/s3f-organic.test.ts tests/s3e-floor.test.ts tests/s3g-water.test.ts tests/s7-liquids.test.ts tests/s7b-liquid-source.test.ts tests/m5a-woven.test.ts tests/s8-strands-engine.test.ts
 
       - name: Tests on WebAssembly, scalar and simd128 (Node WASI)
         env:
@@ -402,6 +402,11 @@ jobs:
         run: |
           cargo test -p rt-core --release --target wasm32-wasip1
           RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1
+          # S8: the strands (the curve test along a curve, the BVH against the loop over every segment, the fibre's
+          # furnace and reciprocity, the pinned image of a lit fur): already in the two runs above, named here so that
+          # the pin's two builds are read in the log.
+          cargo test -p rt-core --release --target wasm32-wasip1 s8_tests
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 s8_tests
           # S3b: the rain and the dust on the front glass, and the image through the pane they leave, give the
           # native pins in WebAssembly too.
           cargo test -p rt-phys --release --target wasm32-wasip1 --test wet

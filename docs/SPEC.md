@@ -1954,6 +1954,21 @@ size. The project saves only these numbers; the copies are made again, the same,
 opens. Fast draws them as one instanced mesh (a hundred thousand copies are one draw call);
 the render sends the engine the mesh once and a compact pose for each copy.
 
+**Strands (S8).** A part has a *Strands* section: hair, fur, grass or fuzz grown over its surface as
+parameters, never as parts of the tree. The faces that grow them (all, or those that look up), the *density*
+(strands per cm²) and a *limit* (up to 300,000), a *minimum distance* between roots (S1's placement), the
+*length* and how much it varies, the *thickness* at the root and how much thinner the tip is, the *lay* (from
+upright to flat) and the direction they are *combed* towards, the *messiness*, the *curl* (turns and width), the
+*clumping* (strength and size), the *stiffness* (what the tips droop by), the fibre's *colour* and *sheen*, and
+a *seed*. A preset sets the numbers (*Short fur*, *Grass*, *Fuzz*, *Brush bristles*, *Long hair*). The project
+saves only these numbers; the strands are made again, the same, when it opens (each strand has a stream of
+numbers of its own, so adding strands never moves the others). The render draws each strand as a chain of cubic
+Bézier segments shaded by a fibre's lobes (reflection, transmission, internal reflection; a fibre that absorbs
+nothing returns all the light); Fast draws lines and says so. The part's material is the strands' for the passes.
+The graphics card renders them too (up to a million segments; with more, or with the section view, the CPU does and the
+viewport says so). The section view and motion blur do not touch them, a strand dynamics, grooming by hand, and the strands do not take the part's
+texture or colour (their own colour and sheen are in the section).
+
 **Volumes (S5).** `HAZE` *Haze*, `LIGHT_SHAFTS` *Light shafts* and `GROUND_FOG` *Ground fog*
 are ambient effects that are not particles: each is a participating medium, the air of the set,
 which every light of the scene lights. An effect of one of these presets has a `volume`:

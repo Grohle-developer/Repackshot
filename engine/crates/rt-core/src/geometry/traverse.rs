@@ -29,6 +29,7 @@
 use super::bvh::{leaf_range, WideNode, WideNodes, EMPTY, LEAF};
 use super::mesh::Mesh;
 use super::particles::ParticleSet;
+use super::strands::StrandSet;
 use super::triangle::{packet_hits, Cull, PreparedRay, RayLanes, TriPacket};
 use super::{Geometry, RayClass, RayHit};
 use crate::math::Ray;
@@ -540,6 +541,91 @@ impl Leaves for AnyParticle<'_> {
     }
 }
 
+/// Strand leaves for the nearest hit (S8).
+struct NearestStrands<'a> {
+    set: &'a StrandSet,
+    ray: &'a Ray,
+    t_min: f32,
+    instance: u32,
+    best: &'a mut Best,
+}
+
+impl Leaves for NearestStrands<'_> {
+    #[inline(always)]
+    fn t_max(&self) -> f32 {
+        self.best.t
+    }
+
+    #[inline(always)]
+    fn leaf(&mut self, reference: u32, _: &mut Stack) -> bool {
+        for slot in self.set.leaf(reference) {
+            if let Some(t) = self.set.hit(slot, self.ray, self.t_min, self.best.t) {
+                self.best.offer(t, self.instance, self.set.id(slot));
+            }
+        }
+        false
+    }
+}
+
+/// Strand leaves for any hit.
+struct AnyStrand<'a> {
+    set: &'a StrandSet,
+    ray: &'a Ray,
+    t_min: f32,
+    t_max: f32,
+}
+
+impl Leaves for AnyStrand<'_> {
+    #[inline(always)]
+    fn t_max(&self) -> f32 {
+        self.t_max
+    }
+
+    #[inline(always)]
+    fn leaf(&mut self, reference: u32, _: &mut Stack) -> bool {
+        for slot in self.set.leaf(reference) {
+            if self
+                .set
+                .hit(slot, self.ray, self.t_min, self.t_max)
+                .is_some()
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Walks a strand set's BVH with `leaves`.
+#[inline(always)]
+fn walk_strands<B: Backend, L: Leaves>(
+    set: &StrandSet,
+    r: &PreparedRay,
+    ordered: bool,
+    leaves: &mut L,
+    stack: &mut Stack,
+) -> bool {
+    let bvh = set.bvh();
+    match &bvh.nodes {
+        WideNodes::Four(nodes) => walk(
+            nodes,
+            bvh.root,
+            &BoxLanes::<B::V4>::new(r),
+            ordered,
+            leaves,
+            stack,
+        ),
+        WideNodes::Eight(nodes) => walk(
+            nodes,
+            bvh.root,
+            &BoxLanes::<B::V8>::new(r),
+            ordered,
+            leaves,
+            stack,
+        ),
+    }
+}
+
 /// Walks a particle set's BVH with `leaves` (in world space: `r` is the prepared world ray). For a
 /// camera ray the boxes (of the particles' real sizes) are grown by the set's camera padding, the
 /// most any of its particles is widened to the minimum size on screen.
@@ -734,6 +820,21 @@ fn nearest<B: Backend>(
         };
         walk_particles::<B, _>(set, &r, true, camera, &mut leaves, stack);
     }
+    // The strand sets (S8), after the particles, bounded by the nearest hit so far.
+    let first_strands = first_set + geometry.particle_sets().len() as u32;
+    for (k, set) in geometry.strand_sets().iter().enumerate() {
+        if set.is_empty() {
+            continue;
+        }
+        let mut leaves = NearestStrands {
+            set,
+            ray,
+            t_min: r.t_min,
+            instance: first_strands + k as u32,
+            best: &mut best,
+        };
+        walk_strands::<B, _>(set, &r, true, &mut leaves, stack);
+    }
     best.hit()
 }
 
@@ -795,6 +896,20 @@ fn any<B: Backend>(geometry: &Geometry, ray: &Ray, class: RayClass, stack: &mut 
             &mut leaves,
             stack,
         ) {
+            return true;
+        }
+    }
+    for set in geometry.strand_sets() {
+        if set.is_empty() {
+            continue;
+        }
+        let mut leaves = AnyStrand {
+            set,
+            ray,
+            t_min: r.t_min,
+            t_max: r.t_max,
+        };
+        if walk_strands::<B, _>(set, &r, false, &mut leaves, stack) {
             return true;
         }
     }
@@ -920,6 +1035,15 @@ pub(crate) fn brute_force(
             any |= set.hit(slot, ray, r.t_min, r.t_max, camera).is_some();
             if let Some(t) = set.hit(slot, ray, r.t_min, best.t, camera) {
                 best.offer(t, first_set + k as u32, set.id(slot));
+            }
+        }
+    }
+    let first_strands = first_set + geometry.particle_sets().len() as u32;
+    for (k, set) in geometry.strand_sets().iter().enumerate() {
+        for slot in 0..set.len() {
+            any |= set.hit(slot, ray, r.t_min, r.t_max).is_some();
+            if let Some(t) = set.hit(slot, ray, r.t_min, best.t) {
+                best.offer(t, first_strands + k as u32, set.id(slot));
             }
         }
     }

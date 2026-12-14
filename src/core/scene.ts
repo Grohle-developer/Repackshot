@@ -11,6 +11,7 @@ import type { PrimitiveSpec } from './primitives';
 import type { RoomPiece, RoomSpec } from './room';
 import type { PhysicsProps } from './physics';
 import type { ScatterSpec } from './scatter';
+import type { StrandSpec } from './strands';
 import { nextId } from './ids';
 import {
   add,
@@ -194,6 +195,12 @@ export interface SceneNode {
    * opens and whenever the scene is drawn or sent to an engine.
    */
   scatter?: ScatterSpec;
+  /**
+   * PART with a Strands section (phase S8, core/strands.ts): the hair, fur, grass or fuzz that grows over it and how (density,
+   * length, thickness, lay, curl, clump, stiffness, colour). The strands are not saved: they are worked out from this when the
+   * project opens and whenever the scene is drawn or sent to an engine.
+   */
+  strands?: StrandSpec;
 }
 
 /** What a part of a set's decoration is (L6). */

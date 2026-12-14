@@ -57,7 +57,7 @@ import { fitFactor } from '../core/live-frame';
 import { LivePicture } from './live-frame';
 import type { ProjectState } from '../core/store';
 import { regionActive, regionInImage, regionTiles, type RegionWindow } from '../core/region';
-import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsSmoke, readsVolumes, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
+import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsSmoke, readsStrands, readsVolumes, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
 import { ALBEDO_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
 import { passContext, resolvePasses } from './gpu/passes';
@@ -1046,6 +1046,8 @@ export class PathTracerEngine implements RenderEngine {
         ...(readsVolumes(this.pool.features) ? { volumes: true } : {}),
         // S6: and the baked smoke and steam, when it reads them.
         ...(readsSmoke(this.pool.features) ? { smoke: true } : {}),
+        // S8: and the strands, when it reads them.
+        ...(readsStrands(this.pool.features) ? { strands: true } : {}),
     };
   }
 
@@ -1655,6 +1657,8 @@ export class PathTracerEngine implements RenderEngine {
       ...(readsVolumes(this.pool.features) ? { volumes: true } : {}),
       // S6: and the baked smoke and steam, when it reads them.
       ...(readsSmoke(this.pool.features) ? { smoke: true } : {}),
+        // S8: and the strands, when it reads them.
+        ...(readsStrands(this.pool.features) ? { strands: true } : {}),
     };
   }
 
