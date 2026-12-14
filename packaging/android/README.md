@@ -23,6 +23,10 @@ origin alone, and the network security configuration allows plain HTTP to `127.0
 the app does (its standard input closes). If it is missing or does not start, the page renders with its own engine,
 as before; `adb logcat -s Repackshot` shows its `engine:` lines, and its own log is in `files/engine/logs/`.
 
+The app's way to its engine is tested on an emulator by the Android test bench (`tools/android-bench/README.md`): a
+debug build of the APK, inspected from inside its page. A debug build lets its WebView be inspected and can take the
+address of an engine the bench started (`files/engine/bench-engine.json`); the published APK does neither.
+
 ## Updating from inside the app
 
 *Settings ▸ Updates* (and the notice at startup) works as on the desktop: the page asks GitHub for the latest release

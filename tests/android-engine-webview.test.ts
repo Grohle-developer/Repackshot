@@ -27,4 +27,14 @@ describe('the Android app’s WebView and its engine on the loopback', () => {
     expect(engine).toMatch(/String state\(\) \{/);
     expect(engine).toMatch(/process\.isAlive\(\)/);
   });
+
+  it('opens the page to inspection and takes the bench’s engine only in a debug build (tools/android-bench)', () => {
+    // The published APK is not debuggable: its page cannot be inspected, and it never reads an address from a file.
+    expect(activity).toMatch(/FLAG_DEBUGGABLE\) != 0\) WebView\.setWebContentsDebuggingEnabled\(true\)/);
+    // Once, and only behind that test.
+    expect(activity.match(/setWebContentsDebuggingEnabled\(true\)/g)).toHaveLength(1);
+    const bench = engine.indexOf('bench-engine.json');
+    expect(bench).toBeGreaterThan(0);
+    expect(engine.slice(bench, bench + 400)).toMatch(/FLAG_DEBUGGABLE\) != 0 && bench\.isFile\(\)/);
+  });
 });
