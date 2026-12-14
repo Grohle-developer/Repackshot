@@ -75,11 +75,18 @@ describe('the 39 recipes', () => {
       for (const width of [64, 256]) {
         const m = buildEnvironment(r, width);
         expect([m.width, m.height, m.rgb.length], `${r.key} ${width}`).toEqual([width, width / 2, 3 * width * (width / 2)]);
+        // One expect per map, not one per value (millions of them made this test the slowest of the suite and let it
+        // run past its time on a loaded machine): the first value that is not finite and non-negative, if any.
         let peak = 0;
+        let bad: number | null = null;
         for (const v of m.rgb) {
-          expect(Number.isFinite(v) && v >= 0, `${r.key}: ${v}`).toBe(true);
+          if (!(Number.isFinite(v) && v >= 0)) {
+            bad = v;
+            break;
+          }
           if (v > peak) peak = v;
         }
+        expect(bad, `${r.key} ${width}: a value that is not finite and non-negative`).toBeNull();
         expect(peak, r.key).toBeGreaterThan(0);
       }
       expect(horizontalLux(buildEnvironment(r, 128)), r.key).toBeGreaterThan(0);

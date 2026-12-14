@@ -7,6 +7,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Fixes
 
+- **A side panel's width follows a finger.** On a touch screen, dragging the edge between a panel and the viewport was taken by the browser as a scroll and stopped after a few pixels; it now follows the finger, the handle is finger-wide, and a grip in the middle of the edge shows it can be dragged (once focused, the arrow keys move it too).
 - **The interface no longer collapses onto itself on tablets and narrow windows.** On an Android tablet the viewport's toolbar ran under the camera chip (a button was hidden behind it), the last scene tab was cut off, the inspector's *Faces* segment was clipped and the cards at the bottom of the viewport could sit on top of one another. The toolbar now scrolls sideways beside a chip that keeps its place, the top bar's middle group does the same, the scene tabs fall back to icons when the five names do not fit (and open at the current one), the level selector shortens a segment instead of clipping the next, the viewport's cards drop their details when there is no room, and on a touch screen the bar, the panel heads and the toolbar are 40 px high. A browser test checks twelve screen sizes in both languages.
 
 ## v0.2.8 — 2026-12-13

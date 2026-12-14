@@ -1097,7 +1097,7 @@ describe('the viewport of the pool', () => {
     expect(workers.flatMap((w) => w.denoised)).toHaveLength(n);
   });
 
-  it('with the denoise on, the passes are about as long as a denoise; a gesture neither renders guides nor denoises (U11)', { timeout: 30000 }, async () => {
+  it('with the denoise on, the passes are about as long as a denoise; a gesture neither renders guides nor denoises (U11)', { timeout: 60000 }, async () => {
     expect([livePassCap(10, 400), livePassCap(40, 100), livePassCap(40, 400), livePassCap(500, 400), livePassCap(0, 400)]).toEqual([16, 6, 10, 1, MAX_PASS_SAMPLES]);
     expect(LIVE_PASS_MS).toBe(250);
     const { engine, workers } = await viewport(2, 64, 32);
@@ -1120,8 +1120,10 @@ describe('the viewport of the pool', () => {
       expect(workers.flatMap((w) => w.denoised).length, 'the live denoise of the new view started').toBeGreaterThan(denoisedBefore);
       const start = workers.map((w) => jobsOf(w).length + 1);
       const passes = () => workers.flatMap((w, i) => jobsOf(w).slice(start[i])).map((m) => m.count);
-      // Until enough passes have gone, not for a fixed time: a loaded machine gets there later.
-      while (passes().length < 8 && Date.now() - t0 < 20000) await settle(engine, 1);
+      // Until enough passes have gone, not for a fixed time: a loaded machine gets there later. Its own 20 s, not what the
+      // wait for the denoise left of t0's (on a loaded machine that wait took nearly all of it, and no pass was counted).
+      const t1 = Date.now();
+      while (passes().length < 8 && Date.now() - t1 < 20000) await settle(engine, 1);
       const counts = passes();
       expect(counts.length).toBeGreaterThan(3);
       expect(Math.max(...counts)).toBe(livePassCap(60, LIVE_PASS_MS));

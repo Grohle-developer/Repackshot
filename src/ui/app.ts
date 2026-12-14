@@ -50,28 +50,66 @@ export interface App {
   painted: Promise<void>;
 }
 
-function resizer(ctx: Ctx, side: 'left' | 'right'): HTMLElement {
-  const el = h('div', { class: 'resizer', role: 'separator', 'aria-orientation': 'vertical' });
+/**
+ * The handle between a side panel and the viewport. A finger drags it as well as a mouse: `touch-action: none` (CSS)
+ * keeps the browser from taking the gesture as a scroll, and a gesture the system cancels ends the drag. It is always
+ * visible (a grip in the middle), and arrow keys move it once focused.
+ */
+export function resizer(ctx: Ctx, side: 'left' | 'right'): HTMLElement {
+  const width = () => (side === 'left' ? ctx.ui.get().leftWidth : ctx.ui.get().rightWidth);
+  const setWidth = (w: number) => {
+    const v = Math.round(Math.max(PANEL_MIN, Math.min(PANEL_MAX, w)));
+    ctx.ui.set(side === 'left' ? { leftWidth: v } : { rightWidth: v });
+    el.setAttribute('aria-valuenow', String(v));
+  };
+  const el = h('div', {
+    class: 'resizer',
+    role: 'separator',
+    tabindex: '0',
+    'aria-orientation': 'vertical',
+    'aria-label': t('app.resizePanel'),
+    'aria-valuemin': String(PANEL_MIN),
+    'aria-valuemax': String(PANEL_MAX),
+    'aria-valuenow': String(width()),
+    'data-tip': t('app.resizePanel'),
+  });
   el.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
     e.preventDefault();
-    el.setPointerCapture(e.pointerId);
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // A pointer that is already gone: the drag still follows the events it gets.
+    }
     el.classList.add('is-dragging');
     const startX = e.clientX;
-    const start = side === 'left' ? ctx.ui.get().leftWidth : ctx.ui.get().rightWidth;
+    const start = width();
     // The widths are in the panels' own pixels; the pointer moves in screen pixels (Interface size zooms them).
     const zoom = cssZoom(el);
     const move = (ev: PointerEvent) => {
-      const d = (side === 'left' ? ev.clientX - startX : startX - ev.clientX) / zoom;
-      const w = Math.round(Math.max(PANEL_MIN, Math.min(PANEL_MAX, start + d)));
-      ctx.ui.set(side === 'left' ? { leftWidth: w } : { rightWidth: w });
+      if (ev.pointerId !== e.pointerId) return;
+      setWidth(start + (side === 'left' ? ev.clientX - startX : startX - ev.clientX) / zoom);
     };
-    const up = () => {
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
       el.classList.remove('is-dragging');
       el.removeEventListener('pointermove', move);
-      el.removeEventListener('pointerup', up);
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.removeEventListener(type, end);
     };
     el.addEventListener('pointermove', move);
-    el.addEventListener('pointerup', up);
+    // A touch the system takes back (a cancelled gesture) ends the drag as a lift does.
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) el.addEventListener(type, end);
+  });
+  el.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 64 : 16;
+    const grow = side === 'left' ? 1 : -1;
+    if (e.key === 'ArrowRight') setWidth(width() + step * grow);
+    else if (e.key === 'ArrowLeft') setWidth(width() - step * grow);
+    else if (e.key === 'Home') setWidth(PANEL_MIN);
+    else if (e.key === 'End') setWidth(PANEL_MAX);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   });
   return el;
 }
