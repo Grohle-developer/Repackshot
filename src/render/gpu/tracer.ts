@@ -62,6 +62,25 @@ interface Held {
 }
 
 /** One user less. */
+/**
+ * What is wrong with the sums a card gave back after `samples` samples, or null when they can be an image: a value that
+ * is not a number (the shader drops a sample that is not finite, so one can only come from a driver that computes it
+ * wrongly), or nothing at all where every pixel had samples (not even the coverage every opaque sample adds to; the one
+ * real image of zeros, an empty set over a transparent background, then renders on the CPU, which costs nothing there).
+ */
+export function gpuSumsProblem(sum: Float32Array, samples: number): string | null {
+  let notFinite = 0;
+  let any = false;
+  for (let i = 0; i < sum.length; i++) {
+    const v = sum[i]!;
+    if (!Number.isFinite(v)) notFinite++;
+    else if (v !== 0) any = true;
+  }
+  if (notFinite > 0) return `the graphics card computed ${notFinite} values that are not numbers (its driver gets the shader wrong)`;
+  if (samples > 0 && sum.length > 0 && !any) return 'the graphics card returned an empty image (its driver did not run the shader)';
+  return null;
+}
+
 function release(h: Held): void {
   if (--h.users <= 0 && h.old) h.free();
 }
@@ -603,7 +622,12 @@ export class GpuTracer {
       const all = out.getMappedRange().slice(0);
       out.unmap();
       if (this.lost) throw new Error('the graphics card was lost');
-      return { sum: new Float32Array(all, 0, pixels * 4), lum2: new Float32Array(all, pixels * 16, pixels) };
+      const sum = new Float32Array(all, 0, pixels * 4);
+      // A card whose driver computes the shader wrongly (an Android tablet's showed a grey image) must not pass for a
+      // render: its image is refused, and the CPU renders from then on, saying why.
+      const wrong = gpuSumsProblem(sum, done);
+      if (wrong) throw new Error(wrong);
+      return { sum, lum2: new Float32Array(all, pixels * 16, pixels) };
     };
     // G14: the planes of the passes, on the page (the albedo and the exact passes are the first round's; the paths' go on).
     const planes = async (): Promise<Float32Array | null> => {

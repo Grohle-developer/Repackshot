@@ -279,7 +279,8 @@ describe('the platform seam picks the launcher when it answers', () => {
     const token = '0123456789abcdef0123456789abcdef';
     const bridge = (answer: string | (() => string)) => ({ RepackshotAndroid: { engine: typeof answer === 'function' ? answer : () => answer } });
     const ok = async () => new Response(JSON.stringify({ app: 'repackshot', host: 'android' }), { status: 200 });
-    const problem = async (win: unknown, fetchFn: Parameters<typeof probeAndroidEngine>[1] = ok) => (await probeAndroidEngine(win, fetchFn)).problem;
+    const now = async () => undefined;
+    const problem = async (win: unknown, fetchFn: Parameters<typeof probeAndroidEngine>[1] = ok) => (await probeAndroidEngine(win, fetchFn, now)).problem;
     expect(await problem({})).toBeNull();
     expect(await problem({ RepackshotAndroid: {} })).toBeNull();
     // What the app says of its launcher (Engine.java).
@@ -291,9 +292,29 @@ describe('the platform seam picks the launcher when it answers', () => {
     const answer = JSON.stringify({ url: 'http://127.0.0.1:5000', token });
     expect(await problem(bridge(answer), async () => { throw new TypeError('Failed to fetch'); })).toBe('http://127.0.0.1:5000/api/info: TypeError: Failed to fetch');
     expect(await problem(bridge(answer), async () => new Response('', { status: 401 }))).toBe('http://127.0.0.1:5000/api/info answered 401');
-    const found = await probeAndroidEngine(bridge(answer), ok);
+    const found = await probeAndroidEngine(bridge(answer), ok, now);
     expect(found.problem).toBeNull();
     expect(found.client).not.toBeNull();
+    // The owner's tablet: "Failed to fetch", and nothing else to go on. A launcher still opening its port gets more
+    // tries; a request that never gets through says what the app knows of its engine and what the WebView logged.
+    let calls = 0;
+    const late = await probeAndroidEngine(bridge(answer), async () => (++calls < 3 ? Promise.reject(new TypeError('Failed to fetch')) : ok()), now);
+    expect(late.problem).toBeNull();
+    expect(calls).toBe(3);
+    const told = {
+      RepackshotAndroid: {
+        engine: () => answer,
+        engineState: () => JSON.stringify({ alive: true, problem: '', log: 'listening on http://127.0.0.1:5000/ with 8 render threads (neon)' }),
+        console: (needle: string) =>
+          JSON.stringify(['an unrelated warning', `Mixed Content: The page at 'https://appassets.androidplatform.net/' requested an insecure resource 'http://${needle}/api/info'. This request has been blocked.`].filter((l) => l.includes(needle))),
+      },
+    };
+    expect(await problem(told, async () => { throw new TypeError('Failed to fetch'); })).toBe(
+      "http://127.0.0.1:5000/api/info: TypeError: Failed to fetch · engine running, log: listening on http://127.0.0.1:5000/ with 8 render threads (neon) · WebView: Mixed Content: The page at 'https://appassets.androidplatform.net/' requested an insecure resource 'http://127.0.0.1:5000/api/info'. This request has been blocked.",
+    );
+    // An engine that ended after giving its address.
+    const gone = { RepackshotAndroid: { engine: () => answer, engineState: () => JSON.stringify({ alive: false, problem: 'the engine ended (exit 139, signal 11)', log: '' }), console: () => '[]' } };
+    expect(await problem(gone, async () => { throw new TypeError('Failed to fetch'); })).toBe('http://127.0.0.1:5000/api/info: TypeError: Failed to fetch · engine not running, the engine ended (exit 139, signal 11)');
     // The platform carries the reason to the interface.
     const p = await choosePlatform({ native: null, androidEngine: null });
     expect(p.engineProblem).toBeNull();

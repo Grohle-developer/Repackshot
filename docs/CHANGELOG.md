@@ -5,7 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Fixes
+
+- **Android: the page can reach the app's native engine.** The engine started, but the page (served over https) was not allowed to call it over plain http on the device itself; the app now allows exactly that and still refuses plain http anywhere else. The first request gets a few tries while the engine opens its port, and if it still fails, *Settings ▸ Render engine* adds whether the engine is running and what the app's browser logged about the request.
+- **A graphics card that computes a wrong image falls back to the CPU and says why.** On an Android tablet the GPU render stayed grey. An image from the card with values that are not numbers, or with nothing in it after its samples, is now refused: the CPU renders, and the meter says why the card failed.
 
 ## v0.2.9 — 2026-12-14
 

@@ -134,7 +134,7 @@ final class Engine {
         }
     }
 
-    private static String json(String s) {
+    static String json(String s) {
         StringBuilder b = new StringBuilder("\"");
         for (char c : s.toCharArray()) {
             if (c == '"' || c == '\\') b.append('\\').append(c);
@@ -173,6 +173,17 @@ final class Engine {
             if (!answer.isEmpty()) return answer;
             return "{\"error\":" + json(problem.isEmpty() ? "the engine is not running" : problem) + "}";
         }
+    }
+
+    /** Whether the launcher is running now, why not if it is not, and its log's last line, as JSON. */
+    String state() {
+        final boolean alive;
+        final String why;
+        synchronized (lock) {
+            alive = process != null && process.isAlive();
+            why = problem;
+        }
+        return "{\"alive\":" + alive + ",\"problem\":" + json(why) + ",\"log\":" + json(lastLine(errFile)) + "}";
     }
 
     /** Stops the launcher: its input closes (it ends by itself); if it is still there a moment later, it is ended. */

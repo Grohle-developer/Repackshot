@@ -525,8 +525,12 @@ export async function connectAndroidEngine(win: unknown = globalThis, fetchImpl?
  * Settings ▸ Render engine shows as it is): what the app says of its launcher (`{"error": ...}`: not in the package,
  * would not start, ended, did not answer in time), or what the page met calling it. `problem` is null outside the app.
  */
-export async function probeAndroidEngine(win: unknown = globalThis, fetchImpl?: FetchFn): Promise<{ client: NativeClient | null; problem: string | null }> {
-  const bridge = (win as { RepackshotAndroid?: { engine?: unknown } } | null)?.RepackshotAndroid;
+export async function probeAndroidEngine(
+  win: unknown = globalThis,
+  fetchImpl?: FetchFn,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<{ client: NativeClient | null; problem: string | null }> {
+  const bridge = (win as { RepackshotAndroid?: { engine?: unknown; engineState?: unknown; console?: unknown } } | null)?.RepackshotAndroid;
   if (!bridge || typeof bridge.engine !== 'function') return { client: null, problem: null };
   const fail = (problem: string) => ({ client: null, problem });
   let text: string;
@@ -549,15 +553,56 @@ export async function probeAndroidEngine(win: unknown = globalThis, fetchImpl?: 
   if (typeof token !== 'string' || !/^[0-9a-f]{32}$/.test(token)) return fail('the app gave a malformed token');
   const base = fetchImpl ?? ((input: string, init?: RequestInit) => fetch(input, init));
   const fetchFn: FetchFn = (path, init) => base(url + path, init);
-  try {
-    const res = await fetchFn('/api/info', { headers: { 'X-Repackshot-Token': token }, cache: 'no-store' });
-    if (!res.ok) return fail(`${url}/api/info answered ${res.status}`);
-    const info = (await res.json()) as NativeInfo;
-    if (!info || info.app !== 'repackshot' || info.host !== 'android') return fail(`${url} is not this app’s engine`);
-    return { client: new NativeClient(token, info, fetchFn), problem: null };
-  } catch (err) {
-    return fail(`${url}/api/info: ${errText(err)}`);
+  // A launcher that has just printed its address may still be opening its port: a few tries, a moment apart.
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < ANDROID_TRIES; attempt++) {
+    if (attempt > 0) await wait(ANDROID_RETRY_MS);
+    try {
+      const res = await fetchFn('/api/info', { headers: { 'X-Repackshot-Token': token }, cache: 'no-store' });
+      if (!res.ok) return fail(`${url}/api/info answered ${res.status}`);
+      const info = (await res.json()) as NativeInfo;
+      if (!info || info.app !== 'repackshot' || info.host !== 'android') return fail(`${url} is not this app’s engine`);
+      return { client: new NativeClient(token, info, fetchFn), problem: null };
+    } catch (err) {
+      lastErr = err;
+    }
   }
+  // The request never reached it: what the app knows of its engine and what the WebView logged of the request are the
+  // only ways to tell a refused request (mixed content, CORS, cleartext) from an engine that is gone.
+  return fail([`${url}/api/info: ${errText(lastErr)}`, ...androidDiagnosis(bridge, url)].join(' · '));
+}
+
+/** Tries of the Android engine's first request, and the pause between them. */
+export const ANDROID_TRIES = 3;
+export const ANDROID_RETRY_MS = 700;
+
+/** The app's account of its engine and the WebView's console lines about its address (MainActivity's bridge), or nothing. */
+function androidDiagnosis(bridge: { engineState?: unknown; console?: unknown }, url: string): string[] {
+  const out: string[] = [];
+  try {
+    if (typeof bridge.engineState === 'function') {
+      const st = JSON.parse(String((bridge.engineState as () => unknown).call(bridge))) as { alive?: unknown; problem?: unknown; log?: unknown };
+      const parts = [st.alive === true ? 'engine running' : 'engine not running'];
+      if (typeof st.problem === 'string' && st.problem) parts.push(st.problem);
+      if (typeof st.log === 'string' && st.log) parts.push(`log: ${st.log}`);
+      out.push(parts.join(', '));
+    }
+  } catch {
+    // An app from before the bridge had it: nothing to add.
+  }
+  try {
+    if (typeof bridge.console === 'function') {
+      const host = url.replace(/^http:\/\//, '');
+      const lines = JSON.parse(String((bridge.console as (needle: string) => unknown).call(bridge, host))) as unknown;
+      if (Array.isArray(lines)) {
+        const last = lines.filter((l): l is string => typeof l === 'string').slice(-2);
+        if (last.length > 0) out.push(`WebView: ${last.join(' / ')}`);
+      }
+    }
+  } catch {
+    // Nothing readable: nothing to add.
+  }
+  return out;
 }
 
 function errText(err: unknown): string {
