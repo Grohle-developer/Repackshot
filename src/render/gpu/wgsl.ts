@@ -226,6 +226,7 @@ struct Scene {
   upv1: vec4f,
   vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many
   strand: vec4f,    // S8, the strands: where the sets' numbers start in the tables and where the segments' do (both in units of 16 floats; 0: none), the sets and the segments
+  pins: vec4f,      // W1, the environment's pins: where their numbers start in the tables, how many, their share of the samples, the mass of the environment without them
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -268,6 +269,8 @@ override CAUSTICS: bool = false;
 override VOLUMES: bool = false;
 // S8: some part grows strands: curves in the BVH, shaded by a fibre's lobes.
 override STRANDS: bool = false;
+// W1: the environment has pins.
+override PINS: bool = false;
 // S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
 override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
@@ -1466,18 +1469,105 @@ fn envPixel(at: vec2f) -> vec3f {
     mix(textureLoad(envImage, vec2i(x0, y0), 0).rgb, textureLoad(envImage, vec2i(x1, y0), 0).rgb, t.x),
     mix(textureLoad(envImage, vec2i(x0, y1), 0).rgb, textureLoad(envImage, vec2i(x1, y1), 0).rgb, t.x), t.y);
 }
-fn sky(d: vec3f) -> vec3f {
-  if (ENV_MAP) { return envPixel(envAt(d)) * sc.map.x; }
-  return vec3f(ramp(d.z));
+// ---------------------------------------------------------------- the pins of the environment (W1; environment/pins.rs)
+/// The mass of the environment without its pins, what its ramp is sampled by (\`sc.env.w\` is the mass with them).
+fn rampMass() -> f32 { if (PINS && sc.pins.y > 0.5) { return sc.pins.w; } return sc.env.w; }
+fn pinF(i: u32, k: u32) -> f32 { return tables[u32(sc.pins.x) + i * 20u + k]; }
+fn pinV(i: u32, k: u32) -> vec3f { let a = u32(sc.pins.x) + i * 20u + k; return vec3f(tables[a], tables[a + 1u], tables[a + 2u]); }
+/// \`pins::edge\`: a smoothstep of the distance to the centre over the half-size.
+fn pinEdge(m: f32, feather: f32) -> f32 {
+  if (feather <= 0.0) { return select(0.0, 1.0, m <= 1.0); }
+  let t = clamp((1.0 - m) / feather, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
 }
-fn skyPdf(d: vec3f) -> f32 {
+/// The coverage of pin i towards the unit direction d.
+fn pinCover(i: u32, d: vec3f) -> f32 {
+  let c = dot(d, pinV(i, 0u));
+  let feather = pinF(i, 7u);
+  if (pinF(i, 3u) < 0.5) {
+    if (c <= 0.0 || c <= pinF(i, 16u)) { return 0.0; }
+    return pinEdge(acos(min(c, 1.0)) / pinF(i, 17u), feather);
+  }
+  if (c <= 0.001) { return 0.0; }
+  let x = dot(d, pinV(i, 4u)) / c; let y = dot(d, pinV(i, 8u)) / c;
+  let m = max(abs(x) / pinF(i, 16u), abs(y) / pinF(i, 17u));
+  if (m >= 1.0) { return 0.0; }
+  return pinEdge(m, feather);
+}
+fn pinsRadiance(d: vec3f) -> vec3f {
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < u32(sc.pins.y); i++) {
+    let c = pinCover(i, d);
+    if (c > 0.0) { sum += pinV(i, 12u) * c; }
+  }
+  return sum;
+}
+/// The density per steradian of pin i's own sampling at d (uniform over the cap, or over the rectangle's plane area).
+fn pinPdfOne(i: u32, d: vec3f) -> f32 {
+  let c = dot(d, pinV(i, 0u));
+  if (pinF(i, 3u) < 0.5) {
+    let cosR = pinF(i, 16u);
+    if (c > 0.0 && c > cosR) { return 1.0 / (TAU * (1.0 - cosR)); }
+    return 0.0;
+  }
+  if (c <= 0.001) { return 0.0; }
+  let x = dot(d, pinV(i, 4u)) / c; let y = dot(d, pinV(i, 8u)) / c;
+  let a = pinF(i, 16u); let b = pinF(i, 17u);
+  if (abs(x) >= a || abs(y) >= b) { return 0.0; }
+  return 1.0 / (4.0 * a * b * c * c * c);
+}
+/// The density of the pins' sampling: the pins chosen by their share of the flux.
+fn pinsPdf(d: vec3f) -> f32 {
+  var before = 0.0; var sum = 0.0;
+  for (var i = 0u; i < u32(sc.pins.y); i++) {
+    let cum = pinF(i, 11u);
+    let p = pinPdfOne(i, d);
+    if (p > 0.0) { sum += (cum - before) * p; }
+    before = cum;
+  }
+  return sum;
+}
+fn pinsSample(u: vec2f) -> vec3f {
+  let n = u32(sc.pins.y);
+  var index = n - 1u; var before = 0.0; var previous = 0.0;
+  for (var i = 0u; i < n; i++) {
+    let cum = pinF(i, 11u);
+    if (u.x < cum) { index = i; before = previous; break; }
+    previous = cum; before = cum;
+  }
+  let width = pinF(index, 11u) - before;
+  let u0 = select(0.5, clamp((u.x - before) / width, 0.0, 0.99999994), width > 0.0);
+  let nn = pinV(index, 0u); let tt = pinV(index, 4u); let bb = pinV(index, 8u);
+  if (pinF(index, 3u) < 0.5) {
+    let om = u0 * (1.0 - pinF(index, 16u));
+    let cosT = 1.0 - om; let sinT = sqrt(max(0.0, om * (2.0 - om)));
+    let phi = TAU * u.y;
+    return normalize(tt * (sinT * cos(phi)) + bb * (sinT * sin(phi)) + nn * cosT);
+  }
+  let x = pinF(index, 16u) * (2.0 * u0 - 1.0); let y = pinF(index, 17u) * (2.0 * u.y - 1.0);
+  return normalize(nn + tt * x + bb * y);
+}
+
+fn sky(d: vec3f) -> vec3f {
+  var base = vec3f(ramp(d.z));
+  if (ENV_MAP) { base = envPixel(envAt(d)) * sc.map.x; }
+  if (PINS) { base += pinsRadiance(d); }
+  return base;
+}
+fn skyBasePdf(d: vec3f) -> f32 {
   if (ENV_MAP) {
     let s = sqrt(max(0.0, (1.0 - d.z) * (1.0 + d.z)));
     if (s <= 0.0) { return 0.0; }
     let c = min(vec2u(envAt(d) * sc.grid.xy), vec2u(sc.grid.xy) - 1u);
     return tables[u32(sc.grid.z) + c.y * u32(sc.grid.x) + c.x] / (2.0 * PI * PI * s);
   }
-  return select(0.0, ramp(d.z) / (TAU * sc.env.w), sc.env.w > 0.0);
+  return select(0.0, ramp(d.z) / (TAU * rampMass()), rampMass() > 0.0);
+}
+/// The density of \`skySample\`: with pins, the mixture of the pins' sampling and the environment's own.
+fn skyPdf(d: vec3f) -> f32 {
+  let base = skyBasePdf(d);
+  if (PINS && sc.pins.y > 0.5) { return (1.0 - sc.pins.z) * base + sc.pins.z * pinsPdf(d); }
+  return base;
 }
 
 /// bitmap.rs \`search\`: the place of u in the n cumulative values from \`base\`: the bucket and where in it.
@@ -1494,6 +1584,14 @@ fn invert(a: f32, b: f32, u: f32) -> f32 {
   return select(0.0, clamp(2.0 * c / d, 0.0, 1.0), d > 0.0);
 }
 fn skySample(u: vec2f) -> vec3f {
+  if (PINS && sc.pins.y > 0.5) {
+    let q = sc.pins.z;
+    if (u.x < q) { return pinsSample(vec2f(min(u.x / q, 0.99999994), u.y)); }
+    return skyBaseSample(vec2f(clamp((u.x - q) / (1.0 - q), 0.0, 0.99999994), u.y));
+  }
+  return skyBaseSample(u);
+}
+fn skyBaseSample(u: vec2f) -> vec3f {
   if (ENV_MAP) {
     let w = u32(sc.grid.x); let h = u32(sc.grid.y);
     let start = u32(sc.grid.z);
@@ -1503,9 +1601,9 @@ fn skySample(u: vec2f) -> vec3f {
     let l = vec2f(cos(phi), -sin(phi)) * sin(theta);
     return normalize(vec3f(sc.map.z * l.x - sc.map.y * l.y, sc.map.y * l.x + sc.map.z * l.y, cos(theta)));
   }
-  let lower = 0.5 * (sc.env.x + sc.env.y); let t = u.x * sc.env.w;
+  let lower = 0.5 * (sc.env.x + sc.env.y); let t = u.x * rampMass();
   var z = 0.0;
-  if (t < lower) { z = invert(sc.env.x, sc.env.y, t / lower) - 1.0; } else { z = invert(sc.env.y, sc.env.z, clamp((t - lower) / (sc.env.w - lower), 0.0, 1.0)); }
+  if (t < lower) { z = invert(sc.env.x, sc.env.y, t / lower) - 1.0; } else { z = invert(sc.env.y, sc.env.z, clamp((t - lower) / (rampMass() - lower), 0.0, 1.0)); }
   z = clamp(z, -1.0, 1.0);
   return vec3f(sqrt(max(0.0, (1.0 - z) * (1.0 + z))) * vec2f(cos(TAU * u.y), sin(TAU * u.y)), z);
 }
