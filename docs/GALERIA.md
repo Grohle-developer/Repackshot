@@ -28,6 +28,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 Nothing yet.
 
+### v0.2.11 · 2026-12-14
+
+No new screenshots: a fix for the Android app.
+
 ### v0.2.10 · 2026-12-14
 
 No new screenshots: two fixes for the Android app.
