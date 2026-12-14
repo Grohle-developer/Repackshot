@@ -156,6 +156,13 @@ export interface ViewportPort {
   /** Coordinates in CSS pixels relative to the canvas. */
   pick(x: number, y: number): PickResult | null;
   /**
+   * L10: what a ray from `origin` along `dir` (model space) meets first, through both faces of every visible part: how far
+   * and which part. Placing a light checks the way to it with this. Absent or null without a viewport that can tell.
+   */
+  castRay?(origin: [number, number, number], dir: [number, number, number]): { distance: number; node: NodeId } | null;
+  /** L10: the triangles of a part whose centre is within `radius` mm of `point`, in model space, for the smoothed normal. */
+  surfaceTriangles?(node: NodeId, point: [number, number, number], radius: number): [number, number, number][][] | null;
+  /**
    * F1, focus with a click: what the pixel at (x, y) shows as the engine renders it: its chief ray from the engine
    * (the camera of the view as the Full view renders it: the pose, the camera looked through, the frame, a traced
    * lens's distortion), cast at the viewport's geometry through both faces of every triangle. Without an engine that
