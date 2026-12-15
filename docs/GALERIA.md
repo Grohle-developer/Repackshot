@@ -45,6 +45,12 @@ The path depth and clamp that count glass apart (E14).
 
 <a id="c-brush-live-paint"></a><img src="ui/brush-live-paint.png" width="480" alt="The Repackshot window with the example bottle in the viewport. A rust-coloured, soft-edged stroke covers the shoulders of the dark blue bottle body above the white label; the rest of the bottle is untouched. To the right, the brush's panel with the Rust layer, opacity 1, and the brush's radius, softness and strength.">
 `brush-live-paint.png` · `c5b2a220` · a stroke of *Rust* over the body's shoulders in *Fast*, as it shows while it is made (`node tools/brush-bench.mjs --throttle 1 --strokes 4 --effect rust --shot docs/ui/brush-live-paint.png`): the layer is drawn over the part, lit as the part is, and only that stroke is on the bottle.
+<<<<<<< HEAD
+
+<a id="c-brush-surface-cursor"></a><img src="ui/brush-surface-cursor.png" width="480" alt="The Repackshot window with the example bottle in the viewport and a rust-coloured stroke over the shoulders of its dark blue body. On the right shoulder, where the surface turns away from the camera, the brush's cursor is a narrow ellipse lying on the bottle, a white ring with a dark halo and a smaller ring inside it. In the brush panel on the right, under Symmetry, Brush orientation shows two choices and Follow the surface is selected.">
+`brush-surface-cursor.png` · `6e372ce6` · the brush following the surface (`node tools/brush-bench.mjs --throttle 1 --strokes 3 --effect rust --hover 696,412 --shot docs/ui/brush-surface-cursor.png`): the cursor lies on the part under the pointer and is an ellipse where the shoulder turns away; *Brush orientation* in the panel.
+=======
+>>>>>>> Grohle/brush-fixes
 
 ### v0.2.12 · 2026-12-15
 
@@ -1406,6 +1412,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 - [`toolbar-left.png`](#c-toolbar-left) and [`toolbar-left-touch.png`](#c-toolbar-left-touch) · Unreleased · the toolbar on the left
 - [`brush-live-paint.png`](#c-brush-live-paint) · Unreleased · E7c, the brush painting live
+- [`brush-surface-cursor.png`](#c-brush-surface-cursor) · Unreleased · E7c, the brush following the surface
 - [`brush-panel-after-1000.png`](#c-brush-panel-after-1000) (before: [`brush-panel-before-1000.png`](#c-brush-panel-before-1000)) · Unreleased · E7c, the brush's panel
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix

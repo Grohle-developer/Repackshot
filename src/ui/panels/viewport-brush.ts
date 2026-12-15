@@ -11,9 +11,10 @@
 
 import { PAINT_EFFECTS, paintEffect } from '../../data/paint-effects';
 import { getMesh } from '../../core/meshes';
-import { mat4Invert, transformPoint } from '../../core/math';
+import { mat4Invert, transformPoint, type Mat4 } from '../../core/math';
 import { MAX_LAYERS, type PaintLayer } from '../../core/paint';
 import { fillSurface, MaskEditor, Stroke, surfaceOf, type Brush, type Surface } from '../../core/paint-brush';
+import { brushNormal, normalThrough } from '../../core/paint-surface';
 import { worldMatrix, type NodeId } from '../../core/scene';
 import type { PickResult } from '../ports';
 import { newGesture, segmented, select, slider, toggle } from '../components/controls';
@@ -99,6 +100,16 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     (v) => setBrush(ctx, { symmetry: v as 'none' | 'X' | 'Y' | 'Z' }),
     t('brush.symmetry'),
   );
+  const orientation = segmented<'surface' | 'screen'>(
+    [
+      { value: 'surface', label: t('brush.orientation.surface'), title: t('brush.orientation.tip') },
+      { value: 'screen', label: t('brush.orientation.screen'), title: t('brush.orientation.tip') },
+    ],
+    'surface',
+    (v) => setBrush(ctx, { orientation: v }),
+    { ariaLabel: t('brush.orientation') },
+  );
+  orientation.el.setAttribute('data-brush-orientation', '');
   const pSize = toggle(true, (v) => setBrush(ctx, { pressureSize: v }), t('brush.pressureSize'));
   const pStrength = toggle(true, (v) => setBrush(ctx, { pressureStrength: v }), t('brush.pressureStrength'));
   const field = (label: string, ...c: Node[]) => h('label', { class: 'brush-field' }, h('span', { class: 'aux' }, label), ...c);
@@ -152,7 +163,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
   );
   const faint = h('p', { class: 'note', hidden: true, role: 'status', 'data-brush-faint': '' });
   const step1 = step(1, t('brush.step1'), { 'data-guide': 'brush-layers' }, field(t('brush.layer'), layerSel), h('div', { class: 'brush-row' }, addEffect, addMaterial), field(t('brush.opacity'), opacity.el), faint, inline(t('brush.visible'), shown.el), h('div', { class: 'brush-row' }, fill, clear, remove));
-  const step2 = step(2, t('brush.step2'), { 'data-guide': 'brush-controls' }, mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), inline(t('brush.pressureSize'), pSize.el), inline(t('brush.pressureStrength'), pStrength.el), h('div', { class: 'brush-row' }, undo, redo));
+  const step2 = step(2, t('brush.step2'), { 'data-guide': 'brush-controls' }, mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), field(t('brush.orientation'), orientation.el), inline(t('brush.pressureSize'), pSize.el), inline(t('brush.pressureStrength'), pStrength.el), h('div', { class: 'brush-row' }, undo, redo));
   const step3 = step(3, t('brush.step3'), { 'data-guide': 'brush-paint' }, tips);
   const needUvs = h('div', { class: 'brush-row brush-uvs', hidden: true, 'data-brush-uvs': '' }, h('span', { class: 'note' }, t('brush.needUvs')), h('button', { type: 'button', class: 'btn sm', 'data-brush-make-uvs': '', onclick: () => {
     const tl = tool();
@@ -207,6 +218,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       softness.set(1 - tl.hardness);
       strength.set(tl.strength);
       symmetry.set(tl.symmetry);
+      orientation.set(tl.orientation);
       pSize.set(tl.pressureSize);
       pStrength.set(tl.pressureStrength);
       sizeRing(tl.radiusPx, tl.hardness);
@@ -342,8 +354,11 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     stroke: Stroke;
     gesture: string;
     erase: boolean;
-    /** World-to-part scale of the part, fixed for the stroke. */
+    /** World-to-part scale of the part, fixed for the stroke, and the part's matrix and its inverse. */
     scale: number;
+    world: Mat4;
+    inv: Mat4;
+    surface: Surface;
     queue: Sample[];
     /** The last sample painted, to fill the gap to the next one (a quick flick). */
     from: Sample | null;
@@ -375,8 +390,12 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       a.stroke.lift();
       return;
     }
-    (a.stroke.brush as Brush).radius = radiusAt(a.part, hit, sample.x, sample.y, tl.radiusPx, a.scale);
-    a.stroke.at(toLocal(a.part, hit.point), sample.pressure);
+    const radius = radiusAt(a.part, hit, sample.x, sample.y, tl.radiusPx, a.scale);
+    (a.stroke.brush as Brush).radius = radius;
+    const point = transformPoint(a.inv, hit.point);
+    // Follow the surface: the stamp lies on the tangent plane, turned by the smoothed normal under the pointer.
+    const normal = tl.orientation === 'surface' ? brushNormal(a.surface, point, normalThrough(a.world, hit.normal), radius) : undefined;
+    a.stroke.at(point, sample.pressure, normal);
   };
 
   /** The samples to paint this frame: all of them up to the budget, thinned evenly (the last kept), and a long jump filled in. */
@@ -463,7 +482,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       pressureStrength: live.pressureStrength && e.pointerType === 'pen',
       ...(live.symmetry !== 'none' ? { symmetry: live.symmetry, symmetryOffset: centre } : {}),
     });
-    active = { id: e.pointerId, layer: layer.id, part: tl.part, editor: stroke.editor, stroke, gesture: newGesture('brush'), erase, scale: localScaleOf(tl.part), queue: [], from: null, raf: 0, committed: performance.now() };
+    active = { id: e.pointerId, layer: layer.id, part: tl.part, editor: stroke.editor, stroke, gesture: newGesture('brush'), erase, scale: localScaleOf(tl.part), world: worldMatrix(store.get(), tl.part), inv: mat4Invert(worldMatrix(store.get(), tl.part)), surface, queue: [], from: null, raf: 0, committed: performance.now() };
     // The first dab is at once (a tap leaves its dot), the rest follow the frames.
     enqueue(active, e);
     drain(active, false);
@@ -565,9 +584,13 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
         f.y = e.clientY;
       }
       const p = local(e);
-      ring.hidden = e.target !== canvas || toCamera.has(e.pointerId);
+      const off = e.target !== canvas || toCamera.has(e.pointerId);
+      // The screen circle is the cursor of the screen orientation; the surface's is a ring on the part (setBrushCursor).
+      ring.hidden = off || (tl.orientation === 'surface' && !!port.setBrushCursor);
       ring.style.left = `${p.x}px`;
       ring.style.top = `${p.y}px`;
+      if (off || e.pointerType === 'touch') hideCursor();
+      else moveCursor(p.x, p.y);
       if (waiting && e.pointerId === waiting.e.pointerId) {
         e.stopImmediatePropagation();
         if (Math.hypot(e.clientX - waiting.e.clientX, e.clientY - waiting.e.clientY) <= FINGER_SLOP_PX) return;
@@ -586,6 +609,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       fingers.delete(e.pointerId);
       toCamera.delete(e.pointerId);
       ring.hidden = true;
+      hideCursor();
       if (waiting && e.pointerId === waiting.e.pointerId) {
         // A tap paints a dot; a cancelled touch paints nothing.
         const w = waiting;
@@ -598,7 +622,55 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
   };
   vp.addEventListener('pointerup', up, true);
   vp.addEventListener('pointercancel', up, true);
-  vp.addEventListener('pointerleave', () => (ring.hidden = true));
+  vp.addEventListener('pointerleave', () => {
+    ring.hidden = true;
+    hideCursor();
+  });
+
+  // ---- the cursor on the surface (brush orientation *follow the surface*): a ring lying on the part under the pointer
+  let cursorAt: { x: number; y: number } | null = null;
+  let cursorFrame = 0;
+  let cursorShown = false;
+  const setCursor = (spec: Parameters<NonNullable<typeof port.setBrushCursor>>[0]): void => {
+    cursorShown = spec !== null;
+    port.setBrushCursor?.(spec);
+  };
+  const updateCursor = (): void => {
+    cursorFrame = 0;
+    const tl = tool();
+    const at = cursorAt;
+    if (!tl || !at || tl.orientation !== 'surface' || !port.setBrushCursor) return void (cursorShown && setCursor(null));
+    const hit = port.pick(at.x, at.y);
+    const perPx = hit ? port.unitsPerPixel?.(hit.point) : null;
+    if (!hit || hit.node !== tl.part || !perPx) return void (cursorShown && setCursor(null));
+    const mesh = store.get().scene.nodes[tl.part]?.mesh;
+    const surface = mesh ? surfaceFor(mesh.id) : null;
+    const world = worldMatrix(store.get(), tl.part);
+    const inv = mat4Invert(world);
+    let normal = hit.normal;
+    if (surface) {
+      // The smoothed normal of the part around the brush, back in world space.
+      const local = transformPoint(inv, hit.point);
+      const r = perPx * tl.radiusPx * localScaleOf(tl.part);
+      normal = normalThrough(inv, brushNormal(surface, local, normalThrough(world, hit.normal), r));
+    }
+    setCursor({ point: hit.point, normal, radius: perPx * tl.radiusPx, hardness: tl.hardness, pixel: perPx });
+  };
+  /** The cursor is placed once a frame, from the last pointer position. */
+  const moveCursor = (x: number, y: number): void => {
+    cursorAt = { x, y };
+    if (!cursorFrame) cursorFrame = requestAnimationFrame(updateCursor);
+  };
+  const hideCursor = (): void => {
+    cursorAt = null;
+    if (cursorFrame) cancelAnimationFrame(cursorFrame);
+    cursorFrame = 0;
+    if (cursorShown) setCursor(null);
+  };
+  scope.onDispose(hideCursor);
+  scope.watch((_s, u) => [u.brushTool === null, u.brushTool?.orientation ?? null] as const, ([off, o]) => {
+    if (off || o !== 'surface') hideCursor();
+  });
 
   // ---- the keys: [ ] for the radius, Shift [ ] for the strength, E erase, X swaps, Esc leaves.
   const onKey = (e: KeyboardEvent) => {

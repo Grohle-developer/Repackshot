@@ -350,7 +350,7 @@ function rasterise(s: Surface, size: number, t: number, put: (x: number, y: numb
 }
 
 /** The triangles whose box is within `r` of `centre`: through the grid when there is one, else every triangle. */
-function nearTriangles(s: Surface, centre: readonly [number, number, number], r: number, visit: (t: number) => void): void {
+export function nearTriangles(s: Surface, centre: readonly [number, number, number], r: number, visit: (t: number) => void): void {
   const near = (t: number): boolean => {
     let d2 = 0;
     for (let k = 0; k < 3; k++) {
@@ -446,6 +446,109 @@ export function dabSurface(ed: MaskEditor, s: Surface, centre: readonly [number,
   stamp.apply(ed, brush.mode);
 }
 
+/**
+ * How far from the tangent plane a point of the surface may be and still be inside a projected dab, as a share of the radius:
+ * the disc is cast along the normal onto what is under it, so a surface that curves away from the plane (a cylinder seen
+ * from the side) is painted as far round as the disc reaches, and the far wall of a thin part, which is further than this, is not.
+ */
+export const PROJECT_DEPTH = 0.6;
+/** Triangles that face away from the brush (their normal against the stroke's) by more than this cosine are not painted. */
+const FACING_MIN = 0.05;
+
+/**
+ * A dab laid *along the surface's normal*: a disc of `brush.radius` (the part's units) on the tangent plane at `centre`, cast
+ * onto the surface under it (phase E7c, brush orientation *follow the surface*). A texel is weighted by how far its surface
+ * point is from the dab's axis (`centre`, `normal`), so the footprint is the same size on the surface at any angle of view and
+ * does not stretch at a grazing angle; points further than `PROJECT_DEPTH` radii above or below the plane, and triangles
+ * facing away from the brush, are left out, so the back of a thin plate is never painted through its front.
+ */
+export function dabProjected(ed: MaskEditor, s: Surface, centre: readonly [number, number, number], normal: readonly [number, number, number], brush: Brush, pressure = 1): void {
+  const r = brush.radius;
+  const r2 = r * r;
+  const depth = r * PROJECT_DEPTH;
+  const size = ed.size;
+  const gain = brush.strength * pressure;
+  const stamp = ed.stamp();
+  const nl = Math.hypot(normal[0], normal[1], normal[2]) || 1;
+  const nx = normal[0] / nl;
+  const ny = normal[1] / nl;
+  const nz = normal[2] / nl;
+  // The triangles the disc can reach: the ball that holds the disc and its depth.
+  nearTriangles(s, centre, Math.hypot(r, depth), (t) => {
+    const i0 = s.indices[3 * t];
+    const i1 = s.indices[3 * t + 1];
+    const i2 = s.indices[3 * t + 2];
+    const p = s.positions;
+    const ux = p[3 * i0] - centre[0];
+    const uy = p[3 * i0 + 1] - centre[1];
+    const uz = p[3 * i0 + 2] - centre[2];
+    const vx = p[3 * i1] - centre[0];
+    const vy = p[3 * i1 + 1] - centre[1];
+    const vz = p[3 * i1 + 2] - centre[2];
+    const wx = p[3 * i2] - centre[0];
+    const wy = p[3 * i2 + 1] - centre[1];
+    const wz = p[3 * i2 + 2] - centre[2];
+    // The triangle's own normal against the brush's.
+    const ex = vx - ux;
+    const ey = vy - uy;
+    const ez = vz - uz;
+    const fx = wx - ux;
+    const fy = wy - uy;
+    const fz = wz - uz;
+    const gx = ey * fz - ez * fy;
+    const gy = ez * fx - ex * fz;
+    const gz = ex * fy - ey * fx;
+    const gl = Math.hypot(gx, gy, gz);
+    if (gl < 1e-18 || (gx * nx + gy * ny + gz * nz) / gl < FACING_MIN) return;
+    // The triangle's heights over the plane: all beyond the depth on one side leaves it out.
+    const hu = ux * nx + uy * ny + uz * nz;
+    const hv = vx * nx + vy * ny + vz * nz;
+    const hw = wx * nx + wy * ny + wz * nz;
+    if ((hu > depth && hv > depth && hw > depth) || (hu < -depth && hv < -depth && hw < -depth)) return;
+    const ax = s.uvs[2 * i0] * size;
+    const ay = (1 - s.uvs[2 * i0 + 1]) * size;
+    const bx = s.uvs[2 * i1] * size;
+    const by = (1 - s.uvs[2 * i1 + 1]) * size;
+    const cx = s.uvs[2 * i2] * size;
+    const cy = (1 - s.uvs[2 * i2 + 1]) * size;
+    const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (Math.abs(det) < 1e-9) return;
+    const m0 = -Math.hypot(cx - bx, cy - by) / Math.abs(det);
+    const m1 = -Math.hypot(cx - ax, cy - ay) / Math.abs(det);
+    const m2 = -Math.hypot(bx - ax, by - ay) / Math.abs(det);
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx)) - 1);
+    const x1 = Math.min(size - 1, Math.ceil(Math.max(ax, bx, cx)) + 1);
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy)) - 1);
+    const y1 = Math.min(size - 1, Math.ceil(Math.max(ay, by, cy)) + 1);
+    for (let y = y0; y <= y1; y++) {
+      const py = y + 0.5 - ay;
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5 - ax;
+        const l1 = (px * (cy - ay) - (cx - ax) * py) / det;
+        const l2 = ((bx - ax) * py - px * (by - ay)) / det;
+        const l0 = 1 - l1 - l2;
+        if (l0 < m0 || l1 < m1 || l2 < m2) continue;
+        let k0 = l0 > 0 ? l0 : 0;
+        let k1 = l1 > 0 ? l1 : 0;
+        let k2 = l2 > 0 ? l2 : 0;
+        const sum = k0 + k1 + k2;
+        k0 /= sum;
+        k1 /= sum;
+        k2 /= sum;
+        const dx = k0 * ux + k1 * vx + k2 * wx;
+        const dy = k0 * uy + k1 * vy + k2 * wy;
+        const dz = k0 * uz + k1 * vz + k2 * wz;
+        const h = dx * nx + dy * ny + dz * nz;
+        if (h > depth || h < -depth) continue;
+        const t2 = dx * dx + dy * dy + dz * dz - h * h;
+        if (t2 >= r2) continue;
+        stamp.put(y * size + x, gain * falloff(Math.sqrt(t2) / r, brush.hardness));
+      }
+    }
+  });
+  stamp.apply(ed, brush.mode);
+}
+
 /** The whole part painted (or, with mode erase, cleared): every texel any triangle covers. */
 export function fillSurface(ed: MaskEditor, s: Surface, mode: BrushMode = 'paint'): void {
   const stamp: Stamp = new Map();
@@ -469,6 +572,13 @@ export function mirrorPoint(p: readonly [number, number, number], axis: 'X' | 'Y
   return q;
 }
 
+/** A normal reflected across a mirror plane of axis `axis`. */
+export function mirrorNormal(n: readonly [number, number, number], axis: 'X' | 'Y' | 'Z'): [number, number, number] {
+  const q: [number, number, number] = [n[0], n[1], n[2]];
+  q[axis === 'X' ? 0 : axis === 'Y' ? 1 : 2] *= -1;
+  return q;
+}
+
 export interface StrokeOptions {
   symmetry?: Symmetry;
   /** The mirror plane's position on its axis, part space. */
@@ -485,7 +595,7 @@ export interface StrokeOptions {
 
 /** One stroke, point by point. Make one on each press; `flush()` the editor to commit what it wrote. */
 export class Stroke {
-  private last: { p: [number, number, number]; pressure: number } | null = null;
+  private last: { p: [number, number, number]; pressure: number; n: [number, number, number] | null } | null = null;
   private lastUv: { u: number; v: number; pressure: number } | null = null;
   private carry = 0;
   private readonly queue: (() => void)[] = [];
@@ -547,28 +657,47 @@ export class Stroke {
     this.walk(len, this.spacingOf(this.brush.radius), (f) => put(prev.u + (u - prev.u) * f, prev.v + (v - prev.v) * f, prev.pressure + (pressure - prev.pressure) * f));
   }
 
-  /** The brush at a point of the surface (part space), the brush's radius being in the part's units. */
-  at(point: readonly [number, number, number], pressure = 1): void {
+  /**
+   * The brush at a point of the surface (part space), the brush's radius being in the part's units. With a `normal` (unit, part
+   * space) the dab is the disc on the tangent plane (`dabProjected`, brush orientation *follow the surface*); without, the
+   * ball of the surface's own space as before.
+   */
+  at(point: readonly [number, number, number], pressure = 1, normal?: readonly [number, number, number]): void {
     if (!this.surface) return;
     const p: [number, number, number] = [point[0], point[1], point[2]];
+    const n: [number, number, number] | null = normal ? [normal[0], normal[1], normal[2]] : null;
     const prev = this.last;
-    this.last = { p, pressure };
-    const put = (q: [number, number, number], pr: number) => {
+    this.last = { p, pressure, n };
+    const put = (q: [number, number, number], pr: number, qn: [number, number, number] | null) => {
       const s = this.shaped(pr);
+      const sym = this.options.symmetry;
+      const mirrored = sym === 'X' || sym === 'Y' || sym === 'Z';
       this.emit(() => {
-        dabSurface(this.editor, this.surface!, q, s.brush, s.pressure);
-        const sym = this.options.symmetry;
-        if (sym === 'X' || sym === 'Y' || sym === 'Z') dabSurface(this.editor, this.surface!, mirrorPoint(q, sym, this.options.symmetryOffset ?? 0), s.brush, s.pressure);
+        const surface = this.surface!;
+        if (qn) dabProjected(this.editor, surface, q, qn, s.brush, s.pressure);
+        else dabSurface(this.editor, surface, q, s.brush, s.pressure);
+        if (mirrored) {
+          const mq = mirrorPoint(q, sym, this.options.symmetryOffset ?? 0);
+          if (qn) dabProjected(this.editor, surface, mq, mirrorNormal(qn, sym), s.brush, s.pressure);
+          else dabSurface(this.editor, surface, mq, s.brush, s.pressure);
+        }
       });
     };
     if (!prev) {
-      put(p, pressure);
+      put(p, pressure, n);
       return;
     }
     const len = Math.hypot(p[0] - prev.p[0], p[1] - prev.p[1], p[2] - prev.p[2]);
-    this.walk(len, this.spacingOf(this.brush.radius), (f) =>
-      put([prev.p[0] + (p[0] - prev.p[0]) * f, prev.p[1] + (p[1] - prev.p[1]) * f, prev.p[2] + (p[2] - prev.p[2]) * f], prev.pressure + (pressure - prev.pressure) * f),
-    );
+    this.walk(len, this.spacingOf(this.brush.radius), (f) => {
+      // The normal turns from one end to the other (the unit vector of the blend).
+      let qn: [number, number, number] | null = null;
+      if (n && prev.n) {
+        const m: [number, number, number] = [prev.n[0] + (n[0] - prev.n[0]) * f, prev.n[1] + (n[1] - prev.n[1]) * f, prev.n[2] + (n[2] - prev.n[2]) * f];
+        const l = Math.hypot(m[0], m[1], m[2]);
+        qn = l > 1e-9 ? [m[0] / l, m[1] / l, m[2] / l] : n;
+      } else qn = n;
+      put([prev.p[0] + (p[0] - prev.p[0]) * f, prev.p[1] + (p[1] - prev.p[1]) * f, prev.p[2] + (p[2] - prev.p[2]) * f], prev.pressure + (pressure - prev.pressure) * f, qn);
+    });
   }
 
   /** Dabs every `spacing` along a segment of length `len`, continuing the distance left from the last segment. */

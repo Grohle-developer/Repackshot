@@ -7,6 +7,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Brush
 
+- **The brush follows the surface (E7c).** The stamp now lies on the part under the pointer, turned by the surface's normal, as in Nomad Sculpt: the same size on the surface from any angle, no stretching at a grazing angle, and never painting through a thin part to its back. Its cursor is a ring on the surface (a circle where the part faces you, an ellipse where it turns away). *Brush orientation* in the brush panel and in *Settings ▸ Preferences ▸ Viewport and navigation* switches back to *Screen*, the first brush.
 - **The brush paints in the frame it is dragged, on a tablet too (E7c).** A stroke used to rebuild the part's material and bake it again for every frame, so the view stalled, showed the whole part tinted for a moment and sometimes never showed the effect. In *Fast* a painted layer is now drawn over the part directly and updated a few rows at a time; the stroke is one undo step, the radius in pixels follows the camera, and a long session no longer fills the tablet's memory. *Full* and the renders are drawn as before.
 - **A layer left nearly transparent says so.** If a layer's opacity is under 25 % the brush panel says what you paint will hardly show, and a swipe up or down over the panel's sliders scrolls the panel instead of moving the slider.
 

@@ -166,6 +166,11 @@ export interface ViewportPort {
    * part's layer at once, before the store knows of them; the stroke is committed with one action when it ends.
    */
   paintLive?(part: NodeId, layer: string, written: { tiles: Iterable<[number, Uint8Array]>; rows: readonly number[] }): void;
+  /**
+   * E7c: the brush's cursor on the surface under the pointer: a ring lying on the tangent plane (the smoothed `normal`), of the
+   * brush's `radius` in mm, its soft edge at `hardness`, drawn `pixel` mm (the length of a pixel there) wide. Null hides it.
+   */
+  setBrushCursor?(spec: { point: [number, number, number]; normal: [number, number, number]; radius: number; hardness: number; pixel: number } | null): void;
   /** E7c: the length (mm) one pixel of the view is worth at a world point, or null when the view cannot tell. */
   unitsPerPixel?(point: [number, number, number]): number | null;
   /** L10: the triangles of a part whose centre is within `radius` mm of `point`, in model space, for the smoothed normal. */
