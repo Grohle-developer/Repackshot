@@ -163,6 +163,44 @@ Files next to the model that it names (an OBJ's `.mtl` and textures, a glTF's `.
 are read by occt-import-js and 3DM by rhino3dm, as separate files in the app folder (`app/vendor/`, beside `cli/`); a copy of the
 command that runs elsewhere finds them with `REPACKSHOT_VENDOR=<folder holding occt-import-js/ and rhino3dm/>`.
 
+## Where each part lands: `repackshot-cli quads`
+
+```bash
+repackshot-cli quads device.repack -o quads.json --camera Front --size 1920x1080 --screen-parts Screen,Display
+```
+
+For the camera, size and lens of the render (the same scene `render` and `scene` write), writes a JSON with each named part's
+projected 2-D bounding box and, for flat parts, the four corners of the part's face, for an interactive simulator that maps a
+canvas onto a device's screen with a CSS homography. Pixel coordinates have their origin at the image's top-left corner and
+pixel `i` spans `i` to `i+1`: the numbers of a box laid over the image at 0, 0.
+
+```json
+{ "camera": { "id": "cam1", "name": "Front" }, "image": { "width": 1920, "height": 1080 }, "projection": "perspective",
+  "parts": [ { "name": "Screen", "partIds": [3], "triangles": 12,
+    "bbox": { "x": 812.1, "y": 301.7, "width": 301.3, "height": 520.9 }, "onScreen": true, "partlyBehindCamera": false,
+    "flatness": 0.004,
+    "planar": { "named": true, "sizeMm": [62, 110], "thicknessMm": 0.4, "facing": 0.97,
+      "quad": [[812.1, 301.7], [1113.4, 309.2], [1109.8, 822.6], [816.0, 817.1]],
+      "contentSize": [300.1, 513.4], "homography": [ ... 9 numbers ... ], "matrix3d": "matrix3d(...)" },
+    "visibility": { "visiblePixels": 151200, "footprintPixels": 156900, "fraction": 0.96 } } ] }
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-o <file>` | the JSON to write (default: standard output) |
+| `--camera <name\|id>`, `--variant`, `--size WxH` | the render's own camera (default the active one), variant and size (default the project's) |
+| `--screen-parts <a,b>` | part names that are screens whatever their thickness |
+| `--parts <a,b>` | only these parts |
+| `--flat-ratio <R>` | a part whose thickness is at most R of its longest side is flat (default 0.03) |
+| `--visibility` | also say how much of each part the engine's part-id pass shows (renders one sample with `rt`) |
+
+`planar.quad` is the four corners of the face towards the camera as a picture: top-left, top-right, bottom-right,
+bottom-left, where the picture's up is the model's +Z (the camera's up for a face lying flat), so a device on its side keeps
+its screen the right way round. `matrix3d` is the CSS transform for an element of `contentSize` pixels with
+`transform-origin: 0 0`; `homography` is the same as a row-major 3 x 3. They are exact for a perspective camera: every point of
+the face, not only the corners, lands where they say. A traced lens' distortion and a panoramic camera's curves are not
+applied (the JSON's `notes` say so). The studio's own set pieces are not listed.
+
 ## MCP: let an assistant render
 
 `repackshot-cli mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
