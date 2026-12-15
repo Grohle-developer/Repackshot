@@ -24,9 +24,9 @@
 // element, a cell, an iris and a baffle are drawn here is the textbook's (a lens is surfaces of revolution).
 
 import { LENS_PRESCRIPTIONS, lensPrescription, type LensPrescription } from '../data/lenses';
-import { instanceFromPreset, type MaterialInstance } from './materials';
+import { instanceFromPreset, type MaterialId, type MaterialInstance } from './materials';
 import { registerMesh, type MeshData, type TriangleRange } from './meshes';
-import type { FaceRange, MaterialId, ModelPayload, NodeId, SceneNode } from './scene';
+import type { FaceRange, ModelPayload, NodeId, SceneNode } from './scene';
 import type { ActionLabel, Store } from './store';
 
 // ---------------------------------------------------------------------------

@@ -99,6 +99,8 @@ import {
   type Space,
 } from '../core/transform';
 import { fitSweep, placePrimitive, primitivesUnder } from '../core/primitive-ops';
+import { addLensStack as addLensStackToStore, buildLensStack, normalizeLensStack, type LensStackNames, type LensStackOptions } from '../core/lens-stack';
+import { lensPrescription } from '../data/lenses';
 import { hiddenWall, placeRoom, wallToHide, type RoomAction, type RoomNames } from '../core/room-ops';
 import { normalizeRoom, ROOM_PIECES, type OpeningKind, type RoomOpening, type RoomSpec, type RoomStyle, type RoomSurface, type RoomView } from '../core/room';
 import { readTextureFile } from './texture-commands';
@@ -1984,6 +1986,47 @@ export function addRoom(ctx: Ctx, style: RoomStyle = 'ROOM'): void {
   const names = roomNames();
   if (style === 'CYCLORAMA') names.room = t('room.cyclorama');
   ctx.store.dispatch({ type: 'room/add', spec, position: place.position, names, label: both('undo.addRoom', (lang) => ({ name: tIn(lang, key) })) });
+}
+
+/** O7: the names the parts of a generated lens take, in the language of the interface now. */
+export function lensStackNames(): LensStackNames {
+  return {
+    root: t('lensStack.name.root'),
+    elements: t('lensStack.name.elements'),
+    barrel: t('lensStack.name.barrel'),
+    iris: t('lensStack.name.iris'),
+    blade: t('lensStack.name.blade'),
+    tube: t('lensStack.name.tube'),
+    baffle: t('lensStack.name.baffle'),
+    element: t('lensStack.name.element'),
+    roleFront: t('lensStack.name.roleFront'),
+    roleRear: t('lensStack.name.roleRear'),
+    roleDoubletFront: t('lensStack.name.roleDoubletFront'),
+    roleDoubletRear: t('lensStack.name.roleDoubletRear'),
+    roleCementedMiddle: t('lensStack.name.roleCementedMiddle'),
+  };
+}
+
+/** Add ▸ Lens (from a prescription)…: opens the dialog. */
+export function openLensStack(ctx: Ctx): void {
+  ctx.ui.set({ lensStack: true });
+}
+
+/** The dialog's Add: the lens goes into the scene lying on the floor, as one undo step (the first product frames the camera). */
+export function addLensFromPrescription(ctx: Ctx, options: Partial<LensStackOptions>): void {
+  const clean = normalizeLensStack(options);
+  const p = lensPrescription(clean.prescription)!;
+  const first = ctx.store.get().scene.roots.length === 0;
+  const build = buildLensStack(clean, lensStackNames(), p.name[getLang()]);
+  const name = build.payload.nodes.lens.name;
+  ctx.store.transaction(L('undo.addLens', { name }), () => {
+    addLensStackToStore(ctx.store, build, L('undo.addLens', { name }));
+    if (first) {
+      ctx.store.dispatch({ type: 'camera/frame' });
+      ctx.store.dispatch({ type: 'studio/fitSet', names: setPieceNames() });
+    }
+  });
+  ctx.ui.set({ lensStack: false });
 }
 
 /** Load example room: the default room with a sofa and a floor lamp, one undo step. */

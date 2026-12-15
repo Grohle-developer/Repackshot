@@ -37,6 +37,9 @@ export function primitiveMenuItems(ctx: Ctx): MenuItems {
     { label: t('add.room.ROOM'), icon: 'room', note: t('add.room.tip.ROOM'), run: () => cmd.addRoom(ctx, 'ROOM') },
     { label: t('add.room.CYCLORAMA'), icon: 'primSweep', note: t('add.room.tip.CYCLORAMA'), run: () => cmd.addRoom(ctx, 'CYCLORAMA') },
     { label: t('add.room.example'), icon: 'room', note: t('add.room.tip.example'), run: () => cmd.addExampleRoom(ctx) },
+    // O7: a lens from a prescription, as a product.
+    { heading: t('add.lens') },
+    { label: t('add.lens.item'), icon: 'camera', note: t('add.lens.tip'), run: () => cmd.openLensStack(ctx) },
     // K7: free furniture, downloaded on demand (never in the package).
     { heading: t('add.sample') },
     { label: t('add.sample.browse'), icon: 'room', note: t('add.sample.tip'), run: () => openAssetsBrowser(ctx, 'models') },

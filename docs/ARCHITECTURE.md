@@ -154,6 +154,7 @@ src/
     optics.ts               a camera's optics beyond the simple lens (O1; it was called thin lens until O4): bokeh, tilt and shift; neutral, limits, bokeh types; the effect-filter stack (O3a); the traced lens (O2); the two lens models (`lensModelOf`, `opticsWithLensModel`: switching erases nothing), bokeh only for the simple lens (`bokehApplies`) and each model's tilt (`tiltOf`, `withTilt`, O4); the front glass (S3, `frontGlass`: `normalizeFrontGlass`, `frontGlassOf`)
     focus-plane.ts          the focus plane of a tilted lens (O4): the engine's hinge rule, the tilt that sets it through two or three points (`solveTilt`), its reading as an amount and a direction it recedes towards (`recedeOf`), and what the viewer draws (`focusPlaneHint`)
     traced-lens.ts          a camera's traced lens (O2): the catalogue key and what the person changed (coating, variable aperture, lens behind an adapter, non-physical settings), its composition for the engine (`composeLens`) and the reading of what the engine computes (`parseLensInfo`)
+    lens-stack.ts           a lens as a product in the scene (O7): the plan of a prescription's elements, rims, cemented groups, iris, baffles and tube, their meshes (exact spherical normals, no engine change) and the group Add ▸ Lens adds
     lens-edit.ts            the edited elements of a traced lens (O2c): the list (elements and iris), the operations on the prescription (radii, thickness, glass, aperture, size, air, add, delete, rotate 180°), the focus followed through them, the catalogue glass list and what is wrong before and after asking the engine
     aperture.ts             registry of the pupil images (masks and textures) at 256², like the image registry (O1)
     aspect.ts               a camera's image aspect ratio (U13): preset or custom, its reading, the size that falls to it; the viewer frame and an image's size follow it (`syncOutputSize`, in `render.ts`)
@@ -311,6 +312,7 @@ src/
       insp-ambient.ts       inspector ▸ Scene ▸ Ambient: list, card gallery, eight controls and Advanced (S4a)
       insp-section.ts       inspector ▸ Scene ▸ Section: switch, axis, two click modes, point and normal, flip sides, cap the cut (Q1)
       material-editor.ts    the Material editor window: bar, node panel, keys, remembered place and size (M3a, UI.md §2.10)
+      lens-stack.ts         the dialog of Add ▸ Lens (from a prescription) (O7, UI.md §2.2): the prescription, the scale, the barrel's switches
       lens-editor.ts        the Lens editor window (O2c, UI.md §2.11): the engine's cross-section, the chosen element's tools, the element list and what the engine computes for the copy, or why it cannot be applied
       graph-canvas.ts       the editor canvas: cards, sockets by shape, connections, zoom and pan (M3a)
       viewport-labels.ts    the viewer's label tool: place with press and drag, Move label (M2a)

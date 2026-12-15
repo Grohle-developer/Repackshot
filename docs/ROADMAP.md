@@ -23303,7 +23303,7 @@ The albedo and normal guides stop at the first glass surface, so the denoiser sm
   there.
 - **The pass contract.** These are separate denoise guides, so X2's pass contract stays as it is.
 
-### O7 · Lens generator from prescriptions — **Opus**
+### O7 · Lens generator from prescriptions — **Opus** — done
 Real spherical elements give a lens its depth. Flat discs reflect a softbox as a rectangle; curved caps compress it
 into arcs, and nested reflections at several depths read as depth.
 - **Geometry.** Analytic clipped spheres (meniscus, biconvex, cemented doublets) from `src/data/lenses.json`'s
@@ -23311,6 +23311,54 @@ into arcs, and nested reflections at several depths read as depth.
 - **The barrel.** Edges inked with a black absorbing ring, which stops the bright rings of total internal reflection.
   A 7–9-blade iris between the groups, and black anodised baffles.
 - **The result.** A product-side "lens stack" object, not the camera's own optics.
+
+**Done.** *Add ▸ Lens (from a prescription)…* (`src/core/lens-stack.ts`, the dialog in `src/ui/panels/lens-stack.ts`).
+- **Geometry (meshes, no engine change).** Each glass element is a part: its two surfaces (spheres or planes) revolved around the axis from the
+  prescription's radii and thicknesses, 256 segments or more around, with **the exact normals of the sphere** (so a softbox is an arc whatever the
+  tessellation), cut at the element's semi-aperture, closed by a cylinder band (its edge). The face ranges are the three faces (front, edge,
+  back). Watertight, wound outwards, the same bytes for the same options; the meshes are named by their content (`lens:<kind>:<hash>`) and
+  saved with the project like any imported part. 13 of the 16 prescriptions are drawn (spheres and planes); the mirror lens and the anamorphic
+  adapter (mirrors, cylinders) are not offered. The engine and the GPU path are untouched: no feature bit, no pin changed.
+- **Cemented doublets and triplets.** A group shares its surface. The first element reaches into the next by `OVERLAP_REL` (0.1 %) of its radius
+  and the next has the higher S7 `priority` (1, 2, 3 along the group), so the shared surface is one glass-to-glass boundary at the index ratio of
+  its two glasses, not two air gaps. Elements outside a cemented group keep priority 0: a lens without a cemented pair renders on the plain path.
+  The index of each element is its prescription's `nd`.
+- **The barrel.** The inked edge is a face material (`FLOCK_BLACK`) on each element's edge band. The iris is 5 to 12 black blades (default 9) at the stop,
+  tiling the ring so that their inner edges make the regular polygon of the opening, whose radius is the stop's scaled by (the prescription's
+  f-number / the chosen one): never wider than the lens. The baffles are black rings in the air gaps between the groups (not the one with the
+  iris), and the tube a black anodised aluminium (new catalogue key `ALU_ANOD_BLACK`) with a front lip. The iris, baffles and tube are
+  placed by a search for a free place between the elements (tests: they touch none). Every part switches off.
+- **Scale.** By the focal length (the prescription's reference focal length is the unit) or by the front element's diameter; real millimetres.
+- **In the scene.** One undo step, a group of three groups (*Elements*, *Barrel*, *Iris*), lying on the floor with its axis along Y and the front
+  towards -Y (the default camera), named `L1 (front element)`, `L2 (doublet front)`, `L3 (doublet rear)`... in the language of the interface.
+  The Add menu, the command palette and the dialog's remembered options.
+- **The sheet.** `docs/ui/o7-lens-generator.png` (`tools/o7-sheet.mjs`): a double Gauss at 50 mm under a strip softbox and a small round kicker,
+  front-on and at three-quarters, uncoated and coated.
+
+**Tests.** `tests/o7-lens-stack.test.ts` (the sag of every surface of four prescriptions against `R - sqrt(R² - h²)`, the centre thickness, the
+rim, watertight and outward winding of each element of the double Gauss, no element in another for all 13 prescriptions, the shared surface, the
+priorities and the index in the materials, the scale by focal length and by diameter, determinism, the ink, the iris and its f-number, the barrel's
+clearance, undo, names, saving and opening again) and `tests/o7-lens-stack-ui.test.ts` (the dialog's command, the language, the strings).
+
+**What did not fit.** No dispersion (the Abbe numbers are in the prescription; E9c's `abbe` would split colours at a cost in noise: left for the
+person to turn on in the material). The elements are held by nothing (no cells or spacers): the baffles and the tube are what the eye reads. The
+fisheye's front element is drawn at the default semi-aperture (the prescription states none), not as wide as a real one. Where a prescription gives no
+semi-aperture the radius is a fifth wider than the entrance pupil, then cut back where an element would get thinner than 2 % of its radius at the edge or
+two elements would touch (the plan lists each cut). The iris's blades are flat and tile the plane: they do not overlap or fan as a real one does. The
+lens is geometry: it is not regenerated when its options change (add it again), and the parts are as editable as an imported model's. Nested dielectrics
+are the full engine's (S7): the fast preview and the GPU path draw the cemented pair against air. A render sheet at 2048 spp was not made.
+
+**◆ Judgement calls (the lead records them).**
+1. *By focal length by default, the front element's diameter as the alternative.* A lens is named by its focal length, and the prescriptions
+   are given at a reference focal length; the diameter of the front glass is what a product's size is quoted by, so it is the second choice.
+2. *The front diameter is the clear diameter of the first element (2 × its rim), not the barrel's.*
+3. *The edge of each element is at its semi-aperture* (the prescription's clear aperture), as the brief says, not at a larger finished diameter.
+4. *Only the cemented elements carry a priority.* A lens with none does not switch nested dielectrics on, so it keeps every pin and renders on the
+   plain path.
+5. *Iris: default f/5.6 and nine blades*, never wider than the prescription's f-number; the blades tile the ring (no overlap).
+6. *The lens lies along Y, front towards -Y, on the floor.*
+7. *Mirror and cylinder lenses are not offered.*
+8. *Coated elements use `GLASS_COATED_MULTI` with each element's own index*; uncoated `LENS_ELEMENT` with each element's own index (no tint kept of the preset's index 1.62).
 
 ### Y14 · Import from the CLI keeping part names — **Sonnet** — done
 `repackshot-cli import <model> -o <project>` for STEP, IGES, GLB, OBJ and 3DM, through the app's own importers, so

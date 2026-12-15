@@ -22,13 +22,18 @@ import {
   type PlannedElement,
 } from '../src/core/lens-stack';
 import { getMesh } from '../src/core/meshes';
-import { boundsOf, partsUnder, type NodeId } from '../src/core/scene';
+import { boundsOf, partsUnder } from '../src/core/scene';
 import { createInitialState, createStore } from '../src/core/store';
 import { ownPriority } from '../src/core/liquid';
 import { loadProject, serializeProject } from '../src/io/project';
 import { exampleState } from './helpers';
 
 const DG = 'double_gauss_normal';
+const sameBytes = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (!Object.is(a[i], b[i])) return false;
+  return true;
+};
 const analyticSag = (r: number, h: number) => r - Math.sign(r) * Math.sqrt(r * r - h * h);
 
 /** The vertices of a face (a run of triangles), as index set. */
@@ -327,8 +332,8 @@ describe('determinism', () => {
       const x = getMesh(n.mesh.id)!;
       const y = getMesh(b.payload.nodes[n.id].mesh!.id)!;
       expect(n.mesh.id).toBe(b.payload.nodes[n.id].mesh!.id);
-      expect(Buffer.from(x.positions.buffer).equals(Buffer.from(y.positions.buffer))).toBe(true);
-      expect(Buffer.from(x.indices.buffer).equals(Buffer.from(y.indices.buffer))).toBe(true);
+      expect(sameBytes(x.positions, y.positions)).toBe(true);
+      expect(sameBytes(x.indices, y.indices)).toBe(true);
     }
   });
 
@@ -474,10 +479,7 @@ describe('in the scene', () => {
     expect(ownPriority(loaded.state.materials[e3.material!])).toBe(2);
     const back = getMesh(e3.mesh!.id)!;
     const orig = getMesh(Object.values(store.get().scene.nodes).find((n) => n.name === 'L3 (doublet rear)')!.mesh!.id)!;
-    expect(Buffer.from(back.positions.buffer).equals(Buffer.from(orig.positions.buffer))).toBe(true);
+    expect(sameBytes(back.positions, orig.positions)).toBe(true);
     expect(await serializeProject(loaded.state).text()).toBe(text);
   });
 });
-
-// Keep the id type used.
-export type _Unused = NodeId;

@@ -5,7 +5,9 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Scene
+
+- **Add a lens from a prescription (O7).** *Add ▸ Lens ▸ Lens (from a prescription)…* builds a camera lens as a product to photograph, element by element, in real size: pick one of the public prescriptions (the double Gauss, the retrofocus, the triplet and ten more; not the mirror lens or the anamorphic adapter), scale it by its focal length or by the front element's diameter, and choose what its barrel has. Each glass element is a part with its two spherical surfaces cut at the prescription's aperture and an inked black edge (no bright rings of total internal reflection); cemented doublets share their surface and refract at the ratio of their two glasses; the iris is a polygon of 5 to 12 black blades at an f-number you set, and the baffles and the tube are black. The glass is the plain lens element or, switched on, the multicoat, each with its own refraction index. The lens lies on the floor, front towards the camera, named element by element (*L3 (doublet rear)*) in your language, and goes in and out as one undo step. A sheet of a double Gauss under a strip softbox is in the gallery.
 
 ## v0.2.12 — 2026-12-15
 
