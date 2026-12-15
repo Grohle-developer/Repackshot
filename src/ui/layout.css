@@ -20,6 +20,15 @@ body {
   overflow: hidden;
 }
 
+/* The page never zooms as a web page (Y18): pinch and double-tap zoom are off for the whole page; elements that set
+   their own touch-action (the viewport, the editors) keep their gestures, since the effective action is the
+   intersection of the element's and its ancestors'. Scrolling panels still pan by finger. */
+html {
+  touch-action: pan-x pan-y;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 button,
 input,
 select,

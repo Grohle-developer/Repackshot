@@ -117,6 +117,10 @@ public class MainActivity extends Activity {
         s.setTextZoom(100);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
+        // The page's own viewport meta (width=device-width, user-scalable=no) decides the layout; no overview zoom-out.
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
+        s.setDisplayZoomControls(false);
         s.setSupportMultipleWindows(false);
         // The page (https, the app's own origin) calls its engine on this device's loopback over plain http: allowed
         // here, and every other plain http request is refused in Client.shouldInterceptRequest.

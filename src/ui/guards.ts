@@ -182,6 +182,18 @@ export function installGuards(win: Window, production: boolean): Guards {
     },
     { capture: true, passive: false },
   );
+  // Safari's pinch (iPad, macOS) arrives as gesture events, and iOS also scales the page on a two-finger touchmove:
+  // neither zooms the page (Y18). The viewport's own pinch (pointer events on its canvas) is not affected.
+  const opts = { capture: true, passive: false };
+  const raw = (type: string, fn: (e: Event) => void) => {
+    win.addEventListener(type, fn, opts);
+    off.push(() => win.removeEventListener(type, fn, opts));
+  };
+  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) raw(type, (e) => e.preventDefault());
+  raw('touchmove', (e) => {
+    const scale = (e as Event & { scale?: number }).scale;
+    if (typeof scale === 'number' && scale !== 1) e.preventDefault();
+  });
   // The browser's context menu: only in text fields.
   on(
     'contextmenu',
