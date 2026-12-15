@@ -56,6 +56,7 @@
 //!             ||||| f32 denoise_strength (1)                                       (56 B)
 //!             |||||| u32 pixel_filter (0) edge_supersample (1)                     (64 B)
 //!             ||||||| u32 adaptive (0); f32 noise_threshold (0)    (E10, 72 B; only when set)
+//!             |||||||| u32 glass_depth (0)                         (E14, 76 B; only when set)
 //! INST  60 B  u32 mesh_id; f32 transform[12] (rows of the 3x4 object-to-world matrix);
 //!             u32 material_id; u32 flags (1 one-sided, 2 not cut by the section view,
 //!             4 hidden to the camera: K3)
@@ -464,6 +465,12 @@
 //!   the rest unused (0); `variant` the weave (0
 //!   plain, 1 twill 2/2, 2 satin, 3 canvas, 4 knit, 5 felt, 6 twill 3/1). Unknown kinds draw
 //!   nothing. The writer emits the `PATN` sections right after the `MATL` ones.
+//! * `RNDR.glass_depth` (E14): the most specular events (smooth dielectric reflection and refraction,
+//!   mirrors, other lobes of roughness up to 0.15, thin walls' straight transmission) of a path; 0, and a
+//!   file without the field, counts every event in `max_depth` and every bounce for the clamp, as
+//!   before E14. Above 0, `max_depth` counts the others (diffuse and glossy) and a path that met only
+//!   specular events is not clamped ([`crate::FEATURE_GLASS_DEPTH`] says which engine reads it; at
+//!   most 1024). It follows `adaptive` and `noise_threshold`, which are written then whatever they are.
 //! * `RNDR.tonemap`: **0** linear (no curve, clipped), **1** ACES (Narkowicz fit), **2** filmic
 //!   (log2 shaper and S-curve, Blender-like), **3** AgX, **4** standard (sRGB, clipped); unknown
 //!   values mean ACES. `exposure_ev` multiplies by `2^ev` before the curve. `max_depth` is the
@@ -1411,6 +1418,7 @@ fn parse_render(r: &mut Reader) -> Result<RenderSettings, RsbError> {
         edge_supersample: r.opt_u32(1)?,
         adaptive: r.opt_u32(0)?,
         noise_threshold: r.opt_f32(0.0)?,
+        glass_depth: r.opt_u32(0)?,
     };
     if !(0.0..=crate::adaptive::MAX_NOISE_THRESHOLD).contains(&settings.noise_threshold) {
         return Err(r.invalid("noise_threshold must be between 0 and 1"));
@@ -2842,9 +2850,13 @@ impl Scene {
             w.u32(r.edge_supersample);
             // E10: only when adaptive sampling is asked for (or a threshold is set): without
             // it the section is the 64 bytes of E11, byte for byte.
-            if r.adaptive != 0 || r.noise_threshold != 0.0 {
+            if r.adaptive != 0 || r.noise_threshold != 0.0 || r.glass_depth != 0 {
                 w.u32(r.adaptive);
                 w.f32(r.noise_threshold);
+            }
+            // E14: only when set: the 72 bytes of E10 (or the 64 of E11) otherwise.
+            if r.glass_depth != 0 {
+                w.u32(r.glass_depth);
             }
         });
         // M3b: the materials' programs, last.
@@ -3081,6 +3093,7 @@ mod tests {
                 edge_supersample: 4,
                 adaptive: 1,
                 noise_threshold: 0.02,
+                glass_depth: 0,
             },
             bitmaps: test_bitmaps(),
             patterns: vec![crate::pattern::Pattern {
@@ -3464,10 +3477,11 @@ mod tests {
         with_header.extend_from_slice(&bytes[8..]);
         assert_eq!(Scene::from_rsb(&with_header), Ok(scene.clone()));
 
-        // A newer writer appended a field to RNDR.
+        // A newer writer appended a field to RNDR (after E14's `glass_depth`, which stays 0).
         let mut extended = bytes[..8].to_vec();
         for (tag, mut payload) in sections(&bytes) {
             if tag == TAG_RNDR {
+                payload.extend_from_slice(&0u32.to_le_bytes());
                 payload.extend_from_slice(&42u32.to_le_bytes());
             }
             extended.extend(unknown_section(&tag, &payload));
@@ -3735,6 +3749,60 @@ mod tests {
             Scene::from_rsb(&rewrite(None, None, Some(17))),
             Err(RsbError::Invalid { tag: TAG_RNDR, .. })
         ));
+    }
+
+    #[test]
+    fn the_glass_depth_is_written_only_when_set_and_a_file_without_it_reads_off() {
+        // E14: `glass_depth` follows `adaptive` and `noise_threshold`: without it the section is the
+        // 72 (or 64) bytes of before byte for byte and reads as 0, the single counter; with it the
+        // two before it are written whatever they are.
+        let mut scene = full_scene();
+        assert_eq!(scene.render.glass_depth, 0);
+        let rndr = |bytes: &[u8]| {
+            sections(bytes)
+                .into_iter()
+                .find(|(t, _)| *t == TAG_RNDR)
+                .map(|(_, p)| p)
+                .expect("RNDR")
+        };
+        let before = scene.to_rsb();
+        assert_eq!(rndr(&before).len(), 72);
+        scene.render.glass_depth = 48;
+        let bytes = scene.to_rsb();
+        let payload = rndr(&bytes);
+        assert_eq!(payload.len(), 76);
+        assert_eq!(payload[72..76], 48u32.to_le_bytes());
+        assert_eq!(
+            Scene::from_rsb(&bytes).expect("reads").render.glass_depth,
+            48
+        );
+        // Without the others set, they are still written (zeros) so that it stays at its place.
+        scene.render.adaptive = 0;
+        scene.render.noise_threshold = 0.0;
+        let only = rndr(&scene.to_rsb());
+        assert_eq!(only.len(), 76);
+        assert_eq!(only[64..72], [0u8; 8]);
+        // A file of before E14 (72 or 64 bytes) reads it off.
+        let rewrite = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut out = bytes[..8].to_vec();
+            for (tag, mut payload) in sections(&bytes) {
+                if tag == TAG_RNDR {
+                    f(&mut payload);
+                }
+                out.extend(unknown_section(&tag, &payload));
+            }
+            out
+        };
+        for keep in [72usize, 64] {
+            let old = Scene::from_rsb(&rewrite(&|p| p.truncate(keep))).expect("reads");
+            assert_eq!(old.render.glass_depth, 0, "{keep}");
+        }
+        // An absurd value is kept in the file and capped by the renderer.
+        let huge = Scene::from_rsb(&rewrite(&|p| {
+            p[72..76].copy_from_slice(&u32::MAX.to_le_bytes())
+        }))
+        .expect("reads");
+        assert_eq!(huge.render.glass(), RenderSettings::MAX_GLASS_DEPTH_LIMIT);
     }
 
     #[test]

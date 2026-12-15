@@ -41,8 +41,12 @@ describe('what the engine is told', () => {
     expect(noisy.adaptive).toBe(1);
     expect(noisy.noiseThreshold).toBeCloseTo(0.01, 6);
     expect(noisy.maxSamples).toBe(200);
-    // The scene of a render by noise is longer (RNDR 72 bytes instead of 64) and nothing else changes.
-    expect(sceneBytes(s, { width: 64, height: 48, samples: 200, noise: 1 }).length).toBe(sceneBytes(s, { width: 64, height: 48, samples: 200 }).length + 8);
+    // The scene of a render by noise is longer (RNDR 72 bytes instead of 64) and nothing else changes: with the glass counted apart off (a
+    // project of before E14). With it on, as a new project has it, RNDR carries the two fields in both (76 bytes).
+    const off = { ...s, render: { ...s.render, advanced: { ...s.render.advanced, glassBounces: 0 } } };
+    expect(sceneBytes(off, { width: 64, height: 48, samples: 200, noise: 1 }).length).toBe(sceneBytes(off, { width: 64, height: 48, samples: 200 }).length + 8);
+    expect(sceneBytes(s, { width: 64, height: 48, samples: 200, noise: 1 }).length).toBe(sceneBytes(s, { width: 64, height: 48, samples: 200 }).length);
+    expect(sceneBytes(s, { width: 64, height: 48, samples: 200 }).length).toBe(sceneBytes(off, { width: 64, height: 48, samples: 200 }).length + 12);
   });
 
   it('follows a project saved with Finish by Noise, and --noise overrides its threshold', () => {

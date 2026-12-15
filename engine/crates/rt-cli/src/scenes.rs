@@ -209,6 +209,7 @@ fn settings(size: (u32, u32), max_depth: u32, exposure_ev: f32) -> RenderSetting
         edge_supersample: 1,
         adaptive: 0,
         noise_threshold: 0.0,
+        glass_depth: 0,
     }
 }
 

@@ -218,6 +218,11 @@ pub const FEATURE_LIGHT_SHAPES: u32 = 134217728;
 /// radiance. An engine without it skips the section and lights with the environment alone, so the
 /// page says that the pins are drawn in the preview only.
 pub const FEATURE_ENV_PINS: u32 = 268435456;
+/// Bit 29 of [`FEATURES`] (E14): the engine reads `RNDR.glass_depth` (the specular budget of a path
+/// and the clamp that counts only the bounces that followed a diffuse or glossy one, see
+/// [`integrator`]). An engine without it ends every path at `max_depth` events of any kind, so the
+/// page says that a lens stack's inside renders dark there.
+pub const FEATURE_GLASS_DEPTH: u32 = 536870912;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -250,7 +255,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_STRANDS
     | FEATURE_THIN_FILM
     | FEATURE_LIGHT_SHAPES
-    | FEATURE_ENV_PINS;
+    | FEATURE_ENV_PINS
+    | FEATURE_GLASS_DEPTH;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

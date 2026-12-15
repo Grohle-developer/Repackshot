@@ -982,7 +982,18 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
 - **`FLOR`** (20 B, at most one): `mode` 0 none, 1 infinite Lambertian
   plane, 2 shadow catcher; `z`; `color[3]`.
 - **`RNDR`** (52 B since E5b-1; those of 28, 36 and 40 B are read with the default
-  values for what they lack): also `max_depth` (0 = 8, cap 1024),
+  values for what they lack). **E14** adds, after E10's `adaptive` and `noise_threshold`
+  (which it then writes whatever they are), `glass_depth` (u32, 76 B in all, written only when
+  not 0): the most **specular events** of a path (straight events, and samples of a lobe no
+  wider than roughness 0.15: smooth glass, mirrors, a smooth coat). Above 0, `max_depth` counts
+  only the other events, a path ends when either budget is spent, Russian roulette waits for the
+  third diffuse event, and the clamp counts the bounces since the first event that was not
+  specular: a pure glass chain is not indirect. 0, or a file without it, is the single counter
+  and the old clamp, byte for byte and pixel for pixel (every pinned hash). The page writes it from
+  *Advanced ▸ Count glass apart* (on in a new project, off in one saved before it:
+  `migrateRender`); `rt_features` and `/api/info` raise bit 29 (536870912,
+  `FEATURE_GLASS_DEPTH`; `FEATURES` is now 1073741823). The card has the same (the scene uniform `vol.z`,
+  features `GLASS_LOBE`, `GLASS_BUDGET` and `GLASS_CLAMP` of the shader). Also `max_depth` (0 = 8, cap 1024),
   `clamp_indirect` (0 = disabled) and, since X2, `passes`: the **mask
   of exact passes** that are written next to the image, bit *i* =
   `PASS_KEYS[i]` of `src/core/passes.ts` (1 albedo, 2 normal, 4

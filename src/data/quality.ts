@@ -5,15 +5,15 @@ import type { QualityKey, QualityPreset, ResolutionPreset } from './types';
 export const QUALITY_PRESETS: Readonly<Record<QualityKey, QualityPreset>> = {
   DRAFT: {
     key: 'DRAFT', label: { es: 'Borrador', en: 'Draft' },
-    samples: 64, threshold: 0.05, resPct: 50, bounces: 6,
+    samples: 64, threshold: 0.05, resPct: 50, bounces: 6, glassBounces: 24,
   },
   PREVIEW: {
     key: 'PREVIEW', label: { es: 'Vista previa', en: 'Preview' },
-    samples: 256, threshold: 0.02, resPct: 75, bounces: 8,
+    samples: 256, threshold: 0.02, resPct: 75, bounces: 8, glassBounces: 48,
   },
   FINAL: {
     key: 'FINAL', label: { es: 'Final', en: 'Final' },
-    samples: 1024, threshold: 0.005, resPct: 100, bounces: 12,
+    samples: 1024, threshold: 0.005, resPct: 100, bounces: 12, glassBounces: 64,
   },
 };
 

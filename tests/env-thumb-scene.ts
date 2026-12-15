@@ -63,7 +63,9 @@ export async function envThumbState(recipe: EnvRecipe, width: number = ENV_THUMB
 
 /** The engine's view of a thumbnail's scene. */
 export function envThumbView(width: number, height: number, spp: number): SceneView {
-  return { width, height, maxSamples: spp, maxSeconds: 0, seed: ENV_THUMB.seed, denoise: DENOISE_IMAGE, caustics: { mode: 'AUTO', quality: 'MEDIUM' } };
+  return { width, height, maxSamples: spp, maxSeconds: 0, seed: ENV_THUMB.seed, denoise: DENOISE_IMAGE, caustics: { mode: 'AUTO', quality: 'MEDIUM' },
+    // E14: the shipped thumbnails were rendered with the bounces counted as before the glass depth, which a new project has on.
+    glassBounces: 0 };
 }
 
 /** The RSB of a recipe's thumbnail, as tools/env-thumbs.mjs renders it. */
