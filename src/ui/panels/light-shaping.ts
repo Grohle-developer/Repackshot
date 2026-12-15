@@ -7,7 +7,6 @@ import { GOBOS } from '../../data/gobos';
 import { LIGHT_CARDS, LIGHT_CARD_KINDS, placeLightCard, type LightCardKind } from '../../core/light-cards';
 import { newGobo, type LightGobo, type LightProfile } from '../../core/light-shaping';
 import type { LightInstance } from '../../core/lighting';
-import { loadGoboAsset } from '../../io/gobo';
 import { field, numberField, select } from '../components/controls';
 import { h, icon } from '../dom';
 import { lightName } from '../names';
@@ -72,7 +71,7 @@ export function lightShapingControl(ctx: Ctx, scope: Scope, id: string): HTMLEle
     (v) => {
       if (v === NONE) return set({ gobo: undefined });
       if (v === IMPORTED) return void importGobo();
-      void loadGoboAsset(v);
+      // (main.ts reads the picture as the light names it: ui never imports io.)
       const keep = cur()?.gobo;
       set({ gobo: { ...(keep ?? newGobo({}, cur()?.type === 'SPOT' ? Math.round(cur()?.spread ?? 40) : 40)), asset: v, image: undefined } });
     },
