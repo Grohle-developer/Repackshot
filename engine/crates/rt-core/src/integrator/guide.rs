@@ -29,9 +29,7 @@
 //! These are not passes of X2's contract: the AI post-processing never receives them, only the
 //! denoiser reads them ([`crate::passes::PASS_GUIDE_GLASS`]).
 
-use super::{
-    beer_lambert, medium_of, surface_albedo, FirstHit, Prepared, Tracer,
-};
+use super::{beer_lambert, medium_of, surface_albedo, FirstHit, Prepared, Tracer};
 use crate::bsdf::{fresnel_dielectric, refract};
 use crate::color::Rgb;
 use crate::math::{offset_origin, Ray, Vec3};
@@ -119,12 +117,7 @@ pub fn through_glass<T: Tracer>(
 }
 
 /// Follows the delta chain of the camera ray `ray`; `None` when it does not end on a surface.
-fn chain<T: Tracer>(
-    scene: &Scene,
-    prepared: &Prepared,
-    tracer: &T,
-    ray: &Ray,
-) -> Option<Guide> {
+fn chain<T: Tracer>(scene: &Scene, prepared: &Prepared, tracer: &T, ray: &Ray) -> Option<Guide> {
     let mut ray = *ray;
     let mut throughput = Rgb::WHITE;
     for event in 0..=MAX_EVENTS {

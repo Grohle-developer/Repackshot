@@ -809,3 +809,6 @@ fn surface_weight(g: &Guide, q: &Guide, dx: f32, dy: f32) -> f32 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod glass_tests;

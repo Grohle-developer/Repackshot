@@ -45,7 +45,7 @@ export type WorkerReply =
    * `w * h` floats each, and once (the job with `first` 0) `exact`, the tile's exact planes in key order
    * (render/pass-planes.ts); K8: `paths`, `count` samples of the passes of the image's paths (`PassAccumulator.addPaths`).
    */
-  | { type: 'tile'; generation: number; index: number; first: number; count: number; data: Float32Array; albedo?: Float32Array; alpha?: Float32Array; paths?: Float32Array; exact?: Uint32Array; block?: { x: number; y: number; w: number; h: number } }
+  | { type: 'tile'; generation: number; index: number; first: number; count: number; data: Float32Array; albedo?: Float32Array; alpha?: Float32Array; paths?: Float32Array; exact?: Uint32Array; guideAlbedo?: Float32Array; guideNormal?: Float32Array; block?: { x: number; y: number; w: number; h: number } }
   | { type: 'done'; generation: number }
   | { type: 'error'; generation: number; reason: string }
   | { type: 'pixels'; id: number; bytes: Uint8ClampedArray }

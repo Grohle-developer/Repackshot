@@ -22,6 +22,8 @@ export { keysOfMask, parsePasses, PASSES_HEADER, PASSES_MAGIC };
 
 /** Bit of the albedo, a pass that follows the samples. */
 export const ALBEDO_BIT = 1;
+/** Bit of the normal. */
+export const NORMAL_BIT = 1 << PASS_KEYS.indexOf('normal');
 /** N2: bit of the alpha, the other pass that follows the samples. */
 export const ALPHA_BIT = 1 << PASS_KEYS.indexOf('alpha');
 /** The passes that follow the samples of the image. */
@@ -32,6 +34,14 @@ export const PATH_BITS = passMask(PATH_PASS_KEYS);
 export const SHADOW_BIT = passMask(['shadow']);
 /** The passes of the centre ray (all but the sampled ones and those of the image's paths). */
 export const EXACT_BITS = ((1 << PASS_KEYS.length) - 1) & ~(SAMPLED_BITS | PATH_BITS);
+
+/**
+ * E15: bit 30 of a job's pass mask (rt_core::passes::PASS_GUIDE_GLASS): not a pass of the contract (no key, no plane, outside
+ * `PASS_KEYS`) but the denoiser's guides through glass, rendered beside the albedo: `rt_render_tile_guide_albedo` for every
+ * sample and `rt_render_tile_guide_normal` once per tile. Kept apart from the contract's planes, which `resolve()` returns
+ * as they are (what the AI receives); only `resolveForDenoise()` takes them.
+ */
+export const GUIDE_GLASS_BIT = 1 << 30;
 
 /** Words per pixel of the known passes of `mask` together. */
 export function wordsPerPixel(mask: number): number {
@@ -80,11 +90,17 @@ export class PassAccumulator {
   private readonly pathSums = new Map<PassKey, Float32Array>();
   private readonly shadowWeight: Float32Array;
   private readonly pathSamples: Uint32Array;
+  /** E15: the albedo sums of the guide through glass (3 per pixel) and its normal; empty without `GUIDE_GLASS_BIT` (and the albedo). */
+  private readonly guideAlbedoSum: Float32Array;
+  private readonly guideNormal: Float32Array;
 
   constructor(width: number, height: number, mask: number, tiles: readonly Tile[], opts: { gaps?: boolean } = {}) {
     this.width = width;
     this.height = height;
     this.mask = mask & ((1 << PASS_KEYS.length) - 1);
+    const guides = (mask & GUIDE_GLASS_BIT) !== 0 && (this.mask & ALBEDO_BIT) !== 0 && (this.mask & NORMAL_BIT) !== 0;
+    this.guideAlbedoSum = new Float32Array(guides ? width * height * 3 : 0);
+    this.guideNormal = new Float32Array(guides ? width * height * 3 : 0);
     this.tiles = tiles;
     const n = width * height;
     this.albedoSum = new Float32Array(this.mask & ALBEDO_BIT ? n * 3 : 0);
@@ -110,17 +126,24 @@ export class PassAccumulator {
    * tile stopped (samples in index order, like the image; with `gaps`, any later sample); anything else is
    * refused and false returned.
    */
-  addAlbedo(index: number, first: number, count: number, data: Float32Array): boolean {
+  addAlbedo(index: number, first: number, count: number, data: Float32Array, guide?: Float32Array): boolean {
     const t = this.tiles[index];
     const next = this.albedoNext[index];
     if (!(this.mask & ALBEDO_BIT) || !t || (this.gaps ? first < next : first !== next) || count <= 0 || data.length < count * t.w * t.h * 3) return false;
     const stride = t.w * t.h * 3;
     const sum = this.albedoSum;
+    // E15: the guide through glass of the same samples, summed with them (their count is the albedo's).
+    const gSum = guide && this.guideAlbedoSum.length > 0 && guide.length >= count * stride ? this.guideAlbedoSum : null;
     for (let s = 0; s < count; s++) {
       for (let y = 0; y < t.h; y++) {
         let o = ((t.y + y) * this.width + t.x) * 3;
         let i = s * stride + y * t.w * 3;
         for (let x = 0; x < t.w * 3; x++) sum[o++] += data[i++];
+        if (gSum) {
+          o -= t.w * 3;
+          i -= t.w * 3;
+          for (let x = 0; x < t.w * 3; x++) gSum[o++] += guide![i++];
+        }
       }
     }
     this.albedoSamples[index] += count;
@@ -203,6 +226,42 @@ export class PassAccumulator {
     return true;
   }
 
+  /** E15: puts the guide normal of tile `index` (`rt_render_tile_guide_normal`: `w * h * 3` floats) in place. */
+  setGuideNormal(index: number, data: Float32Array): boolean {
+    const t = this.tiles[index];
+    if (!t || this.guideNormal.length === 0 || data.length < t.w * t.h * 3) return false;
+    for (let y = 0; y < t.h; y++) this.guideNormal.set(data.subarray(y * t.w * 3, (y + 1) * t.w * 3), ((t.y + y) * this.width + t.x) * 3);
+    return true;
+  }
+
+  /** E15: true when this accumulator makes the guides through glass. */
+  get hasGuides(): boolean {
+    return this.guideAlbedoSum.length > 0;
+  }
+
+  /**
+   * E15: the passes as `resolve()` gives them, but with the albedo and the normal the denoiser's guides through glass
+   * (the albedo divided by the albedo's sample count, `Film::resolve`'s rule). What the denoiser reads, and never what is
+   * handed to a caller as the passes of a render.
+   */
+  resolveForDenoise(): RenderPasses {
+    const out = this.resolve();
+    if (!this.hasGuides) return out;
+    const albedo = new Float32Array(this.guideAlbedoSum.length);
+    for (const t of this.tiles) {
+      const n = this.albedoSamples[t.index];
+      if (n <= 0) continue;
+      const inv = Math.fround(1 / n);
+      for (let y = 0; y < t.h; y++) {
+        const o = ((t.y + y) * this.width + t.x) * 3;
+        for (let x = 0; x < t.w * 3; x++) albedo[o + x] = Math.fround(this.guideAlbedoSum[o + x] * inv);
+      }
+    }
+    out.albedo = albedo;
+    out.normal = this.guideNormal.slice();
+    return out;
+  }
+
   /** The finished passes: the albedo divided by its sample count as `Film::resolve` does, the exact planes as they are. */
   resolve(): RenderPasses {
     const out: RenderPasses = { width: this.width, height: this.height };
@@ -260,6 +319,10 @@ export interface RtPassExports {
   rt_render_tile_albedo(handle: number, x: number, y: number, w: number, h: number, sample: number, out: number): number;
   /** N2: the coverage of one sample of a tile (`w * h` floats). Absent from an rt.wasm older than N2. */
   rt_render_tile_alpha?(handle: number, x: number, y: number, w: number, h: number, sample: number, out: number): number;
+  /** E15: the denoiser's albedo guide through glass of one sample of a tile (`w * h * 3` floats). Absent from an rt.wasm older than E15. */
+  rt_render_tile_guide_albedo?(handle: number, x: number, y: number, w: number, h: number, sample: number, out: number): number;
+  /** E15: the denoiser's normal guide through glass of a tile (`w * h * 3` floats, one ray per pixel). Absent from an rt.wasm older than E15. */
+  rt_render_tile_guide_normal?(handle: number, x: number, y: number, w: number, h: number, out: number): number;
   /** K8: one sample of a tile as RGBA and, after it, its passes of the image's paths. Absent from an rt.wasm older than K8. */
   rt_render_tile_paths?(handle: number, x: number, y: number, w: number, h: number, sample: number, mask: number, out: number): number;
   /** K8: the same of a block of an adaptive round, with the photon map of `iteration`. */
@@ -275,6 +338,12 @@ export function hasPassExports(e: object): e is RtPassExports {
 /** N2: true when a compiled engine can render the alpha pass (an rt.wasm older than N2 cannot). */
 export function hasAlphaExport(e: object): e is RtPassExports & Required<Pick<RtPassExports, 'rt_render_tile_alpha'>> {
   return typeof (e as Partial<RtPassExports>).rt_render_tile_alpha === 'function';
+}
+
+/** E15: true when a compiled engine renders the denoiser's guides through glass (an rt.wasm older than E15 cannot). */
+export function hasGuideExports(e: object): e is RtPassExports & Required<Pick<RtPassExports, 'rt_render_tile_guide_albedo' | 'rt_render_tile_guide_normal'>> {
+  const x = e as Partial<RtPassExports>;
+  return typeof x.rt_render_tile_guide_albedo === 'function' && typeof x.rt_render_tile_guide_normal === 'function';
 }
 
 /** K8: true when a compiled engine renders the passes of the image's paths (the shadow and the reflection). */
@@ -320,6 +389,26 @@ export function tileAlbedo(rt: RtPassExports, handle: number, t: { x: number; y:
   const status = rt.rt_render_tile_albedo(handle, t.x, t.y, t.w, t.h, sample, ptr);
   if (status !== 0) throw new Error(`rt_render_tile_albedo returned ${status}`);
   out.set(new Float32Array(rt.memory.buffer, ptr, n), offset);
+}
+
+/** E15: the guide albedo through glass of sample `sample` of a tile into `out` at `offset` (w * h * 3 floats); a status other than 0 throws. */
+export function tileGuideAlbedo(rt: RtPassExports, handle: number, t: { x: number; y: number; w: number; h: number }, sample: number, scratch: Scratch, out: Float32Array, offset: number): void {
+  if (!hasGuideExports(rt)) throw new Error('this rt.wasm renders no guides through glass (npm run engine:build)');
+  const n = t.w * t.h * 3;
+  const ptr = scratch.get(n * 4);
+  const status = rt.rt_render_tile_guide_albedo(handle, t.x, t.y, t.w, t.h, sample, ptr);
+  if (status !== 0) throw new Error(`rt_render_tile_guide_albedo returned ${status}`);
+  out.set(new Float32Array(rt.memory.buffer, ptr, n), offset);
+}
+
+/** E15: the guide normal through glass of a tile (w * h * 3 floats), copied out of wasm memory; a status other than 0 throws. */
+export function tileGuideNormal(rt: RtPassExports, handle: number, t: { x: number; y: number; w: number; h: number }, scratch: Scratch): Float32Array {
+  if (!hasGuideExports(rt)) throw new Error('this rt.wasm renders no guides through glass (npm run engine:build)');
+  const n = t.w * t.h * 3;
+  const ptr = scratch.get(n * 4);
+  const status = rt.rt_render_tile_guide_normal(handle, t.x, t.y, t.w, t.h, ptr);
+  if (status !== 0) throw new Error(`rt_render_tile_guide_normal returned ${status}`);
+  return new Float32Array(rt.memory.buffer, ptr, n).slice();
 }
 
 /** N2: the coverage of sample `sample` of a tile into `out` at `offset` (w * h floats); a status other than 0 throws. */

@@ -1004,12 +1004,7 @@ pub fn first_hit<T: Tracer>(scene: &Scene, prepared: &Prepared, tracer: &T, ray:
 /// The base colour of the surface `details` that `ray` hit: its material's, its pattern's, its
 /// program's, its textures' and labels', and the rain, dust and snow on it ([`first_hit`]'s
 /// albedo, which E15's guides also take at the end of a delta chain).
-pub(crate) fn surface_albedo(
-    scene: &Scene,
-    prepared: &Prepared,
-    ray: &Ray,
-    details: &Hit,
-) -> Rgb {
+pub(crate) fn surface_albedo(scene: &Scene, prepared: &Prepared, ray: &Ray, details: &Hit) -> Rgb {
     let material = prepared.material(scene, details.instance);
     let pattern = prepared.patterns.albedo(scene, details);
     let base = pattern.unwrap_or(material.base_color);

@@ -51,7 +51,7 @@ import { passMask, type PassKey, type RenderPasses } from '../core/passes';
 import { adaptiveOf, advancedTouchesView, denoiseFraction, engineFieldsOf, type AdvancedSettings, type RenderProgress } from '../core/render';
 import type { ViewportLimit as Limit } from '../core/settings';
 import { DEFAULT_PIXEL_FILTER, pixelFilterFields, type PixelFilterFields, type PixelFilterSetting } from '../core/antialias';
-import { DENOISE_IMAGE, DENOISE_KEEP_NOISY, denoiseIn, type CausticsMode, type CausticsQuality } from '../core/caustics';
+import { DENOISE_GLASS_GUIDES, DENOISE_IMAGE, DENOISE_KEEP_NOISY, denoiseIn, type CausticsMode, type CausticsQuality } from '../core/caustics';
 import { DENOISE_GUIDE_MASK, denoiseImage, type DenoiseJob, type DenoisePreset } from './denoise';
 import { fitFactor } from '../core/live-frame';
 import { LivePicture } from './live-frame';
@@ -59,7 +59,7 @@ import type { ProjectState } from '../core/store';
 import { regionActive, regionInImage, regionTiles, type RegionWindow } from '../core/region';
 import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsSmoke, readsStrands, readsVolumes, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderEngine, type RenderOptions } from './engine';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
-import { ALBEDO_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
+import { ALBEDO_BIT, GUIDE_GLASS_BIT, PassAccumulator, PATH_BITS } from './pass-planes';
 import { passContext, resolvePasses } from './gpu/passes';
 import { expandEffects } from './gpu/scene';
 import { abortError, adaptiveProgress, budgetLimits, budgetOf, budgetProgress, runAdaptive, runPasses, type PassBudget } from './schedule';
@@ -1015,7 +1015,7 @@ export class PathTracerEngine implements RenderEngine {
       // Caustics; the denoise is the live switch (U11), so the scene is the same either way: a full-resolution view
       // can always be denoised (a gesture's frames are gone before a denoise would finish).
       ...engineFieldsOf(state.render.advanced, 'VIEWPORT'),
-      denoise: scale > 1 ? 0 : DENOISE_IMAGE,
+      denoise: scale > 1 ? 0 : DENOISE_IMAGE | (state.render.advanced.denoiseGlass ? DENOISE_GLASS_GUIDES : 0),
       // E11: a gesture's frames keep the filter but not the edge samples (they are gone before they would tell).
       pixelFilter: this.filter.pixelFilter,
       edgeSupersample: scale > 1 ? 1 : this.filter.edgeSupersample,
@@ -1169,7 +1169,7 @@ export class PathTracerEngine implements RenderEngine {
     // E5b-1, U11: a full-resolution view renders the guide passes and sums the squared luminance too, so its live
     // denoise can be turned on at any time.
     const denoise = ((view.denoise ?? 0) & DENOISE_IMAGE) !== 0;
-    const mask = denoise ? DENOISE_GUIDE_MASK : 0;
+    const mask = denoise ? DENOISE_GUIDE_MASK | (((view.denoise ?? 0) & DENOISE_GLASS_GUIDES) !== 0 ? GUIDE_GLASS_BIT : 0) : 0;
     // E10: adaptive sampling (a view that follows an output finishing by noise): rounds decided by the image.
     const adaptive = view.adaptive ? new AdaptiveState(view.width, view.height, { ev: this.source.tone(state).exposureEv, target: view.adaptive.noiseThreshold, cap: view.maxSamples }) : null;
     const acc = new Accumulator(view.width, view.height, undefined, { lum2: denoise, blocks: adaptive !== null });
@@ -1330,8 +1330,9 @@ export class PathTracerEngine implements RenderEngine {
   /** G2: a tile of the guides' samples beside a GPU view: its passes only. */
   private onGuide(gen: number, r: TileResult): void {
     if (gen !== this.accGen || gen !== this.viewGen || !this.accGuides) return;
-    if (r.albedo) this.accGuides.addAlbedo(r.index, r.first, r.count, r.albedo);
+    if (r.albedo) this.accGuides.addAlbedo(r.index, r.first, r.count, r.albedo, r.guideAlbedo);
     if (r.exact) this.accGuides.setExact(r.index, r.exact);
+    if (r.guideNormal) this.accGuides.setGuideNormal(r.index, r.guideNormal);
   }
 
   private onTile(gen: number, r: TileResult): void {
@@ -1339,8 +1340,9 @@ export class PathTracerEngine implements RenderEngine {
     if (!acc || gen !== this.accGen || gen !== this.viewGen) return;
     this.tileAt = performance.now();
     const guides = this.accGuides;
-    if (guides && r.albedo) guides.addAlbedo(r.index, r.first, r.count, r.albedo);
+    if (guides && r.albedo) guides.addAlbedo(r.index, r.first, r.count, r.albedo, r.guideAlbedo);
     if (guides && r.exact) guides.setExact(r.index, r.exact);
+    if (guides && r.guideNormal) guides.setGuideNormal(r.index, r.guideNormal);
     // Once the denoised image is on screen, the samples coming in are shown with the next one. E10: a block of an
     // adaptive round redraws its tile.
     const b = r.block;
@@ -1370,7 +1372,7 @@ export class PathTracerEngine implements RenderEngine {
     const strength = this.liveStrength;
     this.denoising = id;
     this.pool
-      .denoise(acc.width, acc.height, last.samples, last.sum, last.lum2, guides.resolve(), this.accLane, 'VIEWPORT', strength, last.counts)
+      .denoise(acc.width, acc.height, last.samples, last.sum, last.lum2, guides.resolveForDenoise(), this.accLane, 'VIEWPORT', strength, last.counts)
       .then((sums) => {
         // (Of another strength than the one asked for now: dropped, and the pass denoised again.)
         if (!sums || gen !== this.accGen || this.acc !== acc || strength !== this.liveStrength) return;
@@ -1703,7 +1705,7 @@ export class PathTracerEngine implements RenderEngine {
         if (!session && this.gpuOnly) throw new Error(lanePick.failed ?? 'the graphics card failed');
       }
       // On the card, the workers only make the denoiser's guides; the passes of the render are the card's.
-      const mask = (session ? 0 : asked) | (denoise ? DENOISE_GUIDE_MASK : 0);
+      const mask = (session ? 0 : asked) | (denoise ? DENOISE_GUIDE_MASK | (((view.denoise ?? 0) & DENOISE_GLASS_GUIDES) !== 0 ? GUIDE_GLASS_BIT : 0) : 0);
       const onGpu = session ? { name: lanePick!.tracer.name } : null;
       // E10: adaptive sampling (Finish by Noise): rounds decided by the image, at most its samples per pixel.
       const tone0 = this.source.tone(state);
@@ -1758,13 +1760,14 @@ export class PathTracerEngine implements RenderEngine {
         const b = r.block;
         if (b) acc.addBlock(r.index, b.x, b.y, b.w, b.h, r.first, r.count, r.data);
         else acc.add(r.index, r.first, r.count, r.data);
-        if (passes && r.albedo) passes.addAlbedo(r.index, r.first, r.count, r.albedo);
+        if (passes && r.albedo) passes.addAlbedo(r.index, r.first, r.count, r.albedo, r.guideAlbedo);
         if (passes && r.alpha) passes.addAlpha(r.index, r.first, r.count, r.alpha);
         if (passes && r.paths) {
           const t = b ?? acc.tiles[r.index];
           passes.addPaths(t.x, t.y, t.w, t.h, r.first, r.count, r.paths);
         }
         if (passes && r.exact) passes.setExact(r.index, r.exact);
+        if (passes && r.guideNormal) passes.setGuideNormal(r.index, r.guideNormal);
         const now = performance.now();
         if (now - lastReport > 100) {
           lastReport = now;
@@ -1867,8 +1870,9 @@ export class PathTracerEngine implements RenderEngine {
         try {
           await this.ensureScene(lane, built, update);
           const guide = (r: TileResult) => {
-            if (r.albedo) passes.addAlbedo(r.index, r.first, r.count, r.albedo);
+            if (r.albedo) passes.addAlbedo(r.index, r.first, r.count, r.albedo, r.guideAlbedo);
             if (r.exact) passes.setExact(r.index, r.exact);
+            if (r.guideNormal) passes.setGuideNormal(r.index, r.guideNormal);
           };
           if (!signal?.aborted) await this.pool.run(gen, acc.tiles, 0, LIVE_ALBEDO_SAMPLES, guide, lane, mask);
         } finally {
@@ -1876,7 +1880,7 @@ export class PathTracerEngine implements RenderEngine {
         }
       }
       if (denoise && passes && done > 0 && !signal?.aborted) {
-        const clean = await this.pool.denoise(opts.width, opts.height, done, sums, lum2, passes.resolve(), this.finalLane(), 'FULL', strength, counts).catch((err) => {
+        const clean = await this.pool.denoise(opts.width, opts.height, done, sums, lum2, passes.resolveForDenoise(), this.finalLane(), 'FULL', strength, counts).catch((err) => {
           console.warn(`render: denoise: ${err instanceof Error ? err.message : String(err)}`);
           return null;
         });

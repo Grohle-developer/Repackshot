@@ -3047,6 +3047,11 @@ const TABLE = {
     "The engine's own filter, guided by the albedo, normals, depth and part of every pixel: it never blends two parts",
     'El filtro propio del motor, guiado por el albedo, las normales, la profundidad y la pieza de cada píxel: nunca mezcla dos piezas',
   ],
+  'rw.denoiseGlass': ['Guide through glass', 'Guiar a través del vidrio'],
+  'rw.denoiseGlassNote': [
+    'The denoiser follows reflections and refractions to what lies behind glass, so a lens or a bottle keeps the detail inside',
+    'El reductor de ruido sigue reflejos y refracciones hasta lo que hay tras el vidrio, así una lente o una botella conserva el detalle interior',
+  ],
   'rw.saveNoisy': ['Also save without denoise', 'Guardar también sin reducción de ruido'],
   'rw.saveNoisyNote': ['A second file, with “-noisy” in its name', 'Un segundo archivo, con «-noisy» en el nombre'],
   // U11b: the strength of the denoise.

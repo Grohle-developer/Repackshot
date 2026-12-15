@@ -811,6 +811,9 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     onChange: (v, g) => set({ advanced: { ...get().advanced, denoiseStrength: v } }, g),
   });
   const strengthRow = row(t('rw.denoiseStrength'), h('div', { class: 'rw-stack' }, strength.el, h('div', { class: 'note' }, t('rw.denoiseStrengthNote'))));
+  // E15: the denoiser's guides follow the glass, so what a lens or a bottle shows inside keeps its detail.
+  const glassGuides = toggle(s0.advanced.denoiseGlass, (v) => setAdvanced({ denoiseGlass: v }), t('rw.denoiseGlass'));
+  const glassGuidesRow = row(t('rw.denoiseGlass'), h('div', { class: 'rw-inline' }, glassGuides.el, h('span', { class: 'note' }, t('rw.denoiseGlassNote'))));
   const saveNoisy = toggle(s0.advanced.saveNoisy, (v) => setAdvanced({ saveNoisy: v }), t('rw.saveNoisy'));
   const saveNoisyRow = row(t('rw.saveNoisy'), h('div', { class: 'rw-inline' }, saveNoisy.el, h('span', { class: 'note' }, t('rw.saveNoisyNote'))));
   const advancedBody = h(
@@ -823,6 +826,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.causticsQuality'), h('div', { class: 'rw-stack' }, causticsQuality.el, causticsQualityNote)),
     row(t('rw.denoise'), h('div', { class: 'rw-stack' }, denoise.el, h('div', { class: 'note' }, t('rw.denoiseNote')))),
     strengthRow,
+    glassGuidesRow,
     saveNoisyRow,
   );
   const qualityBody = h(
@@ -1144,6 +1148,8 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     denoise.set(s.advanced.denoise);
     strength.set(s.advanced.denoiseStrength);
     strengthRow.style.display = s.advanced.denoise === 'OFF' ? 'none' : '';
+    glassGuides.set(s.advanced.denoiseGlass);
+    glassGuidesRow.style.display = s.advanced.denoise === 'OFF' ? 'none' : '';
     saveNoisy.set(s.advanced.saveNoisy);
     // E5b-2: the render region (an image's; an animation and the viewer render the whole frame).
     const rg = s.region;

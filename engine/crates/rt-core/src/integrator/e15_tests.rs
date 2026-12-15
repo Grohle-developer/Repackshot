@@ -153,7 +153,11 @@ fn the_albedo_behind_a_flat_pane_is_the_label_times_the_fresnel_transmittance() 
     let theta = 12.0f64.to_radians();
     let dir = Vec3::new(theta.sin() as f32, theta.cos() as f32, 0.0);
     let (guide, _) = guide_of(&scene, Vec3::new(0.0, -120.0, 0.0), dir);
-    assert!((guide.normal - INK_NORMAL).length() < 1.0e-4, "{:?}", guide.normal);
+    assert!(
+        (guide.normal - INK_NORMAL).length() < 1.0e-4,
+        "{:?}",
+        guide.normal
+    );
     let f = fresnel(theta.cos(), 1.0, IOR as f64);
     let want = INK as f64 * (1.0 - f).powi(2);
     assert!(
@@ -245,19 +249,11 @@ fn where_there_is_nothing_to_follow_the_guide_is_the_first_hits() {
     assert_eq!(guide.albedo, Rgb::splat(PAPER));
     // A pane over the environment alone: the chain escapes, the guide is the glass's.
     let bare = pane_over_label(false, 16, 16);
-    let (guide, first) = guide_of(
-        &bare,
-        Vec3::new(0.0, -120.0, 0.0),
-        Vec3::new(0.0, 1.0, 0.0),
-    );
+    let (guide, first) = guide_of(&bare, Vec3::new(0.0, -120.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
     assert_eq!(guide, first);
     assert_eq!(guide.albedo, Rgb::WHITE);
     // The background: black and no normal.
-    let (guide, first) = guide_of(
-        &bare,
-        Vec3::new(0.0, -120.0, 0.0),
-        Vec3::new(0.0, 0.0, 1.0),
-    );
+    let (guide, first) = guide_of(&bare, Vec3::new(0.0, -120.0, 0.0), Vec3::new(0.0, 0.0, 1.0));
     assert_eq!((guide.albedo, guide.normal), (Rgb::BLACK, Vec3::ZERO));
     assert_eq!(guide, first);
 }
@@ -274,7 +270,12 @@ fn a_chain_longer_than_the_most_events_gives_the_first_hits_guide() {
             Vec3::new(30.0, y + 2.0, 20.0),
         ));
     }
-    meshes.push(quad(panes as f32 * 4.0 + 10.0, (-60.0, 60.0), (-20.0, 20.0), 1));
+    meshes.push(quad(
+        panes as f32 * 4.0 + 10.0,
+        (-60.0, 60.0),
+        (-20.0, 20.0),
+        1,
+    ));
     let mut scene = pane_over_label(false, 16, 16);
     scene.materials = vec![clear_glass(), paper(PAPER)];
     scene.geometry = Geometry::from_meshes(meshes);
@@ -290,11 +291,7 @@ fn a_chain_longer_than_the_most_events_gives_the_first_hits_guide() {
         box_mesh(Vec3::new(-30.0, 0.0, -20.0), Vec3::new(30.0, 2.0, 20.0)),
         quad(10.0, (-60.0, 60.0), (-20.0, 20.0), 1),
     ]);
-    let (guide, first) = guide_of(
-        &few,
-        Vec3::new(0.0, -120.0, 0.0),
-        Vec3::new(0.0, 1.0, 0.0),
-    );
+    let (guide, first) = guide_of(&few, Vec3::new(0.0, -120.0, 0.0), Vec3::new(0.0, 1.0, 0.0));
     assert_ne!(guide, first);
     assert!(guide.albedo.g > 0.5 * PAPER);
 }
@@ -393,7 +390,11 @@ fn a_polished_mirror_guides_with_what_it_reflects() {
     );
     // Not the mirror's colour (0.9): the ceiling's paper through the mirror's reflectance.
     assert_ne!(guide, first);
-    assert!(guide.albedo.g > 0.5 * PAPER && guide.albedo.g < PAPER, "{:?}", guide.albedo);
+    assert!(
+        guide.albedo.g > 0.5 * PAPER && guide.albedo.g < PAPER,
+        "{:?}",
+        guide.albedo
+    );
 }
 
 /// The passes of `mask` of the whole image of `scene`, one tile of `tile` pixels at a time.
@@ -434,7 +435,10 @@ fn the_contract_passes_are_the_same_bytes_with_or_without_the_guides() {
     }
     // The guides through glass are not those passes: the pane changes them.
     assert_ne!(with.guide_albedo, with.albedo);
-    assert_ne!(with.guide_normal, with.normal, "the tilted ink half has a normal of its own");
+    assert_ne!(
+        with.guide_normal, with.normal,
+        "the tilted ink half has a normal of its own"
+    );
     // A mask without the albedo or the normal has no guides to make (one ray serves both).
     let only = passes_with(&scene, PASS_ALBEDO | PASS_GUIDE_GLASS, 1, 16, Isa::Scalar);
     assert!(only.guide_albedo.is_empty());
@@ -468,8 +472,14 @@ fn the_guides_are_the_same_bits_for_any_tiling_and_instruction_set() {
     for y in 0..8usize {
         for x in 0..16usize {
             let (i, j) = (y * 16 + x, (y + 4) * 40 + x + 8);
-            assert_eq!(part.guide_albedo[i * 3..i * 3 + 3], reference.guide_albedo[j * 3..j * 3 + 3]);
-            assert_eq!(part.guide_normal[i * 3..i * 3 + 3], reference.guide_normal[j * 3..j * 3 + 3]);
+            assert_eq!(
+                part.guide_albedo[i * 3..i * 3 + 3],
+                reference.guide_albedo[j * 3..j * 3 + 3]
+            );
+            assert_eq!(
+                part.guide_normal[i * 3..i * 3 + 3],
+                reference.guide_normal[j * 3..j * 3 + 3]
+            );
         }
     }
 }

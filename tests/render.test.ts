@@ -247,7 +247,9 @@ describe('migration of a U1 project', () => {
   });
 
   it('garbage becomes the defaults; other files are refused', () => {
-    expect(migrateRender(null)).toEqual(createInitialState().render);
+    // E15: no render block at all is a project of before it: its denoiser is guided as it was (the first hit).
+    const fresh = createInitialState().render;
+    expect(migrateRender(null)).toEqual({ ...fresh, advanced: { ...fresh.advanced, denoiseGlass: false } });
     expect(migrateRender({ queue: [{ nope: 1 }, 'x', { id: 'j1' }, { id: 'j1' }] }).queue.map((j) => j.id)).toEqual(['j1']);
     expect(() => parseProject('{')).toThrow();
     expect(() => migrateProject({ format: 'other' })).toThrow();
