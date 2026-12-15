@@ -13,6 +13,7 @@
 //
 //   --controls  (G4) also every feature of the shader switched off on the scene that is for it: that comparison must fail.
 //               (G6) And the shader with everything on three scenes that need none of it: the same picture.
+//   --without KEYS  (O7) the scenes of --only with those features of the shader switched off (NESTED, GLASS...): what a control does, on any scene.
 //   --speed  also the example at 1920 × 1080: million samples a second of the GPU and of `rt` with every core.
 //   --adaptive  (G14) instead of the pictures: Finish by Noise by blocks, run by the page's own loop (render/schedule.ts, render/adaptive.ts) on the card
 //            and on the engine's module (one thread, tests/browser/gpu-adaptive.ts): the samples of every block, the rounds, the stop and the noise the
@@ -396,6 +397,8 @@ try {
   const runs = names.map((name) => ({ name, without: [] }));
   if (args.includes('--controls')) runs.push(...Object.entries(await page.evaluate(() => window.gpuControls)).map(([feature, name]) => ({ name, without: [feature] })).filter((r) => names.includes(r.name)));
   if (args.includes('--controls')) runs.push(...['plastics', 'lens', 'hdri'].filter((n) => names.includes(n)).map((name) => ({ name, without: [], everything: true })));
+  // O7: --without NESTED,GLASS runs the scenes of --only with those features of the shader switched off (what a control does, on any scene).
+  if (opt('without', '')) runs.splice(0, runs.length, ...names.map((name) => ({ name, without: opt('without', '').split(',') })));
   for (const { name, without, everything = false } of runs) {
     const r = await page.evaluate(([n, s, w, e]) => window.gpuRun(n, s, null, w, e), [name, SAMPLES, without, everything]);
     const gpu = floats(r.sum).map((v) => v / r.samples);

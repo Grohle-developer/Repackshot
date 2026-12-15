@@ -161,6 +161,8 @@ export const ACTIONS: readonly AppAction[] = [
   // Add ▸ Room (phase K2).
   { id: 'addRoom', label: 'action.addRoom', run: (ctx) => cmd.addRoom(ctx, 'ROOM') },
   { id: 'addCyclorama', label: 'action.addCyclorama', run: (ctx) => cmd.addRoom(ctx, 'CYCLORAMA') },
+  // O7: Add ▸ Lens (from a prescription).
+  { id: 'addLens', label: 'action.addLens', run: (ctx) => cmd.openLensStack(ctx) },
   { id: 'exampleRoom', label: 'action.room.example', run: (ctx) => cmd.addExampleRoom(ctx) },
   // Add light ▸ (phase L4), one entry per kind, and the Lights and cameras button of the view bar.
   ...NEW_LIGHT_KINDS.map((k): AppAction => ({ id: `addLight.${k}`, label: `lights.addAction.${k}` as StringKey, run: (ctx) => cmd.addLight(ctx, k) })),

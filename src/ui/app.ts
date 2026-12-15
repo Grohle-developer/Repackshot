@@ -12,6 +12,7 @@ import { header } from './panels/header';
 import { inspectorPanel } from './panels/inspector';
 import { exportArSheet } from './panels/export-ar';
 import { deliverablesDialog } from './panels/deliverables';
+import { lensStackDialog } from './panels/lens-stack';
 import { materialSheetDialog } from './panels/material-sheet';
 import { uvEditorWindow } from './panels/uv-editor';
 import { lightMixWindow } from './panels/light-mix';
@@ -246,7 +247,9 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const presentHost = dynamic(sc, (_s, u) => (u.presenting ? 'on' : null), (psc, key) => (key ? presentationLayer(ctx, psc) : null), undefined, 'div', 'pres-mount');
     // K6: the furniture deliverables' dialog.
     const deliverHost = dynamic(sc, (_s, u) => (u.deliverables ? 'open' : null), (dsc, key) => (key ? deliverablesDialog(ctx, dsc) : null), undefined, 'div', 'ar-mount');
-    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, uvHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
+    // O7: the dialog of Add ▸ Lens (from a prescription).
+    const lensStackHost = dynamic(sc, (_s, u) => (u.lensStack ? 'open' : null), (lsc, key) => (key ? lensStackDialog(ctx, lsc) : null), undefined, 'div', 'ar-mount');
+    const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, lensStackHost, uvHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
     sc.watch(
       (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null, u.brushTool !== null] as const,
       ([lc, rc, lw, rw, narrow, workspace, presenting, brushing]) => {

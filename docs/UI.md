@@ -275,6 +275,13 @@ Above the tree, a **filter** field by name with a **`+`** button to
 its right (phase U9: it opens the same *Add ▸ Primitive* as the header) and,
 below, the **level selector** of the selection (see §4.1).
 
+**Add ▸ Lens (from a prescription)…** (phase O7): under *Lens* in the same menu (and in the command palette as
+*Add lens*). It opens a window with the lenses of `lenses.json` that are made of spheres and planes (the mirror lens
+and the anamorphic adapter are not offered), *Scale by* (focal length or the front element's diameter) and its size in
+millimetres, switches for *Coated elements*, *Inked edges*, *Iris* (with *Blades* 5 to 12 and the *Iris f-number*),
+*Baffles* and *Outer tube*, and a line with the number of elements, how many are cemented and the length. *Add lens*
+makes a group of real-size parts (the elements, the barrel and the iris) lying on the floor, in one undo step.
+
 The full **context menu** of a row (phase U3, with the actions of
 `SPEC.md` §3.1): Frame · Move (activates the gizmo) · **Scale…**
 (phase U9: the inline panel of §2.3, next to the row) · Rest on the

@@ -2893,6 +2893,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
       if ((TEXTURES && m.images > 0.5) || (GLASS && m.transmission > 0.0) || (PROGRAMS && prog > 0u) || tinted) { s = principled(m, s, outside); }
       // S7 (Bsdf::surface_nested): at a true interface the clear part refracts at the ratio of the solid's index to the one beyond it.
+      // O7 (the same): a thin film coats an air-glass surface; between two glasses (a cemented doublet) the interface is plain.
+      if (NESTED && nestedOther > 0.0 && abs(nestedOther - 1.0) > 1e-4) { s.film = vec4f(0.0); }
       if (NESTED && nestedOther > 0.0 && s.thin < 0.5) { s.eta = select(nestedOther / max(m.ior, 1.0), max(m.ior, 1.0) / nestedOther, outside); }
     }
     var f = basis(ns);

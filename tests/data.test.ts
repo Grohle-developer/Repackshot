@@ -297,16 +297,16 @@ describe('light setups', () => {
 });
 
 describe('materials', () => {
-  it('has 7 categories and 122 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres, the eight woven fabrics of M5a, the fifteen of M7: coated glass, lens elements, the sensor and its kin, the four fuzzy fabrics of M5b)', () => {
+  it('has 7 categories and 123 presets with unique keys (77 base presets, the 5 set pieces of L6, 9 translucent of E9b, the crystal of E9c, the three tyres, the eight woven fabrics of M5a, the fifteen of M7: coated glass, lens elements, the sensor and its kin, the four fuzzy fabrics of M5b, the black anodised aluminium of O7)', () => {
     expect(MATERIAL_CATEGORIES.map((c) => c.key)).toEqual(CATEGORIES);
-    expect(MATERIAL_PRESETS).toHaveLength(122);
+    expect(MATERIAL_PRESETS).toHaveLength(123);
     expect(unique(MATERIAL_PRESETS.map((m) => m.key))).toBe(true);
   });
 
   it('pins the per-category counts', () => {
     const counts = Object.fromEntries(CATEGORIES.map((c) => [c, materialsInCategory(c).length]));
     expect(counts).toEqual({
-      METAL: 13,
+      METAL: 14,
       PLASTIC: 18,
       WOOD: 14,
       FABRIC: 23,

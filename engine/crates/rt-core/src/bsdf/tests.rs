@@ -1363,3 +1363,27 @@ fn a_film_over_a_sensors_violet_half_metal_gives_it_a_coloured_sheen_a_plain_one
         "{c40:?} {c70:?}"
     );
 }
+
+#[test]
+fn a_film_coats_an_air_glass_surface_and_not_the_interface_of_two_glasses() {
+    // O7: the coating of a cemented doublet's element is on its outer faces: at the interface of two
+    // nested glasses (S7) the surface is plain, at the ratio of their indices, bit for bit.
+    let coated = coated_glass(0.0, 1.67, MULTICOAT_620);
+    let plain = glass(0.0, 1.67);
+    for entering in [true, false] {
+        // Against another glass: no film.
+        assert_eq!(
+            Bsdf::surface_nested(&coated, entering, 1.67, 1.699),
+            Bsdf::surface_nested(&plain, entering, 1.67, 1.699)
+        );
+        // Against the air (the medium beyond is 1): the film stays.
+        assert_ne!(
+            Bsdf::surface_nested(&coated, entering, 1.67, 1.0),
+            Bsdf::surface_nested(&plain, entering, 1.67, 1.0)
+        );
+        assert_eq!(
+            Bsdf::surface_nested(&coated, entering, 1.67, 1.0),
+            Bsdf::surface_at(&coated, entering, 1.67)
+        );
+    }
+}
