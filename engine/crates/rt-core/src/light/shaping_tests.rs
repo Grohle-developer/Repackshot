@@ -352,6 +352,42 @@ fn a_panels_gobo_passes_the_mean_of_its_mask_whatever_its_depth() {
 }
 
 #[test]
+fn a_gobo_reads_right_way_round_and_turns_anticlockwise() {
+    // The picture's right half open, a spot at the origin looking along +z with +y up: the viewer
+    // at the light has -x on his right (`x = y × z` is his left), and what he sees is the picture as
+    // drawn, as a slide reads on the wall. A quarter turn anticlockwise takes the open half to the top.
+    let data: Vec<u8> = (0..64 * 64)
+        .map(|k| if k % 64 >= 32 { 255 } else { 0 })
+        .collect();
+    let half =
+        crate::texture::TextureImage::new(64, 64, 1, crate::texture::image::COLOR_LINEAR, data)
+            .expect("a valid mask");
+    let gobo = |rotation_deg: f32| LightShape {
+        gobo: Some(Gobo {
+            image: 0,
+            fov_deg: 60.0,
+            depth: 0.0,
+            rotation_deg,
+            blur: 0.0,
+        }),
+        ..LightShape::default()
+    };
+    let lit = |rotation: f32, x: f32, y: f32| {
+        let mut scene = scene_of(spot(40.0), Some(gobo(rotation)));
+        scene.images = vec![Arc::new(half.clone())];
+        let lights = Lights::new(&scene);
+        lights
+            .sample(Vec3::new(x, y, 1000.0), 0.5, (0.5, 0.5))
+            .map_or(0.0, |s| s.radiance.g)
+    };
+    assert!(lit(0.0, -300.0, 0.0) > 0.0, "the viewer's right is lit");
+    assert_eq!(lit(0.0, 300.0, 0.0), 0.0, "his left is not");
+    // Turned a quarter anticlockwise (as he sees it) the right half goes to the top: +y is up.
+    assert!(lit(90.0, 0.0, 300.0) > 0.0, "the top is lit");
+    assert_eq!(lit(90.0, 0.0, -300.0), 0.0, "the bottom is not");
+}
+
+#[test]
 fn a_hot_centre_dims_a_spots_rim_only() {
     let shape = LightShape {
         hot: 0.6,

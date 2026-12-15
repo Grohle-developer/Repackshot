@@ -401,7 +401,7 @@ jobs:
         env:
           REPACK_REQUIRE_RT_WASM: '1'
           REPACK_RT_WASM: engine/target/wasm32-unknown-unknown/release/rt_wasm.wasm
-        run: npx vitest run tests/passes-engine.test.ts tests/denoise.test.ts tests/effects-rsb.test.ts tests/antialias.test.ts tests/textures-engine.test.ts tests/programs-engine.test.ts tests/adaptive.test.ts tests/section-rsb.test.ts tests/ies-engine.test.ts tests/interior-camera.test.ts tests/lens-o4.test.ts tests/s3-drops.test.ts tests/s3b-wet.test.ts tests/s3c-parts.test.ts tests/s3d-flight.test.ts tests/s3f-organic.test.ts tests/s3e-floor.test.ts tests/s3g-water.test.ts tests/s7-liquids.test.ts tests/s7b-liquid-source.test.ts tests/m5a-woven.test.ts tests/s8-strands-engine.test.ts
+        run: npx vitest run tests/passes-engine.test.ts tests/denoise.test.ts tests/effects-rsb.test.ts tests/antialias.test.ts tests/textures-engine.test.ts tests/programs-engine.test.ts tests/adaptive.test.ts tests/section-rsb.test.ts tests/ies-engine.test.ts tests/interior-camera.test.ts tests/lens-o4.test.ts tests/s3-drops.test.ts tests/s3b-wet.test.ts tests/s3c-parts.test.ts tests/s3d-flight.test.ts tests/s3f-organic.test.ts tests/s3e-floor.test.ts tests/s3g-water.test.ts tests/s7-liquids.test.ts tests/s7b-liquid-source.test.ts tests/m5a-woven.test.ts tests/s8-strands-engine.test.ts tests/l11-light-shaping.test.ts
 
       - name: Tests on WebAssembly, scalar and simd128 (Node WASI)
         env:
@@ -415,6 +415,15 @@ jobs:
           RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 the_m7_film_scene_has_a_pinned_hash_on_every_platform
           cargo test -p rt-core --release --target wasm32-wasip1 bsdf::film
           RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 bsdf::film
+          # L11: the pinned image of the light profile and gobo scene (a feathered, hot, barn-doored panel, a spot projecting a
+          # gobo, a flag hidden to the camera), the profile's power against its closed forms (sampled and integrated), and the
+          # gobo's transmitted fraction against its mask's mean, named, in WebAssembly too.
+          cargo test -p rt-core --release --target wasm32-wasip1 the_l11_light_scene_has_a_pinned_hash_on_every_platform
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 the_l11_light_scene_has_a_pinned_hash_on_every_platform
+          cargo test -p rt-core --release --target wasm32-wasip1 shaping_tests
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 shaping_tests
+          cargo test -p rt-core --release --target wasm32-wasip1 l11_tests
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 l11_tests
           # S8: the strands (the curve test along a curve, the BVH against the loop over every segment, the fibre's
           # furnace and reciprocity, the pinned image of a lit fur): already in the two runs above, named here so that
           # the pin's two builds are read in the log.

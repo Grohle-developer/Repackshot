@@ -1573,7 +1573,7 @@ fn goboShare(at: u32, p: vec2f, t: vec2f) -> f32 {
   let g = surfaces[at + 1u]; let r = surfaces[at + 2u];
   let image = u32(g.y);
   if (image == 0u) { return 1.0; }
-  let u = (p.x * g.w + t.x) * g.z; let v = (p.y * g.w + t.y) * g.z;
+  let u = -(p.x * g.w + t.x) * g.z; let v = (p.y * g.w + t.y) * g.z;
   let ru = u * r.x + v * r.y; let rv = v * r.x - u * r.y;
   if (!(abs(ru) <= 1.0 && abs(rv) <= 1.0)) { return 0.0; }
   return sampleImage(image - 1u, vec2f(0.5 * ru + 0.5, 0.5 * rv + 0.5), r.z, 1u).x;

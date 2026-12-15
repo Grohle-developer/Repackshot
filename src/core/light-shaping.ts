@@ -38,7 +38,7 @@ export interface LightGobo {
   fov: number;
   /** Panels: how far in front of the panel the pattern is, in half sizes of the panel. */
   depth: number;
-  /** Turned about the light's axis, degrees. */
+  /** Turned about the light's axis, degrees, anticlockwise as the light sees the pattern (it reads as drawn, as a slide does on the wall). */
   rotation: number;
   /** Softness, 0..1. */
   blur: number;

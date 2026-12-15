@@ -9,6 +9,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { GOBOS } from '../src/data/gobos';
 import { createStore, type ProjectState } from '../src/core/store';
 import { registerImage } from '../src/core/images';
+import { registerLabelImage } from '../src/core/material-examples';
+import { textureImages } from '../src/core/textures';
+import { loadProject, placeTextureImages, serializeProject } from '../src/io/project';
 import { goboImageId, goboImagesOf, goboValues, hasLightShaping, hasProfile, newGobo, profileValues } from '../src/core/light-shaping';
 import { lightPosition, rigPivot } from '../src/core/lighting';
 import { LIGHT_CARD_KINDS, LIGHT_CARDS, placeLightCard } from '../src/core/light-cards';
@@ -124,6 +127,29 @@ describe('the profile and the gobo in the RSB', () => {
   it('the catalogue is A6’s twelve masks, each with both languages', () => {
     expect(GOBOS.map((g) => g.id)).toEqual(JSON.parse(readFileSync('public/assets/gobo/index.json', 'utf8')).gobos.map((g: { id: string }) => g.id));
     for (const g of GOBOS) expect([g.label.en, g.label.es, g.hint.en, g.hint.es].every((x) => x.length > 0)).toBe(true);
+  });
+});
+
+describe('an imported gobo', () => {
+  it('travels in the project like a texture, and comes back as the same light', async () => {
+    const ref = registerLabelImage();
+    const store = createStore(exampleState());
+    const id = first(store.get()).id;
+    store.dispatch({ type: 'studio/setLight', id, patch: { gobo: newGobo({ image: ref }) } } as never);
+    const state = store.get();
+    expect([...textureImages(state).keys()]).toContain(ref.id);
+    const text = await serializeProject(state).text();
+    const loaded = loadProject(text);
+    expect(loaded.images.map((i) => i.id)).toContain(ref.id);
+    const placed = placeTextureImages(loaded.state, loaded.images);
+    expect(placed.missing).toBe(0);
+    expect(placed.state.studio.lights.find((l) => l.id === id)?.gobo?.image).toEqual(ref);
+    expect(await serializeProject(placed.state).text()).toBe(text);
+    // Its pixels go into the file as one grey channel, whatever the picture's.
+    const bytes = writeRsb(projectScene(state, view()).scene);
+    expect(imageCount(bytes)).toBe(1);
+    const row = lmod(bytes)![0];
+    expect(row.gobo).toBe(0);
   });
 });
 

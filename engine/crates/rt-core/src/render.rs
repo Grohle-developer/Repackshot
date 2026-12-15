@@ -1684,7 +1684,7 @@ mod tests {
     }
 
     /// Pinned hash of the L11 light scene at 4 samples per pixel.
-    pub(crate) const PINNED_L11_LIGHTS_4SPP: u32 = 0x952b_27b2;
+    pub(crate) const PINNED_L11_LIGHTS_4SPP: u32 = 0xbab5_2335;
 
     #[test]
     fn the_m2b_textures_have_a_pinned_hash_on_every_platform() {

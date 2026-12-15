@@ -16467,7 +16467,7 @@ one*.
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power |
-| **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
+| **L7** — done (as L7, *Sets and Lights*, and L11) | Opus | Emitters with procedural profile, gobos, flags, reflectors: the *Sets* / *Lights* catalogue in L7, the shape of a light (profile, gobos, flags, reflectors) in L11 |
 | **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
@@ -22898,7 +22898,7 @@ owner says otherwise.
          lights to an environment.
        - The table's light-shaping rows, which the L6 and L7 of their own
          sections did not cover, now numbered **L10** (*Direct* and *Orbit*
-         placement, obstacles, automatic power) and **L11** (emitters with a
+         placement, obstacles, automatic power) and **L11** (done: emitters with a
          profile, gobos, flags and reflectors).
        - **O3** (done): the veiling glare.
        - **O6** (done): ghosts, the diffraction star, bloom and halation, dust and
@@ -22932,7 +22932,7 @@ owner says otherwise.
         - **E10**'s finish-by-noise criterion waits for its **Fable**
           decision.
     13. **H1** at the close of each version.
-    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** and **L11**; **W1**; **Y17**
+    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** and **L11** (L11 done); **W1**; **Y17**
         (the owner's request, brought forward), **Y14**–**Y16**; **E14** and **E15** (glass), **O7**; **K4**; **X7**
         when X3d is there.
 

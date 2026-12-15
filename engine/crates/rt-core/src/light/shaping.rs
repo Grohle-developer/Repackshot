@@ -21,7 +21,8 @@
 //!   across each axis (a point of the panel in a cell of width `w` and depth `d` sees through the
 //!   share `1 − d |t| / w` of it, averaged over the cell, so `tan(grid) = w / d`);
 //! * **gobo**: the pattern, read where the ray crosses the plane `depth` half sizes in front of
-//!   the panel, scaled so that its edge is seen from the centre `fov` apart.
+//!   the panel, scaled so that its edge is seen from the centre `fov` apart, right way round seen from the
+//!   light (`u` to the viewer's right, `v` up) and turned anticlockwise by `rotation`.
 //!
 //! A spot has the hot centre (`1 − hot · s²`, with `s` the share of its cone from the axis, by
 //! cosines) and the gobo, projected from its centre (a spot has no depth).
@@ -72,7 +73,9 @@ impl Projector {
     /// `(tx, ty)` goes through: 0 outside its window.
     #[inline]
     fn transmit(&self, px: f32, py: f32, tx: f32, ty: f32) -> f32 {
-        let u = (px * self.inv_depth + tx) * self.inv_tan;
+        // The pattern reads as drawn seen from the light, as a slide reads on the wall: the panel's `x` axis is the
+        // viewer's left (`x = y × z`), so `u` is turned about.
+        let u = -(px * self.inv_depth + tx) * self.inv_tan;
         let v = (py * self.inv_depth + ty) * self.inv_tan;
         let (u, v) = (u * self.cos + v * self.sin, v * self.cos - u * self.sin);
         if !(u.abs() <= 1.0 && v.abs() <= 1.0) {

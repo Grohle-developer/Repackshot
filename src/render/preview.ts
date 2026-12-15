@@ -1508,7 +1508,7 @@ export class PreviewEngine implements RenderEngine {
   private goboMaps = new Map<string, THREE.DataTexture>();
 
   /** L11: the map of a spot's gobo (its picture's luminance as a grey texture, turned by the gobo's rotation), when the picture has been read. */
-  private goboMap(l: LightInstance): { map: THREE.DataTexture; fov: number } | null {
+  private goboMap(l: LightInstance): { map: THREE.DataTexture; fov: number; turn: number } | null {
     const g = goboValues(l.gobo);
     const id = g ? goboImageId(g) : null;
     const im = id ? getImage(id) : undefined;
@@ -1526,9 +1526,7 @@ export class PreviewEngine implements RenderEngine {
       map.needsUpdate = true;
       this.goboMaps.set(id, map);
     }
-    map.center.set(0.5, 0.5);
-    map.rotation = (g.rotation * Math.PI) / 180;
-    return { map, fov: (g.fov * Math.PI) / 180 };
+    return { map, fov: (g.fov * Math.PI) / 180, turn: g.rotation };
   }
 
   private syncLights(state: ProjectState, pose: Pose | null): void {
@@ -1578,6 +1576,11 @@ export class PreviewEngine implements RenderEngine {
             spot.shadow.mapSize.set(512, 512);
             spot.shadow.focus = Math.min(1, gobo.fov / 2 / ((half * 180) / Math.PI));
             spot.shadow.camera.far = size * 40;
+            // Turned anticlockwise as the light sees it: the shadow camera's up turns the other way (three.js ignores the map's own rotation).
+            const fwd = new THREE.Vector3().subVectors(aim, pos).normalize();
+            const up0 = toThree(f.up);
+            const turn = (gobo.turn * Math.PI) / 180;
+            spot.shadow.camera.up.copy(up0).multiplyScalar(Math.cos(turn)).addScaledVector(new THREE.Vector3().crossVectors(fwd, up0), Math.sin(turn));
           }
           this.lightRoot.add(spot, spot.target);
         } else {
