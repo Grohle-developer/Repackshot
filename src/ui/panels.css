@@ -2936,3 +2936,36 @@
     margin-top: -11px;
   }
 }
+
+/* W1: the pin editor of the Environment section ------------------------------------ */
+.pin-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  border: 1.5px solid var(--line);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pin-map:focus-visible {
+  outline: 2px solid var(--line-strong);
+  outline-offset: 2px;
+}
+.pin-row {
+  padding: 6px 8px;
+  border: 1.5px solid transparent;
+}
+.pin-row.is-active {
+  border-color: var(--line-strong);
+  background: var(--soft);
+}
+.pin-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}

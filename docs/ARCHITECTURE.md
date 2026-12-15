@@ -937,6 +937,35 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   2 transparent (alpha 0), 3 background image (`backplate_map`, for camera
   rays only, placed in the `backplate_rect` frame according to
   `backplate_fit`: 0 fill, 1 fit, 2 stretch; without a map, as 1).
+- **`ENVP`** (W1, at most one; an earlier engine skips it and lights with the
+  environment alone): the pins of the environment, `u32 count` (at most 16) and
+  `count × (u32 shape; f32 az, el, size0, size1, feather, stops; f32 colour[3])`,
+  40 bytes each, written after `ENVR` only when it has pins: without it the bytes
+  and the *hashes* are those from before W1. A pin is an analytic light shape
+  painted on the environment: `shape` 0 a soft disc of angular radius `size0`
+  degrees, 1 a rectangle (a strip is a thin one) of `size0 × size1` degrees in
+  the gnomonic plane of its axis; `az` and `el` are the rig's convention
+  (`(cos el sin az, −cos el cos az, sin el)`) in the frame of the environment's
+  image, so the environment's rotation turns the pins with it (the sky is not
+  turned); `feather` is the soft edge as a fraction of the half-size (a smoothstep;
+  0 is hard); `stops` the illuminance it gives to a card that faces it, relative
+  to π (`E = π 2^stops`: the same calibration as the recipes of the library);
+  `colour` its relative colour (the page gives the tint of a temperature). The
+  engine (`rt_core::environment::pins`) adds them to the radiance of the
+  environment — dome, flat, sky or HDRI — where they are, as the exact functions
+  they are (no map is baked: a 1° pin is as sharp as its edge asks for), and
+  draws directions from a **mixture**: with probability `q` from the pins (each
+  chosen by its flux, then uniformly over its cap or the rectangle's plane
+  area: density `1 / (2π (1 − cos r))` and `1 / (4AB c³)` per steradian) and
+  otherwise from the environment's own distribution; `q` is the pins' share of
+  the flux kept between 0.05 and 0.95 (1 when the environment is black). The
+  density is the mixture's, so the BSDF side of MIS weighs against the same
+  pdf. A second `ENVP`, more than 16 pins, an unknown shape or a non-finite
+  number is an invalid file. `rt_features` and `/api/info` raise bit 28 (value
+  268435456, `FEATURE_ENV_PINS`; `FEATURES` is now 536870911). The card has the
+  same (`render/gpu/pins.ts`, the shader's `pinsRadiance`, `pinsPdf` and
+  `pinsSample`, feature `PINS`), and the Fast preview bakes them into its
+  environment texture (`bakePins` of `core/env-recipes.ts`).
 - **`BMAP`** (E5, new, repeatable): `u32 format width height byte_len`,
   the data and padding to 4 bytes. `format` 0 8-bit sRGB RGB, 1 8-bit
   RGBA, 2 linear `f32` RGB, 16 a whole `.hdr`, 17 a whole `.exr`
