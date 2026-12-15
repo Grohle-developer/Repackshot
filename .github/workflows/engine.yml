@@ -455,6 +455,12 @@ jobs:
           # blend's continuity and the pinned image, named, in WebAssembly too.
           cargo test -p rt-core --release --target wasm32-wasip1 m5b_tests
           RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 m5b_tests
+          # E15: the denoiser's guides through glass (the pinned guides of a pane over a label, the Fresnel closed forms,
+          # the pass contract of X2 untouched) and the pinned denoised image of a pane over stripes, in WebAssembly too.
+          cargo test -p rt-core --release --target wasm32-wasip1 e15_tests
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 e15_tests
+          cargo test -p rt-post --release --target wasm32-wasip1 glass_tests
+          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-post --release --target wasm32-wasip1 glass_tests
           # S3b: the rain and the dust on the front glass, and the image through the pane they leave, give the
           # native pins in WebAssembly too.
           cargo test -p rt-phys --release --target wasm32-wasip1 --test wet

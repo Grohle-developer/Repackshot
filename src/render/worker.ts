@@ -16,7 +16,7 @@
 
 import { exactBytes } from './tiles';
 import { denoiseBand, hasDenoiseExport } from './denoise';
-import { ALBEDO_BIT, ALPHA_BIT, EXACT_BITS, hasAlphaExport, hasPassExports, hasPathExports, PATH_BITS, pathFloats, Scratch, tileAlbedo, tileAlpha, tileExact, tilePaths, type RtPassExports } from './pass-planes';
+import { ALBEDO_BIT, ALPHA_BIT, EXACT_BITS, GUIDE_GLASS_BIT, hasAlphaExport, hasGuideExports, hasPassExports, hasPathExports, PATH_BITS, pathFloats, Scratch, tileAlbedo, tileAlpha, tileExact, tileGuideAlbedo, tileGuideNormal, tilePaths, type RtPassExports } from './pass-planes';
 import type { WorkerReply, WorkerRequest } from './pool-protocol';
 
 interface RtExports {
@@ -39,6 +39,9 @@ interface RtExports {
   /** X2 (absent in an older rt.wasm). */
   rt_render_tile_passes?: RtPassExports['rt_render_tile_passes'];
   rt_render_tile_albedo?: RtPassExports['rt_render_tile_albedo'];
+  /** E15 (absent in an older rt.wasm). */
+  rt_render_tile_guide_albedo?: RtPassExports['rt_render_tile_guide_albedo'];
+  rt_render_tile_guide_normal?: RtPassExports['rt_render_tile_guide_normal'];
   /** N2 (absent in an older rt.wasm). */
   rt_render_tile_alpha?: RtPassExports['rt_render_tile_alpha'];
   /** K8 (absent in an older rt.wasm). */
@@ -223,14 +226,24 @@ function step(): void {
     post({ type: 'error', generation: j.generation, reason: NO_PATHS });
     return;
   }
+  // E15: the denoiser's guides through glass, beside the albedo and the normal; an rt.wasm without them is told so.
+  const glass = passes && j.passes & GUIDE_GLASS_BIT ? passes : null;
+  if (glass && !hasGuideExports(glass)) {
+    job = null;
+    post({ type: 'error', generation: j.generation, reason: 'this rt.wasm renders no guides through glass (npm run engine:build)' });
+    return;
+  }
   const pathSize = w * h * pathFloats(pathBits);
   const paths = pathBits ? new Float32Array(pathSize * j.count) : undefined;
   const albedo = passes && j.passes & ALBEDO_BIT ? new Float32Array(w * h * 3 * j.count) : undefined;
+  const guideAlbedo = glass && albedo ? new Float32Array(w * h * 3 * j.count) : undefined;
   const alpha = passes && j.passes & ALPHA_BIT ? new Float32Array(w * h * j.count) : undefined;
   let exact: Uint32Array | undefined;
+  let guideNormal: Float32Array | undefined;
   try {
     passScratch ??= passes ? new Scratch(passes) : null;
     if (passes && j.first === 0 && j.passes & EXACT_BITS) exact = tileExact(passes, handle, { x, y, w, h }, j.passes, passScratch!);
+    if (glass && guideAlbedo && j.first === 0) guideNormal = tileGuideNormal(glass, handle, { x, y, w, h }, passScratch!);
     for (let s = 0; s < j.count; s++) {
       if (paths) tilePaths(passes!, handle, { x, y, w, h }, j.first + s, null, pathBits, passScratch!, data, s * stride, paths, s * pathSize);
       else {
@@ -240,6 +253,7 @@ function step(): void {
         data.set(new Float32Array(rt.memory.buffer, outPtr, stride), s * stride);
       }
       if (albedo) tileAlbedo(passes!, handle, { x, y, w, h }, j.first + s, passScratch!, albedo, s * w * h * 3);
+      if (glass && guideAlbedo) tileGuideAlbedo(glass, handle, { x, y, w, h }, j.first + s, passScratch!, guideAlbedo, s * w * h * 3);
       if (alpha) tileAlpha(passes!, handle, { x, y, w, h }, j.first + s, passScratch!, alpha, s * w * h);
     }
   } catch (err) {
@@ -252,7 +266,9 @@ function step(): void {
   if (alpha) transfer.push(alpha.buffer);
   if (paths) transfer.push(paths.buffer);
   if (exact) transfer.push(exact.buffer);
-  post({ type: 'tile', generation: j.generation, index, first: j.first, count: j.count, data, ...(albedo ? { albedo } : {}), ...(alpha ? { alpha } : {}), ...(paths ? { paths } : {}), ...(exact ? { exact } : {}) }, transfer);
+  if (guideAlbedo) transfer.push(guideAlbedo.buffer);
+  if (guideNormal) transfer.push(guideNormal.buffer);
+  post({ type: 'tile', generation: j.generation, index, first: j.first, count: j.count, data, ...(albedo ? { albedo } : {}), ...(alpha ? { alpha } : {}), ...(paths ? { paths } : {}), ...(exact ? { exact } : {}), ...(guideAlbedo ? { guideAlbedo } : {}), ...(guideNormal ? { guideNormal } : {}) }, transfer);
   schedule();
 }
 

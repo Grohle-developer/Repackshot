@@ -457,6 +457,79 @@ pub unsafe extern "C" fn rt_render_tile_albedo(
     }
 }
 
+/// E15: writes the denoiser's albedo guide through glass of sample `sample_index` of the pixel
+/// rectangle `(x, y, w, h)`: `w * h * 3` linear floats (see
+/// [`crate::render_tile_guide_albedo_sample`]). It is no pass of X2: [`rt_render_tile_albedo`] is
+/// unchanged. Same status codes as [`rt_render_tile`].
+///
+/// # Safety
+///
+/// `out_ptr` must be null or point to at least `w * h * 3 * 4` writable bytes (alignment is not
+/// required).
+#[no_mangle]
+pub unsafe extern "C" fn rt_render_tile_guide_albedo(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    sample_index: u32,
+    out_ptr: *mut f32,
+) -> u32 {
+    if out_ptr.is_null() {
+        return STATUS_NULL_POINTER;
+    }
+    match crate::render_tile_guide_albedo_sample(handle, x, y, w, h, sample_index) {
+        // SAFETY: as for `rt_render_tile_albedo`: `w * h * 3` floats into `w * h * 3 * 4` bytes.
+        Ok(guide) => unsafe { copy_floats(&guide, out_ptr) },
+        Err(status) => status,
+    }
+}
+
+/// E15: writes the denoiser's normal guide through glass of the pixel rectangle `(x, y, w, h)`:
+/// `w * h * 3` floats (see [`crate::render_tile_guide_normal`]), one ray through each pixel's
+/// centre. Same status codes as [`rt_render_tile`].
+///
+/// # Safety
+///
+/// `out_ptr` must be null or point to at least `w * h * 3 * 4` writable bytes (alignment is not
+/// required).
+#[no_mangle]
+pub unsafe extern "C" fn rt_render_tile_guide_normal(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    out_ptr: *mut f32,
+) -> u32 {
+    if out_ptr.is_null() {
+        return STATUS_NULL_POINTER;
+    }
+    match crate::render_tile_guide_normal(handle, x, y, w, h) {
+        // SAFETY: as above.
+        Ok(guide) => unsafe { copy_floats(&guide, out_ptr) },
+        Err(status) => status,
+    }
+}
+
+/// Copies `floats` to `out`, byte-wise (no alignment needed), and says `STATUS_OK`.
+///
+/// # Safety
+///
+/// `out` must have room for `floats.len() * 4` bytes and not overlap `floats`.
+unsafe fn copy_floats(floats: &[f32], out: *mut f32) -> u32 {
+    // SAFETY: the caller promises the room; `floats` is a fresh allocation of the shim's.
+    unsafe {
+        std::ptr::copy_nonoverlapping(
+            floats.as_ptr().cast::<u8>(),
+            out.cast::<u8>(),
+            std::mem::size_of_val(floats),
+        );
+    }
+    STATUS_OK
+}
+
 /// Writes the coverage (the `alpha` pass, N2) of sample `sample_index` of the pixel rectangle
 /// `(x, y, w, h)`: `w * h` floats, 1 where that sample's camera ray met a surface of an instance
 /// and 0 where it met anything else (0 outside the image; the mean of its sub-samples for an edge
