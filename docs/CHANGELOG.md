@@ -5,7 +5,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+- **The interface never zooms as a web page (Y18).** Pinch, double-tap, Ctrl + wheel, a trackpad pinch, Ctrl + / - / 0 and Safari's gestures no longer scale the interface, in the Android app, the desktop window, a browser tab and the installed web app. The viewport, the UV editor and the image viewers keep their own zoom exactly as before.
 
 ## v0.2.13 — 2026-12-15
 

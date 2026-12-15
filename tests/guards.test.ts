@@ -152,6 +152,28 @@ function fire(win: Window, type: string, props: Record<string, unknown>, target:
 }
 
 describe('installGuards', () => {
+  it('Y18: no page zoom from Safari gestures or a scaling touchmove; the viewport still gets its wheel', () => {
+    const { win } = fakeWindow();
+    const g = installGuards(win, true);
+    const div = new FakeElement('DIV');
+    for (const t of ['gesturestart', 'gesturechange', 'gestureend']) expect(fire(win, t, {}, div).defaultPrevented, t).toBe(true);
+    expect(fire(win, 'touchmove', { scale: 1.4 }, div).defaultPrevented).toBe(true);
+    expect(fire(win, 'touchmove', { scale: 1 }, div).defaultPrevented).toBe(false);
+    expect(fire(win, 'touchmove', {}, div).defaultPrevented).toBe(false);
+    // A canvas below the window still receives a ctrl + wheel (OrbitControls zooms the camera with it).
+    const canvas = new EventTarget();
+    let got = 0;
+    canvas.addEventListener('wheel', () => got++);
+    const e = new Event('wheel', { cancelable: true, bubbles: true });
+    Object.defineProperty(e, 'ctrlKey', { value: true });
+    canvas.dispatchEvent(e);
+    (win as unknown as EventTarget).dispatchEvent(e);
+    expect(got).toBe(1);
+    expect(e.defaultPrevented).toBe(true);
+    g.dispose();
+    expect(fire(win, 'gesturestart', {}, div).defaultPrevented).toBe(false);
+  });
+
   it('prevents the browser’s menu, selection, zoom and keys, and marks the keys the application still handles', () => {
     const { win, html } = fakeWindow();
     const g = installGuards(win, true);
