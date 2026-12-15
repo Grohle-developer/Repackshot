@@ -1,6 +1,6 @@
 # Screenshot gallery
 
-The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 242 files: 240 spread by version (or unreleased) and phase, and 2 under “Orphans”.
+The screenshots in `docs/ui/` gathered by what each version brought, to have at hand what exists and how it looks when it is time to take some to the `README.md`. There are 246 files: 244 spread by version (or unreleased) and phase, and 2 under “Orphans”.
 
 **Where they come from.** They are made by the tools in `tools/` (the `*-check.mjs`) with headless Chromium and software rendering (SwiftShader) and, for the engine's renders, the `rt` binary (for example `rt --sheet`). They are not from a real Windows machine: what you see is the interface in Chromium on Linux, and Windows' own window (WebView2) is not captured.
 
@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10).
+Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); and the shape of a light: profiles, gobos, flags and reflectors (L11).
 
 #### M5b · Fuzz
 
@@ -50,6 +50,14 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 
 <a id="c-l10-orbit"></a><img src="ui/l10-orbit.png" width="480" alt="The same window while a drag is under way: a light grey hint over the top of the viewport reads Drag to carry Area around the product, click a part to orbit that point, click on nothing for the centre, Esc ends.">
 `l10-orbit.png` · `71719f77` · **Orbit**: the hint over the viewport while a drag carries the light around the product; its azimuth changes and its distance and aim stay.
+
+#### L11 · Emitters with a profile, gobos, flags and reflectors
+
+<a id="c-l11-light-shaping"></a><img src="ui/l11-light-shaping.png" width="480" alt="A sheet of six renders of the same still life, a gold cylinder on a red box with a white ball and a blue ball in front. Top left: a bare spot light on a pale wall behind the parts, a bright disc with a clear soft edge and the parts' shadows on the wall. Top right: the same spot with a window as its gobo, the wall lit only through the panes, a lattice of light with dark bars and the shadow of the cylinder across it. Middle left: the same spot with a hot centre, the disc brightest in the middle and fading to nothing at its rim instead of ending in an edge. Middle right: a rectangular panel with a feather, a hot centre, barn doors and a grid over a grey floor, a soft beam with no edges. Bottom left: a rim light from behind, the floor and the box bright. Bottom right: the same rim light with a flag near the panel, hidden to the camera: the left half of the floor, the egg, the box and the cylinder lose their rim light in a large soft shadow with a hard edge far behind, and the flag itself is not in the picture.">
+`l11-light-shaping.png` · `f6908348` · the GPU check's L11 scenes as the engine renders them at 512 samples, denoised, 640 × 480 shown at half size (`node tools/l11-sheet.mjs`; the scenes are those `tools/gpu-check.mjs --only wallPlain,wallGobo,wallHot,profilePanel,flagNone,flagRim` writes): a spot on a wall behind the parts, bare, with a window as its gobo and with a hot centre; a panel with a feather, a hot centre, barn doors and a grid; a rim light from behind without and with a flag (a part hidden to the camera) that cuts its left half. For the verdict on the look of the hot centre's fall-off, the soft gobo and the flag's shadow.
+
+<a id="c-gpu-light-shapes"></a><img src="ui/gpu-light-shapes.png" width="480" alt="Three rows of three pictures: GPU, CPU (rt) and their difference times ten. First row, a spot with a gobo of round holes turned by 20 degrees, projecting bright discs on the floor and on the box and the balls. Second row, a panel with a feather, a hot centre, barn doors and a grid, a soft beam on a grey floor. Third row, a rim light from behind with a flag, with its hard shadow on the floor at the right. The two renders of each row are the same picture; the difference is noise.">
+`gpu-light-shapes.png` · `f6908348` · the graphics card against the engine on the L11 scenes (`tools/gpu-check.mjs --only goboSpot,profilePanel,flagRim --samples 4096 --sheet`): means within 0.07 % and blocks within 0.99 % RMS (99th percentile 4.7 %); with `SHAPES` off in the shader the gobo scene differs by 149 % in the mean and 300 % in the blocks, as it must.
 
 #### The brush's panel (E7c, a fix)
 
@@ -1429,6 +1437,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`l11-light-shaping.png`](#c-l11-light-shaping) · Unreleased · L11
 - [`l10-direct.png`](#c-l10-direct) · Unreleased · L10
 - [`l10-orbit.png`](#c-l10-orbit) · Unreleased · L10
 - [`environments.png`](#c-environments) · v0.2.7 · W2
@@ -1529,6 +1538,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 - [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
+- [`gpu-light-shapes.png`](#c-gpu-light-shapes) · Unreleased · L11
 - [`gpu-woven.png`](#c-gpu-woven) · Unreleased · M5a
 - [`gpu-setting.png`](#c-gpu-setting) · v0.2.0 · G2
 - [`gpu-meter.png`](#c-gpu-meter) · v0.2.0 · G2

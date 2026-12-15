@@ -3,6 +3,7 @@
 // version on the right. Everything printed here comes from the state or
 // from engine.status().
 
+import { hasLightShaping } from '../../core/light-shaping';
 import { doctorCheck } from '../../data/doctor';
 import { effectPreset } from '../../data/effects';
 import { warningCount, type DoctorResult } from '../../core/doctor';
@@ -360,9 +361,11 @@ export function statusBar(ctx: Ctx, scope: Scope): HTMLElement {
       const smokeApprox = port.kind !== 'pathtracer' && st.smoke ? ` · ${t('status.smokeApprox')}` : '';
       // S8: and the strands, drawn as lines.
       const strandsApprox = port.kind !== 'pathtracer' && st.strands ? ` · ${t('status.strandsApprox')}` : '';
+      // L11: and the shape of a light: a spot's gobo is a projected map, a panel's profile and gobo and a spot's hot centre are not drawn.
+      const shapesApprox = port.kind !== 'pathtracer' && store.get().studio.lights.some((l) => l.enabled && hasLightShaping(l)) ? ` · ${t('status.shapesApprox')}` : '';
       // M5b: and the fuzz of a fabric, which the Fast view shows as its sheen alone.
       const fuzzApprox = port.kind !== 'pathtracer' && fuzzShown(store.get()) ? ` · ${t('status.fuzzApprox')}` : '';
-      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox + smokeApprox + strandsApprox + fuzzApprox;
+      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox + smokeApprox + strandsApprox + fuzzApprox + shapesApprox;
       engine.textContent =
         port.kind !== 'pathtracer'
           ? t('status.engineFast', { device: st.device }) + approx

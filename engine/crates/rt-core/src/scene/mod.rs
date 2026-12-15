@@ -1037,6 +1037,10 @@ pub struct Scene {
     /// (`LLNK`), by light in the order of [`Scene::lights`]; a light past the end has none. A
     /// scene without it renders bit for bit as before L8.
     pub light_links: Option<Vec<LightLink>>,
+    /// L11: the profile and the gobo of each light (`LMOD`), by light in the order of
+    /// [`Scene::lights`]; a light past the end has none. A scene without it renders bit for bit as
+    /// before L11.
+    pub light_shapes: Option<Vec<LightShape>>,
     /// N5: the poses at the closing of the shutter (`MOTN`, [`crate::shutter`]): the camera's, and
     /// the instances' (which [`Geometry::set_motion`] holds). The scene's own poses are those at
     /// the opening. A scene without it renders bit for bit as before N5.
@@ -1157,6 +1161,72 @@ impl LightLink {
     }
 }
 
+/// L11: no gobo.
+pub const NO_GOBO: u32 = u32::MAX;
+
+/// L11: the mask a light projects. The pattern is a grey image of `scene.images` (255 open, 0
+/// closed, linear, v up) that covers `[-1, 1]²` of the light's window, whose edge is seen from
+/// the light's centre `fov_deg` apart (the full angle: a pattern's half width is the tangent of
+/// half of it). A panel's rays are cut by the pattern at `depth` (in half sizes of the panel) in
+/// front of it, so a big panel blurs the pattern as a real one does; a spot projects from its
+/// centre.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Gobo {
+    /// The image, an index of [`Scene::images`].
+    pub image: u32,
+    /// Full angle, degrees, between the pattern's edges seen from the centre (1 to 170).
+    pub fov_deg: f32,
+    /// Distance of the pattern's plane in front of a panel, in half sizes of the panel (a spot has
+    /// no depth).
+    pub depth: f32,
+    /// Turn of the pattern about the light's axis, degrees.
+    pub rotation_deg: f32,
+    /// Extra softness, 0 to 1: the pattern is read from smaller mipmaps (0 sharp).
+    pub blur: f32,
+}
+
+/// L11: the procedural profile and the gobo of one light. Every factor is at most 1 (the profile
+/// only removes light from the bare light of [`Light::power`], which stays an upper bound).
+#[derive(Clone, Debug, PartialEq)]
+pub struct LightShape {
+    /// Panels: the feather at the edge, 0 to 1 of the half size (a smoothstep to 0 at the edge).
+    pub edge: f32,
+    /// Panels and spots: how much the rim is dimmed against the centre, 0 to 1 (a hot centre).
+    pub hot: f32,
+    /// Panels: the barn doors, the half angle in degrees across each axis (0 or 90: open).
+    pub barn_deg: f32,
+    /// Panels: the softness of the barn doors, 0 to 1 of the angle.
+    pub barn_soft: f32,
+    /// Panels: the egg-crate grid, the angle in degrees where a cell closes (0: no grid).
+    pub grid_deg: f32,
+    /// The gobo, when it has one.
+    pub gobo: Option<Gobo>,
+}
+
+impl Default for LightShape {
+    fn default() -> LightShape {
+        LightShape {
+            edge: 0.0,
+            hot: 0.0,
+            barn_deg: 0.0,
+            barn_soft: 0.0,
+            grid_deg: 0.0,
+            gobo: None,
+        }
+    }
+}
+
+impl LightShape {
+    /// Nothing to apply: the light as it was before L11.
+    pub fn is_plain(&self) -> bool {
+        self.edge == 0.0
+            && self.hot == 0.0
+            && (self.barn_deg <= 0.0 || self.barn_deg >= 90.0)
+            && self.grid_deg <= 0.0
+            && self.gobo.is_none()
+    }
+}
+
 /// K8: the number of light groups, one per `light` pass.
 pub const LIGHT_GROUPS: usize = 8;
 
@@ -1178,6 +1248,14 @@ impl Scene {
     /// L8: the weights and links of light `i`, when it has any.
     pub(crate) fn light_link(&self, i: usize) -> Option<&LightLink> {
         self.light_links
+            .as_ref()
+            .and_then(|l| l.get(i))
+            .filter(|l| !l.is_plain())
+    }
+
+    /// L11: the profile and gobo of light `i`, when it has any.
+    pub(crate) fn light_shape(&self, i: usize) -> Option<&LightShape> {
+        self.light_shapes
             .as_ref()
             .and_then(|l| l.get(i))
             .filter(|l| !l.is_plain())
