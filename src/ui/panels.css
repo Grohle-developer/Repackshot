@@ -2911,3 +2911,28 @@
 .uv-empty[hidden] {
   display: none;
 }
+
+/* A finger needs 40 px: the brush's buttons, switches and selects, and a thumb it can hold (E7c). */
+@media (pointer: coarse) {
+  .brush-dock .btn,
+  .brush-dock .seg button,
+  .brush-dock .select,
+  .brush-dock select,
+  .brush-dock .icon-btn {
+    min-height: 40px;
+  }
+  .brush-dock .icon-btn {
+    min-width: 40px;
+  }
+  .brush-dock .brush-field.is-inline {
+    min-height: 40px;
+  }
+  .brush-dock .slider input[type='range'] {
+    height: 32px;
+  }
+  .brush-dock .slider input[type='range']::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -11px;
+  }
+}

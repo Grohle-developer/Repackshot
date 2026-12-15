@@ -7,7 +7,10 @@
 //   - no control is clipped: every button of a tab strip, a segmented control, the top bar, the viewport toolbar and the
 //     status bar is inside the box that clips it, or that box scrolls to it (a strip whose own scroll reaches it);
 //   - the label of a control that is cut shorter ends in an ellipsis and has a tooltip (data-tip, title or aria-label);
-//   - the current tab of a strip is always in view.
+//   - the current tab of a strip is always in view;
+//   - with the brush on (E7c) its controls sit beside the canvas, never over it, every one is reachable (they scroll inside
+//     their dock), they are a finger wide (40 px) on a touch screen, and the canvas keeps room for the part (the owner's
+//     tablet showed the brush's toolbar covering the part being painted).
 // Skipped without Chromium (REPACKSHOT_CHROMIUM, /opt/pw-browsers, the Playwright cache). Set
 // REPACKSHOT_RESPONSIVE_SHOTS=<dir> to also leave a screenshot per size and language there.
 
@@ -102,6 +105,8 @@ function audit(): { boxes: Box[]; groups: { name: string; boxes: Box[] }[]; clip
   add('camera chip', '.ov-tr');
   add('meter card', '.ov-bl');
   add('axes card', '.ov-br');
+  // The brush mode's chip (E7c) is under the toolbar row, not over it.
+  add('brush chip', '.ov-brush-chip');
 
   const groups: { name: string; boxes: Box[] }[] = [];
   const kids = (name: string, root: Element | null, sel = ':scope > *') => {
@@ -182,6 +187,50 @@ function audit(): { boxes: Box[]; groups: { name: string; boxes: Box[] }[]; clip
   return { boxes, groups, clipped, cut, tabs, off, small };
 }
 
+/** The brush's controls against the canvas (run inside the page, with the brush on). */
+function auditBrush(): { dock: Box | null; canvas: Box | null; covered: number; unreachable: string[]; small: string[] } {
+  const dock = document.querySelector('[data-brush-bar]') as HTMLElement | null;
+  const canvas = ([...document.querySelectorAll('.vp-canvas-host canvas')].find((c) => !c.classList.contains('vp-backdrop')) ?? document.querySelector('.vp canvas')) as HTMLElement | null;
+  const box = (name: string, el: Element | null): Box | null => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return r.width === 0 || r.height === 0 || getComputedStyle(el).display === 'none' ? null : { name, x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const d = box('brush controls', dock);
+  const c = box('canvas', canvas);
+  let covered = 0;
+  if (d && c) {
+    const ox = Math.min(c.x + c.w, d.x + d.w) - Math.max(c.x, d.x);
+    const oy = Math.min(c.y + c.h, d.y + d.h) - Math.max(c.y, d.y);
+    covered = Math.max(0, ox) * Math.max(0, oy);
+  }
+  const named = (el: Element) => ((el.getAttribute('aria-label') || el.textContent || el.className) as string).trim().replace(/\s+/g, ' ').slice(0, 28);
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const unreachable: string[] = [];
+  const small: string[] = [];
+  dock?.querySelectorAll('button, select, input[type=range]').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || getComputedStyle(el).display === 'none' || el.closest('[hidden]')) return;
+    // A switch is tapped through its whole row (its label); the number fields' step arrows are for the mouse (the slider is the finger's).
+    const target = Math.max(r.height, el.closest('label')?.getBoundingClientRect().height ?? 0);
+    if (coarse && el.matches('button, select') && !el.matches('.num-step') && target < 39) small.push(`${named(el)} is ${Math.round(r.height)} px high on a touch screen`);
+    // Reachable: inside the window now, or inside a box of the dock that scrolls down to it.
+    const inWindow = r.left >= -0.5 && r.top >= -0.5 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5;
+    let scrollsTo = false;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {
+        scrollsTo = p.scrollHeight > p.clientHeight + 1;
+        break;
+      }
+    }
+    if (!inWindow && !scrollsTo) unreachable.push(`${named(el)} is outside the window and nothing scrolls to it`);
+    // Nothing sticks out at the sides of the dock.
+    if (d && (r.left < d.x - 1 || r.right > d.x + d.w + 1)) unreachable.push(`${named(el)} sticks out of the brush controls`);
+  });
+  return { dock: d, canvas: c, covered, unreachable, small };
+}
+
 function overlaps(a: Box, b: Box): boolean {
   const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
@@ -256,6 +305,34 @@ describe.skipIf(!executablePath)('the interface keeps its layout at every screen
             for (const p of problemsOf(await page.evaluate(audit))) failures.push(`${label}: ${p}`);
           });
           if (shots) await page.screenshot({ path: join(shots, `${size.w}x${size.h}-${lang}.png`) });
+          expect(failures).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+    }
+  }
+
+  // The brush on (E7c): its controls are a dock beside the canvas, not a card over the part being painted.
+  const BRUSH_ES = ['small tablet', 'laptop 1366x768', 'portrait tablet 800x1280'];
+  for (const lang of ['en', 'es'] as const) {
+    for (const size of SIZES.filter((s) => lang === 'en' || BRUSH_ES.includes(s.name))) {
+      it(`${lang}: ${size.name} (${size.w} x ${size.h}) with the brush on keeps the canvas free and its controls reachable`, async () => {
+        const { page, close } = await open(size, lang);
+        try {
+          await page.keyboard.press('b');
+          await page.waitForSelector('[data-brush-bar]:not([hidden])', { timeout: 10000 });
+          await page.waitForTimeout(300);
+          const failures: string[] = [];
+          const b = await page.evaluate(auditBrush);
+          if (!b.dock) failures.push('the brush controls are not on screen');
+          if (!b.canvas) failures.push('the canvas is not on screen');
+          if (b.canvas && b.covered > 0) failures.push(`the brush controls cover ${Math.round((b.covered / (b.canvas.w * b.canvas.h)) * 100)} % of the canvas`);
+          // Room for the part: a bottle needs about this much to be painted on.
+          if (b.canvas && (b.canvas.w < 320 || b.canvas.h < 240)) failures.push(`the canvas is only ${Math.round(b.canvas.w)} x ${Math.round(b.canvas.h)} px with the brush on`);
+          failures.push(...b.unreachable, ...b.small);
+          for (const p of problemsOf(await page.evaluate(audit))) failures.push(p);
+          if (shots) await page.screenshot({ path: join(shots, `${size.w}x${size.h}-${lang}-brush.png`) });
           expect(failures).toEqual([]);
         } finally {
           await close();
