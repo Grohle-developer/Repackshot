@@ -16,6 +16,7 @@ import { rustTable } from '../tools/gpu-tables.mjs';
 import { GPU_CASES, withCamera } from './browser/gpu-scene';
 import { withEffectsBlock } from './browser/gpu-effects-scene';
 import { writeRsb } from '../src/io/rsb';
+import { PIN_FLOATS } from '../src/render/gpu/pins';
 import { loadRt, RT_WASM } from './wasm-engine';
 
 const packScene = (s: GpuScene, withGlass = true) => {
@@ -300,7 +301,7 @@ describe('the buffers', () => {
       // G8: the noise's permutation, twice, after the engine's tables.
       // G13: and, after them, the photon pass's numbers: the header, the spheres, the sources and the radii of every pass.
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
-      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length);
+      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length + (p.features.PINS ? PIN_FLOATS * (s.environment.pins?.length ?? 0) : 0));
       // (N5: six vec4 for the motion, S5's one for the volumes, S8's for the strands and W1's for the pins, at the end.)
       expect(p.uniforms.length).toBe(27 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + instancesOf(s).length) * SURFACE_VEC4);
