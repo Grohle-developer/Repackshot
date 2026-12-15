@@ -26,6 +26,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+Nothing yet.
+
+### v0.2.12 · 2026-12-15
+
 Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); the shape of a light: profiles, gobos, flags and reflectors (L11); pins on the environment (W1); the brush's panel (a fix); and the viewport toolbar on the left (a setting).
 
 #### M5b · Fuzz

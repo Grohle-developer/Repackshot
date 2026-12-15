@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.2.12 — 2026-12-15
+
 ### Command line and MCP
 
 - **The command line tells you when Repackshot has a newer version (Y17).** Each `repackshot-cli` command (and the MCP server when it starts) looks, at most once a day and with a short time limit, whether a newer release exists, and says so in one line on stderr: the version, and how to update (*Settings ▸ Updates* in the app, or the release page). It never touches stdout (`--json`, the MCP protocol), never delays a render, says nothing offline, and is turned off with `--no-update-check` or `REPACKSHOT_NO_UPDATE_CHECK=1`. The MCP server hands the same notice to the assistant inside the protocol (in its instructions and as a log notification).
