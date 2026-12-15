@@ -24,6 +24,7 @@ import { fetchLatestRelease } from '../io/updates';
 import { checkForUpdate, knownNotice, NO_CHECK_FLAG, optedOut, realDeps } from './update-notice';
 import { announce, forwardTarget, NO_FORWARD_FLAG, runForward } from './forward';
 import { logNotification } from './mcp';
+import { noiseTarget, parseNoise, sampleReader, sampleSummary, targetMet, type SampleReport } from './noise';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -63,13 +64,17 @@ OPTIONS:
     --size <WxH>            image size in pixels (default: the project's)
     --samples <N>           samples per pixel (default: the project's)
     --max-seconds <S>       stop after S seconds (default: the project's)
+    --noise <P>             finish by noise, as the application's Finish by Noise: sample adaptively until every part of the
+                            image is under P percent relative error (0.5 to 5; e.g. 1), at most --samples per pixel and
+                            --max-seconds seconds. Says the samples reached (stderr, and --json)
     --threads <N>           render threads (default: every core)
     --denoise               denoise the image
     --transparent           transparent background (PNG)
     --colour-space <name>   srgb, display-p3, adobe-rgb or linear (16 bits); default: the project's. The image carries
                             its profile; a DNG carries its own colour matrix and takes no other space
     --rt <path>             the rt to run (default: REPACKSHOT_RT, then the one installed with Repackshot, then PATH)
-    --json                  info as JSON
+    --json                  info as JSON; render: the images
+                            written and the samples each reached
     --no-update-check       do not look for a newer Repackshot (also: REPACKSHOT_NO_UPDATE_CHECK=1)
     --no-forward            do not hand over to a newer installed Repackshot (also: REPACKSHOT_NO_FORWARD=1)
 
@@ -108,6 +113,8 @@ interface Options {
   json: boolean;
   noUpdateCheck: boolean;
   rt?: string;
+  /** Y15: finish by noise, percent. */
+  noise?: number;
   files: string[];
 }
 
@@ -191,6 +198,9 @@ function parse(argv: string[]): Options {
       case '--json':
         o.json = true;
         break;
+      case '--noise':
+        o.noise = parseNoise(value(i++, a));
+        break;
       case NO_FORWARD_FLAG:
         break; // read before the parse (see main); a copy that does not forward ignores it here
       case NO_CHECK_FLAG:
@@ -258,7 +268,13 @@ interface Extras {
  * E8: an EXR is the linear image `rt` hands over, written by the application's encoder; the passes are written beside the
  * image, from the planes `rt` hands over.
  */
-async function renderTo(rt: string, scene: string, req: RenderRequest, space: ColourSpace, work: string, log: (line: string) => void, extras: Extras = {}): Promise<void> {
+async function renderTo(rt: string, scene: string, req: RenderRequest, space: ColourSpace, work: string, say: (line: string) => void, extras: Extras = {}): Promise<SampleReport | null> {
+  // Y15: what `rt` says of the samples it reached is read as it goes by.
+  const seen = sampleReader();
+  const log = (line: string) => {
+    seen.line(line);
+    say(line);
+  };
   const inputs = extras.exr || extras.passes ? join(work, 'engine-out') : undefined;
   const asked: RenderRequest = inputs ? { ...req, aiInputs: inputs } : req;
   if (extras.exr) {
@@ -291,6 +307,7 @@ async function renderTo(rt: string, scene: string, req: RenderRequest, space: Co
     }
   }
   if (inputs) for (const ext of ['rpl', 'rpp']) rmSync(`${inputs}.${ext}`, { force: true });
+  return seen.report();
 }
 
 // ------------------------------------------------------------------ the work
@@ -313,16 +330,38 @@ interface RenderJob extends SceneRequest, Omit<RenderRequest, 'output'> {
   rt?: string;
   /** E8: pass files beside each image. */
   pass?: PassRequest;
+  /** Y15: told what each image reached. */
+  report?: (r: ImageReport) => void;
   /** E8: the batch the render window's queue makes (`--studio`, `--animation`, `--name`): `-o` is a folder. */
   batch?: Pick<BatchRequest, 'studio' | 'animation' | 'frames' | 'fps' | 'name' | 'firstNumber'>;
 }
 
 /** The engine scene of an image and what its files are made from (E8: with the passes and the linear image it asks for). */
-function sceneOf(state: ProjectState, req: SceneRequest, extras: { passes?: PassRequest; exr: boolean }): { bytes: Uint8Array; ev: number; tonemap: number } {
+function sceneOf(state: ProjectState, req: SceneRequest, extras: { passes?: PassRequest; exr: boolean }): { bytes: Uint8Array; ev: number; tonemap: number; noise: number | null; cap: number } {
   // An EXR is written from `rt`'s linear image, which it hands over together with the planes of the passes: ask for at least one.
   const keys = extras.passes ? enginePassKeys(extras.passes, state) : extras.exr ? (['albedo'] as const) : [];
   const { scene } = projectSceneOf(state, { ...req, passes: keys });
-  return { bytes: writeRsb(scene), ev: scene.render.exposureEv, tonemap: scene.render.tonemap };
+  // Y15: the noise target the scene carries, in percent (null: the samples or the time end the render), and its sample cap.
+  const noise = (scene.render.adaptive ?? 0) !== 0 && (scene.render.noiseThreshold ?? 0) > 0 ? Math.round((scene.render.noiseThreshold ?? 0) * 1000) / 10 : null;
+  return { bytes: writeRsb(scene), ev: scene.render.exposureEv, tonemap: scene.render.tonemap, noise, cap: scene.render.maxSamples };
+}
+
+/** Y15: what a render of one image reached, for `--json` and the line on stderr. */
+export interface ImageReport {
+  output: string;
+  /** The noise target in percent (null: not finished by noise), the samples allowed, and what `rt` said it reached. */
+  noise: number | null;
+  cap: number;
+  samples: SampleReport | null;
+  /** Whether every block ended under the target (null: not finished by noise). */
+  targetMet?: boolean | null;
+}
+
+/** Y15: hands the report to the job, and says it on stderr when the image was finished by noise (otherwise `rt`'s own line says it). */
+function tell(job: { report?: (r: ImageReport) => void }, log: (line: string) => void, found: ImageReport): void {
+  const r = { ...found, targetMet: targetMet(found.samples, found.noise) };
+  job.report?.(r);
+  if (r.noise !== null) log(`${r.output}: finished by noise at ${r.noise} %: ${r.samples ? sampleSummary(r.samples, r.cap, r.noise) : 'the samples reached were not reported by rt'}`);
 }
 
 /** Renders the projects; returns the images written. */
@@ -347,15 +386,16 @@ async function render(job: RenderJob, log: (line: string) => void): Promise<stri
         // Size, samples and time go into the scene (the camera's frame follows the size); rt then just renders it.
         const exr = isExrPath(output);
         const pass = job.pass;
-        const made = sceneOf(state, { camera: cam.id, width: job.width, height: job.height, samples: job.samples, seconds: job.seconds, transparent: job.transparent }, { passes: pass, exr });
+        const made = sceneOf(state, { camera: cam.id, width: job.width, height: job.height, samples: job.samples, seconds: job.seconds, transparent: job.transparent, noise: job.noise }, { passes: pass, exr });
         writeFileSync(scene, made.bytes);
         log(`${basename(path)} · ${name} → ${output}`);
         const space = job.space ?? state.render.colourSpace;
         const transparent = job.transparent ?? (state.render.transparent && state.render.format === 'PNG');
-        await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }, space, work, log, {
+        const reached = await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(state) }, space, work, log, {
           ...(exr ? { exr: { ev: made.ev, alpha: transparent, image: state.image } } : {}),
           ...(pass ? { passes: { request: pass, project: state, camera: cam.id, dpi: state.render.dpi, ev: made.ev, tonemap: made.tonemap } } : {}),
         });
+        tell(job, log, { output, noise: made.noise, cap: made.cap, samples: reached });
         written.push(output);
       }
     }
@@ -400,17 +440,18 @@ async function renderBatch(job: RenderJob, rt: string, work: string, log: (line:
       const output = freeOutput(join(job.output, img.name), written);
       const exr = isExrPath(output);
       const pass = img.frame === null ? job.pass : undefined;
-      const made = sceneOf(img.project, { ...(img.camera ? { camera: img.camera } : {}), width: s.width, height: s.height, samples: s.maxSamples, seconds: s.maxSeconds, transparent: s.transparent, ...(img.time !== undefined ? { time: img.time } : {}), advanced: s.advanced }, { passes: pass, exr });
+      const made = sceneOf(img.project, { ...(img.camera ? { camera: img.camera } : {}), width: s.width, height: s.height, samples: s.maxSamples, seconds: s.maxSeconds, transparent: s.transparent, ...(img.time !== undefined ? { time: img.time } : {}), advanced: s.advanced, noise: job.noise, finishSettings: s }, { passes: pass, exr });
       const scene = join(work, `${written.length}.rsb`);
       writeFileSync(scene, made.bytes);
       log(`${k + 1}/${plan.images.length} ${output}`);
       const space = job.space ?? s.colourSpace;
       // A 16-bit PNG or TIFF in sRGB is rt's own (a colour space of another kind converts from its 16-bit picture).
       const bits = !exr && space === 'SRGB' && s.bitDepth === 16 && (s.format === 'PNG' || s.format === 'TIFF') ? (16 as const) : undefined;
-      await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(img.project), ...(bits ? { bits } : {}) }, space, work, log, {
+      const reached = await renderTo(rt, scene, { output, threads: job.threads, denoise: job.denoise, finish: finishArgument(img.project), ...(bits ? { bits } : {}) }, space, work, log, {
         ...(exr ? { exr: { ev: made.ev, alpha: s.transparent, image: img.project.image } } : {}),
         ...(pass ? { passes: { request: pass, project: img.project, ...(img.camera ? { camera: img.camera } : {}), dpi: s.dpi, ev: made.ev, tonemap: made.tonemap } } : {}),
       });
+      tell(job, log, { output, noise: made.noise, cap: made.cap, samples: reached });
       written.push(output);
       if (pass) for (const n of passNamesOf(pass, img.project, basename(output))) written.push(join(job.output, n));
     }
@@ -463,14 +504,18 @@ function tools(rtPath?: string): Tool[] {
           ...sizeProps,
           denoise: { type: 'boolean', description: 'Denoise the image' },
           transparent: { type: 'boolean', description: 'Transparent background (PNG)' },
+          noise: { type: 'number', description: 'Finish by noise: sample adaptively until every part of the image is under this relative error, in percent (0.5 to 5; 1 is usual), at most samples and max_seconds. The result says the samples reached' },
           colour_space: { type: 'string', enum: Object.keys(SPACE_NAMES), description: 'Colour space of the image, with its ICC profile in the file (default: the project render settings)' },
         },
         ['project', 'output'],
       ),
       async call(a) {
         const lines: string[] = [];
+        const images: ImageReport[] = [];
         const files = await render(
           {
+            report: (r) => images.push(r),
+            noise: num(a.noise, 'noise'),
             projects: [str(a.project, 'project')],
             output: str(a.output, 'output'),
             cameraSelection: typeof a.camera === 'string' ? a.camera : undefined,
@@ -491,7 +536,7 @@ function tools(rtPath?: string): Tool[] {
           if (!/\.png$/i.test(f) || statSync(f).size > INLINE_IMAGE_BYTES) continue;
           content.push({ type: 'image', data: btoa(Array.from(readFileSync(f), (b) => String.fromCharCode(b)).join('')), mimeType: 'image/png' });
         }
-        return { content, structuredContent: { files } };
+        return { content, structuredContent: { files, images } };
       },
     },
     {
@@ -634,7 +679,7 @@ async function run(command: string, o: Options, log: (line: string) => void): Pr
       if (o.files.length !== 1 || !o.output) throw new UsageError('scene takes one project and -o <scene.rsb>');
       const state = resolveLook(await open(o.files[0], log), o.variant);
       const [cam] = resolveCameras(state, o.camera);
-      writeFileSync(o.output, sceneBytes(state, { camera: cam.id, ...o.size, samples: o.samples, seconds: o.seconds, ...(o.transparent ? { transparent: true } : {}) }));
+      writeFileSync(o.output, sceneBytes(state, { camera: cam.id, ...o.size, samples: o.samples, seconds: o.seconds, ...(o.noise !== undefined ? { noise: o.noise } : {}), ...(o.transparent ? { transparent: true } : {}) }));
       log(`wrote ${o.output} (camera ${cameraLabel(state, cam)})`);
       return 0;
     }
@@ -644,7 +689,11 @@ async function run(command: string, o: Options, log: (line: string) => void): Pr
       if ((o.frames || o.fps !== undefined) && !o.animation) throw new UsageError('--frames and --fps are for --animation');
       if (o.passFormat && o.passesText === undefined) throw new UsageError('--pass-format goes with --passes');
       const pass = o.passesText !== undefined ? parsePassList(o.passesText, o.passFormat ?? 'EXR') : undefined;
-      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), space: o.space, rt: o.rt, ...(pass ? { pass } : {}), ...(batch ? { batch: { studio: o.studio, animation: o.animation, frames: o.frames, fps: o.fps, name: o.name, firstNumber: o.firstNumber } } : {}) }, log);
+      if (o.noise !== undefined && noiseTarget(o.noise).clamped) log(`--noise ${o.noise}: the application's Finish by Noise takes ${noiseTarget(o.noise).percent} % at most/least here (0.5 to 5 %), so ${noiseTarget(o.noise).percent} % is used`);
+      const images: ImageReport[] = [];
+      await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, ...(o.noise !== undefined ? { noise: o.noise } : {}), report: (r) => images.push(r), threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), space: o.space, rt: o.rt, ...(pass ? { pass } : {}), ...(batch ? { batch: { studio: o.studio, animation: o.animation, frames: o.frames, fps: o.fps, name: o.name, firstNumber: o.firstNumber } } : {}) }, log);
+      // Y15: what each image reached, for a script (stdout is only this, so it can be parsed).
+      if (o.json) process.stdout.write(`${JSON.stringify({ images }, null, 2)}\n`);
       return 0;
     }
     case 'mcp':
