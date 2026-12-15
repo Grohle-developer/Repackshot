@@ -56,6 +56,7 @@
 //!             ||||| f32 denoise_strength (1)                                       (56 B)
 //!             |||||| u32 pixel_filter (0) edge_supersample (1)                     (64 B)
 //!             ||||||| u32 adaptive (0); f32 noise_threshold (0)    (E10, 72 B; only when set)
+//!             |||||||| u32 glass_depth (0)                         (E14, 76 B; only when set)
 //! INST  60 B  u32 mesh_id; f32 transform[12] (rows of the 3x4 object-to-world matrix);
 //!             u32 material_id; u32 flags (1 one-sided, 2 not cut by the section view,
 //!             4 hidden to the camera: K3)
@@ -1411,6 +1412,7 @@ fn parse_render(r: &mut Reader) -> Result<RenderSettings, RsbError> {
         edge_supersample: r.opt_u32(1)?,
         adaptive: r.opt_u32(0)?,
         noise_threshold: r.opt_f32(0.0)?,
+        glass_depth: r.opt_u32(0)?,
     };
     if !(0.0..=crate::adaptive::MAX_NOISE_THRESHOLD).contains(&settings.noise_threshold) {
         return Err(r.invalid("noise_threshold must be between 0 and 1"));
@@ -2842,9 +2844,13 @@ impl Scene {
             w.u32(r.edge_supersample);
             // E10: only when adaptive sampling is asked for (or a threshold is set): without
             // it the section is the 64 bytes of E11, byte for byte.
-            if r.adaptive != 0 || r.noise_threshold != 0.0 {
+            if r.adaptive != 0 || r.noise_threshold != 0.0 || r.glass_depth != 0 {
                 w.u32(r.adaptive);
                 w.f32(r.noise_threshold);
+            }
+            // E14: only when set: the 72 bytes of E10 (or the 64 of E11) otherwise.
+            if r.glass_depth != 0 {
+                w.u32(r.glass_depth);
             }
         });
         // M3b: the materials' programs, last.
@@ -3081,6 +3087,7 @@ mod tests {
                 edge_supersample: 4,
                 adaptive: 1,
                 noise_threshold: 0.02,
+                glass_depth: 48,
             },
             bitmaps: test_bitmaps(),
             patterns: vec![crate::pattern::Pattern {

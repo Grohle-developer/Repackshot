@@ -246,6 +246,8 @@ pub struct Prepared {
     pub(crate) floor_z: f32,
     pub(crate) floor_bsdf: Bsdf,
     pub(crate) max_depth: u32,
+    /// E14: the specular budget (0: the old single counter, see [`Prepared::spent`]).
+    pub(crate) glass_depth: u32,
     clamp_indirect: f32,
     /// Used for instances whose material index is out of range.
     fallback: Material,
@@ -417,6 +419,7 @@ impl Prepared {
             floor_z: scene.floor.z,
             floor_bsdf: Bsdf::lambert(scene.floor.color),
             max_depth: scene.render.depth(),
+            glass_depth: scene.render.glass(),
             clamp_indirect: scene.render.clamp_indirect,
             fallback: Material::default(),
             any_passable: passable.iter().any(|&p| p),
@@ -912,6 +915,22 @@ impl Prepared {
             }
         }
         Frame::from_normal(n)
+    }
+
+    /// E14: whether the path has used its budget. With `glass_depth` 0 (the single counter of
+    /// before) every event counts as `diff`, which then equals the bounces; with it, a path ends
+    /// when either the diffuse and glossy events or the specular ones are spent.
+    #[inline]
+    fn spent(&self, diff: u32, spec: u32) -> bool {
+        diff >= self.max_depth || (self.glass_depth > 0 && spec >= self.glass_depth)
+    }
+
+    /// E14: whether the event a vertex sampled counts against the specular budget: a straight
+    /// event, or a lobe as narrow as [`SHARP_PDF`] (a smooth dielectric, a mirror, a smooth
+    /// coat). Never, with the mode off.
+    #[inline]
+    fn is_delta(&self, straight: bool, pdf: f32) -> bool {
+        self.glass_depth > 0 && (straight || pdf >= SHARP_PDF)
     }
 
     /// Adds `c` to `sum`, dropping non-finite values and clamping indirect light. Returns what it
@@ -1431,6 +1450,12 @@ pub fn radiance_split<T: Tracer, S: Split>(
     // of the lights the ray finds. Only kept when a light has any.
     let mut receiver = Receiver::UNKNOWN;
     let mut bounce = 0u32;
+    // E14: the events spent against each budget, and the bounces the clamp counts (the vertices
+    // since the first one that was not specular). With the mode off every event is a diffuse
+    // one and all three are `bounce`, as before.
+    let mut diff = 0u32;
+    let mut spec = 0u32;
+    let mut clamp_n = 0u32;
     // Nothing but straight events since the camera.
     let mut primary = true;
     // Every vertex since the camera scattered by a narrow lobe ([`SHARP_PDF`]): the path still sees
@@ -1561,12 +1586,12 @@ pub fn radiance_split<T: Tracer, S: Split>(
         };
         first = false;
         let whole = throughput * crossed;
-        let added = prepared.add(&mut sum, whole, bounce >= 2);
+        let added = prepared.add(&mut sum, whole, clamp_n >= 2);
         parts.give(split, throughput, whole, added, reflected);
 
         // S5: a real collision in the air: a scattering vertex (see [`volume`]).
         if let (Some(event), Some(air)) = (volume_event, &prepared.volumes) {
-            if bounce >= prepared.max_depth {
+            if prepared.spent(diff, spec) {
                 break;
             }
             let point = ray.at(event.t);
@@ -1609,7 +1634,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     if pass != Rgb::WHITE {
                         c = c * pass;
                     }
-                    let added = prepared.add(&mut sum, c, bounce >= 1);
+                    let added = prepared.add(&mut sum, c, clamp_n >= 1);
                     if S::ON {
                         split.light(added, Rgb::BLACK, ls.group);
                     }
@@ -1621,7 +1646,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
             if !(pdf > 0.0 && pdf.is_finite()) {
                 break;
             }
-            if bounce >= 2 {
+            if diff >= 2 {
                 let survive = peak(throughput).clamp(0.05, 1.0);
                 if sampler.get1(dims + OFFSET_ROULETTE) >= survive {
                     break;
@@ -1643,6 +1668,8 @@ pub fn radiance_split<T: Tracer, S: Split>(
             wall = None;
             ray = Ray::new(point, wi);
             bounce += 1;
+            diff += 1;
+            clamp_n += 1;
             continue;
         }
 
@@ -1675,7 +1702,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                         _ => lights.escaped_telling(ray.dir, scattered, &mut parts.tell::<S>()),
                     };
                     let whole = throughput * sky;
-                    let added = prepared.add(&mut sum, whole, bounce >= 2);
+                    let added = prepared.add(&mut sum, whole, clamp_n >= 2);
                     parts.give(split, throughput, whole, added, reflected);
                 }
             }
@@ -1811,7 +1838,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 .filter(|_| exit.is_none() && prepared.strands)
                 .and_then(|h| scene.geometry.strand_set(h.instance).map(|set| (h, set)))
             {
-                if bounce >= prepared.max_depth {
+                if prepared.spent(diff, spec) {
                     break;
                 }
                 let Some(s) = set.shade(&ray, h.triangle, h.t) else {
@@ -1887,7 +1914,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                             if pass != Rgb::WHITE {
                                 c = c * pass;
                             }
-                            let added = prepared.add(&mut sum, c, bounce >= 1);
+                            let added = prepared.add(&mut sum, c, clamp_n >= 1);
                             if S::ON {
                                 split.light(added, reflected, ls.group);
                             }
@@ -1902,7 +1929,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     break;
                 };
                 throughput = throughput * bs.weight;
-                if bounce >= 2 {
+                if diff >= 2 {
                     let survive = peak(throughput).clamp(0.05, 1.0);
                     if sampler.get1(dims + OFFSET_ROULETTE) >= survive {
                         break;
@@ -1926,6 +1953,8 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 wall = None;
                 ray = Ray::new(origin, wi);
                 bounce += 1;
+                diff += 1;
+                clamp_n += 1;
                 continue;
             }
             let Some(details) = hit.and_then(|h| scene.geometry.hit_details(&ray, h)) else {
@@ -2074,7 +2103,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                         (None, None) => m.radiance(),
                     };
                     let c = throughput * radiance * weight;
-                    let added = prepared.add(&mut sum, c, bounce >= 2);
+                    let added = prepared.add(&mut sum, c, clamp_n >= 2);
                     if S::ON {
                         split.light(added, reflected, emission_group(scene, instance));
                     }
@@ -2098,7 +2127,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
             // An emission image adds its radiance to the surface's reflection (M2b); found by the
             // rays that hit it, it is not sampled as a light.
             if let Some(t) = surface.textured.as_ref().filter(|t| peak(t.emission) > 0.0) {
-                let added = prepared.add(&mut sum, throughput * t.emission, bounce >= 2);
+                let added = prepared.add(&mut sum, throughput * t.emission, clamp_n >= 2);
                 split.light(added, reflected, emission_group(scene, instance));
             }
             // So does a program's emission on a material that is not an emitter (M3b).
@@ -2107,12 +2136,12 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 .as_ref()
                 .filter(|p| peak(p.emission) > 0.0)
             {
-                let added = prepared.add(&mut sum, throughput * p.emission, bounce >= 2);
+                let added = prepared.add(&mut sum, throughput * p.emission, clamp_n >= 2);
                 split.light(added, reflected, emission_group(scene, instance));
             }
         }
 
-        if bounce >= prepared.max_depth {
+        if prepared.spent(diff, spec) {
             break;
         }
 
@@ -2194,7 +2223,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 .instance
                 .is_some_and(|(i, _)| setup.is_caster_instance(i));
             if !caster {
-                let budget = prepared.max_depth.saturating_sub(bounce + 1);
+                let budget = prepared.max_depth.saturating_sub(diff + 1);
                 // A medium's exit vertex gathers the photons on the outside of its surface,
                 // where its lobe looks (E9b).
                 let side = if exit.is_some() {
@@ -2317,7 +2346,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     if pass != Rgb::WHITE {
                         c = c * pass;
                     }
-                    let added = prepared.add(&mut sum, c, bounce >= 1);
+                    let added = prepared.add(&mut sum, c, clamp_n >= 1);
                     if S::ON {
                         // At the first surface, the share of this light its specular lobes reflect
                         // (none of a light that only lights the diffuse lobe).
@@ -2356,6 +2385,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
             break; // the shading normal sent it below the actual surface
         }
         throughput = throughput * bs.weight;
+        // E14: a specular event spends the specular budget; Russian roulette waits for a vertex
+        // that is not one.
+        let delta = prepared.is_delta(bs.straight, bs.pdf);
         if S::ON && primary && !bs.straight {
             reflected = specular_share(&bsdf, wo, bs.wi);
         }
@@ -2367,7 +2399,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 specular: lobe_share(&bsdf, wo, bs.wi),
             };
         }
-        if bounce >= 2 {
+        if diff >= 2 && !delta {
             let survive = peak(throughput).clamp(0.05, 1.0);
             if sampler.get1(dims + OFFSET_ROULETTE) >= survive {
                 break;
@@ -2467,6 +2499,15 @@ pub fn radiance_split<T: Tracer, S: Split>(
         }
         ray = Ray::new(next_origin, wi);
         bounce += 1;
+        if delta {
+            spec += 1;
+            if clamp_n > 0 {
+                clamp_n += 1;
+            }
+        } else {
+            diff += 1;
+            clamp_n += 1;
+        }
     }
     (sum, alpha * alpha_weight)
 }

@@ -202,6 +202,7 @@ pub fn scene() -> Scene {
             edge_supersample: 1,
             adaptive: 0,
             noise_threshold: 0.0,
+            glass_depth: 0,
         },
         bitmaps: Vec::new(),
         patterns: Vec::new(),

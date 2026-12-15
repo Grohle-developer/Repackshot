@@ -100,7 +100,8 @@ fn the_fuzz_adds_no_feature_bit() {
     // so an engine that reads those two already draws a fuzzy fabric. M5b's last bit is M7's 26
     // (L11 added 27 and W1 28 after it), and the total is the one `rt-app/tests/server.rs` pins.
     assert_eq!(
-        crate::FEATURES & !(crate::FEATURE_LIGHT_SHAPES | crate::FEATURE_ENV_PINS),
+        crate::FEATURES
+            & !(crate::FEATURE_LIGHT_SHAPES | crate::FEATURE_ENV_PINS | crate::FEATURE_GLASS_DEPTH),
         134_217_727
     );
     assert_eq!(crate::FEATURE_THIN_FILM, 1 << 26);
