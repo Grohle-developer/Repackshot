@@ -2743,6 +2743,6 @@ mod section_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod w1_tests;
-#[cfg(test)]
 mod w1_place_tests;
+#[cfg(test)]
+mod w1_tests;

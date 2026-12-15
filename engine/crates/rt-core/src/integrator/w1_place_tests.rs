@@ -91,7 +91,10 @@ fn a_pin_placed_for_a_point_of_a_mirror_ball_is_reflected_at_that_point() {
                 cy += v * f64::from(yy);
             }
         }
-        assert!(sum > 0.0, "the pin is reflected somewhere (rotation {rotation})");
+        assert!(
+            sum > 0.0,
+            "the pin is reflected somewhere (rotation {rotation})"
+        );
         let (cx, cy) = (cx / sum, cy / sum);
         let (ex, ey) = (f64::from(px), f64::from(py));
         assert!(
