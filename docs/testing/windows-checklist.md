@@ -9,7 +9,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 312.
+312. [ ] **Glass bounces: a lens stack stays lit.** Open the example, add a *Glass lens element* stack (or any six glass discs one behind another inside a black tube, with a bright panel behind them) and look through it in *Full*. In *Render settings ▸ Quality ▸ Advanced*, *Count glass apart* must be on in a new project, with *Glass and mirror bounces* on *Auto (48)* in *Preview*, 24 in *Draft* and 64 in *Final*, and *Diffuse bounces* in place of *Max bounces*: the inside of the stack must be lit, with its reflections of the lights in each element. Switch *Count glass apart* off: the same stack must go dark inside, the note must say why, and *Max bounces* must come back; one *Ctrl+Z* must put it on again. Set *Indirect clamp* to 2 with it on: the highlights inside the lens must not change; with it off they must dim. Open a project saved with an older version (any file from before this one): *Count glass apart* must be **off** and its renders must look as they did. Render the same stack with *Render with ▸ GPU* and *CPU*: the two must match to the eye. Record: a screenshot of the stack with it on and off, the *Engine* line in *Settings* (the *glass depth* feature must be listed with the native engine), and the time of each.
+
+The next points start at 313.
 
 ## v0.2.12
 

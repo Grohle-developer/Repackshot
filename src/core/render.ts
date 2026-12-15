@@ -105,6 +105,13 @@ export interface AdvancedSettings {
   maxBounces: number | null;
   /** Cap on every channel of indirect light (`RNDR.clamp_indirect`); 0 is off. */
   clampIndirect: number;
+  /**
+   * E14, Advanced ▸ Glass and mirror bounces (`RNDR.glass_depth`): the most smooth-glass and mirror events of a path, counted apart from
+   * `maxBounces` (which then counts only the diffuse and glossy ones), and the clamp leaves a path that met nothing but those whole.
+   * null: the quality tier's (core/render.ts `effectiveGlassBounces`); 0: off, one counter and the old clamp, which is how a project
+   * saved before E14 renders (`migrateRender`); a number: that many. A new project has null.
+   */
+  glassBounces: number | null;
   /** `RNDR.seed`: another seed, another noise pattern. */
   seed: number;
   /** E5b-1, Advanced ▸ Denoise: where the engine's denoiser runs (`RNDR.denoise`; default both). */
@@ -152,6 +159,7 @@ export function advancedTouchesView(a: AdvancedSettings, b: AdvancedSettings): b
 export const DEFAULT_ADVANCED: Readonly<AdvancedSettings> = Object.freeze({
   maxBounces: null,
   clampIndirect: 0,
+  glassBounces: null,
   seed: 0,
   denoise: 'BOTH',
   denoiseStrength: 100,
@@ -496,6 +504,10 @@ export function matchResolution(width: number, height: number): ResolutionKey | 
 export const MAX_OUTPUT_SIDE = 8192;
 export const MIN_OUTPUT_SIDE = 16;
 export const MAX_BOUNCES = 64;
+/** E14: the most glass and mirror events Advanced takes (the engine honours up to 1024). */
+export const MAX_GLASS_BOUNCES = 256;
+/** E14: the glass and mirror events a render of custom quality uses when nothing sets them. */
+export const ENGINE_DEFAULT_GLASS_BOUNCES = 48;
 /** The engine's bounces when nothing sets them (`RNDR.max_depth` 0 means this; io/rsb.ts DEFAULT_MAX_DEPTH). */
 export const ENGINE_DEFAULT_BOUNCES = 8;
 
@@ -503,6 +515,20 @@ export const ENGINE_DEFAULT_BOUNCES = 8;
 export function effectiveBounces(s: Pick<RenderSettings, 'advanced' | 'quality'>): number {
   if (s.advanced.maxBounces !== null) return s.advanced.maxBounces;
   return s.quality === 'CUSTOM' ? ENGINE_DEFAULT_BOUNCES : QUALITY_PRESETS[s.quality].bounces;
+}
+
+/**
+ * E14: the glass and mirror events a render of these settings counts apart: Advanced's, or the quality tier's, or the default;
+ * 0 when the glass bounces are off (the single counter of a project saved before E14).
+ */
+export function effectiveGlassBounces(s: Pick<RenderSettings, 'advanced' | 'quality'>): number {
+  return glassBouncesOf(s.advanced.glassBounces, s.quality);
+}
+
+/** E14: `effectiveGlassBounces` of a setting (null: the tier's) and a quality. */
+export function glassBouncesOf(glassBounces: number | null | undefined, quality: RenderSettings['quality']): number {
+  if (glassBounces !== null && glassBounces !== undefined) return Math.max(0, Math.round(glassBounces));
+  return quality === 'CUSTOM' ? ENGINE_DEFAULT_GLASS_BOUNCES : QUALITY_PRESETS[quality].glassBounces;
 }
 export const MAX_SAMPLES = 100000;
 export const MAX_SECONDS = 7 * 24 * 3600;
@@ -698,6 +724,7 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
     next.advanced = {
       maxBounces: a.maxBounces === null || a.maxBounces === undefined ? null : clampInt(a.maxBounces, 1, MAX_BOUNCES),
       clampIndirect: Math.max(0, Number.isFinite(a.clampIndirect) ? a.clampIndirect : 0),
+      glassBounces: a.glassBounces === null || a.glassBounces === undefined || !Number.isFinite(a.glassBounces) ? null : a.glassBounces <= 0 ? 0 : clampInt(a.glassBounces, 1, MAX_GLASS_BOUNCES),
       seed: clampInt(a.seed, 0, 0xffffffff),
       denoise: DENOISE_MODES.includes(a.denoise) ? a.denoise : DEFAULT_ADVANCED.denoise,
       denoiseStrength: typeof a.denoiseStrength === 'number' && Number.isFinite(a.denoiseStrength) ? clampInt(a.denoiseStrength, 0, 100) : DEFAULT_ADVANCED.denoiseStrength,
@@ -1319,6 +1346,9 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
       ? {
           maxBounces: adv.maxBounces === null ? null : (num(adv.maxBounces) ?? null),
           clampIndirect: num(adv.clampIndirect) ?? 0,
+          // E14: a project saved before it has no glass bounces: it renders as it did, with one counter (0). Explicit: only a
+          // new project (DEFAULT_ADVANCED) has them on.
+          glassBounces: adv.glassBounces === null ? null : (num(adv.glassBounces) ?? 0),
           seed: num(adv.seed) ?? 0,
           denoise: oneOf<DenoiseMode>(adv.denoise, DENOISE_MODES) ?? DEFAULT_ADVANCED.denoise,
           // U11b: a project of before has no strength: all of the filter.
@@ -1327,7 +1357,8 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
           caustics: oneOf<CausticsMode>(adv.caustics, CAUSTICS_MODES) ?? DEFAULT_ADVANCED.caustics,
           causticsQuality: oneOf<CausticsQuality>(adv.causticsQuality, CAUSTICS_QUALITIES) ?? DEFAULT_ADVANCED.causticsQuality,
         }
-      : undefined,
+      : // E14: a settings block of before even Advanced renders as it did.
+        { ...DEFAULT_ADVANCED, glassBounces: 0 },
     animation: anim
       ? {
           range: oneOf<'ALL' | 'RANGE'>(anim.range, ['ALL', 'RANGE']) ?? 'ALL',
@@ -1395,7 +1426,8 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
  */
 export function migrateRender(raw: unknown): RenderState {
   const base = defaultRenderState();
-  if (!isObj(raw)) return base;
+  // E14: no render block at all is a project of before it (a new project is never loaded this way): one counter.
+  if (!isObj(raw)) return { ...base, advanced: { ...base.advanced, glassBounces: 0 } };
   const settings = migrateSettings(raw, defaultRenderSettings());
   const seen = new Set<string>();
   const queue: RenderJob[] = [];

@@ -207,6 +207,7 @@ impl Bsdf {
             weight,
             pdf,
             straight: false,
+            narrow: false,
         })
     }
 }

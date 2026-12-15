@@ -24,6 +24,7 @@ fn settings(width: u32, height: u32, target: f32, ev: f32) -> RenderSettings {
         exposure_ev: ev,
         adaptive: ADAPTIVE_ON,
         noise_threshold: target,
+        glass_depth: 0,
         ..RenderSettings::default()
     }
 }

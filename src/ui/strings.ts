@@ -3016,6 +3016,12 @@ const TABLE = {
   'rw.firstOf': ['Whichever comes first', 'Lo que llegue antes'],
   'rw.firstOfNote': ['The samples or the time, whichever is reached first', 'Las muestras o el tiempo, lo que se alcance antes'],
   'rw.bounces': ['Max bounces', 'Rebotes máximos'],
+  // E14: glass and mirror events counted apart from the diffuse ones.
+  'rw.glassMode': ['Count glass apart', 'Contar el vidrio aparte'],
+  'rw.glassModeNote': ['Glass and mirror bounces have a budget of their own, and light seen only through glass is not clamped: a lens stack stays lit.', 'Los rebotes de vidrio y espejo tienen su propio presupuesto, y la luz vista solo a través de vidrio no se recorta: una pila de lentes sigue iluminada.'],
+  'rw.glassModeOffNote': ['Off: Max bounces counts every event, glass included, as when this project was made. Switch it on for lenses and thick glass.', 'Apagado: Rebotes máximos cuenta todos los eventos, vidrio incluido, como cuando se hizo este proyecto. Actívalo para lentes y vidrio grueso.'],
+  'rw.glass': ['Glass and mirror bounces', 'Rebotes de vidrio y espejo'],
+  'rw.diffuseBounces': ['Diffuse bounces', 'Rebotes difusos'],
   'rw.auto': ['Auto ({n})', 'Auto ({n})'],
   'rw.clamp': ['Indirect clamp', 'Recorte de indirecta'],
   'rw.clampOff': ['Off', 'Apagado'],
