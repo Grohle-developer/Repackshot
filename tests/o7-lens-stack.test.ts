@@ -357,6 +357,18 @@ describe('the barrel', () => {
     expect(bare.payload.nodes.e1.faceMaterials).toBeUndefined();
   });
 
+  it('a coated doublet is still one material per element: only the edge is a face of its own (the faces of a part are other instances to the engine, and a nested solid must be one)', () => {
+    const b = buildLensStack({ prescription: DG, coated: true });
+    for (const id of b.ids.elements) {
+      const faces = b.payload.nodes[id].faceMaterials!;
+      expect(faces).toHaveLength(1);
+      expect(faces[0].material).toBe('ink');
+    }
+    expect(b.payload.materials.glass2.params.coating).toBe('MULTICOAT');
+    expect(b.payload.materials.glass2.params.priority).toBe(1);
+    expect(b.payload.materials.glass3.params.priority).toBe(2);
+  });
+
   it('coated elements use the multicoat, plain ones the lens glass', () => {
     expect(buildLensStack({ prescription: DG, coated: true }).payload.materials.glass1.preset).toBe('GLASS_COATED_MULTI');
     expect(buildLensStack({ prescription: DG, coated: false }).payload.materials.glass1.preset).toBe('LENS_ELEMENT');

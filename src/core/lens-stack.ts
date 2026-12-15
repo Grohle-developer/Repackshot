@@ -726,6 +726,9 @@ export function buildLensStack(input: Partial<LensStackOptions>, names: LensStac
     const bands = elementBands(e);
     const mesh = revolveBands(bands, options.segments);
     const mat = material(`glass${e.number}`, glassPreset, { ior: e.nd, ...(e.priority > 0 ? { priority: e.priority } : {}) });
+    // One material per element, and only the edge is a face of its own: a part's face materials are other instances to the
+    // engine, and a solid whose faces are several instances is not one solid for the nested dielectrics. The coating of the
+    // cemented faces is left out by the engine (a film coats an air-glass surface: Bsdf::surface_nested).
     const edge = mesh.faceRanges[mesh.faceNames.indexOf('edge')];
     const id = `e${e.number}`;
     addPart(id, elementName(plan, e, names), 'elements', `element${e.number}`, mesh, `element${e.number}`, bands, mat, options.inkedEdges ? [{ start: edge.start, count: edge.count, material: ink }] : undefined);

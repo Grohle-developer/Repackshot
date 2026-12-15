@@ -2,9 +2,11 @@
 // one family of what the GPU does (a kind of surface, of light, of floor, of camera), and the app's own example.
 
 import { buildExample } from '../../src/core/example';
+import { addLensStack, buildLensStack } from '../../src/core/lens-stack';
+import { libraryKey } from '../../src/core/lighting';
 import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core/material-examples';
 import type { MaterialGraph } from '../../src/core/material-graph';
-import { createInitialState, reduce, type Action, type ProjectState } from '../../src/core/store';
+import { createInitialState, createStore, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
 import { densityByte, packFrame } from '../../src/core/smoke';
 import { defaultCamera, defaultEnvironment, defaultLight, defaultMaterial, defaultRender, noTextureSlot, projectScene, type RsbImage, type RsbLabel, type RsbLight, type RsbMaterial, type RsbScatter, type RsbScene, type RsbSmoke, type RsbVolume, type RsbTextures, type RsbTextureSlot } from '../../src/io/rsb';
@@ -554,6 +556,21 @@ const plume = (x: number, y: number, z: number): number => {
   const lumps = 0.65 + 0.35 * Math.sin(z * 31 + x * 17) * Math.cos(y * 23 - z * 11);
   return Math.exp(-r2 / (2 * width * width)) * lumps * (1 - 0.6 * z);
 };
+
+/** O7: a generated double Gauss (core/lens-stack.ts) front-on under a strip and a soft round light, nested by priority, 40 bounces. */
+function lensScene(coated: boolean): RsbScene {
+  const store = createStore(createInitialState());
+  addLensStack(store, buildLensStack({ prescription: 'double_gauss_normal', sizeMm: 50, coated }), 'Add lens');
+  store.dispatch({ type: 'camera/frame' });
+  const cam = store.get().camera.cameras[store.get().camera.active];
+  const dist = cam.distance * 0.5 * (200 / 85);
+  store.dispatch({ type: 'camera/set', id: store.get().camera.active, patch: { azimuth: 0, elevation: 1, focalMm: 200, distance: dist, fstop: 0, focusDistance: 0 } });
+  store.dispatch({ type: 'studio/applySetup', setup: { key: libraryKey('o7'), name: 'O7', world: 'STUDIO', lights: [
+    { role: 'KEY', size: 1.6, sizeY: 7, az: 24, el: 4, dist: 4.5, share: 0.6, spread: 120 },
+    { role: 'FILL', shape: 'DISK', size: 3, az: 5, el: 3, dist: 5, share: 0.4, spread: 160 },
+  ] } });
+  return projectScene(store.get(), { width: 240, height: 180, maxSamples: 64, maxSeconds: 0, nested: true, glassLayout: true, maxDepth: 40 }).scene;
+}
 
 export const GPU_CASES: Record<string, () => RsbScene> = {
   /** S5: haze through the studio: the parts, the floor and the key light, a white medium of 1.2 per metre around them (aerial perspective and the glow round the light). */
@@ -1363,6 +1380,8 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const { scene } = projectScene(s, { width: 320, height: 180, maxSamples: 64, maxSeconds: 0 });
     return scene;
   },
+  /** O7: a generated double Gauss (core/lens-stack.ts: six elements, two cemented doublets nested by priority, inked edges, an iris, baffles and a tube) front-on under a strip and a small kicker: nested dielectrics, thin-film coating off (plain lens glass), at a depth that reaches the iris and back. */
+  lensGenerated: () => lensScene(false),
   /** G13: a glass ball on the floor under a small light: the focus behind it, and its shadow. */
   causticBall: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }]),
   /** G13: a light of 8 mm: the path tracer alone almost never finds it through the glass (its caustic is a handful of sparkles), the photons give it whole: the control of the feature. */
