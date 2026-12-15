@@ -59,6 +59,11 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 <a id="c-gpu-light-shapes"></a><img src="ui/gpu-light-shapes.png" width="480" alt="Three rows of three pictures: GPU, CPU (rt) and their difference times ten. First row, a spot with a gobo of round holes turned by 20 degrees, projecting bright discs on the floor and on the box and the balls. Second row, a panel with a feather, a hot centre, barn doors and a grid, a soft beam on a grey floor. Third row, a rim light from behind with a flag, with its hard shadow on the floor at the right. The two renders of each row are the same picture; the difference is noise.">
 `gpu-light-shapes.png` · `f6908348` · the graphics card against the engine on the L11 scenes (`tools/gpu-check.mjs --only goboSpot,profilePanel,flagRim --samples 4096 --sheet`): means within 0.07 % and blocks within 0.99 % RMS (99th percentile 4.7 %); with `SHAPES` off in the shader the gobo scene differs by 149 % in the mean and 300 % in the blocks, as it must.
 
+#### The toolbar on the left (a setting, no phase)
+
+<a id="c-toolbar-left"></a><img src="ui/toolbar-left.png" width="440" alt="The Repackshot window at 1280 by 800 with the example bottle in the middle of the viewport. Down the left edge of the viewport, a column of white icon buttons: the tools, a thin line, frame all, views, guides and projection, the words Zones and Meter, a thin line and the lock. The camera chip is at the top right and the meter card stands to the right of the column, in the bottom left corner."> <a id="c-toolbar-left-touch"></a><img src="ui/toolbar-left-touch.png" width="440" alt="The same on a touch screen at 1000 by 668 with a pixel ratio of 2: the column's buttons are bigger, the column ends in a soft fade at the bottom where it still scrolls, and the meter card stands to its right."><br>
+`toolbar-left.png` and `toolbar-left-touch.png` · `0313073f` · *Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position ▸ Left*: the viewport's tools as a column down its left edge (left: 1280 × 800, the column fits; right: 1000 × 668 on a touch screen, where it scrolls and fades at the bottom). Taken with `node tools/toolbar-left-check.mjs` (headless Chromium, software rendering); the responsive test checks both positions.
+
 ### v0.2.11 · 2026-12-14
 
 Strands: hair, fur, grass and fuzz (S8); a fix for the Android app.
@@ -1363,6 +1368,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`toolbar-left.png`](#c-toolbar-left) and [`toolbar-left-touch.png`](#c-toolbar-left-touch) · Unreleased · the toolbar on the left
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
 - [`responsive-after-1000.png`](#c-responsive-after-1000) (before: [`responsive-before-1000.png`](#c-responsive-before-1000)) · Unreleased · responsive layout fix
