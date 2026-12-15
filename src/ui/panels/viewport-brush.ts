@@ -36,6 +36,8 @@ export function layerName(ctx: Ctx, layer: PaintLayer): string {
 
 /** Radius units the radius slider's pixels are worth when the surface under the pointer cannot be measured. */
 const FALLBACK_FRACTION = 0.02;
+/** Below this a layer's opacity is called faint in the dock. */
+export const FAINT_OPACITY = 0.25;
 
 export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElement {
   const { store, ui, services } = ctx;
@@ -146,8 +148,10 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     h('li', {}, t('brush.tip.paint')),
     h('li', {}, t(touch ? 'brush.tip.touch' : 'brush.tip.mouse')),
     h('li', {}, t('brush.tip.keys')),
+    h('li', { 'data-brush-approx': '' }, t('brush.fastApprox')),
   );
-  const step1 = step(1, t('brush.step1'), { 'data-guide': 'brush-layers' }, field(t('brush.layer'), layerSel), h('div', { class: 'brush-row' }, addEffect, addMaterial), field(t('brush.opacity'), opacity.el), inline(t('brush.visible'), shown.el), h('div', { class: 'brush-row' }, fill, clear, remove));
+  const faint = h('p', { class: 'note', hidden: true, role: 'status', 'data-brush-faint': '' });
+  const step1 = step(1, t('brush.step1'), { 'data-guide': 'brush-layers' }, field(t('brush.layer'), layerSel), h('div', { class: 'brush-row' }, addEffect, addMaterial), field(t('brush.opacity'), opacity.el), faint, inline(t('brush.visible'), shown.el), h('div', { class: 'brush-row' }, fill, clear, remove));
   const step2 = step(2, t('brush.step2'), { 'data-guide': 'brush-controls' }, mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), inline(t('brush.pressureSize'), pSize.el), inline(t('brush.pressureStrength'), pStrength.el), h('div', { class: 'brush-row' }, undo, redo));
   const step3 = step(3, t('brush.step3'), { 'data-guide': 'brush-paint' }, tips);
   const needUvs = h('div', { class: 'brush-row brush-uvs', hidden: true, 'data-brush-uvs': '' }, h('span', { class: 'note' }, t('brush.needUvs')), h('button', { type: 'button', class: 'btn sm', 'data-brush-make-uvs': '', onclick: () => {
@@ -221,6 +225,9 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       layerSel.value = layer ?? '';
       const l = layers.find((x) => x.id === layer);
       opacity.set(l?.opacity ?? 1);
+      // A layer left nearly transparent paints nothing the eye can see: say so where the slider is.
+      faint.hidden = !l || l.opacity >= FAINT_OPACITY;
+      if (l) faint.textContent = t('brush.faint', { pct: Math.round(l.opacity * 100) });
       shown.set(l?.visible ?? true);
       for (const b of [fill, clear, remove]) b.disabled = !l;
       opacity.setDisabled?.(!l);
@@ -267,8 +274,26 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
   };
   const toLocal = (part: NodeId, point: readonly number[]): [number, number, number] => transformPoint(mat4Invert(worldMatrix(store.get(), part)), point);
   let unitsPerPx = 0;
-  /** The part's own length one pixel of the brush's radius is worth at a pick: from a second pick a radius away. */
-  const radiusAt = (part: NodeId, hit: PickResult, x: number, y: number, radiusPx: number): number => {
+  /** The part's own length of one world unit: a part is scaled, and the brush's radius is measured in what is on screen. */
+  const localScaleOf = (part: NodeId): number => {
+    const inv = mat4Invert(worldMatrix(store.get(), part));
+    const a = transformPoint(inv, [0, 0, 0]);
+    const b = transformPoint(inv, [1, 0, 0]);
+    return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1;
+  };
+  /** The sanest radius of a dab on `part`: none is wider than the part (a radius that blew up painted the whole of it). */
+  const radiusLimit = (part: NodeId): number => {
+    const b = store.get().scene.nodes[part]?.mesh?.bounds;
+    return b ? Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * 0.5 : Infinity;
+  };
+  /**
+   * The part's own length the brush's radius is worth at a pick: from the camera (a pixel at that depth, with no second
+   * pick), else from a second pick a radius away. Never above `radiusLimit`.
+   */
+  const radiusAt = (part: NodeId, hit: PickResult, x: number, y: number, radiusPx: number, scale: number): number => {
+    const limit = radiusLimit(part);
+    const perPx = port.unitsPerPixel?.(hit.point);
+    if (perPx !== undefined && perPx !== null && perPx > 0) return Math.min(limit, perPx * radiusPx * scale);
     const a = toLocal(part, hit.point);
     for (const [dx, dy] of [[radiusPx, 0], [-radiusPx, 0], [0, radiusPx]]) {
       const other = port.pick(x + dx, y + dy);
@@ -277,7 +302,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
         const d = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
         if (d > 0) {
           unitsPerPx = d / radiusPx;
-          return d;
+          return Math.min(limit, d);
         }
       }
     }
@@ -286,7 +311,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       const b = m?.bounds;
       unitsPerPx = b ? (Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) * FALLBACK_FRACTION) / 8 : 1;
     }
-    return unitsPerPx * radiusPx;
+    return Math.min(limit, unitsPerPx * radiusPx);
   };
 
   // ---- fill the layer (the whole part)
@@ -303,6 +328,12 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
   }
 
   // ---- the pointer
+  /** A pointer sample waiting for the frame: a stroke is painted once a frame, whatever the rate of the pointer's events. */
+  interface Sample {
+    x: number;
+    y: number;
+    pressure: number;
+  }
   interface Active {
     id: number;
     layer: string;
@@ -310,35 +341,86 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     editor: MaskEditor;
     stroke: Stroke;
     gesture: string;
-    scheduled: boolean;
     erase: boolean;
+    /** World-to-part scale of the part, fixed for the stroke. */
+    scale: number;
+    queue: Sample[];
+    /** The last sample painted, to fill the gap to the next one (a quick flick). */
+    from: Sample | null;
+    raf: number;
+    /** When the store last heard of the stroke (Full mode shows the path tracer's image, which only the store feeds). */
+    committed: number;
   }
   let active: Active | null = null;
+  /** The most surface picks a frame may cost: a pick is a ray cast at every mesh. */
+  const MAX_PICKS_PER_FRAME = 12;
+  /** How long a frame may spend making dabs: what does not fit waits for the next (the stroke lags a little, the view never freezes). */
+  const DAB_BUDGET_MS = 8;
+  /** In Full mode the path tracer draws from the store: a long stroke is committed this often. */
+  const FULL_COMMIT_MS = 350;
 
-  const flush = (a: Active): void => {
-    a.scheduled = false;
+  /** Tells the store what the stroke has written (the actions of one gesture are one undo step). */
+  const commit = (a: Active): void => {
+    a.committed = performance.now();
     if (!a.editor.changed) return;
     store.dispatch({ type: 'paint/tiles', part: a.part, layer: a.layer, tiles: a.editor.flush(), gesture: a.gesture, label: L('undo.brushStroke', { part: partName() }) });
   };
 
-  const dab = (a: Active, e: PointerEvent): void => {
+  /** One dab at a screen point: the surface under it, the radius there, the stroke's next point. */
+  const dab = (a: Active, sample: Sample): void => {
     const tl = tool();
     if (!tl) return;
-    const p = local(e);
-    const hit = port.pick(p.x, p.y);
+    const hit = port.pick(sample.x, sample.y);
     if (!hit || hit.node !== a.part) {
       a.stroke.lift();
       return;
     }
-    // Pen pressure scales size and strength when asked; a mouse is a steady 1.
-    const pressure = e.pointerType === 'pen' ? Math.max(0.05, e.pressure) : 1;
-    const radiusPx = tl.radiusPx;
-    (a.stroke.brush as Brush).radius = radiusAt(a.part, hit, p.x, p.y, radiusPx);
-    a.stroke.at(toLocal(a.part, hit.point), pressure);
-    if (!a.scheduled) {
-      a.scheduled = true;
-      requestAnimationFrame(() => flush(a));
+    (a.stroke.brush as Brush).radius = radiusAt(a.part, hit, sample.x, sample.y, tl.radiusPx, a.scale);
+    a.stroke.at(toLocal(a.part, hit.point), sample.pressure);
+  };
+
+  /** The samples to paint this frame: all of them up to the budget, thinned evenly (the last kept), and a long jump filled in. */
+  const samplesFor = (a: Active): Sample[] => {
+    const raw = a.queue.splice(0);
+    if (raw.length === 0) return [];
+    const px = Math.max(4, (tool()?.radiusPx ?? 36) * 0.35);
+    const out: Sample[] = [];
+    let prev = a.from;
+    const keep = raw.length > MAX_PICKS_PER_FRAME ? Math.ceil(raw.length / MAX_PICKS_PER_FRAME) : 1;
+    raw.forEach((r, i) => {
+      if (i % keep !== 0 && i !== raw.length - 1) return;
+      if (prev) {
+        const d = Math.hypot(r.x - prev.x, r.y - prev.y);
+        const n = Math.min(MAX_PICKS_PER_FRAME, Math.floor(d / px));
+        for (let k = 1; k <= n; k++) out.push({ x: prev.x + ((r.x - prev.x) * k) / (n + 1), y: prev.y + ((r.y - prev.y) * k) / (n + 1), pressure: prev.pressure + ((r.pressure - prev.pressure) * k) / (n + 1) });
+      }
+      out.push(r);
+      prev = r;
+    });
+    return out.length > 2 * MAX_PICKS_PER_FRAME ? out.filter((_x, i) => i % 2 === 0 || i === out.length - 1) : out;
+  };
+
+  /** Paints what is waiting and shows it: the rows written go to the viewport, the store hears at the end of the stroke. */
+  const drain = (a: Active, final = false): void => {
+    a.raf = 0;
+    for (const s of samplesFor(a)) {
+      dab(a, s);
+      a.from = s;
     }
+    // As many dabs as the frame has time for; the rest wait for the next.
+    const left = a.stroke.run(final ? Infinity : DAB_BUDGET_MS);
+    if (left > 0 && active === a) a.raf = requestAnimationFrame(() => drain(a));
+    const written = a.editor.takeLive();
+    if (written && port.paintLive) port.paintLive(a.part, a.layer, written);
+    // Without a live view (the path tracer's image, a port without one) the store is fed as the stroke goes.
+    if (written && (!port.paintLive || port.kind === 'pathtracer') && performance.now() - a.committed >= (port.paintLive ? FULL_COMMIT_MS : 0)) commit(a);
+  };
+
+  const enqueue = (a: Active, e: PointerEvent): void => {
+    const p = local(e);
+    // Pen pressure scales size and strength when asked; a mouse is a steady 1.
+    a.queue.push({ x: p.x, y: p.y, pressure: e.pointerType === 'pen' ? Math.max(0.05, e.pressure) : 1 });
+    if (!a.raf) a.raf = requestAnimationFrame(() => drain(a));
   };
 
   /** The press that starts a stroke (a mouse button, a pen, or a finger that stayed to paint). */
@@ -376,19 +458,25 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     const centre = b ? (live.symmetry === 'X' ? (b.min[0] + b.max[0]) / 2 : live.symmetry === 'Y' ? (b.min[1] + b.max[1]) / 2 : (b.min[2] + b.max[2]) / 2) : 0;
     const layerNow = store.get().paint?.[tl.part]?.layers.find((l) => l.id === layer!.id) ?? layer;
     const stroke = new Stroke(new MaskEditor(layerNow), brush, surface, {
+      deferred: true,
       pressureSize: live.pressureSize && e.pointerType === 'pen',
       pressureStrength: live.pressureStrength && e.pointerType === 'pen',
       ...(live.symmetry !== 'none' ? { symmetry: live.symmetry, symmetryOffset: centre } : {}),
     });
-    active = { id: e.pointerId, layer: layer.id, part: tl.part, editor: stroke.editor, stroke, gesture: newGesture('brush'), scheduled: false, erase };
-    dab(active, e);
+    active = { id: e.pointerId, layer: layer.id, part: tl.part, editor: stroke.editor, stroke, gesture: newGesture('brush'), erase, scale: localScaleOf(tl.part), queue: [], from: null, raf: 0, committed: performance.now() };
+    // The first dab is at once (a tap leaves its dot), the rest follow the frames.
+    enqueue(active, e);
+    drain(active, false);
   };
 
   const finishStroke = (pointerId: number): void => {
     if (!active || pointerId !== active.id) return;
     const a = active;
     active = null;
-    flush(a);
+    if (a.raf) cancelAnimationFrame(a.raf);
+    // What was still waiting, then the whole stroke to the store in one action.
+    drain(a, true);
+    commit(a);
     a.stroke.lift();
     try {
       canvas.releasePointerCapture(pointerId);
@@ -488,7 +576,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       if (!active || e.pointerId !== active.id) return;
       e.stopImmediatePropagation();
       const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
-      for (const c of list.length > 0 ? list : [e]) dab(active, c);
+      for (const c of list.length > 0 ? list : [e]) enqueue(active, c);
     },
     true,
   );

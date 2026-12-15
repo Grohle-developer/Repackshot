@@ -6421,6 +6421,8 @@ const TABLE = {
   'brush.strength': ['Strength', 'Fuerza'],
   'brush.opacity': ['Opacity', 'Opacidad'],
   'brush.visible': ['Shown', 'Visible'],
+  'brush.faint': ['The layer is at {pct}% opacity: what you paint will hardly show.', 'La capa está al {pct}% de opacidad: lo que pintes apenas se verá.'],
+  'brush.fastApprox': ['Fast shows the colour and gloss of the layer; its relief, and the textures of the part under it, come out in Full and in the render.', 'Rápido muestra el color y el brillo de la capa; su relieve, y las texturas propias de la pieza debajo, salen en Completo y en el render.'],
   'brush.symmetry': ['Symmetry', 'Simetría'],
   'brush.symmetry.none': ['None', 'Ninguna'],
   'brush.symmetry.X': ['Mirror X', 'Espejo X'],
