@@ -30,6 +30,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 <a id="c-e15-glass-guides"></a><img src="ui/e15-glass-guides.png" width="480" alt="Four renders in two rows of two of the same scene: a pane of glass over a label of vertical stripes (cream, red, black, blue, yellow, green) that runs on beyond the pane at both sides. Top left, the picture at 4 samples, grainy. Top right, denoised with the guides of the first hit: the stripes behind the glass are blotchy and the black one is smeared grey. Bottom left, denoised with the guides through glass: the stripes behind the glass are clean and their edges crisp. Bottom right, the render at 1024 samples, which the bottom left matches.">
 `e15-glass-guides.png` · `eb0ca01e` · what the denoiser makes of a label seen through glass (`node tools/e15-sheet.mjs`, the engine, 320 x 180 per panel): a pane of glass 10 mm thick over a label of coloured stripes, at 4 samples (top left), denoised with the guides of the first hit (top right), denoised with the guides through glass (bottom left) and a 1024-sample render (bottom right). On the pane of the unit test (two-tone stripes) the error against the long render falls from 0.00111 to 0.00016.
+#### E7c · The paint layers in the scene tree
+
+<a id="c-paint-layers-tree"></a><img src="ui/paint-layers-tree.png" width="262" alt="The top of the Parts tree. Under the part called Body, indented, two rows: Rust, with a brush icon and the words Paint effect and an open eye, and Dust, dimmed, with a brush icon, the words Paint effect and a crossed-out eye. The other parts, Base and Label, have no rows under them.">
+`paint-layers-tree.png` · `882fb000` · the paint layers under their part (`node tools/paint-layers-tree-shot.mjs`): the Body with a Rust layer and a Dust layer, the Dust hidden with its eye.
 
 The path depth and clamp that count glass apart (E14).
 
@@ -45,12 +49,10 @@ The path depth and clamp that count glass apart (E14).
 
 <a id="c-brush-live-paint"></a><img src="ui/brush-live-paint.png" width="480" alt="The Repackshot window with the example bottle in the viewport. A rust-coloured, soft-edged stroke covers the shoulders of the dark blue bottle body above the white label; the rest of the bottle is untouched. To the right, the brush's panel with the Rust layer, opacity 1, and the brush's radius, softness and strength.">
 `brush-live-paint.png` · `c5b2a220` · a stroke of *Rust* over the body's shoulders in *Fast*, as it shows while it is made (`node tools/brush-bench.mjs --throttle 1 --strokes 4 --effect rust --shot docs/ui/brush-live-paint.png`): the layer is drawn over the part, lit as the part is, and only that stroke is on the bottle.
-<<<<<<< HEAD
+
 
 <a id="c-brush-surface-cursor"></a><img src="ui/brush-surface-cursor.png" width="480" alt="The Repackshot window with the example bottle in the viewport and a rust-coloured stroke over the shoulders of its dark blue body. On the right shoulder, where the surface turns away from the camera, the brush's cursor is a narrow ellipse lying on the bottle, a white ring with a dark halo and a smaller ring inside it. In the brush panel on the right, under Symmetry, Brush orientation shows two choices and Follow the surface is selected.">
 `brush-surface-cursor.png` · `6e372ce6` · the brush following the surface (`node tools/brush-bench.mjs --throttle 1 --strokes 3 --effect rust --hover 696,412 --shot docs/ui/brush-surface-cursor.png`): the cursor lies on the part under the pointer and is an ellipse where the shoulder turns away; *Brush orientation* in the panel.
-=======
->>>>>>> Grohle/brush-fixes
 
 ### v0.2.12 · 2026-12-15
 
@@ -1410,6 +1412,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`paint-layers-tree.png`](#c-paint-layers-tree) · Unreleased · E7c, the paint layers in the scene tree
 - [`toolbar-left.png`](#c-toolbar-left) and [`toolbar-left-touch.png`](#c-toolbar-left-touch) · Unreleased · the toolbar on the left
 - [`brush-live-paint.png`](#c-brush-live-paint) · Unreleased · E7c, the brush painting live
 - [`brush-surface-cursor.png`](#c-brush-surface-cursor) · Unreleased · E7c, the brush following the surface

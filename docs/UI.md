@@ -261,6 +261,16 @@ carries different materials, an inline question comes first (§4.1). Context men
 (right button): Isolate, Hide, Show all, Rename, Rest on the floor,
 Centre, Delete.
 
+**Paint layers** (phase E7c). A part that carries paint shows its layers as rows under it, the last one made (the top of the
+stack, drawn over the others) first: the layer's icon (a brush for an effect, a sphere for another material), its name (the
+one it was given, or the effect's or the material's own) and, in auxiliary text, what it is (*Paint effect*, *Paint with a
+material*) with its opacity when it is under 100 % and *empty* before it has a stroke. The part's twisty folds them. Each has
+the same **eye** as any row, always shown, which is the layer's *Shown* flag: hidden, the layer is off the Fast view, the
+renders and the exports, and its paint is kept. A click opens the brush on that layer (and selects the part); a double click
+renames it (an empty name gives back its own); the context menu has *Paint on this layer*, *Rename*, *Hide*/*Show*, *Move up*,
+*Move down* (towards the top of the stack, or away) and *Delete layer*. Each change is one undo step (*Hide a paint layer of
+Body*, *Move a paint layer of Body*…).
+
 Above the tree, a **filter** field by name with a **`+`** button to
 its right (phase U9: it opens the same *Add ▸ Primitive* as the header) and,
 below, the **level selector** of the selection (see §4.1).

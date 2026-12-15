@@ -95,6 +95,13 @@
 .tree-actions .is-on {
   color: var(--ink-0);
 }
+/* A paint layer's row under its part (E7c): the eye is always there, since a hidden layer is the one to find again. */
+.tree-layer .tree-actions {
+  display: flex;
+}
+.tree-layer .tree-name {
+  font-size: calc(12.5px * var(--text-scale));
+}
 .tree-row .text-input {
   height: 22px;
 }
