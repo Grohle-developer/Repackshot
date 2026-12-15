@@ -65,10 +65,39 @@ as `rt` hands it over, so it is not denoised).
 | `--size <WxH>` | image size in pixels |
 | `--samples <N>` | samples per pixel |
 | `--max-seconds <S>` | stop after S seconds |
+| `--noise <P>` | finish by noise (below): sample until every part of the image is under P percent relative error; `--samples` and `--max-seconds` are the caps |
 | `--threads <N>` | render threads (default every core) |
 | `--denoise` | denoise the image |
 | `--transparent` | transparent background (PNG) |
 | `--colour-space <name>` | `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)) or `linear` (linear sRGB, 16 bits); default the project's. The image carries its ICC profile; a DNG carries its own colour matrix and takes no other space. `rt` run by itself writes sRGB without a profile |
+
+### Finish by noise
+
+```bash
+repackshot-cli render bottle.repack -o bottle.png --noise 1 --samples 2048 --max-seconds 600
+```
+
+`--noise <percent>` is the application's *Finish by Noise*: the engine puts its samples where the noise is, in rounds over
+8 x 8 blocks, and stops when the relative error of every pixel's mean is under the threshold (0.5 to 5 %; the command says when it
+moves a number outside that), when no pixel may take more samples than `--samples`, or when `--max-seconds` runs out, whichever
+comes first. The noisiest blocks, usually glass, decide. A project saved with *Finish by ▸ Noise* renders that way
+without the option, with its own threshold; `--noise` overrides the number.
+
+It says what it reached, on stderr:
+
+```text
+bottle.png: finished by noise at 1 %: 16 to 212 samples per pixel in 18 rounds, every block under 1 % noise (the noisiest block ended at 0.97 %)
+bottle.png: finished by noise at 1 %: 16 to 2048 samples per pixel in 31 rounds, stopped at the cap of 2048 samples with the noise still over 1 % somewhere (the noisiest block ended at 1.8 %)
+```
+
+and, with `--json`, on stdout (only this): `{ "images": [{ "output", "noise", "cap", "targetMet", "samples": { "min", "max",
+"adaptive": { "rounds", "converged", "noisiestPercent" }, "seconds" } }] }`. `min` and `max` are the fewest and the most samples any
+pixel got; the engine does not report a mean. `targetMet` is whether the noisiest block ended under the target (the engine's own
+*converged* also says so when every block reached the cap). The MCP tool `render_project` takes `noise` and returns the same in
+`structuredContent.images`.
+
+Not done: a part-name mask (`--noise-parts`) so that only some regions decide. The engine's criterion has none, and the command
+cannot make it without rendering several times with another estimator; see the roadmap, Y15.
 
 ### Batches and animations
 
