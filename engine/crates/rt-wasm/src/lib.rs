@@ -17,7 +17,8 @@ use rt_core::caustics::PhotonMap;
 use rt_core::image::Film;
 use rt_core::integrator::Prepared;
 use rt_core::passes::{
-    words_per_pixel, PassFilm, PASS_ALBEDO, PASS_ALPHA, PASS_EXACT, PASS_PATHS, PASS_SHADOW,
+    words_per_pixel, PassFilm, PASS_ALBEDO, PASS_ALPHA, PASS_EXACT, PASS_GUIDE_GLASS, PASS_NORMAL,
+    PASS_PATHS, PASS_SHADOW,
 };
 use rt_core::pixel_filter::EdgeMask;
 use rt_core::render::{
@@ -568,6 +569,58 @@ pub fn render_tile_albedo_sample(
             Isa::detect(),
         );
         film.albedo
+    })
+}
+
+/// E15: the denoiser's albedo guide through glass of sample `sample_index` of the pixel rectangle
+/// `(x, y, w, h)`: `w * h * 3` floats, the albedo of what that sample's camera ray meets at the end
+/// of its delta chain times the chain's throughput (the albedo of the first hit where it is not
+/// glass or a mirror, and for an edge pixel the mean of its sub-samples). Not a pass of X2: the
+/// albedo pass is [`render_tile_albedo_sample`], unchanged. The host sums the samples in index
+/// order in `f32` and divides like the image.
+pub fn render_tile_guide_albedo_sample(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+    sample_index: u32,
+) -> Result<Vec<f32>, u32> {
+    with_tile(handle, w, h, |loaded| {
+        let mut film = PassFilm::region(x, y, w, h, PASS_ALBEDO | PASS_NORMAL | PASS_GUIDE_GLASS);
+        let edges = loaded.edge_mask(TileRect { x, y, w, h });
+        render_tile_albedo_edges(
+            &loaded.scene,
+            &loaded.prepared,
+            &edges,
+            sample_index,
+            &mut film,
+            Isa::detect(),
+        );
+        film.guide_albedo
+    })
+}
+
+/// E15: the denoiser's normal guide through glass of the pixel rectangle `(x, y, w, h)`: `w * h * 3`
+/// floats, the normal where the centre ray's delta chain ends (the first hit's normal where it is
+/// not glass or a mirror). One ray per pixel, the same for every sample: a host asks once per tile.
+pub fn render_tile_guide_normal(
+    handle: u32,
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+) -> Result<Vec<f32>, u32> {
+    with_tile(handle, w, h, |loaded| {
+        let mut film = PassFilm::region(x, y, w, h, PASS_ALBEDO | PASS_NORMAL | PASS_GUIDE_GLASS);
+        render_tile_exact(
+            &loaded.scene,
+            &loaded.prepared,
+            TileRect { x, y, w, h },
+            &mut film,
+            Isa::detect(),
+        );
+        film.guide_normal
     })
 }
 
@@ -1202,6 +1255,8 @@ mod tests {
                 shadow: Vec::new(),
                 reflection: Vec::new(),
                 lights: Default::default(),
+                guide_albedo: Vec::new(),
+                guide_normal: Vec::new(),
             };
             got.copy_region(tile.x, tile.y, &region);
         }

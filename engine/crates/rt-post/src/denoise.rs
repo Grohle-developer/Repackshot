@@ -44,6 +44,19 @@ use rt_core::passes::{
 pub const GUIDE_PASSES: u32 =
     PASS_ALBEDO | PASS_NORMAL | PASS_DEPTH | PASS_PART_ID | PASS_MATERIAL_ID;
 
+/// The passes a host asks of its pass films to denoise a render of `scene`: [`GUIDE_PASSES`], and
+/// with `RNDR.denoise` bit 2 ([`rt_core::scene::DENOISE_GLASS_GUIDES`], E15) the guides through
+/// glass too ([`rt_core::passes::PASS_GUIDE_GLASS`], which is no pass of X2's contract).
+pub fn guide_passes_of(scene: &rt_core::scene::Scene) -> u32 {
+    let glass = scene.render.denoise & rt_core::scene::DENOISE_GLASS_GUIDES != 0;
+    GUIDE_PASSES
+        | if glass {
+            rt_core::passes::PASS_GUIDE_GLASS
+        } else {
+            0
+        }
+}
+
 /// Passes of the filter (taps `1, 2, 4, 8, 16` pixels apart).
 pub const LEVELS: u32 = 5;
 /// σ_l of the luminance edge-stopping function (Schied et al. 2017).
@@ -204,8 +217,18 @@ impl<'a> DenoiseInput<'a> {
             counts: &[],
             sums,
             lum2,
-            albedo: &passes.albedo,
-            normal: &passes.normal,
+            // E15: through glass, where the host made those guides (the first hit's albedo and
+            // normal, the passes of X2, everywhere else).
+            albedo: if passes.guide_albedo.is_empty() {
+                &passes.albedo
+            } else {
+                &passes.guide_albedo
+            },
+            normal: if passes.guide_normal.is_empty() {
+                &passes.normal
+            } else {
+                &passes.guide_normal
+            },
             depth: &passes.depth,
             part_id: &passes.part_id,
             material_id: &passes.material_id,

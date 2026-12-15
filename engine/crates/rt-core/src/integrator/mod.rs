@@ -78,6 +78,7 @@
 //! degenerates, the instance's X axis; then any.
 
 pub mod dispersion;
+pub mod guide;
 pub mod medium;
 pub mod nested;
 pub mod smoke;
@@ -989,59 +990,64 @@ pub fn first_hit<T: Tracer>(scene: &Scene, prepared: &Prepared, tracer: &T, ray:
         return FirstHit::Floor { t: t_floor, normal };
     }
     match hit.and_then(|h| scene.geometry.hit_details(ray, h)) {
-        Some(details) => {
-            let material = prepared.material(scene, details.instance);
-            let pattern = prepared.patterns.albedo(scene, &details);
-            let base = pattern.unwrap_or(material.base_color);
-            // M3b: the base colour of its program there, over the camera ray's footprint.
-            let programmed = prepared.programs.has(details.instance).then(|| {
-                let footprint = prepared.textures.camera().footprint(
-                    ray.dir.normalize(),
-                    details.t * ray.dir.length(),
-                    details.geometric_normal,
-                );
-                prepared.programs.albedo(
-                    scene,
-                    &prepared.bevel,
-                    ray,
-                    &details,
-                    material,
-                    &footprint,
-                )
-            });
-            let programmed = programmed.flatten();
-            let base = programmed.as_ref().map_or(base, |m| m.base_color);
-            // M2b: the colour of the textures and labels over it.
-            let textured = prepared.textures.has(details.instance).then(|| {
-                let m = match &programmed {
-                    Some(m) => m.clone(),
-                    None => Material {
-                        base_color: base,
-                        ..material.clone()
-                    },
-                };
-                prepared.textures.albedo(scene, ray, &details, &m)
-            });
-            let albedo = textured.flatten().unwrap_or(base);
-            // S3c: the rain, dust and snow on it.
-            let weathered = prepared.weather.at(
-                scene,
-                &details,
-                &Material {
-                    base_color: albedo,
-                    ..material.clone()
-                },
-            );
-            FirstHit::Surface {
-                // S3d: a drop counts as its part.
-                instance: scene.pass_instance(details.instance, details.triangle),
-                t: details.t,
-                normal: prepared.bevel.pass_normal(scene, ray, &details),
-                albedo: weathered.map_or(albedo, |m| m.base_color),
-            }
-        }
+        Some(details) => FirstHit::Surface {
+            // S3d: a drop counts as its part.
+            instance: scene.pass_instance(details.instance, details.triangle),
+            t: details.t,
+            normal: prepared.bevel.pass_normal(scene, ray, &details),
+            albedo: surface_albedo(scene, prepared, ray, &details),
+        },
         None => FirstHit::Background,
     }
+}
+
+/// The base colour of the surface `details` that `ray` hit: its material's, its pattern's, its
+/// program's, its textures' and labels', and the rain, dust and snow on it ([`first_hit`]'s
+/// albedo, which E15's guides also take at the end of a delta chain).
+pub(crate) fn surface_albedo(
+    scene: &Scene,
+    prepared: &Prepared,
+    ray: &Ray,
+    details: &Hit,
+) -> Rgb {
+    let material = prepared.material(scene, details.instance);
+    let pattern = prepared.patterns.albedo(scene, details);
+    let base = pattern.unwrap_or(material.base_color);
+    // M3b: the base colour of its program there, over the camera ray's footprint.
+    let programmed = prepared.programs.has(details.instance).then(|| {
+        let footprint = prepared.textures.camera().footprint(
+            ray.dir.normalize(),
+            details.t * ray.dir.length(),
+            details.geometric_normal,
+        );
+        prepared
+            .programs
+            .albedo(scene, &prepared.bevel, ray, details, material, &footprint)
+    });
+    let programmed = programmed.flatten();
+    let base = programmed.as_ref().map_or(base, |m| m.base_color);
+    // M2b: the colour of the textures and labels over it.
+    let textured = prepared.textures.has(details.instance).then(|| {
+        let m = match &programmed {
+            Some(m) => m.clone(),
+            None => Material {
+                base_color: base,
+                ..material.clone()
+            },
+        };
+        prepared.textures.albedo(scene, ray, details, &m)
+    });
+    let albedo = textured.flatten().unwrap_or(base);
+    // S3c: the rain, dust and snow on it.
+    let weathered = prepared.weather.at(
+        scene,
+        details,
+        &Material {
+            base_color: albedo,
+            ..material.clone()
+        },
+    );
+    weathered.map_or(albedo, |m| m.base_color)
 }
 
 /// True for a smooth, fully clear dielectric (S4b): GGX lobes no wider than the narrowest the
@@ -2731,6 +2737,9 @@ fn exterior(scene: &Scene, seen: Rgb) -> Rgb {
         seen * k
     }
 }
+
+#[cfg(test)]
+mod e15_tests;
 
 #[cfg(test)]
 mod l11_tests;

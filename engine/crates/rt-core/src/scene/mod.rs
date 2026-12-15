@@ -961,6 +961,11 @@ pub struct RenderSettings {
 pub const DENOISE_IMAGE: u32 = 1;
 /// `RNDR.denoise` bit 1: the host also keeps the image without denoise.
 pub const DENOISE_KEEP_NOISY: u32 = 2;
+/// E15, `RNDR.denoise` bit 2: the denoiser is guided through glass (its albedo and normal guides
+/// follow the delta chain behind smooth glass and mirrors, [`crate::integrator::guide`]); off, and
+/// a file without it, its guides are the first hit's, as before. `rt-core` reads it nowhere: a host
+/// that denoises asks its pass films for [`crate::passes::PASS_GUIDE_GLASS`] when it is set.
+pub const DENOISE_GLASS_GUIDES: u32 = 4;
 
 impl RenderSettings {
     /// Largest accepted image width or height.
