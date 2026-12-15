@@ -14,6 +14,7 @@
 import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe, wovenRecipe } from '../core/pattern-recipe';
 import { WOVEN_DEFAULTS } from '../data/weaves';
 import { coatingOf } from '../core/thin-film';
+import { wirePins, type EnvPinWire } from '../core/env-pins';
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
 import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
@@ -147,6 +148,13 @@ export const LINK_FLOOR = 0xffffffff;
 export const TAG_MEDG = 'MEDG';
 /** M7: the thin films of the materials. */
 export const TAG_MFLM = 'MFLM';
+/**
+ * W1: the pins of the environment (`u32 count; count x (u32 shape; f32 az, el, size0, size1, feather, stops; f32 colour[3])`, 40 bytes
+ * each, after ENVR, only when the environment has some). An engine of before skips the section and lights with the environment alone.
+ */
+export const TAG_ENVP = 'ENVP';
+/** W1: the bytes of one pin of `ENVP`. */
+export const ENVP_PIN_BYTES = 40;
 /** `INST.flags` bit 1: the section view does not cut this instance (the studio, not the model). Written only with a section. */
 export const INSTANCE_NO_SECTION = 2;
 /** `INST.flags` bit 2 (K3): the camera does not see this instance; everything else does (rt-core `INSTANCE_NO_CAMERA`). */
@@ -701,6 +709,8 @@ export interface RsbEnvironment {
   backplateRect: [number, number, number, number];
   /** E5c: SKY_MODEL_PHYSICAL or SKY_MODEL_CLASSIC. */
   skyModel: number;
+  /** W1: the pins painted on the environment (core/env-pins.ts `wirePins`); absent or empty: none, no `ENVP`. */
+  pins?: EnvPinWire[];
 }
 
 /** E5: an image the environment refers to (RSB `BMAP`). */
@@ -974,6 +984,12 @@ export function defaultMaterial(): RsbMaterial {
 
 export function defaultLight(): RsbLight {
   return { kind: LIGHT_RECT, position: [0, 0, 1000], direction: [0, 0, -1], up: [0, 1, 0], sizeX: 500, sizeY: 500, color: [1, 1, 1], power: 1, spreadDeg: 180, angleDeg: 0.5, flags: LIGHT_FLAG_GLOSSY | LIGHT_FLAG_CAMERA };
+}
+
+/** W1: the environment's pins that are on, as the scene carries them (no field at all when there are none). */
+function pinFields(env: { pins?: Parameters<typeof wirePins>[0] }): { pins?: EnvPinWire[] } {
+  const pins = wirePins(env.pins);
+  return pins.length > 0 ? { pins } : {};
 }
 
 export function defaultEnvironment(): RsbEnvironment {
@@ -1256,6 +1272,7 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   const glass = scene.camera.glass ?? null;
   if (glass) size += 8 + glasBytes(glass);
   size += 8 + ENVR_BYTES + 8 + FLOR_BYTES + 8 + renderBytes(scene.render);
+  if (scene.environment.pins && scene.environment.pins.length > 0) size += 8 + 4 + ENVP_PIN_BYTES * scene.environment.pins.length;
   if (withMeshes) for (const m of scene.meshes) size += 8 + meshBytes(m, tex);
   if (withMeshes) for (const b of scene.bitmaps) size += 8 + bitmapBytes(b);
   if (withMeshes && images.length > 0) size += 8 + imagesBytes(images);
@@ -1706,6 +1723,17 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
     for (const v of e.backplateRect) w.f32(v);
     w.u32(e.skyModel);
   });
+  // W1: the pins, only when the environment has some (the bytes of before W1 otherwise).
+  if (e.pins && e.pins.length > 0) {
+    w.section(TAG_ENVP, 4 + ENVP_PIN_BYTES * e.pins.length, () => {
+      w.u32(e.pins!.length);
+      for (const p of e.pins!) {
+        w.u32(p.shape);
+        for (const v of [p.azDeg, p.elDeg, p.size[0], p.size[1], p.feather, p.stops]) w.f32(v);
+        w.vec(p.color);
+      }
+    });
+  }
   const f = scene.floor;
   w.section(TAG_FLOR, FLOR_BYTES, () => {
     w.u32(f.mode);
@@ -3165,6 +3193,8 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     // Each model clamps the turbidity to its own range (the physical sky 1 to 10, the classic one 1.7 to 10).
     skyTurbidity: Number.isFinite(env.skyTurbidity) ? Math.min(10, Math.max(1, env.skyTurbidity)) : DEFAULT_TURBIDITY,
     skyModel: env.skyModel === 'CLASSIC' ? SKY_MODEL_CLASSIC : SKY_MODEL_PHYSICAL,
+    // W1: the pins that are on, and nothing at all when there are none (the field stays out of the scene).
+    ...pinFields(env),
     sunAzimuthDeg: (Math.atan2(sun[1], sun[0]) * 180) / Math.PI,
     sunElevationDeg: (Math.asin(Math.max(-1, Math.min(1, sun[2] / sunLength))) * 180) / Math.PI,
     backplateRect,

@@ -281,6 +281,18 @@ export function readsLightShapes(features: number | undefined): boolean {
 }
 
 /**
+ * W1: bit 28 of the engine's features (rt_core::FEATURE_ENV_PINS): it reads the pins of the environment (`ENVP`) and adds them, exactly and
+ * importance sampled, to the environment's radiance. An engine without it skips the section and lights with the environment alone: the pins
+ * show in the Fast preview only, and the render says so.
+ */
+export const ENGINE_FEATURE_ENV_PINS = 268435456;
+
+/** True when an engine of `features` draws the pins of the environment (W1). */
+export function readsEnvPins(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_ENV_PINS) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.

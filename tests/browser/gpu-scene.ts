@@ -130,7 +130,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch', PINS: 'pinHot' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -773,6 +773,41 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const s = base(MIXED, { lights: [light({ kind: 2, direction: [0.6, 0.5, -0.45], angleDeg: 0.53, power: 1.5, color: [1, 0.85, 0.7], flags: GLOSSY | CAMERA })], environment: { ...defaultEnvironment(), kind: 2, strength: 1, sunAzimuthDeg: -140, sunElevationDeg: 30, skyTurbidity: 4 } });
     return { ...s, camera: { ...s.camera, focalMm: 24 } };
   },
+  /**
+   * W1: a small hot pin on chrome: a 6 degree disc one and a half stops up over a studio dome (no lights), seen in the polished box, cylinder and balls; and a
+   * second, a quarter as bright and four times as wide, on the other side, turned with the environment. No floor: with one, the pin's light would reach it
+   * only through the chrome (a caustic that both engines estimate with enormous noise, and that says nothing of the pins).
+   */
+  pinHot: () =>
+    base([CHROME, CHROME, { ...CHROME, baseColor: [0.9, 0.55, 0.35] }, CHROME], {
+      lights: [],
+      floor: { mode: 0, z: 0, color: [0, 0, 0] },
+      environment: {
+        ...defaultEnvironment(),
+        strength: 0.8,
+        rotationDeg: 25,
+        pins: [
+          { shape: 0, azDeg: 70, elDeg: 32, size: [6, 0], feather: 0.25, stops: 1.5, color: [1.05, 0.98, 0.85] },
+          { shape: 0, azDeg: -110, elDeg: 20, size: [8, 0], feather: 0.6, stops: 2, color: [0.8, 0.9, 1.1] },
+        ],
+      },
+    }),
+  /**
+   * W1: a large soft strip on a glossy part: a 110 by 16 degree strip over the product and a disc behind it, over a dim dome (no lights), on satin metal and
+   * glossy paint and the white floor, whose lobes catch them: the pins as light, not as reflection only.
+   */
+  pinStrip: () =>
+    base([{ baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.28 }, { baseColor: [0.1, 0.2, 0.5], roughness: 0.2, coat: 1, coatRoughness: 0.08 }, WHITE, { baseColor: [0.8, 0.8, 0.82], metallic: 1, roughness: 0.4 }], {
+      lights: [],
+      environment: {
+        ...defaultEnvironment(),
+        strength: 0.4,
+        pins: [
+          { shape: 1, azDeg: 20, elDeg: 55, size: [110, 16], feather: 0.6, stops: 1.5, color: [1, 1, 1] },
+          { shape: 0, azDeg: 160, elDeg: 40, size: [14, 0], feather: 0.4, stops: 0.5, color: [1.1, 0.95, 0.8] },
+        ],
+      },
+    }),
   /** G4: a background image that fills the picture, its frame a part of it, under a catcher; a wide HDRI lights. */
   plate: () =>
     base(MIXED, {

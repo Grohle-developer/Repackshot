@@ -26,6 +26,7 @@ import { colorField, field, lengthField, numberField, segmented, select, slider,
 import { libraryFoot, mineCards, mineEmpty, mineRows, namePrompt, type MineSpec } from '../components/library';
 import { section } from '../components/section';
 import { ambientSection } from './insp-ambient';
+import { pinsBlock } from './insp-pins';
 import { sectionSection } from './insp-section';
 import { opticsFields } from './insp-lens';
 import { motionRows } from './insp-motion';
@@ -673,6 +674,7 @@ function envSection(ctx: Ctx, scope: Scope): HTMLElement {
     skyBox,
     field(t('env.strength'), strength.el),
     rotationRow,
+    pinsBlock(ctx, scope),
     h('div', { class: 'field-label', style: 'margin-top:4px' }, t('env.background')),
     bg.el,
     plateBox,

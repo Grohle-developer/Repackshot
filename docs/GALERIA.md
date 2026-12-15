@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); and the shape of a light: profiles, gobos, flags and reflectors (L11).
+Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); the shape of a light: profiles, gobos, flags and reflectors (L11); and pins on the environment (W1).
 
 #### M5b · Fuzz
 
@@ -58,6 +58,17 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 
 <a id="c-gpu-light-shapes"></a><img src="ui/gpu-light-shapes.png" width="480" alt="Three rows of three pictures: GPU, CPU (rt) and their difference times ten. First row, a spot with a gobo of round holes turned by 20 degrees, projecting bright discs on the floor and on the box and the balls. Second row, a panel with a feather, a hot centre, barn doors and a grid, a soft beam on a grey floor. Third row, a rim light from behind with a flag, with its hard shadow on the floor at the right. The two renders of each row are the same picture; the difference is noise.">
 `gpu-light-shapes.png` · `f6908348` · the graphics card against the engine on the L11 scenes (`tools/gpu-check.mjs --only goboSpot,profilePanel,flagRim --samples 4096 --sheet`): means within 0.07 % and blocks within 0.99 % RMS (99th percentile 4.7 %); with `SHAPES` off in the shader the gobo scene differs by 149 % in the mean and 300 % in the blocks, as it must.
+
+#### W1 · Environment pins
+
+<a id="c-w1-pins-sheet"></a><img src="ui/w1-pins-sheet.png" width="480" alt="A sheet of engine renders of pins painted on the environment. At the top left, a bottle-shop scene of polished chrome parts in a dim studio, a box, a cylinder and balls, each showing a small bright round reflection of a pin and a soft one. Beside it, glossy parts (a blue cylinder, a gold box, a chrome ball and a white ball) under a large soft strip, with long soft highlights. Below, four chrome balls on a dark ground, each with one pin reflected in it: a small hard white dot, a larger soft oval, a hard-edged light rectangle and a thin curved strip. On the right, one large chrome ball with three highlights, two white and one warm, and a small cross over the centre of each.">
+`w1-pins-sheet.png` · `c6de9e19` · the pins of the environment, rendered by the engine (`node tools/w1-sheet.mjs`, 1024 samples, 300 px cells): a 6° hot disc and a soft one on chrome; a 110° × 16° strip and a disc on glossy parts; each shape alone on a chrome ball (a 3° hard disc, a 20° soft disc, a 40° × 25° hard rectangle, a 100° × 6° strip); and **Place highlight** on a mirror ball: three clicks (the crosses) and a pin of its own colour put where the environment is reflected there, with the environment turned 30°; each highlight lands on its cross.
+
+<a id="c-w1-pins"></a><img src="ui/w1-pins.png" width="480" alt="The Repackshot window with the example bottle in the viewport and, on the right, the Environment section of the inspector scrolled to Pins: three buttons Disc, Rectangle and Strip, an unrolled grey picture of the environment with two numbered markers and outlines (a small circle and a long thin strip), and the controls of Pin 1, a disc, and Pin 2, a strip: Azimuth, Elevation, Intensity, Colour temperature, Radius or Width and Height, Soft edge, and Place highlight with a trash can. A toast at the foot of the viewport reads Pin 2 now reflects at that point.">
+`w1-pins.png` · `c6de9e19` · the pin editor in the real interface (`node tools/w1-check.mjs`, the Fast preview): two pins added, the first dragged on the unrolled preview, the second placed with *Place highlight* by a click on the bottle's body.
+
+<a id="c-gpu-pins"></a><img src="ui/gpu-pins.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. The top row is polished chrome parts under a hot pin and a soft one, the bottom row glossy parts under a large soft strip on a pale floor. In each row the two renders look the same; the difference is noise, concentrated on the highlights in the top row.">
+`gpu-pins.png` · `c6de9e19` · the graphics card against the engine on two pin scenes (`tools/gpu-check.mjs --only pinHot,pinStrip --samples 4096 --controls --sheet`): means within 0.03 % and blocks within 1.85 % RMS (99th percentile 9.2 %) for the hot pin on chrome, 0.26 % (0.83 %) for the strip on glossy parts; with the pins switched off in the shader the same scene differs by 49 % in the mean.
 
 ### v0.2.11 · 2026-12-14
 
@@ -1431,6 +1442,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`w1-pins.png`](#c-w1-pins) · Unreleased · W1
+- [`w1-pins-sheet.png`](#c-w1-pins-sheet) · Unreleased · W1
 - [`l11-light-shaping.png`](#c-l11-light-shaping) · Unreleased · L11
 - [`l10-direct.png`](#c-l10-direct) · Unreleased · L10
 - [`l10-orbit.png`](#c-l10-orbit) · Unreleased · L10
@@ -1530,6 +1543,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`gpu-pins.png`](#c-gpu-pins) · Unreleased · W1
 - [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
 - [`gpu-light-shapes.png`](#c-gpu-light-shapes) · Unreleased · L11
