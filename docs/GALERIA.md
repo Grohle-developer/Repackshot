@@ -74,6 +74,14 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 <a id="c-brush-panel-before-1000"></a><img src="ui/brush-panel-before-1000.png" width="440" alt="The interface at 1000 by 668 with the brush on, before the fix: a wide card with three rows of controls (layer, effect and material buttons, opacity, paint and erase, radius, softness, strength, symmetry, pressure, undo, redo, Done) and a line of hints lies over the middle of the viewport, hiding the top of the bottle being painted."> <a id="c-brush-panel-after-1000"></a><img src="ui/brush-panel-after-1000.png" width="440" alt="The same window after the fix: the whole bottle is in view, with a one-line chip under the toolbar reading Painting on Cap, one finger paints, two move the view; the brush's controls are a panel on the right, with Brush, Cap, Done and a fold arrow on top and, below, the steps What to paint and The brush, numbered 1 and 2, with the controls one under another."><br>
 `brush-panel-before-1000.png` and `brush-panel-after-1000.png` · `3e98742d` and `6dff1be9` · the brush on over the cap of the example at 1000 × 668 CSS pixels (pixel ratio 2, a touch screen), before (left) and after (right) the fix: before, its toolbar covered 28 % of the canvas, with the part under it; after, the controls are a panel beside the picture, in numbered steps, and cover none of it (`node tools/brush-panel-check.mjs`, headless Chromium with software rendering; the numbers of the test at the other sizes are in `tests/responsive-layout-browser.test.ts`).
 
+#### E14 · Glass-aware path depth and clamp
+
+<a id="c-e14-glass-depth"></a><img src="ui/e14-glass-depth.png" width="480" alt="A sheet of four renders of the same lens stack seen down its axis, a black tube with six clear glass elements in it and a bright panel behind. First, with one counter of 8 bounces and the old clamp: the inside is black except for the reflection of a softbox in the front element. Second, with the counter raised to 64 and the old clamp: the inside is a flat mid grey, the panel capped by the clamp. Third, with the glass counted apart (48 glass bounces beside 8 diffuse ones) and the same clamp: the inside is as bright as the fourth, the reference, and the highlights on the rim of the elements are clean. Fourth, the reference with a counter of 512 and no clamp, with a few speckles on the rim.">
+`e14-glass-depth.png` · `5c7576ef` · the lens stack of the GPU check before and after (`node tools/e14-sheet.mjs`, the engine at 512 samples, 400 × 400, denoised): six clear 1.5 elements in a black tube, an iris and a bright panel behind them, a softbox in front. A ray to the panel crosses twelve glass surfaces. With one counter at 8 and a clamp of 1.2 (before) the inside is black; with the counter at 64 it is lit but the clamp caps it to a flat grey; with the glass counted apart (48 beside 8) and the same clamp it is the reference's picture (counter 512, no clamp), and the rim's highlights are not clipped.
+
+<a id="c-gpu-lens-stack"></a><img src="ui/gpu-lens-stack.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. Both rows show the lens stack as a bright disc inside a dark ring, the top one unclamped and the bottom one with a clamp. The difference pictures are black with a noisy grain inside the disc and two brighter patches where the softbox is reflected.">
+`gpu-lens-stack.png` · `5c7576ef` · the graphics card against the engine on the lens stack with the glass depth (`tools/gpu-check.mjs --only lensStack,lensStackClamp --samples 4096 --controls --sheet`): means within 0.23 % and blocks within 1.7 % RMS (99th percentile 6.5 %); with `GLASS_LOBE` off the means fall 17 %, with `GLASS_BUDGET` off 17 %, and with `GLASS_CLAMP` off on the clamped scene 28 %.
+
 ### v0.2.11 · 2026-12-14
 
 Strands: hair, fur, grass and fuzz (S8); a fix for the Android app.
@@ -1548,6 +1556,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`e14-glass-depth.png`](#c-e14-glass-depth) · Unreleased · E14
+- [`gpu-lens-stack.png`](#c-gpu-lens-stack) · Unreleased · E14
 - [`gpu-pins.png`](#c-gpu-pins) · Unreleased · W1
 - [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
