@@ -926,11 +926,12 @@ impl Prepared {
     }
 
     /// E14: whether the event a vertex sampled counts against the specular budget: a straight
-    /// event, or a lobe as narrow as [`SHARP_PDF`] (a smooth dielectric, a mirror, a smooth
-    /// coat). Never, with the mode off.
+    /// event, or a sample of a lobe as narrow as [`crate::bsdf::NARROW_ALPHA`] (a smooth
+    /// dielectric, a mirror, a smooth coat; the lobe decides, not the density of the direction
+    /// drawn, whose tail is wide). Never, with the mode off.
     #[inline]
-    fn is_delta(&self, straight: bool, pdf: f32) -> bool {
-        self.glass_depth > 0 && (straight || pdf >= SHARP_PDF)
+    fn is_delta(&self, straight: bool, narrow: bool) -> bool {
+        self.glass_depth > 0 && (straight || narrow)
     }
 
     /// Adds `c` to `sum`, dropping non-finite values and clamping indirect light. Returns what it
@@ -2387,7 +2388,7 @@ pub fn radiance_split<T: Tracer, S: Split>(
         throughput = throughput * bs.weight;
         // E14: a specular event spends the specular budget; Russian roulette waits for a vertex
         // that is not one.
-        let delta = prepared.is_delta(bs.straight, bs.pdf);
+        let delta = prepared.is_delta(bs.straight, bs.narrow);
         if S::ON && primary && !bs.straight {
             reflected = specular_share(&bsdf, wo, bs.wi);
         }
@@ -2773,6 +2774,8 @@ fn exterior(scene: &Scene, seen: Rgb) -> Rgb {
     }
 }
 
+#[cfg(test)]
+mod e14_tests;
 #[cfg(test)]
 mod l11_tests;
 #[cfg(test)]

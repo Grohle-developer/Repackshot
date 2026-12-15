@@ -1629,6 +1629,140 @@ pub fn w1_pins_scene() -> Scene {
     scene
 }
 
+/// An open tube about Z through the origin, from `z0` to `z1`, its side facing in (smooth normals).
+fn open_tube(radius: f32, z0: f32, z1: f32, segments: u32) -> Mesh {
+    let mut p = Vec::new();
+    let mut n = Vec::new();
+    let mut idx = Vec::new();
+    for i in 0..segments {
+        let (s, c) = crate::fmath::sin_cos(crate::fmath::TAU * i as f32 / segments as f32);
+        p.push(Vec3::new(radius * c, radius * s, z0));
+        p.push(Vec3::new(radius * c, radius * s, z1));
+        n.push(Vec3::new(-c, -s, 0.0));
+        n.push(Vec3::new(-c, -s, 0.0));
+        let (a, b) = (2 * i, 2 * ((i + 1) % segments));
+        idx.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+    }
+    Mesh::new(&p, &n, &idx, 0).unwrap_or_default()
+}
+
+/// A flat ring about Z at height `z`, between the radii `inner` and `outer`, facing up.
+fn flat_ring(inner: f32, outer: f32, z: f32, segments: u32) -> Mesh {
+    let mut p = Vec::new();
+    let mut idx = Vec::new();
+    for i in 0..segments {
+        let (s, c) = crate::fmath::sin_cos(crate::fmath::TAU * i as f32 / segments as f32);
+        p.push(Vec3::new(inner * c, inner * s, z));
+        p.push(Vec3::new(outer * c, outer * s, z));
+        let (a, b) = (2 * i, 2 * ((i + 1) % segments));
+        idx.extend_from_slice(&[a, a + 1, b + 1, a, b + 1, b]);
+    }
+    let normals = vec![Vec3::new(0.0, 0.0, 1.0); p.len()];
+    Mesh::new(&p, &normals, &idx, 0).unwrap_or_default()
+}
+
+/// E14: a lens stack, the scene its pins and its before-and-after sheet use. Six clear glass
+/// elements (ellipsoids of 26 mm by 7.8 mm, spaced 20 mm) in a black matt tube, an iris plate
+/// with a 10 mm hole between the third and the fourth, a bright panel at the back and a softbox
+/// in front that only the glossy rays find. The camera looks down the axis from 400 mm. A ray
+/// from the camera to the panel crosses twelve glass surfaces, so with 8 events the inside is
+/// black; `glass_depth` is the specular budget (0: the single counter of before E14).
+///
+/// Instances: 0 tube, 1 iris, 2 panel, then the six elements.
+pub fn e14_scene(glass_depth: u32) -> Scene {
+    let meshes = vec![
+        open_tube(30.0, 0.0, 130.0, 64),
+        flat_ring(10.0, 29.5, 68.0, 64),
+        floor_quad(0.0, 60.0, 2),
+        icosphere(Vec3::ZERO, 1.0, 4),
+    ];
+    let mut instances = vec![
+        Instance::new(0, Transform::IDENTITY, 1),
+        Instance::new(1, Transform::IDENTITY, 1),
+        Instance::new(2, Transform::IDENTITY, 2),
+    ];
+    for k in 0..6 {
+        let z = 18.0 + 20.0 * k as f32;
+        instances.push(Instance::new(
+            3,
+            Transform::from_rows([
+                [26.0, 0.0, 0.0, 0.0],
+                [0.0, 26.0, 0.0, 0.0],
+                [0.0, 0.0, 7.8, z],
+            ]),
+            0,
+        ));
+    }
+    let target = Vec3::new(0.0, 0.0, 60.0);
+    let position = Vec3::new(0.0, 0.0, 400.0);
+    Scene {
+        camera: Camera {
+            position,
+            target,
+            up: Vec3::new(0.0, 1.0, 0.0),
+            focal_mm: 120.0,
+            sensor_mm: 36.0,
+            fstop: 0.0,
+            focus_dist: (target - position).length(),
+            ..Camera::default()
+        },
+        materials: vec![
+            Material {
+                kind: crate::scene::MATERIAL_GLASS,
+                base_color: Rgb::WHITE,
+                roughness: 0.0,
+                ior: 1.5,
+                transmission: 1.0,
+                ..Material::default()
+            },
+            Material {
+                base_color: Rgb::splat(0.03),
+                roughness: 0.9,
+                ior: 1.0,
+                ..Material::default()
+            },
+            Material {
+                kind: crate::scene::MATERIAL_EMISSIVE,
+                emission: Rgb::WHITE,
+                emission_power: 3.0,
+                ..Material::default()
+            },
+        ],
+        geometry: Geometry::new(meshes, instances).unwrap_or_default(),
+        lights: vec![Light {
+            kind: LightKind::Rect,
+            position: Vec3::new(160.0, -120.0, 330.0),
+            direction: (Vec3::new(0.0, 0.0, 70.0) - Vec3::new(160.0, -120.0, 330.0)).normalize(),
+            up: Vec3::new(0.0, 1.0, 0.0),
+            size_x: 120.0,
+            size_y: 120.0,
+            color: Rgb::WHITE,
+            power: 20.0,
+            spread_deg: 180.0,
+            angle_deg: 0.0,
+            flags: LIGHT_FLAG_GLOSSY,
+            ies: None,
+        }],
+        environment: Environment {
+            strength: 0.0,
+            background_color: Rgb::BLACK,
+            background_mode: 0,
+            ..Environment::default()
+        },
+        render: RenderSettings {
+            width: 64,
+            height: 64,
+            max_samples: 16,
+            seed: 1,
+            tonemap: 0,
+            max_depth: RenderSettings::DEFAULT_MAX_DEPTH,
+            glass_depth,
+            ..RenderSettings::default()
+        },
+        ..Scene::default()
+    }
+}
+
 /// M3c: `scene` with every patterned material drawn by the program a graph of its pattern node
 /// gives instead of its `PATN` ([`crate::program::build::Builder::pattern_material`]: the node's
 /// colour, roughness and normal into the output, the material's own values elsewhere).

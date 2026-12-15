@@ -3087,7 +3087,7 @@ mod tests {
                 edge_supersample: 4,
                 adaptive: 1,
                 noise_threshold: 0.02,
-                glass_depth: 48,
+                glass_depth: 0,
             },
             bitmaps: test_bitmaps(),
             patterns: vec![crate::pattern::Pattern {
@@ -3742,6 +3742,57 @@ mod tests {
             Scene::from_rsb(&rewrite(None, None, Some(17))),
             Err(RsbError::Invalid { tag: TAG_RNDR, .. })
         ));
+    }
+
+    #[test]
+    fn the_glass_depth_is_written_only_when_set_and_a_file_without_it_reads_off() {
+        // E14: `glass_depth` follows `adaptive` and `noise_threshold`: without it the section is the
+        // 72 (or 64) bytes of before byte for byte and reads as 0, the single counter; with it the
+        // two before it are written whatever they are.
+        let mut scene = full_scene();
+        assert_eq!(scene.render.glass_depth, 0);
+        let rndr = |bytes: &[u8]| {
+            sections(bytes)
+                .into_iter()
+                .find(|(t, _)| *t == TAG_RNDR)
+                .map(|(_, p)| p)
+                .expect("RNDR")
+        };
+        let before = scene.to_rsb();
+        assert_eq!(rndr(&before).len(), 72);
+        scene.render.glass_depth = 48;
+        let bytes = scene.to_rsb();
+        let payload = rndr(&bytes);
+        assert_eq!(payload.len(), 76);
+        assert_eq!(payload[72..76], 48u32.to_le_bytes());
+        assert_eq!(Scene::from_rsb(&bytes).expect("reads").render.glass_depth, 48);
+        // Without the others set, they are still written (zeros) so that it stays at its place.
+        scene.render.adaptive = 0;
+        scene.render.noise_threshold = 0.0;
+        let only = rndr(&scene.to_rsb());
+        assert_eq!(only.len(), 76);
+        assert_eq!(only[64..72], [0u8; 8]);
+        // A file of before E14 (72 or 64 bytes) reads it off.
+        let rewrite = |f: &dyn Fn(&mut Vec<u8>)| {
+            let mut out = bytes[..8].to_vec();
+            for (tag, mut payload) in sections(&bytes) {
+                if tag == TAG_RNDR {
+                    f(&mut payload);
+                }
+                out.extend(unknown_section(&tag, &payload));
+            }
+            out
+        };
+        for keep in [72usize, 64] {
+            let old = Scene::from_rsb(&rewrite(&|p| p.truncate(keep))).expect("reads");
+            assert_eq!(old.render.glass_depth, 0, "{keep}");
+        }
+        // An absurd value is kept in the file and capped by the renderer.
+        let huge = Scene::from_rsb(&rewrite(&|p| {
+            p[72..76].copy_from_slice(&u32::MAX.to_le_bytes())
+        }))
+        .expect("reads");
+        assert_eq!(huge.render.glass(), RenderSettings::MAX_GLASS_DEPTH_LIMIT);
     }
 
     #[test]

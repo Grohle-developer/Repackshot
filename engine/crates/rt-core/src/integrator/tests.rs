@@ -85,7 +85,7 @@ pub(super) fn lambert(albedo: f32) -> Material {
 }
 
 /// An icosphere without vertex normals (flat facets: shading normal = geometric normal).
-fn faceted_sphere(center: Vec3, radius: f32, subdivisions: u32) -> Mesh {
+pub(super) fn faceted_sphere(center: Vec3, radius: f32, subdivisions: u32) -> Mesh {
     let smooth = icosphere(center, radius, subdivisions);
     let positions: Vec<Vec3> = (0..smooth.vertex_count())
         .filter_map(|i| smooth.position(i))
@@ -94,7 +94,7 @@ fn faceted_sphere(center: Vec3, radius: f32, subdivisions: u32) -> Mesh {
 }
 
 /// A uniform world of radiance `value`.
-fn uniform_world(value: f32) -> Environment {
+pub(super) fn uniform_world(value: f32) -> Environment {
     Environment {
         kind: EnvKind::Flat,
         horizon: value,
