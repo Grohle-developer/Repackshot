@@ -1,10 +1,13 @@
 // The brush mode in the viewport (phase E7c, UI.md §2.3): while `brushTool` is set, a press on the selected part paints on it.
 // The stroke is cast from the screen onto the surface and written into the layer's mask at the texels it covers
 // (core/paint-brush.ts), so it crosses UV seams with no mark; pressure from a pen scales its size and strength, and a mouse
-// works as well. The toolbar at the top of the viewport has what is painted (the layer, an effect or a material), paint or
-// erase, the radius, softness and strength, symmetry, the pressure switches, the layer's opacity, and undo and redo; the
-// strokes are committed as they go, all with one gesture, so a stroke is one undo step and shows in the viewport as it is made.
-// Orbit, pan and zoom keep working with the middle and right buttons and the wheel. The rest is core/paint*.ts.
+// works as well. The brush's controls are a dock beside the image (a column of the app's grid, never over the part being
+// painted) in three steps: what is painted (the layer, an effect or a material, its opacity and eye), the brush (paint or
+// erase, the radius, softness and strength, symmetry, the pressure switches, undo and redo) and how to paint on the part; a
+// chip over the viewport says in one line what the mode is, and Done or Esc leaves it. The strokes are committed as they go,
+// all with one gesture, so a stroke is one undo step and shows in the viewport as it is made. A mouse keeps orbit, pan and
+// zoom on the middle and right buttons and the wheel; on a touch screen one finger paints and two fingers move the view (the
+// press of the first is handed to the camera's controls, so a pinch never leaves a mark). The rest is core/paint*.ts.
 
 import { PAINT_EFFECTS, paintEffect } from '../../data/paint-effects';
 import { getMesh } from '../../core/meshes';
@@ -15,7 +18,7 @@ import { worldMatrix, type NodeId } from '../../core/scene';
 import type { PickResult } from '../ports';
 import { newGesture, segmented, select, slider, toggle } from '../components/controls';
 import { openMenu, type MenuItems } from '../components/widgets';
-import { h, icon, isTyping } from '../dom';
+import { h, icon, isTyping, type Child } from '../dom';
 import { materialName } from '../names';
 import { addPaintLayer, hasPaintUvs, makePaintUvs, paintablePart, setBrush, startBrush, stopBrush } from '../paint-commands';
 import type { Ctx, Scope } from '../reactive';
@@ -48,7 +51,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     return (tl && store.get().scene.nodes[tl.part]?.name) ?? '';
   };
 
-  // ---- the toolbar
+  // ---- the controls
   const layerSel = h('select', { class: 'select', 'aria-label': t('brush.layer'), 'data-brush-layer': '' }) as HTMLSelectElement;
   layerSel.addEventListener('change', () => setBrush(ctx, { layer: layerSel.value === '' ? null : layerSel.value }));
 
@@ -131,28 +134,66 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
   } }, t('brush.delete'));
   const undo = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('header.undo'), 'data-tip': t('header.undo'), onclick: () => store.undo() }, icon('undo', 18));
   const redo = h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('header.redo'), 'data-tip': t('header.redo'), onclick: () => store.redo() }, icon('redo', 18));
-  const done = h('button', { type: 'button', class: 'btn sm', 'data-brush-done': '', onclick: () => stopBrush(ctx) }, t('brush.done'));
 
-  const rowLayers = h('div', { class: 'brush-row', 'data-guide': 'brush-layers' }, field(t('brush.layer'), layerSel), addEffect, addMaterial, field(t('brush.opacity'), opacity.el), field(t('brush.visible'), shown.el), fill, clear, remove);
-  const rowControls = h('div', { class: 'brush-row', 'data-guide': 'brush-controls' }, mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), field(t('brush.pressureSize'), pSize.el), field(t('brush.pressureStrength'), pStrength.el), undo, redo, done);
+  // The controls in three steps, top to bottom: what to paint, the brush, and how to paint on the part.
+  const inline = (label: string, ...c: Node[]) => h('label', { class: 'brush-field is-inline' }, h('span', { class: 'aux' }, label), ...c);
+  const step = (n: number, title: string, guide: string, ...c: Child[]) =>
+    h('section', { class: 'brush-step', 'data-brush-step': String(n), 'data-guide': guide }, h('h3', { class: 'brush-step-title' }, h('span', { class: 'brush-step-num', 'aria-hidden': 'true' }, String(n)), title), ...c);
+  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const tips = h(
+    'ul',
+    { class: 'brush-hint note', 'data-brush-tips': '' },
+    h('li', {}, t('brush.tip.paint')),
+    h('li', {}, t(touch ? 'brush.tip.touch' : 'brush.tip.mouse')),
+    h('li', {}, t('brush.tip.keys')),
+  );
+  const step1 = step(1, t('brush.step1'), 'brush-layers', field(t('brush.layer'), layerSel), h('div', { class: 'brush-row' }, addEffect, addMaterial), field(t('brush.opacity'), opacity.el), inline(t('brush.visible'), shown.el), h('div', { class: 'brush-row' }, fill, clear, remove));
+  const step2 = step(2, t('brush.step2'), 'brush-controls', mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), inline(t('brush.pressureSize'), pSize.el), inline(t('brush.pressureStrength'), pStrength.el), h('div', { class: 'brush-row' }, undo, redo));
+  const step3 = step(3, t('brush.step3'), 'brush-paint', tips);
   const needUvs = h('div', { class: 'brush-row brush-uvs', hidden: true, 'data-brush-uvs': '' }, h('span', { class: 'note' }, t('brush.needUvs')), h('button', { type: 'button', class: 'btn sm', 'data-brush-make-uvs': '', onclick: () => {
     const tl = tool();
     if (tl) makePaintUvs(ctx, tl.part);
   } }, t('brush.makeUvs')));
-  const hintLine = h('div', { class: 'brush-hint note' }, t('brush.hint'));
-  const bar = h('div', { class: 'ov ov-brush', role: 'toolbar', 'aria-label': t('brush.title'), hidden: true, 'data-brush-bar': '', 'data-guide': 'brush-bar' }, h('div', { class: 'brush-title' }, h('strong', {}, t('brush.title')), h('span', { class: 'brush-part', 'data-brush-part': '' })), needUvs, rowLayers, rowControls, hintLine);
+  // Folded to a slim strip (the image takes the room back); the way out stays in it.
+  const fold = h('button', { type: 'button', class: 'icon-btn', 'data-brush-fold': '', 'aria-expanded': 'true', onclick: () => setFolded(dock.getAttribute('data-collapsed') === null) });
+  const setFolded = (on: boolean) => {
+    dock.toggleAttribute('data-collapsed', on);
+    fold.setAttribute('aria-expanded', String(!on));
+    fold.replaceChildren(icon(on ? 'chevronLeft' : 'chevronRight', 18));
+    fold.setAttribute('aria-label', t(on ? 'brush.unfold' : 'brush.fold'));
+    fold.setAttribute('data-tip', t(on ? 'brush.unfold' : 'brush.fold'));
+  };
+  const doneBtn = h('button', { type: 'button', class: 'btn sm', 'data-brush-done': '', 'aria-label': t('brush.done'), 'data-tip': t('brush.doneTip'), onclick: () => stopBrush(ctx) }, icon('check', 14), h('span', { class: 'brush-done-text' }, t('brush.done')));
+  const dock = h(
+    'aside',
+    { class: 'brush-dock', 'aria-label': t('brush.title'), hidden: true, 'data-brush-bar': '', 'data-guide': 'brush-bar' },
+    h('div', { class: 'brush-dock-head' }, h('div', { class: 'brush-dock-title' }, h('strong', {}, t('brush.title')), h('span', { class: 'brush-part', 'data-brush-part': '' })), doneBtn, fold),
+    h('div', { class: 'brush-dock-body' }, needUvs, step1, step2, step3),
+  );
+  setFolded(false);
 
   // The circle under the pointer: the brush's radius, with its soft edge.
   const ring = h('div', { class: 'brush-ring', hidden: true }, h('div', { class: 'brush-ring-in' }));
-  vp.append(ring);
-  scope.onDispose(() => ring.remove());
+  // The mode's chip, as the pick modes have: where the pointer is and what a gesture does, in one line.
+  const chip = h('div', { class: 'ov ov-pick ov-brush-chip', role: 'status', hidden: true, 'data-brush-chip': '' });
+  vp.append(ring, chip);
+  scope.onDispose(() => {
+    ring.remove();
+    chip.remove();
+  });
+  const chipText = () => {
+    const tl = tool();
+    chip.textContent = tl ? t(touch ? 'brush.chipTouch' : 'brush.chip', { part: partName() }) : '';
+    chip.hidden = !tl || ui.get().pickMode !== null || ui.get().lookThrough !== null;
+  };
+  scope.watch((_s, u) => [u.brushTool?.part ?? null, u.pickMode !== null, u.lookThrough !== null] as const, chipText, (a, b) => a.every((x, i) => x === b[i]));
 
-  // Everything the toolbar shows follows the state.
+  // Everything the dock shows follows the state.
   scope.watch(
     (_s, u) => u.brushTool,
     (tl) => {
       vp.toggleAttribute('data-brush-tool', tl !== null);
-      bar.hidden = tl === null;
+      dock.hidden = tl === null;
       if (!tl) {
         ring.hidden = true;
         return;
@@ -174,7 +215,7 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
       const tl = tool();
       if (!tl || part === null) return;
       const s = store.get();
-      (bar.querySelector('[data-brush-part]') as HTMLElement).textContent = ` · ${s.scene.nodes[part]?.name ?? ''}`;
+      (dock.querySelector('[data-brush-part]') as HTMLElement).textContent = ` · ${s.scene.nodes[part]?.name ?? ''}`;
       const layers = s.paint?.[part]?.layers ?? [];
       layerSel.replaceChildren(h('option', { value: '' }, layers.length === 0 ? t('brush.noLayer') : t('brush.pickLayer')), ...layers.map((l) => h('option', { value: l.id }, `${l.visible ? '' : '(–) '}${layerName(ctx, l)}`)));
       layerSel.value = layer ?? '';
@@ -300,53 +341,128 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     }
   };
 
+  /** The press that starts a stroke (a mouse button, a pen, or a finger that stayed to paint). */
+  const startStroke = (e: PointerEvent): void => {
+    const tl = tool();
+    if (!tl || active) return;
+    const p = local(e);
+    const hit = port.pick(p.x, p.y);
+    if (!hit) return;
+    if (hit.node !== tl.part) {
+      ui.toast(t('brush.wrongPart', { part: partName() }));
+      return;
+    }
+    const mesh = store.get().scene.nodes[tl.part]?.mesh;
+    const surface = mesh ? surfaceFor(mesh.id) : null;
+    if (!surface) {
+      ui.toast(t('brush.needUvs'));
+      return;
+    }
+    let layer = layerOf();
+    if (!layer) {
+      // The first stroke of a part with no layer makes the usual one.
+      layer = addPaintLayer(ctx, tl.part, { effect: 'dust' }) ?? undefined;
+      if (!layer) return;
+    }
+    const live = tool()!;
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic events have no pointer to capture.
+    }
+    const erase = live.mode === 'erase' || e.ctrlKey || e.metaKey || (e.buttons & 32) !== 0;
+    const brush: Brush = { radius: 1, hardness: live.hardness, strength: live.strength, mode: erase ? 'erase' : 'paint' };
+    const b = store.get().scene.nodes[tl.part].mesh?.bounds;
+    const centre = b ? (live.symmetry === 'X' ? (b.min[0] + b.max[0]) / 2 : live.symmetry === 'Y' ? (b.min[1] + b.max[1]) / 2 : (b.min[2] + b.max[2]) / 2) : 0;
+    const layerNow = store.get().paint?.[tl.part]?.layers.find((l) => l.id === layer!.id) ?? layer;
+    const stroke = new Stroke(new MaskEditor(layerNow), brush, surface, {
+      pressureSize: live.pressureSize && e.pointerType === 'pen',
+      pressureStrength: live.pressureStrength && e.pointerType === 'pen',
+      ...(live.symmetry !== 'none' ? { symmetry: live.symmetry, symmetryOffset: centre } : {}),
+    });
+    active = { id: e.pointerId, layer: layer.id, part: tl.part, editor: stroke.editor, stroke, gesture: newGesture('brush'), scheduled: false, erase };
+    dab(active, e);
+  };
+
+  const finishStroke = (pointerId: number): void => {
+    if (!active || pointerId !== active.id) return;
+    const a = active;
+    active = null;
+    flush(a);
+    a.stroke.lift();
+    try {
+      canvas.releasePointerCapture(pointerId);
+    } catch {
+      // Not captured.
+    }
+  };
+
+  // Fingers: one paints, two move the view. A finger waits a moment (or until it has travelled a few pixels) before its first
+  // dab, so that of two fingers that land together the first leaves no mark. The second finger hands both to the camera's own
+  // controls (orbit, pinch to zoom, two-finger pan), which never saw the first: its press is replayed to them.
+  const FINGER_WAIT_MS = 90;
+  const FINGER_SLOP_PX = 10;
+  const fingers = new Map<number, { e: PointerEvent; x: number; y: number }>();
+  const toCamera = new Set<number>();
+  let waiting: { e: PointerEvent; timer: number } | null = null;
+  let replaying = false;
+  const dropWaiting = (): void => {
+    if (waiting) window.clearTimeout(waiting.timer);
+    waiting = null;
+  };
+  const commitWaiting = (): void => {
+    const w = waiting;
+    dropWaiting();
+    if (w && tool() && fingers.has(w.e.pointerId) && !toCamera.has(w.e.pointerId)) startStroke(w.e);
+  };
+  const replay = (id: number, f: { e: PointerEvent; x: number; y: number }): void => {
+    toCamera.add(id);
+    try {
+      canvas.releasePointerCapture(id);
+    } catch {
+      // Not captured.
+    }
+    replaying = true;
+    try {
+      canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: id, pointerType: 'touch', isPrimary: f.e.isPrimary, button: 0, buttons: 1, pressure: 0.5, width: f.e.width, height: f.e.height, clientX: f.x, clientY: f.y, screenX: f.e.screenX, screenY: f.e.screenY, bubbles: true, cancelable: true, composed: true }));
+    } finally {
+      replaying = false;
+    }
+  };
+  const resetFingers = (): void => {
+    dropWaiting();
+    fingers.clear();
+    toCamera.clear();
+  };
+  scope.watch((_s, u) => u.brushTool === null, (off) => off && resetFingers());
+
   vp.addEventListener(
     'pointerdown',
     (e) => {
+      if (replaying) return;
       const tl = tool();
       if (!tl || e.target !== canvas) return;
       // The camera keeps the other buttons.
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (e.pointerType === 'touch') {
+        fingers.set(e.pointerId, { e, x: e.clientX, y: e.clientY });
+        if (fingers.size > 1 || toCamera.size > 0) {
+          // A second finger: this is a gesture of the view, not a stroke. What was painted stays (it was one finger's).
+          dropWaiting();
+          if (active) finishStroke(active.id);
+          for (const [id, f] of fingers) if (id !== e.pointerId && !toCamera.has(id)) replay(id, f);
+          toCamera.add(e.pointerId);
+          ring.hidden = true;
+          return;
+        }
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        waiting = { e, timer: window.setTimeout(commitWaiting, FINGER_WAIT_MS) };
+        return;
+      }
       e.stopImmediatePropagation();
       e.preventDefault();
-      if (active) return;
-      const p = local(e);
-      const hit = port.pick(p.x, p.y);
-      if (!hit) return;
-      if (hit.node !== tl.part) {
-        ui.toast(t('brush.wrongPart', { part: partName() }));
-        return;
-      }
-      const mesh = store.get().scene.nodes[tl.part]?.mesh;
-      const surface = mesh ? surfaceFor(mesh.id) : null;
-      if (!surface) {
-        ui.toast(t('brush.needUvs'));
-        return;
-      }
-      let layer = layerOf();
-      if (!layer) {
-        // The first stroke of a part with no layer makes the usual one.
-        layer = addPaintLayer(ctx, tl.part, { effect: 'dust' }) ?? undefined;
-        if (!layer) return;
-      }
-      const live = tool()!;
-      try {
-        canvas.setPointerCapture(e.pointerId);
-      } catch {
-        // Synthetic events have no pointer to capture.
-      }
-      const erase = live.mode === 'erase' || e.ctrlKey || e.metaKey || (e.buttons & 32) !== 0;
-      const brush: Brush = { radius: 1, hardness: live.hardness, strength: live.strength, mode: erase ? 'erase' : 'paint' };
-      const b = store.get().scene.nodes[tl.part].mesh?.bounds;
-      const centre = b ? (live.symmetry === 'X' ? (b.min[0] + b.max[0]) / 2 : live.symmetry === 'Y' ? (b.min[1] + b.max[1]) / 2 : (b.min[2] + b.max[2]) / 2) : 0;
-      const layerNow = store.get().paint?.[tl.part]?.layers.find((l) => l.id === layer!.id) ?? layer;
-      const stroke = new Stroke(new MaskEditor(layerNow), brush, surface, {
-        pressureSize: live.pressureSize && e.pointerType === 'pen',
-        pressureStrength: live.pressureStrength && e.pointerType === 'pen',
-        ...(live.symmetry !== 'none' ? { symmetry: live.symmetry, symmetryOffset: centre } : {}),
-      });
-      active = { id: e.pointerId, layer: layer.id, part: tl.part, editor: stroke.editor, stroke, gesture: newGesture('brush'), scheduled: false, erase };
-      dab(active, e);
+      startStroke(e);
     },
     true,
   );
@@ -355,10 +471,20 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     (e) => {
       const tl = tool();
       if (!tl) return;
+      const f = fingers.get(e.pointerId);
+      if (f) {
+        f.x = e.clientX;
+        f.y = e.clientY;
+      }
       const p = local(e);
-      ring.hidden = e.target !== canvas;
+      ring.hidden = e.target !== canvas || toCamera.has(e.pointerId);
       ring.style.left = `${p.x}px`;
       ring.style.top = `${p.y}px`;
+      if (waiting && e.pointerId === waiting.e.pointerId) {
+        e.stopImmediatePropagation();
+        if (Math.hypot(e.clientX - waiting.e.clientX, e.clientY - waiting.e.clientY) <= FINGER_SLOP_PX) return;
+        commitWaiting();
+      }
       if (!active || e.pointerId !== active.id) return;
       e.stopImmediatePropagation();
       const list = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [];
@@ -367,16 +493,20 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     true,
   );
   const up = (e: PointerEvent) => {
-    if (!active || e.pointerId !== active.id) return;
-    const a = active;
-    active = null;
-    flush(a);
-    a.stroke.lift();
-    try {
-      canvas.releasePointerCapture(e.pointerId);
-    } catch {
-      // Not captured.
+    if (e.pointerType === 'touch') {
+      const owned = !toCamera.has(e.pointerId);
+      fingers.delete(e.pointerId);
+      toCamera.delete(e.pointerId);
+      ring.hidden = true;
+      if (waiting && e.pointerId === waiting.e.pointerId) {
+        // A tap paints a dot; a cancelled touch paints nothing.
+        const w = waiting;
+        dropWaiting();
+        if (e.type === 'pointerup' && owned) startStroke(w.e);
+      }
+      if (owned && active && e.pointerId === active.id) e.stopImmediatePropagation();
     }
+    finishStroke(e.pointerId);
   };
   vp.addEventListener('pointerup', up, true);
   vp.addEventListener('pointercancel', up, true);
@@ -412,5 +542,5 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
   window.addEventListener('keydown', onKey, true);
   scope.onDispose(() => window.removeEventListener('keydown', onKey, true));
 
-  return bar;
+  return dock;
 }

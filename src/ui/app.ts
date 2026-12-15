@@ -248,8 +248,10 @@ export function mountApp(root: HTMLElement, store: Store, ui: UiStore, services:
     const deliverHost = dynamic(sc, (_s, u) => (u.deliverables ? 'open' : null), (dsc, key) => (key ? deliverablesDialog(ctx, dsc) : null), undefined, 'div', 'ar-mount');
     const next = h('div', { class: 'app' }, header(ctx, sc), left, viewportPanel(ctx, sc), right, workspaceDock(ctx, sc), statusBar(ctx, sc), toasts(sc), editorHost, lensEditorHost, windowHost, mixHost, settingsHost, assetsHost, viewerDoneHost, exportArHost, sheetHost, uvHost, deliverHost, presentHost, tourHost, guideHost, updateHost);
     sc.watch(
-      (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null] as const,
-      ([lc, rc, lw, rw, narrow, workspace, presenting]) => {
+      (_s, u) => [u.leftCollapsed, u.rightCollapsed, u.leftWidth, u.rightWidth, u.narrow, u.workspace, u.presenting !== null, u.brushTool !== null] as const,
+      ([lc, rc, lw, rw, narrow, workspace, presenting, brushing]) => {
+        // The brush (E7c): its dock takes the inspector's place beside the image while it is on (layout.css).
+        next.toggleAttribute('data-brushing', brushing);
         next.toggleAttribute('data-presenting', presenting);
         next.dataset.left = lc ? 'collapsed' : 'open';
         next.dataset.right = rc ? 'collapsed' : 'open';
