@@ -9221,6 +9221,185 @@ drag), from `node tools/l10-placement-sheet.mjs`.
   engine and the GPU already read.
 - Only the **selected** light's inspector has the buttons; the Lights tab row has no Direct or Orbit shortcut yet.
 
+### W1 · Environment pins — **Opus** — done
+
+**What.** The environment's own light shapes (STUDIO-TOOLS §2): **pins** painted on the environment and **evaluated exactly by the
+engine**, an editor for them and *Place highlight*. W2 builds its recipes in TypeScript and the engine sees a bitmap; W1 is the
+part of §2 that W2 left out ("the engine evaluates the pins analytically, with an importance-sampling table").
+
+**Scope (stated first).**
+
+1. **Pins in the engine** (`rt-core`, `environment/pins.rs`): a soft **disc**, a **rectangle** or a **strip** (a thin rectangle), each with
+   its colour, intensity (stops), size, feather and position (azimuth and elevation in the frame of the environment's image). Added to
+   the environment's radiance **where they are**, for any environment (dome, flat colour, sky, HDRI): **exact evaluation, no bake.**
+   **Importance sampled** as a mixture with the environment's own distribution and a single consistent pdf for MIS. The same on the card.
+2. **Pin editor** in *Environment*: the list of pins with their controls, an unrolled (equirectangular) preview of the environment
+   with the pins on it, **draggable**; up to 16.
+3. **Place highlight**: a click on the product puts a pin where the environment is reflected at that point (the camera's ray mirrored
+   about the smoothed normal of L10).
+4. **Scene file**: a new optional RSB section, **`ENVP`**, and **feature bit 28** (`FEATURE_ENV_PINS`, 268435456; `FEATURES` is now
+   536870911). Main had bits up to 27 (`FEATURE_LIGHT_SHAPES`, L11; first built against 26).
+5. **Fast preview**: the pins are baked into the preview's environment texture.
+
+**Done.**
+
+- **`environment/pins.rs`** (engine, `std` only, `f32`). A pin's coverage is 1 inside its shape and falls to 0 at the edge over
+  `feather` of the half-size by a smoothstep (a disc's `m` is the angle over the radius, a rectangle's the larger of the two gnomonic
+  coordinates over their half-sizes). Its intensity is the **illuminance on a card that faces it**, `E = π 2^stops` (W2's calibration
+  and its tint of a colour temperature with luminance 1): the radiance is `E / U` with `U = ∫ coverage · cos dω`, integrated
+  at preparation, deterministically (a disc in 2048 cells of θ, a rectangle in 512 rings of equal `m` of 256 points: a hard edge
+  falls exactly on a ring, so it costs no accuracy). The pins' radiance is added in `EnvLight::radiance`, their flux in
+  `mean_radiance` (which weighs the environment against the lights) and `is_black`, so *every* consumer (next-event estimation, the
+  BSDF side of MIS, camera rays that escape, the photon map's escaped light) sees them with no other change. The rotation of the
+  environment turns them (the sky is not turned).
+- **Sampling.** `EnvLight::sample` draws from a **mixture**: with probability `q` from the pins, else from the environment's own
+  distribution (the dome's closed-form inverse CDF, the HDRI's `Distribution2D`); `q` is the pins' share of the flux kept between 0.05
+  and 0.95, and 1 when the environment is black. Inside the pins a pin is chosen by its flux, then a direction **uniformly over its
+  support**: the cap (`1 / (2π (1 − cos r))` per steradian) or the rectangle's area in the gnomonic plane (`1 / (4AB c³)`). The density
+  `EnvLight::pdf` returns is the mixture's, `(1 − q) · pdf_environment + q · pdf_pins`, so the BSDF-sampled rays are weighed against
+  exactly what next-event estimation did. A small bright pin is found at every point (its radiance over its density is bounded by its
+  peak times its solid angle) and costs no noise beyond a small area light's.
+- **The file** (`scene/rsb.rs`): `ENVP`, after `ENVR`, `u32 count` and 40 bytes a pin; written only when there are pins (the bytes and
+  every pinned hash of before are untouched), read at most once, at most 16, an unknown shape or a non-finite number is invalid.
+  `FEATURES` raises bit 28 (`rt_features`, `/api/info`). An engine of before skips the section and lights with the environment alone.
+- **The card** (`render/gpu/pins.ts`, `wgsl.ts`, `scene.ts`): the same integrals in TypeScript (pinned to the engine's own numbers
+  to 1e-4 by `PINNED_PEAKS`), 20 floats a pin in the tables after the volumes', the new uniform `pins` (where, how many, `q`, the
+  environment's mass without them), the shader feature `PINS` and `pinsRadiance`, `pinsPdf`, `pinsSample` mixed into `sky`, `skyPdf` and
+  `skySample`; `sc.env.w` keeps the total mass the light selection reads and `rampMass()` the dome's own.
+- **The page** (`core/env-pins.ts`, `core/env-pins-map.ts`, `ui/panels/insp-pins.ts`, `ui/commands.ts`): `EnvironmentState.pins`
+  (W2's `EnvPin`, plus `off`), every edit one `env/set` (so undo, redo, the project file, a drag as one gesture), the unrolled preview
+  (outlines, numbered markers, drag, arrow keys), *Place highlight* (`highlightPosition`: the camera's ray mirrored about the smoothed
+  normal, taken back into the environment's frame by undoing its rotation) with its pick mode and banner, the strings in `en` and
+  `es`. The project file keeps only the pins that read as pins.
+- **The Fast preview** (`render/preview.ts`, `bakePins`): the base as a float panorama (the dome, the flat colour, the sky or the HDRI's
+  preview copy) taken up to 1024 wide, each pin painted by W2's painter (so a pin of the editor and a pin of a recipe are the same
+  light), as the texture.
+- **Saving the environment** (`io/env-export.ts`): the pins are painted on the panorama of the file, with the strength where the
+  base has it.
+
+**Tests.**
+
+- Engine, `environment/pins_tests.rs` (9) and `integrator/w1_tests.rs`, `w1_place_tests.rs` (5): the power of seven pins (disc, soft disc,
+  rectangle, strip, tiny, bright, a strength of 0.5 and 2) against a polar grid of the hemisphere **that is not the engine's integral**
+  (0.3 % soft, 0.8 % hard); the edge where the size says and the feather a smoothstep; the rotation; the **mixture is unbiased**
+  (1.5 M samples against a 900 × 1800 grid, 0.8 %) and its pdf integrates to 1 and is the density of its own samples; a 1.5° pin is
+  steady; determinism; a black environment lit by a pin; **through the integrator** next-event estimation alone, BSDF sampling alone
+  and MIS agree to 1.5 % (a diffuse floor under a hot and a soft disc, a glossy one under a strip and a disc; they agree to 0.2 %);
+  a floor under a pin overhead has `albedo · E / π`; a pin that emits nothing changes no bit; **Place highlight: a mirror ball**
+  lit by a pin put where the click says is brightest within 1.5 px of the click, at three rotations; the peaks and solid angles pinned
+  for the page (`PINNED_PEAKS`).
+- Pinned image `the_w1_pins_scene_has_a_pinned_hash_on_every_platform` (`PINNED_W1_PINS_4SPP = 0x0e3a9273`): the E6 scene under a soft strip
+  and a small hot disc, through an RSB round trip, **identical natively (scalar, SSE2, AVX2) and in WASI (scalar and `+simd128`)**, on
+  1, 4 and 16 threads (`rt-cli/tests/example.rs`), with the pin-less scene equal to the E6 scene bit for bit. The WASI lines are in
+  `engine.yml`'s existing step (its triggers untouched), and `rt --write-w1-example` feeds the real `rt.wasm`'s parity step.
+- RSB (`scene/rsb.rs`, 1): `ENVP` only when there are pins, after `ENVR`, 40 bytes each, the `ENVR` bytes the same, an engine of
+  before skips it, a second one, 17 pins, an unknown shape, a short payload and a NaN make it invalid.
+- Page, `tests/w1-pins.test.ts` (34): the wire form, the limits and what is read from a file; `ENVP` in the page's writer; the integrals
+  against closed forms and the engine's numbers; the card's 20-float layout, the rotation, the share; the angles, the unrolled
+  picture (`u = ¾ − az/360`) against the engine's panorama, the outlines across the seam; **Place highlight against a mirror ball**
+  (forward simulation over the visible hemisphere, three rotations, the sky not turned); the store (add, edit, move, remove, one undo
+  each, a drag one step, the limit and its toast, the click), the project file, the bake against a recipe's own painter, the saved
+  environment, the strings.
+- `tools/w1-check.mjs` (Chromium, the real interface, 12 checks): add, drag a marker on the preview, change the intensity, Place
+  highlight with a click on the bottle, five undos and a redo; captures `docs/ui/w1-pins.png`.
+- GPU parity: `tools/gpu-check.mjs --only pinHot,pinStrip --controls` (below).
+
+**GPU parity** (`node tools/gpu-check.mjs --only pinHot,pinStrip --samples 4096 --controls --sheet docs/ui/gpu-pins.png`, NVIDIA
+Blackwell through Chrome's WebGPU, the engine `rt` at the same samples; the check passes with means within 0.5 % and 8 × 8 blocks within
+2 % RMS):
+
+| scene | means R / G / B | blocks RMS | blocks p99 | card | engine |
+| --- | --- | --- | --- | --- | --- |
+| `pinHot`: a 6° disc at +1.5 stops and a soft 8° one on chrome (box, cylinder, balls), no lights and no floor, rotation 25° | −0.01 % / 0.01 % / 0.03 % | 1.85 % | 9.17 % | 0.5 s | 5.9 s |
+| `pinHot` at 16384 samples | −0.01 % / −0.01 % / 0.00 % | 1.00 % | 5.34 % | 1.8 s | 22.3 s |
+| `pinStrip`: a 110° × 16° soft strip and a 14° disc on satin metal, glossy paint and a white floor, no lights | −0.03 % / −0.02 % / −0.02 % | 0.26 % | 0.83 % | 0.8 s | 10.2 s |
+| control, `pinHot` with the shader's `PINS` off | −49.0 % / −46.5 % / −45.8 % | 520 % | | | |
+
+The blocks of `pinHot` are noise, not bias: they are measured against the mean of a dark picture and its highlights are hundreds of times
+brighter (the two images' own noises do not cancel there), and they fall from 1.85 % to 1.00 % with four times the samples while the
+means stay at 0.01 %. **Breaks on the card** (each restored; the check at 4096 samples, `GPU_CHECK_REFCACHE`):
+
+| break in the shader or its tables | `pinHot` means / blocks | `pinStrip` means / blocks |
+| --- | --- | --- |
+| `skyPdf` without the mixture (the base's pdf alone) | +6.0 % / 47.8 % **fails** | +164 % / 171 % **fails** |
+| a rectangle's density without the `c³` | passes (no rectangle) | +23 % / 25 % **fails** |
+| the pins' sample not rescaled by `q` | 0.1 % / 2.13 % **fails** | +7.0 % / 11.0 % **fails** |
+| the rotation not applied to the pins | −9.4 % / 293 % **fails** | passes (rotation 0 there) |
+| the strength not applied to the pins | +12 % / 130 % **fails** | +130 % / 135 % **fails** |
+| the cumulative share of the flux not normalised | −2.3 % / 21.6 % **fails** | −81 % / 85 % **fails** |
+| a rectangle's edge by the nearer side, not the farther | passes (no rectangle) | +526 % / 568 % **fails** |
+| `PINS` off (the control above) | −49 % / 520 % **fails** | |
+
+
+**The pins** (rule 3: each of these hashes and numbers is asserted by a test):
+
+| pin | value |
+| --- | --- |
+| `PINNED_W1_PINS_4SPP` (`render.rs`) | `0x0e3a9273`: native scalar, SSE2 and AVX2; WASI scalar and `+simd128`; 1, 4 and 16 threads |
+| `PINNED_PEAKS` (`pins_tests.rs`, `tests/w1-pins.test.ts`) | radiance on the axis and solid angle of three pins, the engine's and the page's integrals: 336.4675 / 0.026465628, 35.335636 / 0.27835777, 8.878208 / 0.17983446 (1e-4) |
+| `FEATURE_ENV_PINS` | bit 28, 268435456; `FEATURES` 536870911 (`rt-app/tests/server.rs`) |
+| every pinned hash that existed (E5, E5b, E5c, M7, ...) | **unchanged**: the pin-less path is the one of before |
+
+**Breaks, on purpose** (each caught by the named tests, restored; the Rust ones run `cargo test -p rt-core --lib` over the W1 tests and
+the pinned hashes, the page's ones `tests/w1-pins.test.ts`):
+
+| break | caught by |
+| --- | --- |
+| engine: the cosine dropped from `U` (a disc's integral) | the power test, `the_peaks…`, the pinned hash (3) |
+| engine: `EnvLight::pdf` ignores the pins | the unbiased mixture test, the MIS test (techniques), the pin-less equality, the pinned hash (4) |
+| engine: a rectangle's density without `c³` | the unbiased mixture test, the MIS test, the pinned hash (3) |
+| engine: the rotation turned the wrong way | the rotation test and the **mirror ball** (2) |
+| engine: a rectangle's second sample coordinate is the first | the MIS test, the pinned hash (2; the unbiased test, on a 6° strip, is too tolerant of a diagonal) |
+| engine: the pins' sample not rescaled by `q` | the unbiased mixture test, the MIS test, the pinned hash (3) |
+| engine: `ENVP` read and dropped | the round-trip test and the pinned hash (2) |
+| engine: `mean_radiance` changed by 0.01 % with no pins (off must cost nothing) | the E5, E5b, E5c and M7 pinned hashes (4) |
+| engine: `Pins::sample` with a counter (not deterministic) | both determinism tests and the pinned hash (3) |
+| page: `uvToPin` with the wrong origin; the rotation sign; the mirror dropped from `highlightDirection` | the unrolled-picture test; the rotation test; the four Place-highlight tests |
+| page: put-out pins sent to the engine; `packPins` dividing by the solid angle instead of `U`; the share of a black environment 0 | the wire test and the ENVP/bake/export tests (4); the pinned peaks (1); the share test (1) |
+| page: a move without the azimuth wrap; the last pin not clearing the list | the store test (1 each) |
+| page: the bake 1 stop too bright; the saved environment without the strength; a project's pins not read through `sanitizePins` | the bake tests (2); the export test (1); the project test (1) |
+| page: an elevation not clamped on read; a Spanish string without its `{n}` | the clamping test; the strings tests (2) |
+
+
+**Screenshots.** `docs/ui/w1-pins-sheet.png` (the engine: a hot pin on chrome, a soft strip on glossy parts, Place highlight on a
+mirror ball and the shapes, `node tools/w1-sheet.mjs`), `docs/ui/w1-pins.png` (the editor, `node tools/w1-check.mjs`) and
+`docs/ui/gpu-pins.png` (the card against the engine).
+
+**◆ Calls** (made here by the session lead's delegate under the owner's delegation; for *Judgement calls*):
+
+1. **Exact evaluation, not a bake.** The engine evaluates the shapes as functions (`ENVP`); no map is built. The cost is that a shape
+   has to be one the engine and the card both implement; the gain is the sharpness at any size, importance sampling that is exact and a
+   scene file of 40 bytes a pin.
+2. **Three shapes, not W2's four plus panes and ribs.** The disc, the rectangle and the strip are what STUDIO-TOOLS asks for; the ring,
+   the window's panes and the umbrella's ribs of W2's recipes stay in the baked recipes and are not editable pins.
+3. **Pins are sampled by their support, not by their radiance.** Uniform over the cap or over the rectangle's plane area, with the
+   soft edge weighing the sample down, instead of a table of the shape's profile. It is analytic (no tables for the card), exactly
+   reproducible, and bounds the weight; a very soft pin wastes a share of its samples on its fading edge, which costs variance and no bias.
+4. **The mixture's share `q`** is the pins' flux over the total, clamped to 0.05–0.95: pins always get a share, and a faint pin over
+   a bright HDRI does not take the HDRI's samples away.
+5. **A pin's intensity is the illuminance on a card that faces it** (`π 2^stops`), W2's calibration, not a radiance or a power: a
+   wide pin and a narrow one of the same stops light a card alike, which is how a photographer meters a light.
+6. **Pins turn with the environment's rotation** (they are painted on the image) and the sky is not turned, as everywhere else;
+   the unrolled preview shows the image in its own frame, so a pin does not move on it when the rotation changes.
+7. **Place highlight** uses the active camera, as L1 does for a light, and L10's smoothed normal; it does not check obstacles (a pin is
+   at infinity) and it undoes the environment's rotation, so the reflection lands under the click whatever the rotation.
+8. **At most 16 pins**, with the controls' ranges in `PIN_LIMITS` (intensity −6 to +8 stops, 2000–12000 K, a disc 0.5°–80°, a rectangle
+   1°–170°). The engine takes values outside them (and clamps what is absurd); the interface does not offer them.
+9. **`ENVP` is written always** (a pin the page has is a pin the file has); an engine without bit 28 ignores it and the render would
+   not have the pins. The page does not yet warn about that (M7's thin film does not either): the helper `readsEnvPins` is there.
+10. **The hot pin of the GPU check** is 6° at +1.5 stops with no floor: at 2° and +3 stops (radiance 26 000) a floor lit only through
+    the chrome is a caustic that both engines estimate with enormous, independent noise, which the check cannot tell from a bias.
+
+**What did not fit the plan.**
+
+- **A recipe applied as an HDRI is not turned into editable pins.** The data is the same (`EnvPin`), so *Edit as pins* would be a
+  button over `ENV_RECIPES`; it was left out to keep the section's scope to the three shapes.
+- **Rings, window panes, ribs, gradients, scrims and flags (a pin that removes light)** are not pins of the engine.
+- **No warning when the engine is one of before** (the render would lack the pins).
+- **The preview's bake is 1024 wide**, so a 1° pin is three pixels in *Fast*; the render is exact.
+- **The GPU's very small pins on chrome are noisy for both engines** (the check is at 6°); a 0.5° pin at 4096 samples shows both noises.
+- The editor has no *duplicate* and no list reordering; pins are numbered by their place.
+
 ### W2 · The library of environments — **Sonnet** — done
 
 **What.** The 39 recipes of `docs/research/hdri-library.md` §7 (STUDIO-TOOLS §2) as an environment library of our own: data, a builder
@@ -16726,7 +16905,7 @@ one*.
 | **O3** — done (CA and coatings in O2, the veiling glare here) | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
 | **O6** — done | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
-| **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
+| **W1** — done | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** → **L10** — done | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power (the L6 section did not cover them: they are L10) |
 | **L7** — done (as L7, *Sets and Lights*, and L11) | Opus | Emitters with procedural profile, gobos, flags, reflectors: the *Sets* / *Lights* catalogue in L7, the shape of a light (profile, gobos, flags, reflectors) in L11 |
@@ -22343,6 +22522,18 @@ it changes mean luminance and saturation by less than 0.1 %).
   - **Automatic power** is E = P / (4 (a² + d²)): ×4 per doubling for a light with no window, the panel's size as a near-field term.
   - *Set power for this exposure* from L9's meter is not built (a measurement of a session must not rewrite the project).
 
+- **W1, pins on the environment (the lead, 2026-12-15):**
+  - **Exact evaluation, not a bake:** the engine evaluates the shapes (`ENVP`); no map is built.
+  - **Three shapes:** disc, rectangle and strip. W2's rings, panes and ribs stay in the baked recipes.
+  - **Sampling by support, not by radiance:** uniform over the cap or the rectangle's plane area; the soft edge weighs the sample down.
+  - **The mixture's share `q`** is the pins' flux over the total, clamped to 0.05 to 0.95 (1 for a black environment).
+  - **Intensity is the illuminance on a card that faces the pin** (`π 2^stops`), W2's calibration.
+  - **Pins turn with the environment's rotation;** the sky is not turned.
+  - **Place highlight** uses the active camera and L10's smoothed normal, with no obstacle check, and undoes the rotation.
+  - **At most 16 pins;** the ranges are `PIN_LIMITS`.
+  - **`ENVP` is always written;** an engine without feature bit 28 skips it.
+  - **The hot pin of the GPU check is 6 degrees at +1.5 stops with no floor:** a smaller, hotter one turns the floor into a caustic both engines estimate with enormous noise.
+
 - **M5b, the fuzz (the lead, 2026-12-14):**
   - **The look (retuned).** Real velvet and felt on a 10 cm object are a short, dense pile, not fur: *Velvet* 0.5 mm, upright (lean 0.15); *Felt* 0.4 mm
     (lean 0.5); *Flannel* 0.65 mm (lean 0.3); each at amount 1 and with low curl below 1 mm; a fibre is at least 0.012 mm thick so that coverage stays
@@ -23121,14 +23312,104 @@ into arcs, and nested reflections at several depths read as depth.
   A 7–9-blade iris between the groups, and black anodised baffles.
 - **The result.** A product-side "lens stack" object, not the camera's own optics.
 
-### Y14 · Import from the CLI keeping part names — **Sonnet**
+### Y14 · Import from the CLI keeping part names — **Sonnet** — done
 `repackshot-cli import <model> -o <project>` for STEP, IGES, GLB, OBJ and 3DM, through the app's own importers, so
 each body keeps its name. Today the aintfilm pipeline converts with occt-import-js and matches names by bounding box.
 
-### Y15 · *Finish by noise* in the CLI — **Sonnet**
+**Done.** `repackshot-cli import <model> [-o <project.repack.json>] [--units mm|cm|m|in] [--template <project>] [--json]`.
+- **The importers are the application's.** `src/cli/import-job.ts` calls `importFile` (`io/import.ts`: STEP and IGES, GLB and
+  glTF, OBJ, 3DM, and also STL, FBX, 3MF, PLY, DAE and USD, which the same code reads), then `applyImportOptions` with the
+  import sheet's defaults (the file's units and axes, centred, resting on the floor, camera framed, materials kept), then
+  the same store actions the sheet dispatches (`scene/addModel`, `center`, `restOnFloor`, `camera/frame`, `setInitial`,
+  `studio/fitSet`). Nothing was forked; the project has the app's default materials and studio (or a template's).
+- **Names.** Every body keeps the name its importer gives it: STEP product names, glTF node names, OBJ groups and objects, 3DM
+  layers and objects. Two bodies that end up with the same name get a stable suffix: the first keeps the name, the next ones
+  `Name (2)`, `Name (3)`, in the file's order (a name the file already uses is skipped). The name the file gave is kept in the
+  node's `fileName` (and `--json` says it). Two of the app's readers already tell some names apart themselves: three's glTF
+  loader numbers twins `Lens`, `Lens_1`, and the OBJ reader merges objects of one name into one part; they come through as
+  the app makes them.
+- **Where it runs.** In Node. `occt-import-js` stays what ARCHITECTURE §1 says: a separate, unmodified file that the command
+  loads **by path at run time** from `app/vendor/occt-import-js/` (the interface's own copy, beside `cli/` in every package) or
+  from `REPACKSHOT_VENDOR`, never bundled into `repackshot-cli.mjs` (a test reads the built file and checks it holds no
+  emscripten code). The reader's worker is replaced by one that runs the library in the same thread (`src/cli/node-libs.ts`);
+  for 3DM, `rhino3dm` (MIT) is loaded the same way and three's loader gets a `Worker` backed by `worker_threads` and a `fetch`
+  for the library's two files. Nothing needed a browser.
+- **`--json`** prints `{ project, format, units, parts: [{ name, fileName?, triangles, bounds: { min, max } }], messages }`; the
+  bounds are world millimetres, Z up, after the import's centring and resting on the floor. Without `--json` it prints one line
+  per part. The readers' warnings (units converted, empty triangles dropped...) go to stderr in English.
+- **`--template <project>`** keeps that project's studio, cameras, render settings and name, and replaces its product with the
+  imported model. **`--units`** says what the numbers in the file are in, over what the file declares (default: the file's own,
+  or the sheet's size guess for a file that declares none). The files next to the model that it may name (an OBJ's `.mtl`,
+  textures, a glTF's `.bin`) are offered to the importer as companions, read only if it asks.
+- `cli:build` no longer copies `public/` into `dist-cli/` (`publicDir: false`): the command is one file, and with the
+  vendored libraries in `public/` it would have copied tens of MB beside it.
+
+**Tests.** `tests/cli-import.test.ts`: names of a STEP assembly, an IGES surface, an OBJ, a GLB and a 3DM (written by rhino3dm
+in the test); twins told apart and the file's name kept (breaking `uniqueNames` fails two tests); units (an inch STEP, an OBJ
+as cm; ignoring `--units` fails the test); a template's studio kept; the round trip (the project reopens with the names and
+writes its scene; with `rt` built, `render` makes an image of it); the built command end to end (`--json`, default output,
+refusals); the libraries are found beside the program and absent from the bundle.
+
+**What did not fit.** The part bounds are those of the placed model, not the file's original frame (the sheet's
+centring and floor rest apply, as in the app; the imported frame is not exposed). Import options other than the units
+(tessellation quality, separate by face or material, group by) are not flags yet: the sheet's defaults apply. JPEG textures
+of an OBJ or glTF render without their picture until the CLI has a JPEG decoder (the existing limitation).
+
+**◆ Judgement calls (the lead records them).**
+1. *The first twin keeps its name, the next ones get a suffix.* Suffixing every twin would rename a body when another is
+   added later; this keeps the names a pipeline already matched on stable.
+2. *The output defaults to `<model>.repack.json` beside the model* (the project file the CLI's tests and `render` already use),
+   overwriting like `render -o`.
+3. *`--template` replaces the product, not the studio.* The template's materials go with its product (the app's *Replace*
+   does the same); its studio, cameras and render settings stay.
+4. *Library lookup: `REPACKSHOT_VENDOR`, then `app/vendor/` beside `cli/`, then the checkout's `public/vendor/` and
+   `node_modules`.* No new files ship: the packages already carry `app/vendor/` for the interface.
+
+### Y15 · *Finish by noise* in the CLI — **Sonnet** — done (the part mask not)
 E10's adaptive render from the CLI.
 - **Options.** `--noise <threshold>`, and optionally `--noise-mask <partId…>` to weight glass regions.
 - **Reporting.** It reports the samples reached.
+
+**Done.** `repackshot-cli render ... --noise <percent>` (and `scene`, and the MCP tool `render_project`'s `noise`).
+- **The same criterion as the app.** The threshold is a percentage, as *Finish by Noise* takes it (`1`, `0.8`, `1%`), kept
+  inside the application's range (0.5 to 5 %, in tenths, `core/render.ts` `noiseFraction`; the command says when it moved
+  the number). It reaches the engine the way the app sends it: `RNDR.adaptive` and `RNDR.noise_threshold` in the scene
+  (`io/rsb.ts` `SceneView.adaptive`, through `projectSceneOf`), not a flag on `rt`, so `scene` and `render_scene` get it too and
+  `rt`'s arguments are unchanged. `--samples` (default the project's) is the cap per pixel and `--max-seconds` the time cap.
+- **A project saved with *Finish by Noise*** (its `finishBy` is `NOISE`) now renders adaptively from the CLI with its own
+  threshold, as the application's queue does (this also holds for `--studio`, `--animation` and the other queue renders:
+  each job's own settings decide); `--noise` overrides the threshold.
+- **The report.** `rt` prints `adaptive: 16 to 212 spp in 18 rounds, converged, the noisiest block at 0.97 %`; the command reads
+  it and says on stderr, per image: `<image>: finished by noise at 1 %: 16 to 212 samples per pixel in 18 rounds, every block
+  under 1 % noise (the noisiest block ended at 0.97 %)`, or `stopped at the cap of N samples with the noise still over 1 %
+  somewhere`. `--json` on `render` prints `{ images: [{ output, noise, cap, targetMet, samples: { min, max, adaptive: { rounds,
+  converged, noisiestPercent }, seconds } }] }`; the MCP result carries the same in `structuredContent.images`. `rt` gives the
+  fewest and the most samples any pixel got, the rounds and the noise of the noisiest block; it does **not** give a mean, so none
+  is reported. A render that is not by noise reports its samples (`min` = `max`).
+- **Tests.** `tests/cli-noise.test.ts`: the threshold and its range; the scene carries `adaptive` and the target as a fraction
+  (and is 8 bytes longer, the 72-byte `RNDR`), a project's own *Finish by Noise* is followed and `--noise` overrides it; the
+  samples are read from `rt`'s lines; with the real `rt` a one-box scene stops by noise with fewer samples than its cap (and,
+  without `--noise`, takes every one), and a noisy project at 16 samples says it stopped at the cap. Breaking the scene field
+  fails three tests; making `targetMet` believe `rt`'s `converged` fails the cap test (see below).
+
+**What did not fit: `--noise-parts` / `--noise-mask`.** Not done. The engine's criterion has no mask: it decides per 8 x 8 block
+from the whole image, and `rt` has no way to be asked mid-render (it renders to a file). Doing it in the CLI means rendering
+repeatedly: the part-id pass and the image at growing sample counts, and estimating the noise per region by hand (a variance `rt`
+does not hand out: two seeds and their difference), which is a different estimator at two or three times the cost and not
+E10's criterion. The request said not to change the engine for it, so it is left out. In practice the noisiest blocks, which
+decide when the engine stops, are the glass regions the mask was for; a threshold that satisfies them satisfies the rest.
+
+**◆ Judgement calls (the lead records them).**
+1. *The threshold is a percentage clamped to 0.5 to 5 %, like the app's field,* not `rt`'s own `--noise` (0 to 100 %): the same
+   number gives the same render in both, and a threshold under 0.5 % that the app would not accept is moved with a note.
+2. *A project's own Finish by Noise is honoured by `render`.* It was ignored before (the CLI never sent the field), which made
+   the CLI render differently from the application for such a project.
+3. *"Converged" is not "reached the target."* `rt` calls a render converged when no block can take more samples, which is
+   also so when every block hit the cap. The command decides by the noise of the noisiest block against the target
+   (`targetMet`) and says "stopped at the cap" otherwise: the test that found this was a scene that `rt` called converged at
+   15 % noise with a 3 % target.
+4. *No mean.* `rt` does not give it; the command does not make one up (rule 10).
+5. *The mask is left out* (above).
 
 ### Y16 · Per-object screen-quad export — **Sonnet**
 For interactive simulators that map a canvas onto a device's screen with a CSS homography.
@@ -23320,7 +23601,7 @@ owner says otherwise.
         - **E10**'s finish-by-noise criterion waits for its **Fable**
           decision.
     13. **H1** at the close of each version.
-    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11** (done); **W1**; **Y17**
+    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11** (done); **W1** (done); **Y17**
         (the owner's request, brought forward), **Y14**–**Y16**; **E14** and **E15** (glass), **O7**; **K4**; **X7**
         when X3d is there.
 

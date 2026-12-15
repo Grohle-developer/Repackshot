@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); and the shape of a light: profiles, gobos, flags and reflectors (L11).
+Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); the shape of a light: profiles, gobos, flags and reflectors (L11); pins on the environment (W1); the brush's panel (a fix); and the viewport toolbar on the left (a setting).
 
 #### M5b · Fuzz
 
@@ -63,6 +63,20 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 
 <a id="c-toolbar-left"></a><img src="ui/toolbar-left.png" width="440" alt="The Repackshot window at 1280 by 800 with the example bottle in the middle of the viewport. Down the left edge of the viewport, a column of white icon buttons: the tools, a thin line, frame all, views, guides and projection, the words Zones and Meter, a thin line and the lock. The camera chip is at the top right and the meter card stands to the right of the column, in the bottom left corner."> <a id="c-toolbar-left-touch"></a><img src="ui/toolbar-left-touch.png" width="440" alt="The same on a touch screen at 1000 by 668 with a pixel ratio of 2: the column's buttons are bigger, the column ends in a soft fade at the bottom where it still scrolls, and the meter card stands to its right."><br>
 `toolbar-left.png` and `toolbar-left-touch.png` · `0313073f` · *Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position ▸ Left*: the viewport's tools as a column down its left edge (left: 1280 × 800, the column fits; right: 1000 × 668 on a touch screen, where it scrolls and fades at the bottom). Taken with `node tools/toolbar-left-check.mjs` (headless Chromium, software rendering); the responsive test checks both positions.
+#### W1 · Environment pins
+
+<a id="c-w1-pins-sheet"></a><img src="ui/w1-pins-sheet.png" width="480" alt="A sheet of engine renders of pins painted on the environment. At the top left, a bottle-shop scene of polished chrome parts in a dim studio, a box, a cylinder and balls, each showing a small bright round reflection of a pin and a soft one. Beside it, glossy parts (a blue cylinder, a gold box, a chrome ball and a white ball) under a large soft strip, with long soft highlights. Below, four chrome balls on a dark ground, each with one pin reflected in it: a small hard white dot, a larger soft oval, a hard-edged light rectangle and a thin curved strip. On the right, one large chrome ball with three highlights, two white and one warm, and a small cross over the centre of each.">
+`w1-pins-sheet.png` · `c6de9e19` · the pins of the environment, rendered by the engine (`node tools/w1-sheet.mjs`, 1024 samples, 300 px cells): a 6° hot disc and a soft one on chrome; a 110° × 16° strip and a disc on glossy parts; each shape alone on a chrome ball (a 3° hard disc, a 20° soft disc, a 40° × 25° hard rectangle, a 100° × 6° strip); and **Place highlight** on a mirror ball: three clicks (the crosses) and a pin of its own colour put where the environment is reflected there, with the environment turned 30°; each highlight lands on its cross.
+
+<a id="c-w1-pins"></a><img src="ui/w1-pins.png" width="480" alt="The Repackshot window with the example bottle in the viewport and, on the right, the Environment section of the inspector scrolled to Pins: three buttons Disc, Rectangle and Strip, an unrolled grey picture of the environment with two numbered markers and outlines (a small circle and a long thin strip), and the controls of Pin 1, a disc, and Pin 2, a strip: Azimuth, Elevation, Intensity, Colour temperature, Radius or Width and Height, Soft edge, and Place highlight with a trash can. A toast at the foot of the viewport reads Pin 2 now reflects at that point.">
+`w1-pins.png` · `c6de9e19` · the pin editor in the real interface (`node tools/w1-check.mjs`, the Fast preview): two pins added, the first dragged on the unrolled preview, the second placed with *Place highlight* by a click on the bottle's body.
+
+<a id="c-gpu-pins"></a><img src="ui/gpu-pins.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. The top row is polished chrome parts under a hot pin and a soft one, the bottom row glossy parts under a large soft strip on a pale floor. In each row the two renders look the same; the difference is noise, concentrated on the highlights in the top row.">
+`gpu-pins.png` · `c6de9e19` · the graphics card against the engine on two pin scenes (`tools/gpu-check.mjs --only pinHot,pinStrip --samples 4096 --controls --sheet`): means within 0.03 % and blocks within 1.85 % RMS (99th percentile 9.2 %) for the hot pin on chrome, 0.26 % (0.83 %) for the strip on glossy parts; with the pins switched off in the shader the same scene differs by 49 % in the mean.
+#### The brush's panel (E7c, a fix)
+
+<a id="c-brush-panel-before-1000"></a><img src="ui/brush-panel-before-1000.png" width="440" alt="The interface at 1000 by 668 with the brush on, before the fix: a wide card with three rows of controls (layer, effect and material buttons, opacity, paint and erase, radius, softness, strength, symmetry, pressure, undo, redo, Done) and a line of hints lies over the middle of the viewport, hiding the top of the bottle being painted."> <a id="c-brush-panel-after-1000"></a><img src="ui/brush-panel-after-1000.png" width="440" alt="The same window after the fix: the whole bottle is in view, with a one-line chip under the toolbar reading Painting on Cap, one finger paints, two move the view; the brush's controls are a panel on the right, with Brush, Cap, Done and a fold arrow on top and, below, the steps What to paint and The brush, numbered 1 and 2, with the controls one under another."><br>
+`brush-panel-before-1000.png` and `brush-panel-after-1000.png` · `3e98742d` and `6dff1be9` · the brush on over the cap of the example at 1000 × 668 CSS pixels (pixel ratio 2, a touch screen), before (left) and after (right) the fix: before, its toolbar covered 28 % of the canvas, with the part under it; after, the controls are a panel beside the picture, in numbered steps, and cover none of it (`node tools/brush-panel-check.mjs`, headless Chromium with software rendering; the numbers of the test at the other sizes are in `tests/responsive-layout-browser.test.ts`).
 
 ### v0.2.11 · 2026-12-14
 
@@ -1369,6 +1383,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
 - [`toolbar-left.png`](#c-toolbar-left) and [`toolbar-left-touch.png`](#c-toolbar-left-touch) · Unreleased · the toolbar on the left
+- [`brush-panel-after-1000.png`](#c-brush-panel-after-1000) (before: [`brush-panel-before-1000.png`](#c-brush-panel-before-1000)) · Unreleased · E7c, the brush's panel
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
 - [`responsive-after-1000.png`](#c-responsive-after-1000) (before: [`responsive-before-1000.png`](#c-responsive-before-1000)) · Unreleased · responsive layout fix
@@ -1437,6 +1452,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`sets-catalogue.png`](#c-sets-catalogue) (v0.1.6): the studio sets with their thumbnails and a set already applied to the bottle.
 
+- [`w1-pins.png`](#c-w1-pins) · Unreleased · W1
+- [`w1-pins-sheet.png`](#c-w1-pins-sheet) · Unreleased · W1
 - [`l11-light-shaping.png`](#c-l11-light-shaping) · Unreleased · L11
 - [`l10-direct.png`](#c-l10-direct) · Unreleased · L10
 - [`l10-orbit.png`](#c-l10-orbit) · Unreleased · L10
@@ -1536,6 +1553,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`gpu-pins.png`](#c-gpu-pins) · Unreleased · W1
 - [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
 - [`gpu-light-shapes.png`](#c-gpu-light-shapes) · Unreleased · L11

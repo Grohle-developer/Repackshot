@@ -15,6 +15,7 @@ import { buildBvh, inOrder } from './bvh';
 import { MM2_TO_M2, causticBlock, causticSpheres, firstRadius, focusesLight, pixelFootprint, radiusTable, towards, type PhotonSource, type Sphere } from './caustics';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
+import { packPins, type GpuPin, type PinPack } from './pins';
 import { NOISE_PERMUTATION } from '../../core/patterns';
 import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
 import { PATTERN_WOVEN } from '../../core/pattern-recipe';
@@ -64,6 +65,8 @@ export interface GpuScene {
   environment: {
     kind: number; floor: number; horizon: number; zenith: number; strength: number; rotationDeg: number; backgroundColor: Vec; backgroundMode: number;
     hdriMap: number; backplateMap: number; backplateFit: number; backplateRect: readonly number[]; skyTurbidity: number; sunAzimuthDeg: number; sunElevationDeg: number; skyModel: number;
+    /** W1: the pins painted on the environment (src/io/rsb.ts `EnvPinWire`). */
+    pins?: readonly GpuPin[];
   };
   /** G4: the HDRI and the background image, as the scene file carries them. */
   bitmaps?: { format: number; width: number; height: number; data: Uint8Array }[];
@@ -574,7 +577,7 @@ function makeEmitter(positions: ArrayLike<number>, indices: ArrayLike<number>, t
 }
 
 /** `Lights::new` (light.rs): each light's record, and the static choice by the flux that reaches the scene. `map`: the environment's image; null: a black one. `start`: where the records go, in vec4. */
-function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[], spheres: readonly Sphere[] | null): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean; links: boolean; shapes: boolean; photons: PhotonSource[] } {
+function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, start: number, programs: (GpuProgram | null)[], spheres: readonly Sphere[] | null): { records: number[]; count: number; envWeight: number; env: number[]; emitters: Map<number, number>; ies: boolean; links: boolean; shapes: boolean; photons: PhotonSource[]; pins: PinPack | null; baseMass: number } {
   const centre = add(lo, hi).map((v) => v / 2) as V3;
   const radius = Math.max(1, length(add(hi, lo, -1)) / 2);
   const reach = (p: Vec, normal: Vec | null): number => {
@@ -725,7 +728,10 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
   const flat = e.kind === ENV_FLAT;
   const ramp = map === null ? [0, 0, 0] : [flat ? e.horizon : e.floor, e.horizon, flat ? e.horizon : e.zenith].map((v) => Math.max(0, v * k));
   // Twice the mean radiance over the sphere.
-  const mass = map ? 2 * map.mean * envPlacing(s).scale : 0.5 * (ramp[0] + ramp[1]) + 0.5 * (ramp[1] + ramp[2]);
+  const baseMass = map ? 2 * map.mean * envPlacing(s).scale : 0.5 * (ramp[0] + ramp[1]) + 0.5 * (ramp[1] + ramp[2]);
+  // W1: the pins add their flux to the environment's (`EnvLight::mean_radiance`); the base's own mass stays what its ramp is sampled by.
+  const pins = packPins(s.environment.pins, k, s.environment.kind === ENV_SKY ? 0 : s.environment.rotationDeg, baseMass / 2);
+  const mass = baseMass + (pins ? pins.flux / (2 * Math.PI) : 0);
   const envWeight = mass > 0 ? 4 * Math.PI * Math.PI * 0.5 * mass : 0;
   // G10, `Lights::new` and `build_cdf`: the static selection, in `f32` as the engine adds it up: the cumulative share of each entry (the last is exactly 1) and its own, the bucket's width.
   const weights = [...list.map((l) => Math.fround(l.weight)), ...(envWeight > 0 ? [Math.fround(envWeight)] : [])];
@@ -748,6 +754,8 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
     photons,
     envWeight: envWeight > 0 ? share(list.length) : 0,
     env: [...ramp, mass],
+    pins,
+    baseMass,
   };
 }
 
@@ -1018,6 +1026,8 @@ export interface GpuFeatures {
   VOLUMES: boolean;
   /** S8: the scene has strands (wgsl-strands.ts). */
   STRANDS: boolean;
+  /** W1: the environment has pins: the shader adds them to the sky, samples them and weighs them (`pinsRadiance`, `pinsPdf`, `pinsSample`). */
+  PINS: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
   PASSES: boolean;
   /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
@@ -1646,9 +1656,12 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const volumes = volumeBlock(s);
   const volumeCount = volumeEntries(s);
   const volAt = causAt + (causBlock?.length ?? 0);
-  // S8: the strands' numbers after the volumes', at a multiple of 16 floats (the shader finds them by a number of those).
+  // W1: the pins' numbers after the volumes'.
+  const pinsAt = volAt + volumes.length;
+  const pinTable = l.pins?.table ?? new Float32Array(0);
+  // S8: the strands' numbers after the pins', at a multiple of 16 floats (the shader finds them by a number of those).
   const laidStrands = s.strandPlan && s.strands ? layStrands(s.strands, s.strandPlan.instances.map((i) => FIRST_RECORD + i)) : null;
-  const strandAt = Math.ceil((volAt + volumes.length) / 16) * 16;
+  const strandAt = Math.ceil((pinsAt + pinTable.length) / 16) * 16;
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
     ...forward, ortho ? 1 : 0,
@@ -1684,19 +1697,22 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     volumes.length > 0 ? volAt : 0, volumeCount, 0, 0,
     // S8: where the strands' numbers start in the tables, in units of 16 floats (0: none), the sets, and where the segments start in them (also in units of 16).
     laidStrands ? strandAt / 16 : 0, s.strands?.length ?? 0, laidStrands ? (strandAt + (s.strands?.length ?? 0) * SET_FLOATS) / 16 : 0, laidStrands?.segments ?? 0,
+    // W1: where the pins' numbers start in the tables, how many, their share of the samples, and the mass of the environment without them (the ramp's own).
+    l.pins ? pinsAt : 0, l.pins?.count ?? 0, l.pins?.share ?? 0, l.baseMass,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : volAt + volumes.length);
+  const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : pinsAt + pinTable.length);
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
   tables.set(block, blockAt);
   if (glass) tables.set(clearTables!, causAt - clearTables!.length);
   if (causBlock) tables.set(causBlock, causAt);
   tables.set(volumes, volAt);
+  tables.set(pinTable, pinsAt);
   if (laidStrands) tables.set(laidStrands.block, strandAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, PASSES: false, SPLIT: false },
     caustics,
   };
 }

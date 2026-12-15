@@ -137,6 +137,7 @@
 /* Interface size: the chrome is zoomed; the viewport's image keeps one pixel per pixel. */
 .hdr,
 .side,
+.brush-dock,
 .dock,
 .status,
 .toasts,

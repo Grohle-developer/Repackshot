@@ -7,7 +7,7 @@
 // decoder outside the browser yet, so a JPEG texture renders without its image and the result says so.
 
 import { evaluate } from '../core/animation';
-import type { AdvancedSettings } from '../core/render';
+import { adaptiveOf, noiseFraction, type AdvancedSettings, type RenderSettings } from '../core/render';
 import type { PassKey } from '../core/passes';
 import { activeCamera, type CameraId, type CameraState } from '../core/camera';
 import type { ColourSpace } from '../core/colour-space';
@@ -150,6 +150,14 @@ export interface SceneRequest {
   passes?: readonly PassKey[];
   /** E8: the job's advanced settings, as the application hands them to the engine (bounces, clamp, seed). */
   advanced?: Pick<AdvancedSettings, 'maxBounces' | 'clampIndirect' | 'seed'>;
+  /**
+   * Y15: finish by noise, a threshold in percent as the application's Finish by Noise field takes it (clamped to its range):
+   * the engine samples adaptively to it (`RNDR.adaptive`, `RNDR.noise_threshold`), at most the samples. Absent: what the
+   * render settings say (`finishSettings`, or the project's own): Finish by Noise is adaptive, any other every pixel alike.
+   */
+  noise?: number;
+  /** Y15: the settings of a queue job whose Finish by decides when `noise` is absent (default: the project's). */
+  finishSettings?: Pick<RenderSettings, 'finishBy' | 'noiseThreshold'>;
 }
 
 /** The engine's scene of a camera as Export scene writes it (the render settings of the project unless overridden), with what it was made from. */
@@ -164,6 +172,7 @@ export function projectSceneOf(state: ProjectState, req: SceneRequest = {}): Pro
     ...(req.camera ? { camera: req.camera } : {}),
     // A frame of an animation: the pose of that instant, as the application's scene source builds it (main.ts).
     ...(req.time !== undefined ? { pose: evaluate(state, req.time) } : {}),
+    ...(req.noise !== undefined ? { adaptive: { noiseThreshold: noiseFraction(req.noise) } } : adaptiveOf(req.finishSettings ?? r)),
     ...(req.advanced ? { maxDepth: req.advanced.maxBounces ?? undefined, clampIndirect: req.advanced.clampIndirect, seed: req.advanced.seed } : {}),
     ...(req.passes && req.passes.length > 0 ? { passes: req.passes } : {}),
     textures: true,

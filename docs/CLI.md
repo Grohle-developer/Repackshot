@@ -65,10 +65,39 @@ as `rt` hands it over, so it is not denoised).
 | `--size <WxH>` | image size in pixels |
 | `--samples <N>` | samples per pixel |
 | `--max-seconds <S>` | stop after S seconds |
+| `--noise <P>` | finish by noise (below): sample until every part of the image is under P percent relative error; `--samples` and `--max-seconds` are the caps |
 | `--threads <N>` | render threads (default every core) |
 | `--denoise` | denoise the image |
 | `--transparent` | transparent background (PNG) |
 | `--colour-space <name>` | `srgb`, `display-p3`, `adobe-rgb` (compatible with Adobe RGB (1998)) or `linear` (linear sRGB, 16 bits); default the project's. The image carries its ICC profile; a DNG carries its own colour matrix and takes no other space. `rt` run by itself writes sRGB without a profile |
+
+### Finish by noise
+
+```bash
+repackshot-cli render bottle.repack -o bottle.png --noise 1 --samples 2048 --max-seconds 600
+```
+
+`--noise <percent>` is the application's *Finish by Noise*: the engine puts its samples where the noise is, in rounds over
+8 x 8 blocks, and stops when the relative error of every pixel's mean is under the threshold (0.5 to 5 %; the command says when it
+moves a number outside that), when no pixel may take more samples than `--samples`, or when `--max-seconds` runs out, whichever
+comes first. The noisiest blocks, usually glass, decide. A project saved with *Finish by ▸ Noise* renders that way
+without the option, with its own threshold; `--noise` overrides the number.
+
+It says what it reached, on stderr:
+
+```text
+bottle.png: finished by noise at 1 %: 16 to 212 samples per pixel in 18 rounds, every block under 1 % noise (the noisiest block ended at 0.97 %)
+bottle.png: finished by noise at 1 %: 16 to 2048 samples per pixel in 31 rounds, stopped at the cap of 2048 samples with the noise still over 1 % somewhere (the noisiest block ended at 1.8 %)
+```
+
+and, with `--json`, on stdout (only this): `{ "images": [{ "output", "noise", "cap", "targetMet", "samples": { "min", "max",
+"adaptive": { "rounds", "converged", "noisiestPercent" }, "seconds" } }] }`. `min` and `max` are the fewest and the most samples any
+pixel got; the engine does not report a mean. `targetMet` is whether the noisiest block ended under the target (the engine's own
+*converged* also says so when every block reached the cap). The MCP tool `render_project` takes `noise` and returns the same in
+`structuredContent.images`.
+
+Not done: a part-name mask (`--noise-parts`) so that only some regions decide. The engine's criterion has none, and the command
+cannot make it without rendering several times with another estimator; see the roadmap, Y15.
 
 ### Batches and animations
 
@@ -109,6 +138,30 @@ decoder yet; PNG, HDR and EXR are read): the command names each one it could not
 JPEG is written as PNG. An animation is written as numbered images, not as MP4 or WebM (the encoders are the browser's).
 Output templates (*Output for*), the render region and the batch's ZIP are the application's; `--studio` offers the
 studios saved inside the project, not the application's library. AI post-processing is made from the application.
+
+## Import a model: `repackshot-cli import`
+
+```bash
+repackshot-cli import bottle.step -o bottle.repack.json
+repackshot-cli import lens.glb --units m --template studio.repack.json --json
+```
+
+Reads a model with the application's own importers (STEP, IGES, GLB and glTF, OBJ, 3DM, and the other formats Repackshot
+imports) and writes a project that `render`, `scene` and `info` accept. Every body keeps its name from the file (STEP product
+names, glTF node names, OBJ groups and objects, 3DM layers and objects); two bodies of one name become `Name` and `Name (2)`,
+in the file's order. The project has the application's default materials and studio, the model centred and resting on the
+floor, the camera framed: what *Import* does with its defaults.
+
+| Option | Meaning |
+| --- | --- |
+| `-o, --output <path>` | the project to write (default: `<model>.repack.json` beside the model) |
+| `--units <mm\|cm\|m\|in>` | what the numbers in the file are in (default: the file's own, or the size guess the import sheet makes) |
+| `--template <project>` | keep that project's studio, cameras, render settings and name; its product is replaced |
+| `--json` | print `{ project, format, units, parts, messages }`; each part has `name`, `triangles` and `bounds` (`min`, `max`, world millimetres, Z up) and, when the name was changed to tell it from another, the `fileName` the file gave |
+
+Files next to the model that it names (an OBJ's `.mtl` and textures, a glTF's `.bin`) are found in its folder. STEP and IGES
+are read by occt-import-js and 3DM by rhino3dm, as separate files in the app folder (`app/vendor/`, beside `cli/`); a copy of the
+command that runs elsewhere finds them with `REPACKSHOT_VENDOR=<folder holding occt-import-js/ and rhino3dm/>`.
 
 ## MCP: let an assistant render
 

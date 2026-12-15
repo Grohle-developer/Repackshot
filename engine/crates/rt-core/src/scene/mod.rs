@@ -748,6 +748,61 @@ pub struct Environment {
     /// right, `v` top to bottom): the background image is fitted to it. `[0, 0, 1, 1]` unless
     /// the image is a viewport larger than the frame.
     pub backplate_rect: [f32; 4],
+    /// W1: the pins painted on the environment (`ENVP`), at most [`MAX_ENV_PINS`]. None: the
+    /// environment is what the fields above say, bit for bit.
+    pub pins: Vec<EnvPin>,
+}
+
+/// Most pins of an environment (`ENVP`).
+pub const MAX_ENV_PINS: usize = 16;
+
+/// The shape of a pin (`ENVP`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PinShape {
+    /// 0: a soft disc, `size[0]` its angular radius in degrees.
+    Disc,
+    /// 1: a rectangle or a strip, `size` its full width and height in degrees.
+    Rect,
+}
+
+impl PinShape {
+    /// Decodes the RSB value.
+    pub fn from_u32(value: u32) -> Option<PinShape> {
+        match value {
+            0 => Some(PinShape::Disc),
+            1 => Some(PinShape::Rect),
+            _ => None,
+        }
+    }
+
+    /// The RSB value of this shape.
+    pub fn to_u32(self) -> u32 {
+        match self {
+            PinShape::Disc => 0,
+            PinShape::Rect => 1,
+        }
+    }
+}
+
+/// W1: a light shape painted on the environment and evaluated exactly, see
+/// [`crate::environment::pins`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EnvPin {
+    /// Disc or rectangle.
+    pub shape: PinShape,
+    /// Where its axis points, in the frame of the environment's image (the rig's convention:
+    /// `(cos el sin az, -cos el cos az, sin el)`), degrees.
+    pub az_deg: f32,
+    /// Elevation of the axis, degrees.
+    pub el_deg: f32,
+    /// A disc's angular radius (`[0]`), a rectangle's full width and height, degrees.
+    pub size: [f32; 2],
+    /// The soft edge as a fraction of the half-size, 0 (hard) to 1.
+    pub feather: f32,
+    /// The illuminance it gives to a card that faces it, in stops relative to `pi`.
+    pub stops: f32,
+    /// Its colour, relative: 1 1 1 is a neutral white (the page sets it from a temperature).
+    pub color: Rgb,
 }
 
 impl Environment {
@@ -782,6 +837,7 @@ impl Default for Environment {
             sun_azimuth_deg: 0.0,
             sun_elevation_deg: 45.0,
             backplate_rect: [0.0, 0.0, 1.0, 1.0],
+            pins: Vec::new(),
         }
     }
 }

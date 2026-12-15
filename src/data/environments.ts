@@ -53,6 +53,8 @@ export interface EnvPin {
   panes?: { cols: number; rows: number; bar: number };
   /** D: ribs of an umbrella, as dark radial bands. */
   spokes?: number;
+  /** W1: put out (kept in the list, not drawn). Absent: on; the recipes have none. */
+  off?: boolean;
 }
 
 /** Light that is not a pin: a uniform dome, the floor, a gradient, a cyclorama. Radiance in paper whites. */

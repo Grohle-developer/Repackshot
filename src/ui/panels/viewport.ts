@@ -45,7 +45,8 @@ function emptyState(ctx: Ctx, scope: Scope): HTMLElement {
   );
 }
 
-export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
+/** The viewport and, beside it, the brush's dock (a column of the app's grid, hidden unless the brush is on). */
+export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement[] {
   const { store, ui, services } = ctx;
   const host = h('div', { class: 'vp-canvas-host' });
   const port = services.viewport;
@@ -145,7 +146,7 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
   // Y8: placing a texture by dragging takes the pointer in the same way.
   if (port) el.append(viewportTexture(ctx, scope, el));
   // E7c: the brush mode paints on the surface and takes the pointer in the same way.
-  if (port) el.append(viewportBrush(ctx, scope, el));
+  const dock = port ? viewportBrush(ctx, scope, el) : null;
   // N3: tracing a camera walk on the floor, and the handles of the points of a walk.
   if (port) el.append(viewportWalk(ctx, scope, el));
   // K2: the handles on the openings of the selected room.
@@ -171,5 +172,5 @@ export function viewportPanel(ctx: Ctx, scope: Scope): HTMLElement {
     ),
   );
   void ui;
-  return el;
+  return dock ? [el, dock] : [el];
 }

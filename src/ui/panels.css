@@ -2752,54 +2752,141 @@
   border-color: var(--inv-bg);
 }
 
-/* E7c: the brush mode: the toolbar at the top of the viewport, and the circle under the pointer. */
+/* E7c: the brush mode. Its controls live in a dock beside the image (a column of the app's grid, layout.css), never over
+   it: three steps (what to paint, the brush, paint on the part), a Done button, and a slim strip when it is folded. */
 .vp[data-brush-tool] canvas {
   cursor: crosshair;
   touch-action: none;
 }
-.ov-brush {
-  top: calc(var(--ov-row) + 58px);
-  left: 50%;
-  transform: translateX(-50%);
+.brush-dock {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
-  gap: 6px;
-  width: max-content;
-  max-width: calc(100% - 32px);
-  padding: 8px 12px;
+  width: 264px;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-1);
+  border-left: 1px solid var(--line);
 }
-.ov-brush[hidden] {
+.brush-dock[hidden] {
   display: none;
 }
-.ov-brush .brush-title {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
+.brush-dock[data-collapsed] {
+  width: 52px;
 }
-.ov-brush .brush-row {
+.brush-dock-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 6px 0 var(--pad);
+  border-bottom: 1px solid var(--line);
+}
+.brush-dock-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.brush-dock[data-collapsed] .brush-dock-head {
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 6px 0;
+}
+.brush-dock[data-collapsed] .brush-dock-title,
+.brush-dock[data-collapsed] .brush-dock-body,
+.brush-dock[data-collapsed] .brush-done-text {
+  display: none;
+}
+.brush-dock-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px var(--pad) 14px;
+}
+.brush-dock-body > [hidden] {
+  display: none;
+}
+.brush-step {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.brush-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--fs-label);
+  font-weight: 600;
+}
+.brush-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  font-size: var(--fs-aux);
+  font-weight: 600;
+}
+.brush-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 6px 8px;
 }
-.ov-brush .brush-row[hidden] {
+.brush-row[hidden] {
   display: none;
 }
-.ov-brush .brush-field {
+.brush-field {
   display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.brush-field.is-inline {
+  flex-direction: row;
   align-items: center;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
 }
-.ov-brush .brush-field .slider {
-  width: 150px;
-  flex: none;
-}
-.ov-brush .brush-field > .aux {
+.brush-field > .aux {
   white-space: nowrap;
 }
-.ov-brush .brush-hint {
-  font-weight: 400;
+.brush-field > select,
+.brush-field > .select {
+  width: 100%;
+}
+.brush-hint {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+/* The mode's chip (as the pick modes have): one line over the viewport, which the pointer goes through. */
+.ov-brush-chip {
+  max-width: calc(100% - 32px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  pointer-events: none;
+}
+.ov-brush-chip[hidden] {
+  display: none;
 }
 .brush-ring {
   position: absolute;
@@ -2895,4 +2982,62 @@
 }
 .uv-empty[hidden] {
   display: none;
+}
+
+/* A finger needs 40 px: the brush's buttons, switches and selects, and a thumb it can hold (E7c). */
+@media (pointer: coarse) {
+  .brush-dock .btn,
+  .brush-dock .seg button,
+  .brush-dock .select,
+  .brush-dock select,
+  .brush-dock .icon-btn {
+    min-height: 40px;
+  }
+  .brush-dock .icon-btn {
+    min-width: 40px;
+  }
+  .brush-dock .brush-field.is-inline {
+    min-height: 40px;
+  }
+  .brush-dock .slider input[type='range'] {
+    height: 32px;
+  }
+  .brush-dock .slider input[type='range']::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+    margin-top: -11px;
+  }
+}
+
+/* W1: the pin editor of the Environment section ------------------------------------ */
+.pin-map {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  border: 1.5px solid var(--line);
+  cursor: crosshair;
+  touch-action: none;
+}
+.pin-map:focus-visible {
+  outline: 2px solid var(--line-strong);
+  outline-offset: 2px;
+}
+.pin-row {
+  padding: 6px 8px;
+  border: 1.5px solid transparent;
+}
+.pin-row.is-active {
+  border-color: var(--line-strong);
+  background: var(--soft);
+}
+.pin-title {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
 }

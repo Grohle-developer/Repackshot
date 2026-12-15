@@ -24,6 +24,8 @@
 //! spreads into it is still found by BSDF sampling, whose MIS weight is then one.
 //! An HDRI scene whose bitmap is missing renders the dome.
 
+pub mod pins;
+
 use crate::bitmap::{Bitmap, Distribution2D, Image, Pixels};
 use crate::color::Rgb;
 use crate::fmath;
@@ -67,10 +69,30 @@ enum Source {
 }
 
 /// The environment prepared for rendering.
+///
+/// W1: with pins, the radiance is the source's plus the pins', and the directions are drawn from
+/// a mixture: with probability `pin_share` from the pins ([`pins::Pins`]), else from the source.
+/// The density is the mixture's, so that a direction found by either way is weighed against the
+/// other with one consistent pdf. Without pins nothing of this runs, and the bits are those of
+/// before.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvLight {
     source: Source,
+    pins: Option<Box<Overlay>>,
 }
+
+/// The pins and their share of the samples.
+#[derive(Clone, Debug, PartialEq)]
+struct Overlay {
+    pins: pins::Pins,
+    /// Probability of drawing from the pins: 1 when the source is black, else the pins' share
+    /// of the flux kept between [`MIN_PIN_SHARE`] and [`MAX_PIN_SHARE`].
+    share: f32,
+}
+
+/// Least and most of the samples that go to the pins when the source emits too.
+const MIN_PIN_SHARE: f32 = 0.05;
+const MAX_PIN_SHARE: f32 = 0.95;
 
 /// `u`, `v` of a unit direction in the image's own frame.
 #[inline]
@@ -333,9 +355,32 @@ impl Ramp {
 impl EnvLight {
     /// Prepares `env`; `bitmaps` are the scene's (an HDRI refers to one of them).
     pub fn new(env: &Environment, bitmaps: &[Bitmap]) -> EnvLight {
+        let mut light = EnvLight::source_of(env, bitmaps);
+        if !env.pins.is_empty() {
+            // The sky is placed by its sun and not turned, as everywhere else.
+            let rotation = match env.kind {
+                EnvKind::Sky => (0.0, 1.0),
+                _ => fmath::sin_cos(env.rotation_deg * fmath::DEG_TO_RAD),
+            };
+            if let Some(pins) = pins::Pins::new(&env.pins, env.strength, rotation) {
+                let base = 4.0 * fmath::PI * light.source_mean();
+                let share = if base > 0.0 {
+                    (pins.flux() / (pins.flux() + base)).clamp(MIN_PIN_SHARE, MAX_PIN_SHARE)
+                } else {
+                    1.0
+                };
+                light.pins = Some(Box::new(Overlay { pins, share }));
+            }
+        }
+        light
+    }
+
+    /// The environment without its pins.
+    fn source_of(env: &Environment, bitmaps: &[Bitmap]) -> EnvLight {
         let strength = env.strength.max(0.0);
         let ramp = |floor, horizon, zenith| EnvLight {
             source: Source::Ramp(Ramp::new(floor, horizon, zenith, strength)),
+            pins: None,
         };
         let dome = || ramp(env.floor, env.horizon, env.zenith);
         let black = || ramp(0.0, 0.0, 0.0);
@@ -347,6 +392,7 @@ impl EnvLight {
                 match Map::new(Arc::new(image), 1.0, 0.0) {
                     Some(map) => EnvLight {
                         source: Source::Map(Box::new(map)),
+                        pins: None,
                     },
                     None => black(),
                 }
@@ -361,6 +407,7 @@ impl EnvLight {
                 match Map::new(bitmap.image.clone(), strength, env.rotation_deg) {
                     Some(map) => EnvLight {
                         source: Source::Map(Box::new(map)),
+                        pins: None,
                     },
                     None => black(),
                 }
@@ -370,10 +417,30 @@ impl EnvLight {
 
     /// True when the environment emits nothing.
     pub fn is_black(&self) -> bool {
+        self.pins.is_none() && self.source_is_black()
+    }
+
+    fn source_is_black(&self) -> bool {
         match &self.source {
             Source::Ramp(r) => r.total_mass <= 0.0,
             Source::Map(m) => m.mean_luminance.is_nan() || m.mean_luminance <= 0.0,
         }
+    }
+
+    /// Mean luminance of the source over the sphere, without the pins (0 when black).
+    fn source_mean(&self) -> f32 {
+        if self.source_is_black() {
+            return 0.0;
+        }
+        match &self.source {
+            Source::Ramp(r) => 0.5 * r.total_mass,
+            Source::Map(m) => m.mean_luminance,
+        }
+    }
+
+    /// W1: the pins of the environment, when it has any.
+    pub fn pins(&self) -> Option<&pins::Pins> {
+        self.pins.as_ref().map(|o| &o.pins)
     }
 
     /// True for an image (sky or HDRI) rather than the analytic ramp.
@@ -384,22 +451,38 @@ impl EnvLight {
     /// Radiance arriving from the unit direction `dir` (looking along `dir`).
     #[inline]
     pub fn radiance(&self, dir: Vec3) -> Rgb {
-        match &self.source {
+        let base = match &self.source {
             Source::Ramp(r) => Rgb::splat(r.value(dir.z)),
             Source::Map(m) => m.radiance(dir),
+        };
+        match &self.pins {
+            Some(o) => base + o.pins.radiance(dir),
+            None => base,
         }
     }
 
     /// Mean radiance (luminance) over the sphere of directions.
     pub fn mean_radiance(&self) -> f32 {
-        match &self.source {
+        let base = match &self.source {
             Source::Ramp(r) => 0.5 * r.total_mass,
             Source::Map(m) => m.mean_luminance,
+        };
+        match &self.pins {
+            Some(o) => base + o.pins.flux() / (4.0 * fmath::PI),
+            None => base,
         }
     }
 
     /// Density per steradian with which [`EnvLight::sample`] returns the unit direction `dir`.
     pub fn pdf(&self, dir: Vec3) -> f32 {
+        let base = self.source_pdf(dir);
+        match &self.pins {
+            Some(o) => (1.0 - o.share) * base + o.share * o.pins.pdf(dir),
+            None => base,
+        }
+    }
+
+    fn source_pdf(&self, dir: Vec3) -> f32 {
         match &self.source {
             Source::Ramp(r) => r.pdf(dir),
             Source::Map(m) => m.pdf(dir),
@@ -409,6 +492,23 @@ impl EnvLight {
     /// A direction distributed in proportion to the radiance, and its density per steradian.
     /// `None` for a black environment.
     pub fn sample(&self, u: (f32, f32)) -> Option<(Vec3, f32)> {
+        let Some(o) = &self.pins else {
+            return self.source_sample(u);
+        };
+        // One number chooses the family and, rescaled, the member.
+        let (dir, _) = if u.0 < o.share {
+            o.pins.sample(((u.0 / o.share).min(0.999_999_94), u.1))?
+        } else {
+            self.source_sample((
+                ((u.0 - o.share) / (1.0 - o.share)).clamp(0.0, 0.999_999_94),
+                u.1,
+            ))?
+        };
+        let pdf = self.pdf(dir);
+        (pdf > 0.0 && pdf.is_finite()).then_some((dir, pdf))
+    }
+
+    fn source_sample(&self, u: (f32, f32)) -> Option<(Vec3, f32)> {
         match &self.source {
             Source::Ramp(r) => r.sample(u),
             Source::Map(m) => m.sample(u),
@@ -429,6 +529,9 @@ fn invert_linear(a: f32, b: f32, u: f32) -> f32 {
         0.0
     }
 }
+
+#[cfg(test)]
+mod pins_tests;
 
 #[cfg(test)]
 mod tests {

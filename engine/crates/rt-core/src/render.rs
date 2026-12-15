@@ -1690,6 +1690,38 @@ mod tests {
     pub(crate) const PINNED_L11_LIGHTS_4SPP: u32 = 0xbab5_2335;
 
     #[test]
+    fn the_w1_pins_scene_has_a_pinned_hash_on_every_platform() {
+        // W1: pins painted on the environment (crate::environment::pins): a soft strip and a small
+        // hot disc, seen in a polished metal cylinder and lighting the box and the floor, through
+        // an RSB round trip. The same hash natively and in WASI, scalar and simd128: `cargo test`
+        // on `wasm32-wasip1` runs this very test. No hash of any other scene changed with it.
+        let scene = crate::example::w1_pins_scene();
+        assert_eq!(Scene::from_rsb(&scene.to_rsb()).as_ref(), Ok(&scene));
+        for isa in Isa::available() {
+            let hash = scene_4spp_hash(&scene, isa);
+            eprintln!("W1 pins at 4 spp on {}: {hash:#010x}", isa.name());
+            assert_eq!(hash, PINNED_W1_PINS_4SPP, "pins on {}", isa.name());
+        }
+        // Without its pins it is the E6 scene, and the pins are the only change.
+        let mut bare = scene.clone();
+        bare.environment.pins.clear();
+        assert_ne!(scene_4spp_hash(&bare, Isa::detect()), PINNED_W1_PINS_4SPP);
+        assert_eq!(
+            scene_4spp_hash(&bare, Isa::detect()),
+            scene_4spp_hash(&crate::example::e6_scene(), Isa::detect())
+        );
+        // One pin less is another image: each of them is seen.
+        for i in 0..2 {
+            let mut one = scene.clone();
+            one.environment.pins.remove(i);
+            assert_ne!(scene_4spp_hash(&one, Isa::detect()), PINNED_W1_PINS_4SPP);
+        }
+    }
+
+    /// Pinned hash of the W1 pins example at 4 samples per pixel.
+    pub(crate) const PINNED_W1_PINS_4SPP: u32 = 0x0e3a_9273;
+
+    #[test]
     fn the_m2b_textures_have_a_pinned_hash_on_every_platform() {
         // M2b added the image textures and labels of the shading (crate::texture): the IMGS
         // images and their mipmaps, every projection, normal and height maps, a cut-out, an
