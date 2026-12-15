@@ -9,7 +9,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 318.
+318. [ ] **The interface never zooms as a page.** On the Android tablet (the app, and the web version in Chrome), pinch with two fingers on the header, the side panels and the dock, and double-tap on a panel: nothing may scale, and the panels must still scroll by finger. Pinch on the 3D viewport: the camera must zoom, the interface must not. In the desktop window (and in a browser tab) hold Ctrl and turn the wheel on a panel, press Ctrl + `+`, Ctrl + `-` and Ctrl + `0`, and pinch on the trackpad over a panel: nothing may scale. Ctrl + wheel or a trackpad pinch over the viewport must still zoom the camera.
 
 ## v0.2.13
 
