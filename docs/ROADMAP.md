@@ -16570,7 +16570,7 @@ one*.
 | **O3** — done (CA and coatings in O2, the veiling glare here) | Opus | Three-band CA, coatings (transmission, tint, T-stop), veiling glare |
 | **O6** — done | Opus | Ghost flare, diffraction star, bloom and halation, dust and scratches |
 | **O5** — done (in O2 and O2c) | Sonnet | Lens editor: character, SVG cross-section, non-physical adjustments marked, *Save lens as…* (O2); the lens elements (O2c) |
-| **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
+| **W1** — done | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** → **L10** — done | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power (the L6 section did not cover them: they are L10) |
 | **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
@@ -23045,7 +23045,7 @@ owner says otherwise.
         - **E10**'s finish-by-noise criterion waits for its **Fable**
           decision.
     13. **H1** at the close of each version.
-    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11**; **W1**; **Y17**
+    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11**; **W1** (done); **Y17**
         (the owner's request, brought forward), **Y14**–**Y16**; **E14** and **E15** (glass), **O7**; **K4**; **X7**
         when X3d is there.
 

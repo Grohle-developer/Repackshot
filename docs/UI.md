@@ -873,7 +873,19 @@ except the two that build things: *Create studio* and *Render*.
    at least) and, if the setup has no sun light, *Sun azimuth* and
    *Sun elevation*; if it has one, a note says that the setup's sun
    places that of the sky. Intensity, rotation (hidden
-   with *Sky*: its sun places it). Background: *Same as environment*,
+   with *Sky*: its sun places it). **Pins** (W1): *Disc*, *Rectangle* and
+   *Strip* buttons add a light shape painted on the environment (at most
+   16); below them an unrolled picture of the environment (twice as wide
+   as high) shows each pin as an outline with a numbered marker, and a
+   marker can be dragged on it (or moved with the arrow keys, a degree,
+   ten with Shift); then one block of controls for each pin: *Lit* (a
+   switch), *Azimuth*, *Elevation*, *Intensity* (stops: the illuminance on
+   a card that faces it, 0 being a paper-white environment's), *Colour
+   temperature*, *Radius* (a disc) or *Width* and *Height*, *Soft edge*,
+   *Place highlight* (the next click on the product puts the pin where the
+   environment is reflected there, seen from the camera; *Esc* cancels)
+   and a trash can. The render evaluates the pins exactly; *Fast* shows them
+   baked into its environment. Each change is one undo step. Background: *Same as environment*,
    *Colour* (swatch), *Gradient* (L6: *Top* and *Bottom*, two swatches;
    set by the gradient-background sets), *Transparent*, *Background
    image*; with the latter,
