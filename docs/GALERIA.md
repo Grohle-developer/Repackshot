@@ -26,7 +26,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); the shape of a light: profiles, gobos, flags and reflectors (L11); and pins on the environment (W1).
+Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); the shape of a light: profiles, gobos, flags and reflectors (L11); pins on the environment (W1); and the brush's panel (a fix).
 
 #### M5b · Fuzz
 
@@ -69,6 +69,10 @@ Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics mate
 
 <a id="c-gpu-pins"></a><img src="ui/gpu-pins.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. The top row is polished chrome parts under a hot pin and a soft one, the bottom row glossy parts under a large soft strip on a pale floor. In each row the two renders look the same; the difference is noise, concentrated on the highlights in the top row.">
 `gpu-pins.png` · `c6de9e19` · the graphics card against the engine on two pin scenes (`tools/gpu-check.mjs --only pinHot,pinStrip --samples 4096 --controls --sheet`): means within 0.03 % and blocks within 1.85 % RMS (99th percentile 9.2 %) for the hot pin on chrome, 0.26 % (0.83 %) for the strip on glossy parts; with the pins switched off in the shader the same scene differs by 49 % in the mean.
+#### The brush's panel (E7c, a fix)
+
+<a id="c-brush-panel-before-1000"></a><img src="ui/brush-panel-before-1000.png" width="440" alt="The interface at 1000 by 668 with the brush on, before the fix: a wide card with three rows of controls (layer, effect and material buttons, opacity, paint and erase, radius, softness, strength, symmetry, pressure, undo, redo, Done) and a line of hints lies over the middle of the viewport, hiding the top of the bottle being painted."> <a id="c-brush-panel-after-1000"></a><img src="ui/brush-panel-after-1000.png" width="440" alt="The same window after the fix: the whole bottle is in view, with a one-line chip under the toolbar reading Painting on Cap, one finger paints, two move the view; the brush's controls are a panel on the right, with Brush, Cap, Done and a fold arrow on top and, below, the steps What to paint and The brush, numbered 1 and 2, with the controls one under another."><br>
+`brush-panel-before-1000.png` and `brush-panel-after-1000.png` · `3e98742d` and `6dff1be9` · the brush on over the cap of the example at 1000 × 668 CSS pixels (pixel ratio 2, a touch screen), before (left) and after (right) the fix: before, its toolbar covered 28 % of the canvas, with the part under it; after, the controls are a panel beside the picture, in numbered steps, and cover none of it (`node tools/brush-panel-check.mjs`, headless Chromium with software rendering; the numbers of the test at the other sizes are in `tests/responsive-layout-browser.test.ts`).
 
 ### v0.2.11 · 2026-12-14
 
@@ -1374,6 +1378,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
+- [`brush-panel-after-1000.png`](#c-brush-panel-after-1000) (before: [`brush-panel-before-1000.png`](#c-brush-panel-before-1000)) · Unreleased · E7c, the brush's panel
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
 - [`responsive-after-1000.png`](#c-responsive-after-1000) (before: [`responsive-before-1000.png`](#c-responsive-before-1000)) · Unreleased · responsive layout fix

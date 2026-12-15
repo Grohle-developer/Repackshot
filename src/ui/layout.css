@@ -40,13 +40,15 @@ textarea {
   width: 100vw;
   overflow: hidden;
   /* Widths and heights in the chrome's own pixels, times the interface size. */
-  grid-template-columns: calc(var(--left-w) * var(--ui-zoom)) minmax(0, 1fr) calc(var(--right-w) * var(--ui-zoom));
+  /* The brush's dock (E7c) is a column of its own between the viewport and the inspector: 0 wide while it is hidden, so
+     the brush's controls sit beside the image and never over it. */
+  grid-template-columns: calc(var(--left-w) * var(--ui-zoom)) minmax(0, 1fr) auto calc(var(--right-w) * var(--ui-zoom));
   grid-template-rows: calc(var(--header-h) * var(--ui-zoom)) minmax(0, 1fr) auto calc(var(--status-h) * var(--ui-zoom));
   grid-template-areas:
-    'hdr hdr hdr'
-    'left vp right'
-    'dock dock dock'
-    'status status status';
+    'hdr hdr hdr hdr'
+    'left vp brush right'
+    'dock dock dock dock'
+    'status status status status';
   background: var(--bg-0);
 }
 
@@ -61,6 +63,17 @@ textarea {
 }
 .side-right {
   grid-area: right;
+}
+.brush-dock {
+  grid-area: brush;
+}
+/* With room for the panels beside the image, the dock stands where the inspector is (the brush is what is being worked
+   with); narrower, the inspector is a rail and the dock sits next to it. */
+.app[data-brushing]:not([data-narrow]) {
+  grid-template-columns: calc(var(--left-w) * var(--ui-zoom)) minmax(0, 1fr) auto 0;
+}
+.app[data-brushing]:not([data-narrow]) .side-right {
+  display: none;
 }
 .dock {
   grid-area: dock;
@@ -590,8 +603,10 @@ textarea {
 }
 .app[data-workspace='queue'] > .side,
 .app[data-workspace='queue'] > .vp,
+.app[data-workspace='queue'] > .brush-dock,
 .app[data-workspace='video'] > .side,
-.app[data-workspace='video'] > .vp {
+.app[data-workspace='video'] > .vp,
+.app[data-workspace='video'] > .brush-dock {
   visibility: hidden;
 }
 
