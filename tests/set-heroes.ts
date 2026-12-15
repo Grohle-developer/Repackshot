@@ -164,6 +164,8 @@ export function thumbView(setup: Pick<LightSetup, 'caustics'>, width: number, he
     maxSeconds: 0,
     seed: THUMB.seed,
     denoise: DENOISE_IMAGE,
+    // E14: the shipped thumbnails were rendered with the bounces counted as before the glass depth, which a new project has on.
+    glassBounces: 0,
     caustics: { mode: setup.caustics ? 'ON' : 'AUTO', quality: 'MEDIUM' },
   };
 }

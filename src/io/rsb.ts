@@ -11,6 +11,7 @@
 // (S4a: one FXAM section of parameters per effect, with a material of its own
 // after the parts' ones). Model space only (Z up, millimetres): no three.js here.
 
+import { glassBouncesOf } from '../core/render';
 import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe, wovenRecipe } from '../core/pattern-recipe';
 import { WOVEN_DEFAULTS } from '../data/weaves';
 import { coatingOf } from '../core/thin-film';
@@ -756,6 +757,8 @@ export interface RsbRender {
   adaptive?: number;
   /** E10: with adaptive sampling, the noise target, a fraction 0..1 (0 or absent: none). */
   noiseThreshold?: number;
+  /** E14: the specular budget of a path, the most glass and mirror events (`RNDR.glass_depth`; 0 or absent: the single counter of before, `maxDepth` counts every event). */
+  glassDepth?: number;
 }
 
 /** What the engine renders: `rt_core::scene::Scene`, field for field. */
@@ -1018,7 +1021,7 @@ export function defaultFloor(): RsbFloor {
 }
 
 export function defaultRender(): RsbRender {
-  return { width: 640, height: 360, maxSamples: 64, seed: 0, maxSeconds: 0, exposureEv: 0, tonemap: TONEMAP_ACES, maxDepth: DEFAULT_MAX_DEPTH, clampIndirect: 0, passes: 0, denoise: 0, causticPhotons: 0, causticRadius: 0, denoiseStrength: 1, pixelFilter: 0, edgeSupersample: 1, adaptive: 0, noiseThreshold: 0 };
+  return { width: 640, height: 360, maxSamples: 64, seed: 0, maxSeconds: 0, exposureEv: 0, tonemap: TONEMAP_ACES, maxDepth: DEFAULT_MAX_DEPTH, clampIndirect: 0, passes: 0, denoise: 0, causticPhotons: 0, causticRadius: 0, denoiseStrength: 1, pixelFilter: 0, edgeSupersample: 1, adaptive: 0, noiseThreshold: 0, glassDepth: 0 };
 }
 
 export const IDENTITY_ROWS: readonly number[] = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
@@ -1107,9 +1110,12 @@ const FLOR_BYTES = 20;
 const RNDR_BYTES = 64;
 /** E10: with adaptive sampling asked for, `adaptive` and `noise_threshold` after it (rt-core writes them only then). */
 const RNDR_BYTES_ADAPTIVE = 72;
+/** E14: with a glass depth, `glass_depth` after those two (which are then written whatever they are). */
+const RNDR_BYTES_GLASS = 76;
 
-/** The bytes of a render section: 64 as E11 wrote it, 72 with adaptive sampling (E10). */
+/** The bytes of a render section: 64 as E11 wrote it, 72 with adaptive sampling (E10), 76 with a glass depth (E14). */
 function renderBytes(r: RsbRender): number {
+  if ((r.glassDepth ?? 0) !== 0) return RNDR_BYTES_GLASS;
   return (r.adaptive ?? 0) !== 0 || (r.noiseThreshold ?? 0) !== 0 ? RNDR_BYTES_ADAPTIVE : RNDR_BYTES;
 }
 const INST_BYTES = 60;
@@ -1758,10 +1764,11 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
     w.f32(r.denoiseStrength);
     w.u32(r.pixelFilter);
     w.u32(r.edgeSupersample);
-    if (renderBytes(r) === RNDR_BYTES_ADAPTIVE) {
+    if (renderBytes(r) >= RNDR_BYTES_ADAPTIVE) {
       w.u32(r.adaptive ?? 0);
       w.f32(r.noiseThreshold ?? 0);
     }
+    if (renderBytes(r) === RNDR_BYTES_GLASS) w.u32(Math.max(0, Math.min(1024, Math.round(r.glassDepth ?? 0))));
   });
   // M3b: the materials' programs, last.
   for (const p of programs) {
@@ -1821,6 +1828,12 @@ export interface SceneView {
   maxDepth?: number;
   /** `RNDR.clamp_indirect` (default 0: off). */
   clampIndirect?: number;
+  /**
+   * E14, `RNDR.glass_depth` from Advanced's glass bounces (core/render.ts `glassBouncesOf`: null the quality tier's, 0 off): the most
+   * glass and mirror events of a path; then `maxDepth` counts only the diffuse and glossy ones and the clamp leaves a pure glass chain
+   * whole. Default: the project's own setting. Off (0) writes the bytes of before.
+   */
+  glassBounces?: number | null;
   /** `RNDR.seed` (default 0). */
   seed?: number;
   /** `RNDR.passes`: the exact passes the engine writes next to the image (AI-POST.md §7.4; default none). */
@@ -3222,6 +3235,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     edgeSupersample: Math.max(1, Math.min(16, Math.round(Number.isFinite(view.edgeSupersample) ? view.edgeSupersample! : 1))),
     adaptive: view.adaptive ? 1 : 0,
     noiseThreshold: view.adaptive && Number.isFinite(view.adaptive.noiseThreshold) ? Math.max(0, Math.min(1, view.adaptive.noiseThreshold)) : 0,
+    glassDepth: Math.min(1024, glassBouncesOf(view.glassBounces !== undefined ? view.glassBounces : state.render.advanced.glassBounces, quality)),
   };
   if (view.caustics) {
     const centre: [number, number, number] | null = casterBounds

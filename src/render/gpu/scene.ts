@@ -71,7 +71,9 @@ export interface GpuScene {
   /** G4: the HDRI and the background image, as the scene file carries them. */
   bitmaps?: { format: number; width: number; height: number; data: Uint8Array }[];
   floor: { mode: number; z: number; color: Vec };
-  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number;
+  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number;
+    /** E14: the specular budget of a path (`RNDR.glass_depth`; 0 or absent: the single counter of before). */
+    glassDepth?: number; pixelFilter: number; causticPhotons: number;
     /** G13: the first radius the photons are gathered within, in pixels (0: the engine's 3). */
     causticRadius?: number };
   /** G5: the texture images. */
@@ -1026,6 +1028,12 @@ export interface GpuFeatures {
   VOLUMES: boolean;
   /** S8: the scene has strands (wgsl-strands.ts). */
   STRANDS: boolean;
+  /** E14: the render has a specular budget: the lobe of a sample says whether it is specular. */
+  GLASS_LOBE: boolean;
+  /** E14: the specular events have a budget apart from the diffuse ones. */
+  GLASS_BUDGET: boolean;
+  /** E14: the clamp counts the bounces after the first that was not specular. */
+  GLASS_CLAMP: boolean;
   /** W1: the environment has pins: the shader adds them to the sky, samples them and weighs them (`pinsRadiance`, `pinsPdf`, `pinsSample`). */
   PINS: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
@@ -1621,6 +1629,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const lens = !ortho && !pano && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
   const fovX = (pano ? (c.fovXDeg ?? 360) : 0) * RAD_F32;
   const depth = s.render.maxDepth === 0 ? DEFAULT_DEPTH : s.render.maxDepth;
+  // E14: the specular budget of a path (0: the single counter of before).
+  const glassDepth = Math.min(1024, Math.max(0, Math.floor(s.render.glassDepth ?? 0)));
   const plate = plateOf(s);
   // As the engine: a background image that is not there is the colour, a mode it does not know the environment.
   const mode = s.environment.backgroundMode;
@@ -1693,8 +1703,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     ...(cameraClose ? v3(cameraClose.position) : v3(c.position)), movers.length > 0 ? movers[movers.length - 1].end : 0,
     ...v3(c.target), 0, ...(cameraClose ? v3(cameraClose.target) : v3(c.target)), 0,
     ...v3(c.up), 0, ...(cameraClose ? v3(cameraClose.up) : v3(c.up)), 0,
-    // S5: where the ambient volumes' numbers start in the tables (0: none), and how many.
-    volumes.length > 0 ? volAt : 0, volumeCount, 0, 0,
+    // S5: where the ambient volumes' numbers start in the tables (0: none), and how many; E14: the specular budget of a path (0: the single counter of before).
+    volumes.length > 0 ? volAt : 0, volumeCount, glassDepth, 0,
     // S8: where the strands' numbers start in the tables, in units of 16 floats (0: none), the sets, and where the segments start in them (also in units of 16).
     laidStrands ? strandAt / 16 : 0, s.strands?.length ?? 0, laidStrands ? (strandAt + (s.strands?.length ?? 0) * SET_FLOATS) / 16 : 0, laidStrands?.segments ?? 0,
     // W1: where the pins' numbers start in the tables, how many, their share of the samples, and the mass of the environment without them (the ramp's own).
@@ -1712,7 +1722,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (laidStrands) tables.set(laidStrands.block, strandAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, GLASS_LOBE: glassDepth > 0, GLASS_BUDGET: glassDepth > 0, GLASS_CLAMP: glassDepth > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

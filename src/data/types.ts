@@ -34,8 +34,10 @@ export interface QualityPreset {
   threshold: number;
   /** Resolution scale in percent of the chosen output size. */
   resPct: number;
-  /** Maximum light bounces. */
+  /** Maximum light bounces (the diffuse and glossy ones, when the glass bounces are counted apart: E14). */
   bounces: number;
+  /** E14: the most glass and mirror events of a path (`RNDR.glass_depth`); a lens of 6 elements needs about 25. */
+  glassBounces: number;
 }
 
 export type ResolutionKey = 'HD' | 'UHD' | 'SQUARE' | 'PORTRAIT' | 'PRINT';

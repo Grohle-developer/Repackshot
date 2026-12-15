@@ -26,6 +26,16 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+The path depth and clamp that count glass apart (E14).
+
+#### E14 · Glass-aware path depth and clamp
+
+<a id="c-e14-glass-depth"></a><img src="ui/e14-glass-depth.png" width="480" alt="A sheet of four renders of the same lens stack seen down its axis, a black tube with six clear glass elements in it and a bright panel behind. First, with one counter of 8 bounces and the old clamp: the inside is black except for the reflection of a softbox in the front element. Second, with the counter raised to 64 and the old clamp: the inside is a flat mid grey, the panel capped by the clamp. Third, with the glass counted apart (48 glass bounces beside 8 diffuse ones) and the same clamp: the inside is as bright as the fourth, the reference, and the highlights on the rim of the elements are clean. Fourth, the reference with a counter of 512 and no clamp, with a few speckles on the rim.">
+`e14-glass-depth.png` · `5c7576ef` · the lens stack of the GPU check before and after (`node tools/e14-sheet.mjs`, the engine at 512 samples, 400 × 400, denoised): six clear 1.5 elements in a black tube, an iris and a bright panel behind them, a softbox in front. A ray to the panel crosses twelve glass surfaces. With one counter at 8 and a clamp of 1.2 (before) the inside is black; with the counter at 64 it is lit but the clamp caps it to a flat grey; with the glass counted apart (48 beside 8) and the same clamp it is the reference's picture (counter 512, no clamp), and the rim's highlights are not clipped.
+
+<a id="c-gpu-lens-stack"></a><img src="ui/gpu-lens-stack.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. Both rows show the lens stack as a bright disc inside a dark ring, the top one unclamped and the bottom one with a clamp. The difference pictures are black with a noisy grain inside the disc and two brighter patches where the softbox is reflected.">
+`gpu-lens-stack.png` · `5c7576ef` · the graphics card against the engine on the lens stack with the glass depth (`tools/gpu-check.mjs --only lensStack,lensStackClamp --samples 4096 --controls --sheet`): means within 0.23 % and blocks within 1.7 % RMS (99th percentile 6.5 %); with `GLASS_LOBE` off the means fall 17 %, with `GLASS_BUDGET` off 17 %, and with `GLASS_CLAMP` off on the clamped scene 28 %.
+
 #### E7c · The brush, painting live
 
 <a id="c-brush-live-paint"></a><img src="ui/brush-live-paint.png" width="480" alt="The Repackshot window with the example bottle in the viewport. A rust-coloured, soft-edged stroke covers the shoulders of the dark blue bottle body above the white label; the rest of the bottle is untouched. To the right, the brush's panel with the Rust layer, opacity 1, and the brush's radius, softness and strength.">
@@ -1565,6 +1575,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`e14-glass-depth.png`](#c-e14-glass-depth) · Unreleased · E14
+- [`gpu-lens-stack.png`](#c-gpu-lens-stack) · Unreleased · E14
 - [`gpu-pins.png`](#c-gpu-pins) · Unreleased · W1
 - [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
