@@ -34,6 +34,8 @@ export function lensStackDialog(ctx: Ctx, scope: Scope): HTMLElement {
     refresh();
   };
 
+  // A switch keeps its own size at the end of its row (the row stretches what it is given).
+  const end = (el: HTMLElement): HTMLElement => h('span', { class: 'lens-stack-end' }, el);
   const row = (label: string, control: Node): HTMLElement => h('label', { class: 'ar-row sheet-row' }, h('span', { class: 'ar-label' }, label), control);
   const lens = select(
     lenses.map((l) => ({ value: l.key, label: t('lensStack.family', { name: l.name[lang], f: l.fNumber ?? '–', n: l.surfaces.filter((s, i) => s.glass && l.surfaces[i + 1]).length }) })),
@@ -72,13 +74,13 @@ export function lensStackDialog(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('lensStack.lens'), lens.el),
     row(t('lensStack.scaleBy'), scaleBy.el),
     row(t('lensStack.size'), size.el),
-    row(t('lensStack.coated'), controls.coated.el),
-    row(t('lensStack.inked'), controls.inkedEdges.el),
-    row(t('lensStack.iris'), controls.iris.el),
+    row(t('lensStack.coated'), end(controls.coated.el)),
+    row(t('lensStack.inked'), end(controls.inkedEdges.el)),
+    row(t('lensStack.iris'), end(controls.iris.el)),
     row(t('lensStack.blades'), blades.el),
     row(t('lensStack.fNumber'), fNumber.el),
-    row(t('lensStack.baffles'), controls.baffles.el),
-    row(t('lensStack.tube'), controls.tube.el),
+    row(t('lensStack.baffles'), end(controls.baffles.el)),
+    row(t('lensStack.tube'), end(controls.tube.el)),
     summary,
     h('div', { class: 'update-window-actions' }, addBtn, cancelBtn),
   );

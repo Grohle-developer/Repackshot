@@ -151,8 +151,8 @@ describe('M4: the metals of the catalogue', () => {
     // Keys are added, never renamed.
     const keys = MATERIAL_PRESETS.map((m) => m.key);
     for (const k of Object.keys(finish)) expect(keys).toContain(k);
-    // (M7 added the satin gold.)
-    expect(MATERIAL_PRESETS.filter((m) => m.category === 'METAL')).toHaveLength(13);
+    // (M7 added the satin gold; O7 the black anodised aluminium of a lens barrel.)
+    expect(MATERIAL_PRESETS.filter((m) => m.category === 'METAL')).toHaveLength(14);
   });
 
   it('keeps the colour of the finish on the three coated presets and the bare metal on every other', () => {

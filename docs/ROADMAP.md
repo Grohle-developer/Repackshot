@@ -23317,7 +23317,7 @@ into arcs, and nested reflections at several depths read as depth.
   prescription's radii and thicknesses, 256 segments or more around, with **the exact normals of the sphere** (so a softbox is an arc whatever the
   tessellation), cut at the element's semi-aperture, closed by a cylinder band (its edge). The face ranges are the three faces (front, edge,
   back). Watertight, wound outwards, the same bytes for the same options; the meshes are named by their content (`lens:<kind>:<hash>`) and
-  saved with the project like any imported part. 13 of the 16 prescriptions are drawn (spheres and planes); the mirror lens and the anamorphic
+  saved with the project like any imported part. 14 of the 16 prescriptions are drawn (spheres and planes); the mirror lens and the anamorphic
   adapter (mirrors, cylinders) are not offered. The engine and the GPU path are untouched: no feature bit, no pin changed.
 - **Cemented doublets and triplets.** A group shares its surface. The first element reaches into the next by `OVERLAP_REL` (0.1 %) of its radius
   and the next has the higher S7 `priority` (1, 2, 3 along the group), so the shared surface is one glass-to-glass boundary at the index ratio of
@@ -23332,13 +23332,21 @@ into arcs, and nested reflections at several depths read as depth.
 - **In the scene.** One undo step, a group of three groups (*Elements*, *Barrel*, *Iris*), lying on the floor with its axis along Y and the front
   towards -Y (the default camera), named `L1 (front element)`, `L2 (doublet front)`, `L3 (doublet rear)`... in the language of the interface.
   The Add menu, the command palette and the dialog's remembered options.
-- **The sheet.** `docs/ui/o7-lens-generator.png` (`tools/o7-sheet.mjs`): a double Gauss at 50 mm under a strip softbox and a small round kicker,
-  front-on and at three-quarters, uncoated and coated.
+- **The sheet.** `docs/ui/o7-lens-generator.png` (`tools/o7-sheet.mjs`): a double Gauss at 50 mm under a tall strip softbox and a small round kicker,
+  front-on and at three-quarters, uncoated and coated (768 samples). The strip reads as a curved band with the arcs of the surfaces behind it and the
+  nine-sided iris shows through the whole stack: it reads as a lens. Seen at f/64 the inside is still soft (it is out of focus); the coated glass tints
+  violet with an amber crescent where the strip meets the front surface steeply.
 
 **Tests.** `tests/o7-lens-stack.test.ts` (the sag of every surface of four prescriptions against `R - sqrt(R² - h²)`, the centre thickness, the
-rim, watertight and outward winding of each element of the double Gauss, no element in another for all 13 prescriptions, the shared surface, the
+rim, watertight and outward winding of each element of the double Gauss, no element in another for all 14 prescriptions, the shared surface, the
 priorities and the index in the materials, the scale by focal length and by diameter, determinism, the ink, the iris and its f-number, the barrel's
 clearance, undo, names, saving and opening again) and `tests/o7-lens-stack-ui.test.ts` (the dialog's command, the language, the strings).
+Broken on purpose, each failing the tests named (and restored): the sag as a parabola (the four sag tests); the back vertex 0.01 mm off (the same four and three more);
+the back surface wound inwards or its normals flipped (watertight / outward, all six elements); no edge band (the watertight tests); the rims not cut where elements
+touch or where an edge would be too thin (the no-overlap test over the 14 lenses); no overlap sliver (the shared-surface test); equal priorities (three tests); the scale
+off by one or by the radius for the diameter (the scale tests); dust in the meshes (determinism and sag); the doublet roles swapped (the names); no edge ink; an iris wider
+than the lens; an iris placed without searching for room (touches an element); mesh ids that do not name the content; Add without a transaction (undo); no rest on the floor;
+the preset's index instead of the prescription's.
 
 **What did not fit.** No dispersion (the Abbe numbers are in the prescription; E9c's `abbe` would split colours at a cost in noise: left for the
 person to turn on in the material). The elements are held by nothing (no cells or spacers): the baffles and the tube are what the eye reads. The

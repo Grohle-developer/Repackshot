@@ -688,6 +688,11 @@ textarea {
   flex: 1 1 auto;
   min-width: 0;
 }
+/* O7: the lens dialog's switches stay their own size, at the end of the row. */
+.lens-stack-end {
+  display: flex;
+  justify-content: flex-end;
+}
 .ar-notes {
   margin: 4px 0 8px;
   padding-left: 18px;

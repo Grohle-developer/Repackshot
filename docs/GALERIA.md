@@ -26,7 +26,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Nothing yet.
+#### O7 · Lens generator from prescriptions
+
+<a id="c-o7-lens-generator"></a><img src="ui/o7-lens-generator.png" width="480" alt="A grid of four renders, two across and two down, of a camera lens seen from its front, on a dark grey studio floor and wall. Top left, front-on, uncoated: a black tube ring around round glass in concentric rings of grey, with a tall white vertical band, curved at its edges, reflected across the middle of the front glass and a shorter band behind it, a small bright round dot at the left, a dimmer one at the right, and in the middle, behind the band, a pale many-sided opening, the iris. Top right, at three quarters, uncoated: the black tube lies from the upper left to the lower right, its open end showing the glass as ellipses in layers of grey, with a thin white sliver of the band at the left edge. Bottom left, front-on, coated: the same view with the glass tinted deep blue-violet, the vertical band lilac, the many-sided opening pale, and a large amber crescent over the right side of the glass. Bottom right, at three quarters, coated: the glass tinted plum and brown behind the tube's lip, with a pale curved highlight.">
+`o7-lens-generator.png` · `f8e2463e` · A double Gauss made by *Add ▸ Lens (from a prescription)…* at 50 mm, lit by a tall strip softbox at the left and a small round kicker near the camera's axis (`tools/o7-sheet.mjs`, the engine at 768 samples with 40 bounces and the denoiser, 640 × 480 each): front-on and at three-quarters, uncoated (the lens glass) and coated (the multicoat). What is built: six elements of real spherical glass (two cemented doublets), the edges inked black, a nine-blade iris, two baffles and the tube. The strip shows as a curved band in the front glass with the arcs of the surfaces behind it, so the reflections read at several depths, and the iris's nine-sided opening shows through the whole stack; the glass is clear, dark and slightly soft because the inside is out of focus at f/64. Uncoated, the reflections are neutral; coated, the multicoat tints them (a violet cast head on, and an amber crescent where the strip meets the front surface at a steep angle). The three-quarter views show the barrel and the layers of glass inside it, dimmer. The engine here has the clamp and depth that E14 changes: this sheet was made with 40 bounces and the clamp at 10. For the verdict on whether it reads as a real lens, and on the coated tint.
 
 ### v0.2.12 · 2026-12-15
 
@@ -1484,6 +1487,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`camera-bokeh.png`](#c-camera-bokeh) (v0.1.6): the chooser of twenty bokeh types with thumbnails rendered by the engine.
 
+- [`o7-lens-generator.png`](#c-o7-lens-generator) · unreleased · O7
 - [`o6-lens-effects.png`](#c-o6-lens-effects) · v0.2.7 · O6
 - [`o3-veiling-glare.png`](#c-o3-veiling-glare) · v0.2.7 · O3
 - [`composition-guides.png`](#c-composition-guides) · v0.2.6 · Y5
