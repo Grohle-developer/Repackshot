@@ -1,6 +1,11 @@
 # Windows test checklist
 
 A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 305) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 307) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+
+The next points start at 310.
+
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
@@ -15,7 +20,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 305. [ ] **The shape of a light: profile, gobo, flags and reflectors.** Select a light, *Light ▸ Shape of the light*. On a panel (*Add light ▸ Rectangle*): raise *Feather* to 40 %, *Hot centre* to 60 %, set *Barn doors* to 50° and *Egg-crate grid* to 70°; in *Full* the light on the floor must lose its edges and fall away towards the rim of the beam, and *Undo* must take each edit back in one step. Pick a *Gobo* (*Window 2 × 3*): the pattern must fall on the floor or a backdrop, sharp from a small panel and softer from a big one (*Depth in front* and *Pattern softness* change it), and *Pattern turn* must turn it. On a spot (*Add light ▸ Spot*) the same gobo with *Pattern width* equal to the cone: in *Fast* the pattern is drawn as a projected map and the status bar says *Light shapes: …* (an approximation); in *Full* and in a render it is the engine's. Choose *Import an image…* and a black and white PNG: the white parts light, the black ones do not, and after *Save* and *Open* the gobo is still there. Press *Flag* under *Flags and reflectors*: a black card must appear between the light and the product, selected, with *Visible to camera* off; in *Full* it casts the light's shadow and is not in the picture; *Undo* removes it in one step. Try *Negative fill*, *Bounce card* and *Silver reflector*: the last two send the light back and show in a glossy part's reflection. With *Render with ▸ GPU* the picture must match *CPU* to the eye. Record: a screenshot of each, the card's name from the meter, and in *Settings ▸ Engine* that the *light shapes* feature is listed with the native engine and the GPU.
 
-The next points start at 306.
+307. [ ] **Import from the command line.** In a terminal with Node.js 22, take a STEP assembly with named parts (or use `tests\fixtures\assembly.step` from the source) and run `repackshot-cli import assembly.step --json`. It must write `assembly.repack.json` beside it and print, for each part, its name (the product names of the file, for example `Body` and `Cap`), its triangle count and its bounding box in millimetres; a name that two parts share must appear once as is and once as `Name (2)`. Open the project in Repackshot: the parts' names in the Scene tree must be the same. Then `repackshot-cli render assembly.repack.json -o a.png --samples 8` must write the image. Try a GLB, an OBJ and a 3DM the same way, and `--units in` on a file in inches. Record the exact message of any failure; the installed build must find its STEP reader in the `app\vendor` folder with no setup.
+
+The next points start at 310.
 
 ## v0.2.11
 

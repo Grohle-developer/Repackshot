@@ -23121,9 +23121,58 @@ into arcs, and nested reflections at several depths read as depth.
   A 7–9-blade iris between the groups, and black anodised baffles.
 - **The result.** A product-side "lens stack" object, not the camera's own optics.
 
-### Y14 · Import from the CLI keeping part names — **Sonnet**
+### Y14 · Import from the CLI keeping part names — **Sonnet** — done
 `repackshot-cli import <model> -o <project>` for STEP, IGES, GLB, OBJ and 3DM, through the app's own importers, so
 each body keeps its name. Today the aintfilm pipeline converts with occt-import-js and matches names by bounding box.
+
+**Done.** `repackshot-cli import <model> [-o <project.repack.json>] [--units mm|cm|m|in] [--template <project>] [--json]`.
+- **The importers are the application's.** `src/cli/import-job.ts` calls `importFile` (`io/import.ts`: STEP and IGES, GLB and
+  glTF, OBJ, 3DM, and also STL, FBX, 3MF, PLY, DAE and USD, which the same code reads), then `applyImportOptions` with the
+  import sheet's defaults (the file's units and axes, centred, resting on the floor, camera framed, materials kept), then
+  the same store actions the sheet dispatches (`scene/addModel`, `center`, `restOnFloor`, `camera/frame`, `setInitial`,
+  `studio/fitSet`). Nothing was forked; the project has the app's default materials and studio (or a template's).
+- **Names.** Every body keeps the name its importer gives it: STEP product names, glTF node names, OBJ groups and objects, 3DM
+  layers and objects. Two bodies that end up with the same name get a stable suffix: the first keeps the name, the next ones
+  `Name (2)`, `Name (3)`, in the file's order (a name the file already uses is skipped). The name the file gave is kept in the
+  node's `fileName` (and `--json` says it). Two of the app's readers already tell some names apart themselves: three's glTF
+  loader numbers twins `Lens`, `Lens_1`, and the OBJ reader merges objects of one name into one part; they come through as
+  the app makes them.
+- **Where it runs.** In Node. `occt-import-js` stays what ARCHITECTURE §1 says: a separate, unmodified file that the command
+  loads **by path at run time** from `app/vendor/occt-import-js/` (the interface's own copy, beside `cli/` in every package) or
+  from `REPACKSHOT_VENDOR`, never bundled into `repackshot-cli.mjs` (a test reads the built file and checks it holds no
+  emscripten code). The reader's worker is replaced by one that runs the library in the same thread (`src/cli/node-libs.ts`);
+  for 3DM, `rhino3dm` (MIT) is loaded the same way and three's loader gets a `Worker` backed by `worker_threads` and a `fetch`
+  for the library's two files. Nothing needed a browser.
+- **`--json`** prints `{ project, format, units, parts: [{ name, fileName?, triangles, bounds: { min, max } }], messages }`; the
+  bounds are world millimetres, Z up, after the import's centring and resting on the floor. Without `--json` it prints one line
+  per part. The readers' warnings (units converted, empty triangles dropped...) go to stderr in English.
+- **`--template <project>`** keeps that project's studio, cameras, render settings and name, and replaces its product with the
+  imported model. **`--units`** says what the numbers in the file are in, over what the file declares (default: the file's own,
+  or the sheet's size guess for a file that declares none). The files next to the model that it may name (an OBJ's `.mtl`,
+  textures, a glTF's `.bin`) are offered to the importer as companions, read only if it asks.
+- `cli:build` no longer copies `public/` into `dist-cli/` (`publicDir: false`): the command is one file, and with the
+  vendored libraries in `public/` it would have copied tens of MB beside it.
+
+**Tests.** `tests/cli-import.test.ts`: names of a STEP assembly, an IGES surface, an OBJ, a GLB and a 3DM (written by rhino3dm
+in the test); twins told apart and the file's name kept (breaking `uniqueNames` fails two tests); units (an inch STEP, an OBJ
+as cm; ignoring `--units` fails the test); a template's studio kept; the round trip (the project reopens with the names and
+writes its scene; with `rt` built, `render` makes an image of it); the built command end to end (`--json`, default output,
+refusals); the libraries are found beside the program and absent from the bundle.
+
+**What did not fit.** The part bounds are those of the placed model, not the file's original frame (the sheet's
+centring and floor rest apply, as in the app; the imported frame is not exposed). Import options other than the units
+(tessellation quality, separate by face or material, group by) are not flags yet: the sheet's defaults apply. JPEG textures
+of an OBJ or glTF render without their picture until the CLI has a JPEG decoder (the existing limitation).
+
+**◆ Judgement calls (the lead records them).**
+1. *The first twin keeps its name, the next ones get a suffix.* Suffixing every twin would rename a body when another is
+   added later; this keeps the names a pipeline already matched on stable.
+2. *The output defaults to `<model>.repack.json` beside the model* (the project file the CLI's tests and `render` already use),
+   overwriting like `render -o`.
+3. *`--template` replaces the product, not the studio.* The template's materials go with its product (the app's *Replace*
+   does the same); its studio, cameras and render settings stay.
+4. *Library lookup: `REPACKSHOT_VENDOR`, then `app/vendor/` beside `cli/`, then the checkout's `public/vendor/` and
+   `node_modules`.* No new files ship: the packages already carry `app/vendor/` for the interface.
 
 ### Y15 · *Finish by noise* in the CLI — **Sonnet**
 E10's adaptive render from the CLI.
