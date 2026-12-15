@@ -1649,6 +1649,47 @@ mod tests {
     pub(crate) const PINNED_M7_FILMS_4SPP: u32 = 0x507b_117e;
 
     #[test]
+    fn the_l11_light_scene_has_a_pinned_hash_on_every_platform() {
+        // L11: a key panel with a feather, a hot centre and barn doors, a spot projecting a
+        // gobo, and a flag hidden to the camera that cuts the key. Through an RSB round trip. The
+        // same hash natively and in WASI, scalar and simd128: `cargo test` on `wasm32-wasip1`
+        // runs this very test. No hash of any other scene changed with it.
+        let scene = crate::example::l11_scene();
+        assert_eq!(Scene::from_rsb(&scene.to_rsb()).as_ref(), Ok(&scene));
+        for isa in Isa::available() {
+            let hash = scene_4spp_hash(&scene, isa);
+            eprintln!("L11 lights at 4 spp on {}: {hash:#010x}", isa.name());
+            assert_eq!(hash, PINNED_L11_LIGHTS_4SPP, "lights on {}", isa.name());
+        }
+        // Without its profiles and gobo it is another image, and they are the only change; a list
+        // of plain shapes is the bare scene bit for bit.
+        let mut bare = scene.clone();
+        bare.light_shapes = None;
+        assert_ne!(
+            scene_4spp_hash(&bare, Isa::detect()),
+            PINNED_L11_LIGHTS_4SPP
+        );
+        let mut plain = scene.clone();
+        plain.light_shapes = Some(vec![crate::scene::LightShape::default(); 2]);
+        assert_eq!(
+            scene_4spp_hash(&plain, Isa::detect()),
+            scene_4spp_hash(&bare, Isa::detect())
+        );
+        // Neither the gobo nor the flag is incidental.
+        let mut no_gobo = scene.clone();
+        if let Some(list) = &mut no_gobo.light_shapes {
+            list[1].gobo = None;
+        }
+        assert_ne!(
+            scene_4spp_hash(&no_gobo, Isa::detect()),
+            PINNED_L11_LIGHTS_4SPP
+        );
+    }
+
+    /// Pinned hash of the L11 light scene at 4 samples per pixel.
+    pub(crate) const PINNED_L11_LIGHTS_4SPP: u32 = 0xbab5_2335;
+
+    #[test]
     fn the_m2b_textures_have_a_pinned_hash_on_every_platform() {
         // M2b added the image textures and labels of the shading (crate::texture): the IMGS
         // images and their mipmaps, every projection, normal and height maps, a cut-out, an

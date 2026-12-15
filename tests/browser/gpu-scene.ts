@@ -130,7 +130,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', VOLUMES: 'hazeStudio', STRANDS: 'furPatch' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -370,6 +370,63 @@ const clearField = (materials: Partial<RsbMaterial>[], panel: Partial<RsbLight>,
 const keyed = (materials: Partial<RsbMaterial>[], link: NonNullable<RsbLight['link']>, patch: Partial<RsbScene> = {}): RsbScene =>
   base(materials, { lights: [{ ...KEY, power: 6, link }], environment: { ...defaultEnvironment(), strength: 0.15 }, ...patch });
 
+/** L11: a gobo's mask made here (no file): 64 x 64 linear grey, round holes in a dark plate and a bar across, 255 where the light passes. */
+const goboMask = (): RsbImage => ({
+  width: 64,
+  height: 64,
+  channels: 1,
+  colorSpace: 1,
+  data: Uint8Array.from({ length: 4096 }, (_, k) => {
+    const [x, y] = [k % 64, Math.floor(k / 64)];
+    const [fx, fy] = [(x % 16) + 0.5 - 8, (y % 16) + 0.5 - 8];
+    return fx * fx + fy * fy < 5.5 * 5.5 || (y > 28 && y < 33) ? 255 : 0;
+  }),
+});
+
+/** L11: a window as a gobo (the sheet's, tools/l11-sheet.mjs): 2 x 3 panes in a frame, 64 x 64 linear grey. */
+const windowMask = (): RsbImage => ({
+  width: 64,
+  height: 64,
+  channels: 1,
+  colorSpace: 1,
+  data: Uint8Array.from({ length: 4096 }, (_, k) => {
+    const [x, y] = [k % 64, Math.floor(k / 64)];
+    const [u, v] = [x - 31.5, y - 31.5];
+    const inside = Math.abs(u) < 21 && Math.abs(v) < 28;
+    const bar = Math.abs(u) < 1.6 || Math.abs(v + 9.3) < 1.6 || Math.abs(v - 9.3) < 1.6;
+    return inside && !bar ? 255 : 0;
+  }),
+});
+
+/** L11: the sheet's wall: a wide pale wall behind the parts, a spot from the front left aimed at it, the world dimmed. */
+const wall = (shape: RsbLight['shape'] | undefined, power: number, spread: number): RsbScene => {
+  const s = base([...MIXED, { baseColor: [0.85, 0.83, 0.8], roughness: 0.9 }], { environment: { ...defaultEnvironment(), strength: 0.1 }, images: [windowMask()] });
+  const slab = moved(box([-420, 190, 0], [420, 198, 330]));
+  s.meshes.push({ positions: slab.positions, normals: slab.normals, indices: slab.indices, materialId: 4 });
+  s.instances!.push({ mesh: 4, transform: at(0, 0, 0), materialId: 4, flags: 0 });
+  const from: [number, number, number] = [-230, -330, 230];
+  const to = [0, 190, 120];
+  const d = to.map((v, i) => v - from[i]);
+  const n = Math.hypot(...d);
+  s.lights = [light({ kind: 4, position: from, direction: d.map((v) => v / n) as [number, number, number], up: [0, 0, 1], sizeX: 30, sizeY: 30, power, spreadDeg: spread, angleDeg: spread / 8, ...(shape ? { shape } : {}) })];
+  s.camera = { ...s.camera, position: [60, -470, 120], target: [0, 20, 95] };
+  return s;
+};
+
+/** L11: the key as a spot or a panel with a shape, the world dimmed so that it is what the picture shows (the parts: 0 the box, 1 the cylinder, 2 and 3 the balls). */
+const shaped = (key: Partial<RsbLight>, shape: NonNullable<RsbLight['shape']>, patch: Partial<RsbScene> = {}): RsbScene =>
+  base(MIXED, { lights: [light({ ...KEY, ...key, shape })], environment: { ...defaultEnvironment(), strength: 0.12 }, images: [goboMask()], ...patch });
+
+/** L11: the rim light from behind with a flag between it and the parts (flags 4: hidden to the camera). */
+const flagged = (flags: number): RsbScene => {
+  const s = base([...MIXED, { baseColor: [0.01, 0.01, 0.01], roughness: 1 }], { environment: { ...defaultEnvironment(), strength: 0.1 } });
+  const flag = moved(box([-220, 235, 0], [10, 241, 300]));
+  s.meshes.push({ positions: flag.positions, normals: flag.normals, indices: flag.indices, materialId: 4 });
+  s.instances!.push({ mesh: 4, transform: at(0, 0, 0), materialId: 4, flags });
+  s.lights = [light({ ...KEY, power: 0.4 }), light({ kind: 0, position: [40, 340, 170], direction: [-0.1, -0.9, -0.4], up: [0, 0, 1], sizeX: 320, sizeY: 180, power: 4 })];
+  return s;
+};
+
 /** N5: a transform that turns about the vertical through (x, y) by `a` radians, then moves by (dx, dy), at height z (rows). */
 const turned = (a: number, x: number, y: number, z: number, dx = 0, dy = 0): number[] => {
   const [c, k] = [Math.cos(a), Math.sin(a)];
@@ -598,6 +655,32 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   linkExcept: () => keyed(MIXED, { diffuse: 1, specular: 1, lit: { include: false, ids: [1, 0xffffffff] } }),
   linkShadow: () => keyed(MIXED, { diffuse: 1, specular: 1, shadow: { include: false, ids: [1] } }),
   linkShadowOnly: () => keyed(MIXED, { diffuse: 1, specular: 1, shadow: { include: true, ids: [2, 0xffffffff] } }),
+  /** L11: the sheet's wall under a bare spot (the picture the gobo and the hot centre are shown against, tools/l11-sheet.mjs). */
+  wallPlain: () => wall(undefined, 20, 56),
+  /** L11: the same spot with a window as its gobo: the panes fall on the wall behind the parts. */
+  wallGobo: () => wall({ edge: 0, hot: 0, barnDeg: 0, barnSoft: 0, gridDeg: 0, gobo: { image: 0, fovDeg: 80, depth: 0, rotationDeg: -8, blur: 0.08 } }, 12, 80),
+  /** L11: the same spot with a hot centre: a pool of light on the wall that falls away to its rim. */
+  wallHot: () => wall({ edge: 0, hot: 1, barnDeg: 0, barnSoft: 0, gridDeg: 0 }, 20, 56),
+  /** L11: the key as a spot with a gobo, turned by 20 degrees and softened a little: the pattern falls on the floor, the box and the balls. */
+  goboSpot: () => shaped({ kind: 4, sizeX: 36, sizeY: 36, power: 40, spreadDeg: 52, angleDeg: 0 }, { edge: 0, hot: 0, barnDeg: 0, barnSoft: 0, gridDeg: 0, gobo: { image: 0, fovDeg: 52, depth: 0, rotationDeg: 20, blur: 0.12 } }),
+  /** L11: the same spot with a hot centre alone: the cone's rim dimmed. */
+  hotSpot: () => shaped({ kind: 4, sizeX: 36, sizeY: 36, power: 40, spreadDeg: 70, angleDeg: 6 }, { edge: 0, hot: 0.7, barnDeg: 0, barnSoft: 0, gridDeg: 0 }),
+  /** L11: the key as a big panel with a gobo a little in front of it (depth 2): the pattern is soft, as a panel's penumbra makes it. */
+  goboPanel: () => shaped({ sizeX: 120, sizeY: 90, power: 6 }, { edge: 0, hot: 0, barnDeg: 0, barnSoft: 0, gridDeg: 0, gobo: { image: 0, fovDeg: 60, depth: 0.7, rotationDeg: 0, blur: 0 } }),
+  /** L11: the key panel with a feather, a hot centre, barn doors and a grid: a beam of its own. */
+  profilePanel: () => shaped({ sizeX: 300, sizeY: 220, power: 9 } as Partial<RsbLight>, { edge: 0.35, hot: 0.6, barnDeg: 50, barnSoft: 0.4, gridDeg: 75 }),
+  /** L11: the same profile on a disk the camera sees (the profile shows on the panel itself, through the clear field). */
+  profileDisk: () => shaped({ kind: 1, sizeX: 260, sizeY: 260, power: 9, flags: GLOSSY | CAMERA | CLEAR_FIELD }, { edge: 0.2, hot: 0.5, barnDeg: 0, barnSoft: 0, gridDeg: 60 }),
+  /** L11: a rim light from behind and a flag between it and the parts: geometry hidden to the camera that blocks the rim on one side, a flagged rim. */
+  flagRim: () => flagged(4),
+  flagSeen: () => flagged(0),
+  /** L11: the same rim light without the flag: the picture the flagged one is shown against (tools/l11-sheet.mjs). */
+  flagNone: () => {
+    const s = flagged(4);
+    s.meshes.pop();
+    s.instances!.pop();
+    return s;
+  },
   /** L1: a panel behind the parts that the camera sees (BACKLIT): a soft disc, its rim well inside the frame, seen through a glass ball too. */
   clearBacklit: () =>
     clearField([{ kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [0.9, 0.95, 1] }, RED, { baseColor: [0.9, 0.7, 0.3], metallic: 1, roughness: 0.3 }, WHITE], { position: [0, 330, 50], direction: [0, -1, 0], sizeX: 620, sizeY: 480, power: 3 }),

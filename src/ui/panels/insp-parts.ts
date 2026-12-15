@@ -32,6 +32,7 @@ import { cameraFields } from './insp-scene';
 import { aimMenu } from './scene';
 import { texturesSection } from './insp-textures';
 import { lightFineControl } from './light-control';
+import { lightShapingControl } from './light-shaping';
 import { clothMaterialBlock } from './insp-cloth-material';
 import { physicsPointer, physicsSection } from './insp-physics';
 import { liquidSection } from './insp-liquid';
@@ -1005,6 +1006,7 @@ export function lightInspector(ctx: Ctx, scope: Scope, id: string): HTMLElement 
     field(t('lightEdit.camera'), camera.el),
     bright,
     field(t('lightEdit.shadow'), shadow.el),
+    lightShapingControl(ctx, scope, id),
     autoPowerRow,
     lightFineControl(ctx, scope, id),
     field(t('lightEdit.enabled'), enabled.el),

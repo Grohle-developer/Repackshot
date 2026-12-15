@@ -56,7 +56,11 @@ it is **never bundled** into the Vite *chunks*, it is loaded by URL in a
 worker only when importing a STEP or IGES, it carries its LGPL-2.1 licence
 text and the link to its source code next to it, and *About* names it. That way it
 does not affect the project's licence or the holder's ability to license it
-commercially. No other LGPL without a new decision. The
+commercially. The command line's `import` (Y14) keeps every one of those
+conditions: `repackshot-cli.mjs` never contains the library; it loads the same
+unmodified `occt-import-js.js` and `.wasm` by path at run time, from
+`app/vendor/occt-import-js/` beside `cli/` (or the folder `REPACKSHOT_VENDOR`
+names), in the process instead of a worker. No other LGPL without a new decision. The
 **engine admits no dependencies**: `engine/Cargo.lock` contains only the
 crates of the workspace itself, and CI checks it.
 
@@ -757,6 +761,19 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   float. Which lobe each weight is for, and what is not covered, in
   `rt_core::light` and ROADMAP L8. `rt_features` and `/api/info` raise bit 19 (value
   524288, `FEATURE_LIGHT_LINKS`).
+- **`LMOD`** (L11, at most one; an earlier engine skips it and the lights are the bare
+  panels and cones): the profile and the gobo of the lights, written after `LLNK` only
+  when a light has either. `u32 count` (at most the `LGHT` sections), then for each light
+  40 bytes: `f32 edge, hot, barn_deg, barn_soft, grid_deg`, `u32 gobo` (an `IMGS` image,
+  or `0xffffffff` for none), `f32 fov_deg, depth, rotation_deg, blur`. A rect or disk
+  takes all of it, a spot its `hot` and its gobo, the other kinds nothing. Every
+  factor is at most 1 and sits in the radiance, never in a pdf, so next-event estimation
+  and MIS are the same estimators with a different emitted radiance; a light with a shape
+  sends no caustic photons. A value outside its range, more entries than lights or a gobo
+  image that is not in the file is an invalid file. The card reads three vec4 per shaped
+  light after the link blocks, behind its `SHAPES` feature. `rt_features` and `/api/info`
+  raise bit 27 (value 134217728, `FEATURE_LIGHT_SHAPES`); `rt_core::light::shaping` and
+  ROADMAP L11.
 - **`MOTN`** (N5, at most one; an earlier engine skips it and draws the frame sharp,
   at the pose when the shutter opens): the frame's motion, written after `LLNK` only
   when something moves. `u32 flags` (bit 0: the camera moves), `u32 count`, with bit 0

@@ -3,7 +3,8 @@
 // tools on stdio. Built for Node 22 by `npm run cli:build` into dist-cli/repackshot-cli.mjs (vite.cli.config.ts).
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import * as fs from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -25,6 +26,9 @@ import { checkForUpdate, knownNotice, NO_CHECK_FLAG, optedOut, realDeps } from '
 import { announce, forwardTarget, NO_FORWARD_FLAG, runForward } from './forward';
 import { logNotification } from './mcp';
 import { noiseTarget, parseNoise, sampleReader, sampleSummary, targetMet, type SampleReport } from './noise';
+import { importModel, parseUnits } from './import-job';
+import { serializeProject } from '../io/project';
+import type { ImportUnit } from '../core/import-options';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -34,6 +38,7 @@ USAGE:
     repackshot-cli render <project.repack> --camera all --studio all -o <folder> [options]
     repackshot-cli scene <project.repack> -o <scene.rsb> [options]
     repackshot-cli info <project.repack> [--json]
+    repackshot-cli import <model> [-o <project.repack.json>] [--units mm|cm|m|in] [--template <project>] [--json]
     repackshot-cli mcp
     repackshot-cli --help | --version
 
@@ -45,6 +50,8 @@ COMMANDS:
              variants, or the frames of the timeline, each file named by the project's name template (-o is a folder)
     scene    writes the engine's scene (.rsb) of a camera, as Export scene does, for rt
     info     the project's cameras, variants, parts, materials and render settings
+    import   reads a model (STEP, IGES, GLB/glTF, OBJ, 3DM... as the application's import does) into a project that
+             keeps the name of every body in the file, with the application's default materials and studio
     mcp      a Model Context Protocol server on stdio, with the tools project_info, render_project, export_scene and
              render_scene, for an assistant (Claude Desktop, Claude Code...) to render with
 
@@ -73,8 +80,10 @@ OPTIONS:
     --colour-space <name>   srgb, display-p3, adobe-rgb or linear (16 bits); default: the project's. The image carries
                             its profile; a DNG carries its own colour matrix and takes no other space
     --rt <path>             the rt to run (default: REPACKSHOT_RT, then the one installed with Repackshot, then PATH)
-    --json                  info as JSON; render: the images
-                            written and the samples each reached
+    --json                  info, import and render as JSON (import: each part's name, triangles and bounds;
+                            render: the images written and the samples each reached)
+    --units <u>             import: the unit of the model's numbers, mm, cm, m or in (default: the file's own)
+    --template <project>    import: keep this project's studio, cameras and render settings (its product is replaced)
     --no-update-check       do not look for a newer Repackshot (also: REPACKSHOT_NO_UPDATE_CHECK=1)
     --no-forward            do not hand over to a newer installed Repackshot (also: REPACKSHOT_NO_FORWARD=1)
 
@@ -115,6 +124,8 @@ interface Options {
   rt?: string;
   /** Y15: finish by noise, percent. */
   noise?: number;
+  units?: ImportUnit;
+  template?: string;
   files: string[];
 }
 
@@ -200,6 +211,12 @@ function parse(argv: string[]): Options {
         break;
       case '--noise':
         o.noise = parseNoise(value(i++, a));
+        break;
+      case '--units':
+        o.units = parseUnits(value(i++, a));
+        break;
+      case '--template':
+        o.template = value(i++, a);
         break;
       case NO_FORWARD_FLAG:
         break; // read before the parse (see main); a copy that does not forward ignores it here
@@ -311,6 +328,19 @@ async function renderTo(rt: string, scene: string, req: RenderRequest, space: Co
 }
 
 // ------------------------------------------------------------------ the work
+
+/** Y14: the files in a model's folder that it may name (not models themselves), by name; none when there are none. */
+const COMPANION_EXTENSIONS = new Set(['mtl', 'bin', 'png', 'jpg', 'jpeg', 'tga', 'bmp', 'gif', 'webp', 'tif', 'tiff', 'ktx2', 'dds']);
+async function companionsOf(model: string): Promise<Map<string, Blob> | undefined> {
+  const dir = dirname(resolve(model));
+  const found = new Map<string, Blob>();
+  for (const f of readdirSync(dir)) {
+    if (!COMPANION_EXTENSIONS.has(f.split('.').pop()?.toLowerCase() ?? '')) continue;
+    if (found.size >= 256 || !statSync(join(dir, f)).isFile()) continue;
+    found.set(f, await (fs as unknown as { openAsBlob(path: string): Promise<Blob> }).openAsBlob(join(dir, f))); // read only if the importer asks for it
+  }
+  return found.size > 0 ? found : undefined;
+}
 
 const stem = (path: string) => basename(path).replace(/(\.repack)?(\.json)?$/i, '');
 
@@ -694,6 +724,25 @@ async function run(command: string, o: Options, log: (line: string) => void): Pr
       await render({ projects: o.files, output: o.output, cameraSelection: o.camera, variantSelection: o.variant, ...o.size, samples: o.samples, seconds: o.seconds, ...(o.noise !== undefined ? { noise: o.noise } : {}), report: (r) => images.push(r), threads: o.threads, denoise: o.denoise, ...(o.transparent ? { transparent: true } : {}), space: o.space, rt: o.rt, ...(pass ? { pass } : {}), ...(batch ? { batch: { studio: o.studio, animation: o.animation, frames: o.frames, fps: o.fps, name: o.name, firstNumber: o.firstNumber } } : {}) }, log);
       // Y15: what each image reached, for a script (stdout is only this, so it can be parsed).
       if (o.json) process.stdout.write(`${JSON.stringify({ images }, null, 2)}\n`);
+      return 0;
+    }
+    case 'import': {
+      if (o.files.length !== 1) throw new UsageError('import takes one model file');
+      const model = o.files[0];
+      const stemName = basename(model).replace(/\.[^.]+$/, '');
+      const output = o.output ?? join(dirname(resolve(model)), `${stemName}.repack.json`);
+      // The files beside the model that it may name (an OBJ's .mtl and textures, a glTF's .bin): read from its folder.
+      const companions = await companionsOf(model);
+      const template = o.template ? await open(o.template, log) : undefined;
+      const done = await importModel({ name: basename(model), bytes: readFileSync(model), ...(o.units ? { units: o.units } : {}), ...(template ? { template } : {}), ...(companions ? { companions } : {}) });
+      for (const m of done.messages) log(`${basename(model)}: ${m}`);
+      mkdirSync(dirname(resolve(output)), { recursive: true });
+      writeFileSync(output, new Uint8Array(await serializeProject(done.state).arrayBuffer()));
+      log(`wrote ${output} (${done.parts.length} part${done.parts.length === 1 ? '' : 's'})`);
+      if (o.json) process.stdout.write(`${JSON.stringify({ project: output, format: done.format, units: done.units, parts: done.parts, messages: done.messages }, null, 2)}
+`);
+      else for (const p of done.parts) process.stdout.write(`${p.name}  ${p.triangles} triangles  [${p.bounds.min.join(', ')}] to [${p.bounds.max.join(', ')}] mm
+`);
       return 0;
     }
     case 'mcp':

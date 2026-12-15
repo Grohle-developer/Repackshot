@@ -139,6 +139,30 @@ JPEG is written as PNG. An animation is written as numbered images, not as MP4 o
 Output templates (*Output for*), the render region and the batch's ZIP are the application's; `--studio` offers the
 studios saved inside the project, not the application's library. AI post-processing is made from the application.
 
+## Import a model: `repackshot-cli import`
+
+```bash
+repackshot-cli import bottle.step -o bottle.repack.json
+repackshot-cli import lens.glb --units m --template studio.repack.json --json
+```
+
+Reads a model with the application's own importers (STEP, IGES, GLB and glTF, OBJ, 3DM, and the other formats Repackshot
+imports) and writes a project that `render`, `scene` and `info` accept. Every body keeps its name from the file (STEP product
+names, glTF node names, OBJ groups and objects, 3DM layers and objects); two bodies of one name become `Name` and `Name (2)`,
+in the file's order. The project has the application's default materials and studio, the model centred and resting on the
+floor, the camera framed: what *Import* does with its defaults.
+
+| Option | Meaning |
+| --- | --- |
+| `-o, --output <path>` | the project to write (default: `<model>.repack.json` beside the model) |
+| `--units <mm\|cm\|m\|in>` | what the numbers in the file are in (default: the file's own, or the size guess the import sheet makes) |
+| `--template <project>` | keep that project's studio, cameras, render settings and name; its product is replaced |
+| `--json` | print `{ project, format, units, parts, messages }`; each part has `name`, `triangles` and `bounds` (`min`, `max`, world millimetres, Z up) and, when the name was changed to tell it from another, the `fileName` the file gave |
+
+Files next to the model that it names (an OBJ's `.mtl` and textures, a glTF's `.bin`) are found in its folder. STEP and IGES
+are read by occt-import-js and 3DM by rhino3dm, as separate files in the app folder (`app/vendor/`, beside `cli/`); a copy of the
+command that runs elsewhere finds them with `REPACKSHOT_VENDOR=<folder holding occt-import-js/ and rhino3dm/>`.
+
 ## MCP: let an assistant render
 
 `repackshot-cli mcp` is a [Model Context Protocol](https://modelcontextprotocol.io)
