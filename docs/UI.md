@@ -453,7 +453,8 @@ The viewport **is** the render: there is no "preview" mode distinct from the
 Layers over the viewport, always with a semi-transparent theme background and without
 covering the part:
 
-- **Top left, view bar**: Select (`V`), Orbit
+- **Top left, view bar** (or, with *Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position* at *Left*, a column down the
+  viewport's left edge: see *The toolbar on the left* below): Select (`V`), Orbit
   (`O`), **Lights and cameras** (phase L4, to the left of *Pan*: so
   *Scale* stays to its right), Pan (`P`), **Scale (`S`)** (phase
   U9, next to *Pan*), Zoom (`Z`), Move (`M`), separator, Frame
@@ -474,6 +475,19 @@ covering the part:
   the current output resolution (*16:9 · 1920 × 1080*; click: opens the
   render bar). In the list, each camera's aspect ratio follows its
   optics (*85 mm · f/5.6 · 4:3*).
+- **The toolbar on the left** (*Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position*: *Top*, the factory
+  one, or *Left*; a setting of the person's, kept with the other interface settings, never part of a project, and it takes
+  effect at once). *Left* is how most 3D applications place their tools: the same strip, with the same buttons, tooltips
+  and shortcuts, as a column down the viewport's left edge, in its own container (`.ov-left`) beside the two rows of the
+  corners. The tools stack, the separators lie flat, the text buttons (*Look through*, *Global · Local*, *X-ray*,
+  *Zones*, *Meter*) fill the column and wrap inside it; when the window is too low the column scrolls up and down with no
+  visible bar (a finger, the wheel) and fades the edge it still scrolls towards, as the row does sideways
+  (`scrollHint()` takes the axis). The camera chip stays at the top right. What would sit under the column leaves room
+  for it by the overlay variable `--ov-col` (its width: 54 px, 62 px on a touch screen, whose buttons stay 40 px): the
+  bottom cards start after it, and the banners and chips of the pick modes, *Look through*, the texture, label and walk
+  tools and the brush are centred in what is left (`.vp[data-toolbar='left']`, panels.css). The viewport says which
+  position is on (`data-toolbar`), and the responsive test (§2 *Responsive rules*) runs its overlap and clip checks in
+  both. The *main header* (the bar across the top of the window, §2.1) does not move: only the viewport's tools do.
 - **The viewport frame** (the image that is rendered, with the outside
   dimmed) is **the frame of the camera being viewed**: the active one, or the one
   being looked through (*Look through*), with **its** aspect ratio (U13). Changing the
@@ -3018,7 +3032,7 @@ group title in auxiliary small caps:
 | Group | Section | What is there |
 | --- | --- | --- |
 | **Application** | **General** | Language; theme (Dark · Light · System); on start (*Standard mode with the example* · *Empty project* · *Last project*); interface units (mm, cm, m, inches); automatic recovery (U8: a copy every N minutes in the platform's storage while there are unsaved changes; a close with unsaved changes is offered back at the next start, *Recover* or *Discard*; a save, a *Don't save* or a clean close clears the copies); confirm before closing with unsaved changes |
-| | **Preferences** | *Viewport and navigation* (the viewport always starts in *Fast*): mouse scheme (*Left button orbits* · *Alt + left button orbits* · *Middle button orbits*; the auxiliary line also says how the selection box is drawn in each), invert zoom, orbit and zoom speed, resolution during gestures in Full (Automatic · ½ · ¼), floor grid, gizmo size. *Selection*: default level, outline on hover. *Import defaults*: units if the file does not say, up axis, CAD tessellation quality, open the import sheet (*Always* · *Only when unsure*). *Lights* (L7): *A setup over lights* (*Ask* · *Replace* · *Hide* · *Add*), what a set or a setup does with the lights there are; the question's *Remember my choice* writes it here. *Render defaults for new projects*: name template, folder, format, DPI, *Finish by* |
+| | **Preferences** | *Viewport and navigation* (the viewport always starts in *Fast*): mouse scheme (*Left button orbits* · *Alt + left button orbits* · *Middle button orbits*; the auxiliary line also says how the selection box is drawn in each), invert zoom, orbit and zoom speed, resolution during gestures in Full (Automatic · ½ · ¼), floor grid, gizmo size, **toolbar position** (*Top* · *Left*: where the viewport's tools stand, see §2.3). *Selection*: default level, outline on hover. *Import defaults*: units if the file does not say, up axis, CAD tessellation quality, open the import sheet (*Always* · *Only when unsure*). *Lights* (L7): *A setup over lights* (*Ask* · *Replace* · *Hide* · *Add*), what a set or a setup does with the lights there are; the question's *Remember my choice* writes it here. *Render defaults for new projects*: name template, folder, format, DPI, *Finish by* |
 | | **Accessibility** | Interface size (90–150 %), text size, **high contrast** (stronger borders and auxiliary text, still achromatic), **reduce motion** (System · On · Off), focus always visible, tooltip delay, announce render progress to screen readers, **underline access letters in menus** (U8: the application menu says its word with its letter underlined, every entry underlines one, unique per level in the language on show, and Alt + letter opens or picks; while a menu is open it owns the Alt keys) |
 | | **Keyboard shortcuts** | The full list of §3, grouped and searchable; **changing a shortcut** (U8): click one and press the new combination — a combination another action already has is offered to *Swap*, an action's alternate is refused — each changed entry has its *Reset*, and the row has *Reset all shortcuts*; the windows' own keys (the last group) are not application actions and stay |
 | **Render** | **Render engine** | Engine (*Native, all threads* on desktop · *Browser, WebAssembly*); **render with** (G2: *Automatic* = the graphics card for the scenes it does whole · *CPU* · *GPU* = the same, saying why when the CPU renders; its line names the card, or says there is none. The viewport meter and the status bar name the card that renders; with *GPU* chosen the meter says why the CPU renders a scene); threads (*Automatic* or a number; in the browser, workers); SIMD (Automatic · Off); Full mode viewport limit (stop at N samples or after N seconds, to save battery); **while a render runs** (*Keep the viewport live (shared)*, the default: the render uses three quarters of the engine and the viewport continues with the rest · *Pause the viewport (fastest render)*); **particles per effect** (S4a: the cap of each *Ambient* effect; *Automatic* = 100 000 in the browser, 1 000 000 native); **Edge smoothing** (E11, below); **Measure performance** (renders the example scene for 10 s and shows the samples per second measured, with threads and SIMD; never an invented number); engine information (version, build, CPU, SIMD extensions, threads) |
