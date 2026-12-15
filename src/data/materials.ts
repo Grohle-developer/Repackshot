@@ -777,6 +777,12 @@ export const MATERIAL_PRESETS: readonly MaterialPreset[] = [
     params: { baseColor: [0.008, 0.008, 0.008, 1], metallic: 0, roughness: 0.95 },
   },
   {
+    // The tube of a lens: aluminium anodised black, a dark satin metal.
+    key: 'ALU_ANOD_BLACK', category: 'METAL', family: 'SIMPLE',
+    label: { es: 'Aluminio anodizado negro', en: 'Black anodised aluminium' },
+    params: { baseColor: [0.022, 0.022, 0.025, 1], metallic: 0.9, roughness: 0.38 },
+  },
+  {
     // A sensor: a violet half metal under a clear coat and a thin film of silica (225 nm, index 1.46: its passivation), which gives it a deeper violet head on and a sheen that runs through magenta and rose as the angle opens.
     key: 'SILICON_SENSOR', category: 'OTHER', family: 'SIMPLE',
     label: { es: 'Sensor de silicio', en: 'Silicon sensor' },
