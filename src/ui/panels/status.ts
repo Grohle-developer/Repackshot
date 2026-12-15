@@ -12,6 +12,7 @@ import { activeCamera, isPanoramic } from '../../core/camera';
 import { autoExposure } from '../../core/image-passes';
 import { filterActive, filtersOf, opticsOf } from '../../core/optics';
 import { allParts, triangleCount } from '../../core/scene';
+import { fuzzOf, planFuzz } from '../../core/fuzz';
 import type { ProjectState } from '../../core/store';
 import { VERSION } from '../../core/version';
 import * as cmd from '../commands';
@@ -27,6 +28,12 @@ import { installActive } from '../../core/updates';
 import { cancelInstall, dismissUpdateNotice, downloadUpdate, installFaultText, installRequestFor, installText, installsOnAndroid, installUpdate, openReleaseNotes, restartNow, retryInstall, showConfirmation } from '../updates';
 
 /** The sentence of a warning of the Doctor, in the current language (the state names the cameras it speaks of). */
+/** M5b: a visible part wears a fabric with fuzz (the Fast view draws its sheen, not its fibres). A cheap look at the materials first. */
+export function fuzzShown(state: ProjectState): boolean {
+  if (!Object.values(state.materials).some((m) => fuzzOf(m.family, m.params))) return false;
+  return planFuzz(state, null).parts.length > 0;
+}
+
 export function doctorSentence(r: DoctorResult, state: ProjectState): string {
   const d = r.detail;
   switch (r.key) {
@@ -356,7 +363,9 @@ export function statusBar(ctx: Ctx, scope: Scope): HTMLElement {
       const strandsApprox = port.kind !== 'pathtracer' && st.strands ? ` · ${t('status.strandsApprox')}` : '';
       // L11: and the shape of a light: a spot's gobo is a projected map, a panel's profile and gobo and a spot's hot centre are not drawn.
       const shapesApprox = port.kind !== 'pathtracer' && store.get().studio.lights.some((l) => l.enabled && hasLightShaping(l)) ? ` · ${t('status.shapesApprox')}` : '';
-      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox + smokeApprox + strandsApprox + shapesApprox;
+      // M5b: and the fuzz of a fabric, which the Fast view shows as its sheen alone.
+      const fuzzApprox = port.kind !== 'pathtracer' && fuzzShown(store.get()) ? ` · ${t('status.fuzzApprox')}` : '';
+      const approx = filtersApprox + lensApprox + panoApprox + glassApprox + partsApprox + volumesApprox + smokeApprox + strandsApprox + fuzzApprox + shapesApprox;
       engine.textContent =
         port.kind !== 'pathtracer'
           ? t('status.engineFast', { device: st.device }) + approx

@@ -3,7 +3,7 @@
 
 import { MATERIAL_PRESETS, materialPreset } from '../data/materials';
 import { WEAR_FAMILY_TYPES, wearPreset } from '../data/wear';
-import { WEAVE_KEYS, WOVEN_DEFAULTS, WOVEN_LIMITS } from '../data/weaves';
+import { FUZZ_DEFAULTS, FUZZ_LIMITS, WEAVE_KEYS, WOVEN_DEFAULTS, WOVEN_LIMITS } from '../data/weaves';
 import type { MaterialCategory, MaterialFamily, MaterialParams, WearProps, WearType } from '../data/types';
 import { WEAR_PROP_DEFAULTS } from '../data/wear';
 import type { ActionBase, ProjectState } from './store';
@@ -211,6 +211,10 @@ export const FAMILY_PARAMS: Readonly<Record<MaterialFamily, readonly ParamSpec[]
     { key: 'highlightWidth', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.highlightWidth, preview: false, engine: true, tip: 'param.highlightWidth.tip' },
     { key: 'sheen', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.sheen, preview: true, tip: 'param.sheen.tip' },
     { key: 'frayed', kind: 'number', ...unit(0, 1), fallback: WOVEN_DEFAULTS.frayed, preview: false, engine: true, tip: 'param.frayed.tip' },
+    // M5b: the fuzz, real fibres standing off the threads (core/fuzz.ts: S8's strands, thinned out with distance, the sheen taking their place).
+    { key: 'fuzzAmount', kind: 'number', ...unit(FUZZ_LIMITS.amount.min, FUZZ_LIMITS.amount.max), fallback: FUZZ_DEFAULTS.amount, preview: false, tip: 'param.fuzzAmount.tip' },
+    { key: 'fuzzLengthMm', kind: 'number', min: FUZZ_LIMITS.lengthMm.min, max: FUZZ_LIMITS.lengthMm.max, step: 0.05, unit: 'mm', fallback: FUZZ_DEFAULTS.lengthMm, preview: false, tip: 'param.fuzzLengthMm.tip' },
+    { key: 'fuzzLean', kind: 'number', ...unit(FUZZ_LIMITS.lean.min, FUZZ_LIMITS.lean.max), fallback: FUZZ_DEFAULTS.lean, preview: false, tip: 'param.fuzzLean.tip' },
   ],
   EMISSIVE: [
     { key: 'emitKind', kind: 'select', options: ['BLACKBODY', 'COLOR'], fallback: 'BLACKBODY', preview: true },

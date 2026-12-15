@@ -7,6 +7,7 @@ import { QUALITY_PRESETS } from '../data/quality';
 import { studioPreset } from '../data/studios';
 import type { IesRef, LightRole, LightShape, LightSpec, LightType, RGB, StudioPreset, WorldKind } from '../data/types';
 import { iesEfficiency, iesHalfAngle, iesProfileOf } from './ies';
+import { exposureFactor } from './light-exposure';
 import { kelvinToRgb, polar, specIrradiance, toWorldAzimuth } from './light-math';
 import { areaLightFlux, luminance, LUMENS_PER_WATT, pointLightFlux, spotFraction } from './photometry';
 import { activeRig, presetIrradiance, resolvePreset, setupExposure, type PresetRef, type SetupRef } from './rig';
@@ -85,6 +86,12 @@ export interface LightInstance {
   link?: PartLink;
   /** L8: shadow linking: the parts that cast its shadow; absent, all of them. */
   shadowLink?: PartLink;
+  /**
+   * L10: automatic power: moving it, bringing it nearer or farther (from its aim) or resizing it scales `power` so the
+   * exposure it makes at its aim stays (core/light-exposure.ts); absent, off. An edit that sets `power` itself is left as
+   * it is.
+   */
+  autoPower?: boolean;
   /** L8: its power wavers in an animation (deterministic seeded noise); absent, steady. */
   flicker?: LightFlicker;
   /** L11: the profile of its emission (the feather, the hot centre, barn doors, an egg-crate grid); absent, a bare panel or cone. */
@@ -672,7 +679,7 @@ export type StudioAction =
   /** L4: Aim at… a world point; null aims it at the rig pivot again (the centre of the product). */
   | ({ type: 'studio/aimLight'; id: string; target: Vec3 | null } & ActionBase)
   /** L4: Place on surface — the light stands over `point` along `normal`, as far as it was from its aim, and aims there. */
-  | ({ type: 'studio/placeOnSurface'; id: string; point: Vec3; normal: Vec3 } & ActionBase)
+  | ({ type: 'studio/placeOnSurface'; id: string; point: Vec3; normal: Vec3; reach?: number } & ActionBase)
   | ({ type: 'studio/resetLights' } & ActionBase)
   /** K8: gives a light mix to the real lights (core/light-mix.ts `applyMix`). */
   | ({ type: 'studio/applyMix'; groups: readonly LightGroup[]; mix: LightMix } & ActionBase)
@@ -691,6 +698,35 @@ function patchLight(l: LightInstance, patch: Partial<Omit<LightInstance, 'id'>>)
 }
 
 export function reduceStudio(state: ProjectState, action: StudioAction): ProjectState {
+  const next = reduceStudioCore(state, action);
+  return next === state || next.studio.lights === state.studio.lights ? next : keepExposure(state, next);
+}
+
+/** The distance of a light to its aim, part sizes. */
+function distToAim(state: ProjectState, l: LightInstance): number {
+  const f = lightFrame(state, l);
+  return length(sub(f.position, f.target)) / (state.scene.partSizeMm || 1);
+}
+
+/**
+ * L10, automatic power: every light that had `autoPower` before and after and whose own power the action did not touch has
+ * its power scaled by `exposureFactor` for its new distance to its aim and its new size.
+ */
+function keepExposure(prev: ProjectState, next: ProjectState): ProjectState {
+  let lights: LightInstance[] | null = null;
+  next.studio.lights.forEach((l, i) => {
+    if (!l.autoPower) return;
+    const before = prev.studio.lights.find((x) => x.id === l.id);
+    if (!before || !before.autoPower || before === l || before.power !== l.power) return;
+    const f = exposureFactor({ ...before, dist: distToAim(prev, before) }, { ...l, dist: distToAim(next, l) });
+    if (Math.abs(f - 1) < 1e-12) return;
+    lights ??= [...next.studio.lights];
+    lights[i] = { ...l, power: l.power * f };
+  });
+  return lights ? { ...next, studio: { ...next.studio, lights } } : next;
+}
+
+function reduceStudioCore(state: ProjectState, action: StudioAction): ProjectState {
   switch (action.type) {
     case 'studio/setPreset': {
       const custom = action.custom;
@@ -801,7 +837,8 @@ export function reduceStudio(state: ProjectState, action: StudioAction): Project
       const n = normalize(action.normal);
       if (length(n) === 0) return state;
       const f = lightFrame(state, l);
-      const reach = Math.max(length(sub(f.position, f.target)), (state.scene.partSizeMm || 1) * 0.05);
+      // L10: `reach` (mm) is what obstacle resolution decided; absent, the light keeps its distance to its aim.
+      const reach = action.reach !== undefined && action.reach > 0 ? action.reach : Math.max(length(sub(f.position, f.target)), (state.scene.partSizeMm || 1) * 0.05);
       const placed = placementOf(state, add(action.point, scale(n, reach)), action.point, null, l.roll ?? 0);
       if (!placed) return state;
       const lights = [...state.studio.lights];

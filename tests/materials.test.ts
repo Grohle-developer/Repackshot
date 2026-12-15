@@ -18,8 +18,8 @@ import { graphProgram } from '../src/io/rsb';
 import { apply, exampleState, keyIds } from './helpers';
 
 describe('material instances', () => {
-  it('every one of the 118 presets (77, the five set pieces of L6, the ten of E9, the three tyres, the eight woven fabrics of M5a, the fifteen of M7) makes an instance with wear and bevel', () => {
-    expect(MATERIAL_PRESETS).toHaveLength(118);
+  it('every one of the 122 presets (77, the five set pieces of L6, the ten of E9, the three tyres, the eight woven fabrics of M5a, the fifteen of M7, the four fuzzy fabrics of M5b) makes an instance with wear and bevel', () => {
+    expect(MATERIAL_PRESETS).toHaveLength(122);
     for (const p of MATERIAL_PRESETS) {
       const m = instanceFromPreset('m1', p.key, 100)!;
       expect(m.family).toBe(p.family);

@@ -148,7 +148,8 @@ describe.skipIf(!executablePath)('the Light section, in a browser', { timeout: 9
             m = await measure(page);
             expect(m.group).toBe(w.lights);
             expect(m.filters).toEqual(['style']);
-            expect(m.pictures).toHaveLength(78);
+            // 79 since M7 added the MACRO_MOUNT setup (its thumbnail is in the manifest).
+            expect(m.pictures).toHaveLength(79);
             expect(m.sizes).toEqual([medium]);
             expect(m.problems, m.problems.join('\n')).toEqual([]);
             await sec.locator('[data-filter="style"] .chip[data-value="INTERIOR"]').click();

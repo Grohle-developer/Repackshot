@@ -111,6 +111,11 @@ export type PickMode =
   /** L4: Place on surface (the light stands over the point along its normal) and Aim at… a point or a part. */
   | { kind: 'surface'; light: string }
   | { kind: 'aim'; light: string; part: boolean }
+  /**
+   * L10: Orbit: a drag on the viewport carries the light around `centre` (a picked point; null: the product's centre, the
+   * rig's pivot); a click on a part picks the centre, a click on nothing returns it to the product's centre.
+   */
+  | { kind: 'orbit'; light: string; centre: Vec3 | null }
   | { kind: 'pivot'; ids: NodeId[] }
   | { kind: 'link'; parts: NodeId[] }
   /** Q1: the section plane, by a click and an axis, or by the two points of a line (the first, once clicked). */
