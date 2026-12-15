@@ -228,6 +228,7 @@ pub fn scene() -> Scene {
         volumes: Vec::new(),
         smoke: Vec::new(),
         strands: Vec::new(),
+        portals: Vec::new(),
     }
 }
 
@@ -2779,6 +2780,157 @@ pub fn k3_fisheye_scene() -> Scene {
     scene.render.width = 96;
     scene.render.height = 72;
     scene
+}
+
+/// K4: the portal of the window of [`k3_room`]: the opening's inner face (the plane `y = -1500`),
+/// 1.6 m wide and 1.2 m high on its 0.8 m sill, `u × v` pointing into the room (+y).
+pub fn k4_window_portal() -> crate::scene::Portal {
+    crate::scene::Portal {
+        corner: Vec3::new(800.0, -1500.0, 800.0),
+        u: Vec3::new(-1600.0, 0.0, 0.0),
+        v: Vec3::new(0.0, 0.0, 1200.0),
+    }
+}
+
+/// K4's closed room with one window: [`k3_room`] without its uplight, so that all its light is the
+/// daylight sky's through the window (no sun disc: the sky alone, which the portal is for), seen
+/// from a corner at eye height with a wide lens, 64 × 48. With `portal`, the window is a portal
+/// ([`k4_window_portal`]). `integrator::k4_tests` measures the error with and without;
+/// `render::k4_tests` pins it; `rt --write-k4-example` writes it for `tools/wasm-parity.mjs`.
+pub fn k4_window_room(portal: bool) -> Scene {
+    let mut scene = k3_room();
+    scene.lights.clear();
+    scene.portals = if portal {
+        vec![k4_window_portal()]
+    } else {
+        Vec::new()
+    };
+    scene.camera = Camera {
+        position: Vec3::new(1700.0, 1300.0, 1500.0),
+        target: Vec3::new(-700.0, -1100.0, 600.0),
+        up: Vec3::new(0.0, 0.0, 1.0),
+        focal_mm: 18.0,
+        ..Camera::default()
+    };
+    scene.render.width = 64;
+    scene.render.height = 48;
+    scene
+}
+
+/// K4's room with twelve lamps, at night (a black environment): [`k3_room`] with its window
+/// closed by a dark pane, lit by twelve small sphere lights of different powers, three rows of
+/// four just under the ceiling and two of them low, beside the sofa and on the table (where a
+/// small light near a surface is what choosing by flux gets wrong). `integrator::k4_tests`
+/// compares the per-point selection with the one by flux on it.
+pub fn k4_lamps_room() -> Scene {
+    let mut scene = k3_room();
+    scene.environment = Environment {
+        strength: 0.0,
+        background_color: Rgb::BLACK,
+        background_mode: crate::scene::BACKGROUND_COLOR,
+        ..Environment::default()
+    };
+    let mut lights = Vec::new();
+    for row in 0..3 {
+        for col in 0..4 {
+            let k = row * 4 + col;
+            let (position, power) = match k {
+                // A reading lamp at the sofa's end and a candle-like light on the table.
+                5 => (Vec3::new(-1200.0, 1000.0, 900.0), 6.0),
+                10 => (Vec3::new(1300.0, 900.0, 620.0), 1.5),
+                _ => (
+                    Vec3::new(
+                        -1500.0 + 1000.0 * col as f32,
+                        -1000.0 + 1000.0 * row as f32,
+                        2450.0,
+                    ),
+                    10.0 + 5.0 * (k % 3) as f32,
+                ),
+            };
+            lights.push(Light {
+                kind: LightKind::Point,
+                position,
+                size_x: 40.0,
+                color: Rgb::new(1.0, 0.85, 0.65),
+                power,
+                flags: LIGHT_FLAG_GLOSSY,
+                ..Light::default()
+            });
+        }
+    }
+    scene.lights = lights;
+    scene.camera = k4_window_room(false).camera;
+    scene.render.width = 64;
+    scene.render.height = 48;
+    scene
+}
+
+/// K4's glass table: [`k4_window_room`] (with its portal) where the side table is a glass top,
+/// 12 mm of clear glass of 1000 × 600 mm on four slim legs, in the sun that comes in by the window
+/// (a sun of 3° at 35° of elevation, facing the window), with no caustic photons: the light the
+/// glass focuses comes only by paths that find the sun by chance, the fireflies of an interior.
+/// `integrator::k4_tests` measures the clamp on it.
+pub fn k4_glass_table() -> Scene {
+    use crate::scene::MATERIAL_GLASS;
+    let mut scene = k4_window_room(true);
+    let meshes = std::mem::take(&mut scene.geometry).into_meshes();
+    let mut instances: Vec<Instance> = Vec::new();
+    let mut kept = Vec::new();
+    // Every piece of the room but the round table (instance 11).
+    for (i, m) in meshes.into_iter().enumerate() {
+        if i != 11 {
+            kept.push(m);
+        }
+    }
+    let materials_of = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 3, 5];
+    for (i, &m) in materials_of.iter().enumerate() {
+        instances.push(Instance::new(i as u32, Transform::IDENTITY, m));
+    }
+    let glass = scene.materials.len() as u32;
+    scene.materials.push(Material {
+        kind: MATERIAL_GLASS,
+        base_color: Rgb::new(0.97, 0.99, 0.98),
+        roughness: 0.0,
+        ior: 1.5,
+        transmission: 1.0,
+        ..Material::default()
+    });
+    let (x0, x1, y0, y1, top) = (-300.0, 700.0, -900.0, -300.0, 450.0);
+    kept.push(split_box(
+        Vec3::new(x0, y0, top),
+        Vec3::new(x1, y1, top + 12.0),
+        &[0, 1, 2, 3, 4, 5],
+    ));
+    instances.push(Instance::new(
+        kept.len() as u32 - 1,
+        Transform::IDENTITY,
+        glass,
+    ));
+    for (x, y) in [
+        (x0 + 40.0, y0 + 40.0),
+        (x1 - 40.0, y0 + 40.0),
+        (x0 + 40.0, y1 - 40.0),
+        (x1 - 40.0, y1 - 40.0),
+    ] {
+        kept.push(cylinder(x, y, 12.0, 0.0, top, 12));
+        instances.push(Instance::new(kept.len() as u32 - 1, Transform::IDENTITY, 4));
+    }
+    scene.geometry = Geometry::new(kept, instances).unwrap_or_default();
+    scene.lights = vec![k4_sun()];
+    scene
+}
+
+/// K4's sun through the window of [`k3_room`]: 3° across, 35° high, shining into the room through
+/// the window (its patch falls on the floor between the window and the sofa).
+pub fn k4_sun() -> Light {
+    Light {
+        kind: LightKind::Sun,
+        direction: Vec3::new(0.15, 0.82, -0.57).normalize(),
+        power: 3.0,
+        angle_deg: 3.0,
+        flags: LIGHT_FLAG_GLOSSY,
+        ..Light::default()
+    }
 }
 
 #[cfg(test)]

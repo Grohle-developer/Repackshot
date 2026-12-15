@@ -26,6 +26,7 @@ pub mod bench;
 pub mod cli;
 pub mod filter_sheet;
 pub mod finish;
+pub mod k4_numbers;
 pub mod lens_catalogue;
 pub mod lens_sheet;
 pub mod liquid_sheet;

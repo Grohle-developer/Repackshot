@@ -15378,7 +15378,7 @@ switches on straight verticals** by default (as §3.1 says), and up to **30°** 
 (`VERTICALS_MAX_TILT_DEG`). ◆ (17) The 180° fisheye **on the diagonal** of the frame (it fills the frame; wider,
 the circle is seen).
 
-## K4 · Engine for interiors, minimum set — **Opus**
+## K4 · Engine for interiors, minimum set — **Opus** — done (portals; what was missing besides, not)
 
 **What.** `INTERIORS.md` §4, points 1 to 7, in `rt-core`: origin offset
 by ULP (Wächter and Binder) and a two-level BVH with instances;
@@ -15405,6 +15405,120 @@ with it differ by less than 2 % in mean; the denoise at 64 samples ends up
 closer to the 4096 reference than the 256 one without denoise (PSNR);
 determinism and native/wasm parity intact; contact sheet of the
 seven interior recipes with mean, blown-out and blocked pixels.
+
+**Done (2026-12-15).** Much of the list was already in the engine from later phases. The audit first, then what K4 built:
+the **portals**, which nothing did.
+
+*The audit* (each item of `INTERIORS.md` §4, points 1 to 7, against the engine at `51f63c73`):
+
+| K4 item | State | Where, and which phase | Meets K4? |
+| --- | --- | --- | --- |
+| Ray-origin offset by ULP (Wächter and Binder) | done | `math::offset_origin`, integer steps on the float bits (E3) | yes |
+| Two-level BVH with instances | done | `geometry/mod.rs`: a BVH over the instances' boxes over one per mesh (E2); `SCAT` many poses of a mesh (S1) | yes |
+| Sun as a disc, cone sampling, out of the environment | done | `light.rs` `SunLight` (`LGHT` kind 2, uniform in its cone); the sky's image carries no disc (E3, E5, E5c) | yes |
+| Physical sky | done | `sky.rs`, `sky_table.rs` (E5c) | yes |
+| HDRI with a 2D CDF | done | `environment.rs` `Map` over `bitmap::Distribution2D`, luminance × sin θ (E5) | yes |
+| Rectangles and discs by solid angle (Ureña 2013) | **not done** | `AreaLight::sample_point` samples by area (the module says so) | no: see *What did not fit* |
+| Thin glass | done | `MATERIAL_FLAG_THIN`, straight transmission in shadow rays (E5); the *Window glass* (K2) | yes |
+| **Portals**, summed-area table per portal, MIS | **done in K4** | `portal.rs`, `light.rs` `environment_sample` / `environment_pdf`, `PORT` read (below) | yes: error × 0.215 |
+| Light tree (Conty and Kulla), all lights if ≤ 8 | done as the flat case | `light.rs` per-point selection (E12): every light weighed at the point with the bound of §4.3, up to 64 entries; above 64, by flux | yes for ≤ 64 lights (numbers below); no hierarchy above 64 |
+| Clamping, direct and indirect, in exposure units | **partly** | `RNDR.clamp_indirect`, indirect only, absolute radiance (E3); glass not counted as indirect (E14) | indirect: yes (−1.1 % on the sunlit room); direct and exposure units: no |
+| Regularisation after the first non-specular bounce | **not done** | — | no |
+| Russian roulette | done | from the third (diffuse, with E14) vertex, survival `max(throughput)` in `[0.05, 1]` (E3) | yes (K4 says after depth 1: ours starts later, ◆ below) |
+| 8–12 diffuse bounces | done | *Interior* writes `maxBounces` 16 (K1); diffuse and glass budgets apart (E14) | yes |
+| Adaptive sampling, 8 × 8 blocks, per-pixel counts | done | `adaptive.rs` (E10), relative error of the mean from `Film::lum2` in 8 × 8 blocks, not two half buffers | yes (another estimator of the same error) |
+| AOVs: albedo, normal, depth, variance, count | done | X2's exact passes (albedo, normal, depth, part, material), the variance from `Film::lum2` (E5b-1), the counts of an adaptive film (E10), the guides through glass (E15) | yes |
+| Variance-guided demodulated à-trous denoise, at the end and in previews | done | `rt-post/src/denoise.rs` (E5b-1), the Full viewport's live denoise (U11) | yes: 31.4 dB at 64 against 27.2 dB at 256 |
+| *Interior* settings through RSB | done | K1 writes bounces, caustics off, AgX, adaptive, denoise through the existing `RNDR` fields; K2 writes `PORT`; K4 reads it | yes |
+
+*Portals.* `rt_core::portal` (B. Bitterli, J. Novák and W. Jarosz, "Portal-Masked Environment Map Sampling", EGSR 2015,
+from the paper): per portal, an image of the environment's luminance in the rectified parameterisation of its plane
+(128 × 128 cells of `(α, β) = (atan(w_x/w_z), atan(w_y/w_z))`, weighted by the measure `J`) and its summed-area table; from a
+point the directions through the portal are an axis-aligned rectangle of cells, whose light is four bilinear lookups;
+a portal is chosen by its light, a column by the marginal and a row by the column's prefix sums. Next-event estimation of
+the environment draws through the portals with probability 0.9 where the point sees one and by the environment's own
+distribution otherwise, and every density (the light sample's and the MIS weight of an escaping BSDF ray, evaluated at the
+vertex it left) is the mixture's. The details and the contract are in `ARCHITECTURE.md` §5.2 ter. The `PORT` section K2
+writes is read (at most once, at most 4096 portals, finite; a degenerate portal is kept and not sampled; an update without it
+has none), written back by `Scene::to_rsb`, and announced by **bit 30** of the features (`FEATURE_PORTALS`, 1073741824; the
+pass mask's bit 30, `PASS_GUIDE_GLASS`, is another set; `rt-app/tests/server.rs` pins the new total, 2147483647, and the page
+has `ENGINE_FEATURE_PORTALS` and `samplesPortals`). The page did not change otherwise: K2 already writes the windows and, in
+the Interior type, the panes of an imported room (*Lets light in* in the Room section is the switch; there is no other).
+
+*The scenes* (`rt_core::example`): `k4_window_room` (K3's room without its uplight, lit by the sky alone through its window,
+with or without the portal), `k4_lamps_room` (the same room at night, twelve sphere lights of different powers: ten under the
+ceiling, a reading lamp by the sofa and a small one on the table), `k4_glass_table` (the window room in the sun with a 12 mm
+clear glass top on four legs) and `k4_sun`.
+
+*The acceptance numbers* (`rt --k4-numbers <dir>` at 160 × 120 against 4096-sample references, 8 threads, and the lamp test
+of `rt-core`; the same measured small in `integrator::k4_tests` and in `tests/k4-portals.test.ts`):
+
+| Criterion | Measured | Met? |
+| --- | --- | --- |
+| Portals: squared error at 64 spp at most half of without | 2.89e-5 with, 1.35e-4 without: **0.215 ×** (64 × 48 in the unit test: 0.234 ×). A portal sample costs more (0.96 s against 0.63 s for the 64 samples: the lookups, and shadow rays that cross the pane and reach the sky): at equal time **0.33 ×**. Means 0.07530 and 0.07491 against the reference's 0.07535 | yes |
+| Portals in the page's own room (K2's example, rt.wasm, sky alone, lamp off) | error 1.0e-5 with, 1.7e-4 without (0.06 ×); with the midday recipe 0.99 × (its light is the floor lamp's shade, 87 %, and two fill panels; the sky is 15 % strength) | yes (sky); see ◆ |
+| Light tree: the mean of sampling them all (±1 %) with less variance | twelve lamps, 128 × 96, E12's per-point selection against the selection by flux it replaced: means at 2048 spp 1.97323 and 1.97254 (**−0.04 %**); squared error at 64 spp against a per-point reference of another seed 0.1245 against 0.4282 (**0.291 ×**); in the unit test (64 × 48) 0.27 × and 0.7 % | yes |
+| Clamping moves the mean by less than 2 % | the sunlit room: **−1.13 %** at 4096 spp (clamp 10, the Doctor's); the glass table: **−13.0 %** (the light the top focuses comes only by paths that find the sun by chance and the clamp takes it: INTERIORS §4 says focused light is off by default) | sunlit room yes; glass table no (by design) |
+| Denoise at 64 spp closer to the 4096 reference than 256 spp without (PSNR) | sunlit room: **31.39 dB** at 64 denoised, 27.24 dB at 256 without (23.53 dB at 64 without) | yes |
+| Determinism and native/wasm parity | `PINNED_K4_PORTAL_4SPP` = `0x0e6c57e3` on scalar, SSE2 and AVX2, in WASI (with and without `simd128`) and in the real `rt_wasm.wasm` (`tools/wasm-parity.mjs`, alone and with the passes); every hash pinned before K4 unchanged (the whole `rt-core` suite: no scene of before has a `PORT`) | yes |
+| Contact sheet of the seven interior recipes with mean, blown-out and blocked pixels | `docs/ui/k4-interior-recipes.png` (`tools/k4-sheet.mjs`): K2's example room, 480 × 300, 128 spp, denoised, AgX, each at its metered exposure: means 124.6 to 127.4 (8-bit luma), blown-out 1.29 to 1.32 % (the lamp's globe), blocked 0.03 to 0.07 % | yes (and see ◆) |
+
+*The CI's interiors pins moved* (`tests/fixtures/interiors-pins.json`): K7's example room writes a `PORT`, so its render now
+samples the window: 110 787 716 rays (109 129 184 before) and another PNG. The RSB's hash did not move; the same file with the
+section taken out renders the old rays and the old PNG bit for bit with the new engine (checked).
+
+*Tests.* `portal::tests` (the measure covers the half sphere; the light through a portal is the closed-form solid angle of the
+rectangle under a uniform sky, within 1 %; the directions drawn have the density reported: `E[f/pdf]` equals the quadrature
+over the window's area within 1 % for a uniform and a varying sky, from two points, and with two portals; the density
+integrates to one and is zero off the portal and from outside; degenerate, dark and surplus portals left out);
+`integrator::k4_tests` (the room: error ≤ half, means within 2 %; next-event estimation alone and BSDF alone agree with MIS
+with the portal; the twelve lamps; the two clamps); `render::k4_tests` (the pin on every SIMD path, the RSB round trip and the
+reading of `PORT`, its errors); `tests/k4-portals.test.ts` (the feature bit, the example room's `PORT`, the real rt.wasm with and
+without it). Mutation checked: with the portals' share set to 0 the unit test of the error fails (the images are the
+environment's sampling bit for bit), and with the mixture's density replaced by the portals' alone the test of the means
+fails (−3.3 %) and so does the pin.
+
+*What did not fit the plan.*
+
+- **The graphics card does not sample the portals.** It renders the same picture (portals change where the samples go, not
+  what the picture converges to) with the noise of the whole sphere, as every scene did before K4. It is **not** a `gpuGaps`
+  entry: a gap would send every room with a window to the CPU, which is slower on the card's machines than the card's noisier
+  picture. The WGSL port (the tables packed like W1's pins, the sampling and the mixture's density in `skySample` /
+  `skyPdf`, a `tools/gpu-check.mjs` scene with a break that the check catches) is the next piece of work, not done here.
+- **Rectangles and discs by solid angle** (Ureña 2013) are not done: the area lights are still sampled by area. It changes
+  every pinned scene with a panel, so it needs its own flag and its own pins; the K1 recipes' big fill panels close to the
+  product are where it would show.
+- **The hierarchical light tree** is not built: E12's flat per-point selection is the tree's degenerate case and, up to 64
+  lights, at least as good as a tree (every light is weighed exactly at the point, where a tree weighs clusters). Above 64
+  lights the selection falls back to flux, as before; the tree (compact nodes, the probability of a light by its path from the
+  root for MIS) is the piece that would fix that.
+- **Clamping of direct light and in exposure units**, and **regularisation** after the first non-specular bounce: not done.
+  The clamp is the indirect one of E3/E14 in absolute radiance (the Doctor sets 10).
+- **Roulette after depth 1** is not changed: ours starts at the third diffuse vertex (E3, E14); moving it changes every pin.
+- **What K2 left for K4 besides the portals**: the Interior Doctor's "sun or sky and no opening the engine samples" (the page
+  now has `samplesPortals` to ask it with), and the exterior view's plane seen by the camera only (it still blocks the sun
+  and the sky); neither is done. Nor the receiver's cosine in E12's bound (left for K4 by E12).
+- The portal sample costs about 50 % more than an environment sample in the test room; at equal time the error is still a third.
+
+◆ **Calls taken** (by the session lead's delegation; the defaults):
+
+- ◆ **The mixture's share: 0.9** through the portals, 0.1 by the environment's own distribution, where a point sees a portal
+  (Bitterli et al. sample the portals alone). It keeps unbiased and quiet the light that comes in by an opening nobody marked
+  as a portal (a door, a gap) or reaches a point outside the room, at a tenth of the samples.
+- ◆ **16 portals sampled** (the first ones of the file with an area), 128 × 128 cells each (130 KiB): the per-point lookup is
+  four `atan2` per portal, and a wasm worker keeps its own copy. The light of the others comes in as without portals.
+- ◆ **The environment's selection weight among the lights stays `π L̄`** (E12): a weight from the portals' light at the
+  point would choose the sky less inside a room lit by lamps, but changes E12's contract; left for K5, which also learns the
+  portals.
+- ◆ **The light tree is E12's flat selection** (the brief's "if E12's is equivalent, show it meets the numbers"): no
+  hierarchy is built for 12 lamps. K4's "all lights if ≤ 8" is read as "weigh every light at the point", which E12 does up
+  to 64.
+- ◆ **The clamp criterion is measured at the Doctor's clamp (10)** on two scenes: the sunlit room meets it, the glass table
+  does not, because its light is focused light, which INTERIORS §4 leaves off by default; it is reported, not hidden.
+- ◆ **For Fable:** in K2's example room the seven recipes look nearly alike on the contact sheet. The floor lamp's emissive
+  shade gives about 87 % of the light at noon, the recipes' "sky" is two large fill panels with the environment at 15 %, and the
+  window shows the background colour, not the sky. Now that the sky through a window is sampled well, the recipes could take
+  their light from the sky and the sun through the portal; that is a photographic decision, not K4's.
 
 ## K5 · Path guiding — **Opus**, with **Fable**'s approval
 

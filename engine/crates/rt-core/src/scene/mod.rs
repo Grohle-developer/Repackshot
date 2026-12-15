@@ -1131,7 +1131,27 @@ pub struct Scene {
     /// They live in the geometry too ([`Scene::apply_section`] puts them there after every
     /// rebuild). A scene without any renders bit for bit as before S8.
     pub strands: Vec<Arc<crate::geometry::StrandSet>>,
+    /// K4: the portals of the rooms (`PORT`, [`crate::portal`]): the openings the environment
+    /// comes in by, which its samples are drawn through. A scene without any renders bit for bit
+    /// as before K4.
+    pub portals: Vec<Portal>,
 }
+
+/// K4: a portal (`PORT`): a parallelogram of world millimetres, its corner and its two sides, with
+/// `u × v` pointing into the room ([`crate::portal`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Portal {
+    /// One corner.
+    pub corner: Vec3,
+    /// The first side, from the corner.
+    pub u: Vec3,
+    /// The second side, from the corner.
+    pub v: Vec3,
+}
+
+/// K4: most portals a `PORT` section may hold (the engine samples the first
+/// [`crate::portal::MAX_SAMPLED`] that have an area).
+pub const MAX_PORTALS: usize = 4096;
 
 /// L8: which parts a light acts on (or which parts cast its shadow): the parts it names are the
 /// only ones (`include`) or the only ones left out. The members are a bitset over the instance
