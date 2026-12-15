@@ -26,6 +26,7 @@ import {
 } from '../src/core/env-pins';
 import { directionToUv, pinOutline, pinToUv, uvToPin } from '../src/core/env-pins-map';
 import { bakePins, buildEnvironment, horizontalLux, rampMap } from '../src/core/env-recipes';
+import { environmentMap } from '../src/io/env-export';
 import { kelvinTint, pixelDirection, recipeDirection } from '../src/core/env-sky';
 import { add, dot, length, normalize, scale, sub, type Vec3 } from '../src/core/math';
 import { createInitialState, createStore } from '../src/core/store';
@@ -476,6 +477,22 @@ describe('the Fast preview’s bake', () => {
     expect(horizontalLux(mine) / horizontalLux(theirs)).toBeCloseTo(1, 6);
     const peak = (m: { rgb: Float32Array }) => m.rgb.reduce((a, v) => Math.max(a, v), 0);
     expect(peak(mine) / peak(theirs)).toBeCloseTo(1, 6);
+  });
+});
+
+describe('saving the environment', () => {
+  it('has the pins painted on it, with the strength where the base has it', async () => {
+    const s = createInitialState();
+    const pin = disc(0, 40, 10, { stops: 1 });
+    const plain = await environmentMap({ ...s.environment, strength: 0.5 }, 512);
+    const pinned = await environmentMap({ ...s.environment, strength: 0.5, pins: [pin] }, 512);
+    expect(pinned.width).toBe(512);
+    // The dome carries the strength in its pixels, and so do the pins: the light they add to a card that faces up is half.
+    const pinsOnly = bakePins(rampMap(512, 256, 0, 0, 0), [pin], 512);
+    const added = horizontalLux(pinned) - horizontalLux(plain);
+    expect(added / horizontalLux(pinsOnly)).toBeCloseTo(0.5, 3);
+    // No pins, no change; a pin put out is none.
+    expect((await environmentMap({ ...s.environment, pins: [{ ...pin, off: true }] }, 512)).rgb).toEqual((await environmentMap(s.environment, 512)).rgb);
   });
 });
 

@@ -5,10 +5,11 @@
 //
 // A recipe is evaluated again at the width asked, so a 4096-wide file of a softbox has the edges of a 4096-wide
 // softbox, not a 1024-wide one stretched; a file is resampled (averaged down, bilinear up). The environment's strength
-// and rotation are settings of the scene, not part of its panorama, and are not in the file; the dome and the sky have
+// and rotation are settings of the scene, not part of its panorama, and are not in the file; the pins (W1) are painted on it; the dome and the sky have
 // no file, so their strength is (the same values the preview draws).
 
-import { buildEnvironment, ENV_APPLY_WIDTH, type EnvMap } from '../core/env-recipes';
+import { bakePins, buildEnvironment, ENV_APPLY_WIDTH, type EnvMap } from '../core/env-recipes';
+import { isLivePin } from '../core/env-pins';
 import type { ImageRef } from '../core/images';
 import { recipeFileName, recipeOfFileName, type EnvExportFormat } from '../core/env-library';
 import { envRecipe } from '../data/environments';
@@ -83,8 +84,23 @@ function domePixels(strength: number, width: number): EnvMap {
   return m;
 }
 
-/** The environment's panorama at `width`. */
+/**
+ * The environment's panorama at `width`, with its pins (W1) painted on it: what the engine lights with, but baked. The pins have the
+ * strength where the base has it (the dome, the sky and the flat colour carry it in their pixels; an image or a recipe does not).
+ */
 export async function environmentMap(env: EnvironmentState, width: number): Promise<EnvMap> {
+  const map = await baseEnvironmentMap(env, width);
+  const live = (env.pins ?? []).filter(isLivePin);
+  if (live.length === 0) return map;
+  const zero: EnvMap = { width: map.width, height: map.height, rgb: new Float32Array(map.rgb.length) };
+  const painted = bakePins(zero, live, map.width);
+  const k = environmentSource(env).kind === 'IMAGE' || environmentSource(env).kind === 'RECIPE' ? 1 : Math.max(0, env.strength);
+  const rgb = new Float32Array(map.rgb);
+  for (let i = 0; i < rgb.length; i++) rgb[i] += k * painted.rgb[i];
+  return { width: map.width, height: map.height, rgb };
+}
+
+async function baseEnvironmentMap(env: EnvironmentState, width: number): Promise<EnvMap> {
   const src = environmentSource(env);
   if (src.kind === 'RECIPE') return buildEnvironment(envRecipe(src.key)!, width);
   if (src.kind === 'IMAGE') {

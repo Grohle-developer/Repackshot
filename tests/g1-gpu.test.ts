@@ -301,8 +301,8 @@ describe('the buffers', () => {
       // G13: and, after them, the photon pass's numbers: the header, the spheres, the sources and the radii of every pass.
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
       expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length);
-      // (N5: six vec4 for the motion, and S5's one for the volumes, at the end.)
-      expect(p.uniforms.length).toBe(26 * 4);
+      // (N5: six vec4 for the motion, S5's one for the volumes, S8's for the strands and W1's for the pins, at the end.)
+      expect(p.uniforms.length).toBe(27 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + instancesOf(s).length) * SURFACE_VEC4);
       let short = -1;
       for (let t = 0; t < p.triangles && short < 0; t++) if (!(p.tris[t * 24 + 3] >= 2)) short = t;
