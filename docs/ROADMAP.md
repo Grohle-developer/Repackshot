@@ -23174,10 +23174,51 @@ of an OBJ or glTF render without their picture until the CLI has a JPEG decoder 
 4. *Library lookup: `REPACKSHOT_VENDOR`, then `app/vendor/` beside `cli/`, then the checkout's `public/vendor/` and
    `node_modules`.* No new files ship: the packages already carry `app/vendor/` for the interface.
 
-### Y15 · *Finish by noise* in the CLI — **Sonnet**
+### Y15 · *Finish by noise* in the CLI — **Sonnet** — done (the part mask not)
 E10's adaptive render from the CLI.
 - **Options.** `--noise <threshold>`, and optionally `--noise-mask <partId…>` to weight glass regions.
 - **Reporting.** It reports the samples reached.
+
+**Done.** `repackshot-cli render ... --noise <percent>` (and `scene`, and the MCP tool `render_project`'s `noise`).
+- **The same criterion as the app.** The threshold is a percentage, as *Finish by Noise* takes it (`1`, `0.8`, `1%`), kept
+  inside the application's range (0.5 to 5 %, in tenths, `core/render.ts` `noiseFraction`; the command says when it moved
+  the number). It reaches the engine the way the app sends it: `RNDR.adaptive` and `RNDR.noise_threshold` in the scene
+  (`io/rsb.ts` `SceneView.adaptive`, through `projectSceneOf`), not a flag on `rt`, so `scene` and `render_scene` get it too and
+  `rt`'s arguments are unchanged. `--samples` (default the project's) is the cap per pixel and `--max-seconds` the time cap.
+- **A project saved with *Finish by Noise*** (its `finishBy` is `NOISE`) now renders adaptively from the CLI with its own
+  threshold, as the application's queue does (this also holds for `--studio`, `--animation` and the other queue renders:
+  each job's own settings decide); `--noise` overrides the threshold.
+- **The report.** `rt` prints `adaptive: 16 to 212 spp in 18 rounds, converged, the noisiest block at 0.97 %`; the command reads
+  it and says on stderr, per image: `<image>: finished by noise at 1 %: 16 to 212 samples per pixel in 18 rounds, every block
+  under 1 % noise (the noisiest block ended at 0.97 %)`, or `stopped at the cap of N samples with the noise still over 1 %
+  somewhere`. `--json` on `render` prints `{ images: [{ output, noise, cap, targetMet, samples: { min, max, adaptive: { rounds,
+  converged, noisiestPercent }, seconds } }] }`; the MCP result carries the same in `structuredContent.images`. `rt` gives the
+  fewest and the most samples any pixel got, the rounds and the noise of the noisiest block; it does **not** give a mean, so none
+  is reported. A render that is not by noise reports its samples (`min` = `max`).
+- **Tests.** `tests/cli-noise.test.ts`: the threshold and its range; the scene carries `adaptive` and the target as a fraction
+  (and is 8 bytes longer, the 72-byte `RNDR`), a project's own *Finish by Noise* is followed and `--noise` overrides it; the
+  samples are read from `rt`'s lines; with the real `rt` a one-box scene stops by noise with fewer samples than its cap (and,
+  without `--noise`, takes every one), and a noisy project at 16 samples says it stopped at the cap. Breaking the scene field
+  fails three tests; making `targetMet` believe `rt`'s `converged` fails the cap test (see below).
+
+**What did not fit: `--noise-parts` / `--noise-mask`.** Not done. The engine's criterion has no mask: it decides per 8 x 8 block
+from the whole image, and `rt` has no way to be asked mid-render (it renders to a file). Doing it in the CLI means rendering
+repeatedly: the part-id pass and the image at growing sample counts, and estimating the noise per region by hand (a variance `rt`
+does not hand out: two seeds and their difference), which is a different estimator at two or three times the cost and not
+E10's criterion. The request said not to change the engine for it, so it is left out. In practice the noisiest blocks, which
+decide when the engine stops, are the glass regions the mask was for; a threshold that satisfies them satisfies the rest.
+
+**◆ Judgement calls (the lead records them).**
+1. *The threshold is a percentage clamped to 0.5 to 5 %, like the app's field,* not `rt`'s own `--noise` (0 to 100 %): the same
+   number gives the same render in both, and a threshold under 0.5 % that the app would not accept is moved with a note.
+2. *A project's own Finish by Noise is honoured by `render`.* It was ignored before (the CLI never sent the field), which made
+   the CLI render differently from the application for such a project.
+3. *"Converged" is not "reached the target."* `rt` calls a render converged when no block can take more samples, which is
+   also so when every block hit the cap. The command decides by the noise of the noisiest block against the target
+   (`targetMet`) and says "stopped at the cap" otherwise: the test that found this was a scene that `rt` called converged at
+   15 % noise with a 3 % target.
+4. *No mean.* `rt` does not give it; the command does not make one up (rule 10).
+5. *The mask is left out* (above).
 
 ### Y16 · Per-object screen-quad export — **Sonnet**
 For interactive simulators that map a canvas onto a device's screen with a CSS homography.
