@@ -32,6 +32,7 @@ import { polar, toWorldAzimuth } from '../core/light-math';
 import { litUnderSolo, type Solo } from '../core/light-links';
 import { fitImageRect, getImage, gradientPixels, GRADIENT_COLUMNS, GRADIENT_ROWS, type ImageData as RegistryImage, type Rect as FrameRect } from '../core/images';
 import { iesProfileOf, iesSpot } from '../core/ies';
+import { goboImageId, goboValues } from '../core/light-shaping';
 import { isSphereLike, lightFrame, rigPivot, skySunDirection, SPOT_DEFAULTS, type LightInstance } from '../core/lighting';
 import { boxCenter, boxMaxDim, isEmptyBox, normalize, transformPoint, type Vec3 } from '../core/math';
 import type { Triangle } from '../core/light-placement';
@@ -41,6 +42,8 @@ import { posedCloth, type PosedCloth } from '../core/cloth';
 import type { PassIds } from '../core/pass-ids';
 import type { PassKey, RenderPasses } from '../core/passes';
 import { SKY_HEIGHT, SKY_WIDTH, skyImage } from '../core/sky';
+import { bakePins, rampMap, type EnvMap } from '../core/env-recipes';
+import { isLivePin } from '../core/env-pins';
 import { areaLightRadiance, pointLightIntensity, SUN_IRRADIANCE_PER_POWER } from '../core/photometry';
 import { ancestors, hiddenToCamera, isSetPiece, partsUnder, productBounds, worldMatrix, type NodeId, type SceneNode } from '../core/scene';
 import { movableTargets, selectionFrame, type GizmoDelta, type GizmoHandle, type Space } from '../core/transform';
@@ -1504,6 +1507,31 @@ export class PreviewEngine implements RenderEngine {
     this.needsRender = true;
   }
 
+  /** L11: the maps of the gobos, by the registry id of their picture, kept while a light uses them. */
+  private goboMaps = new Map<string, THREE.DataTexture>();
+
+  /** L11: the map of a spot's gobo (its picture's luminance as a grey texture, turned by the gobo's rotation), when the picture has been read. */
+  private goboMap(l: LightInstance): { map: THREE.DataTexture; fov: number; turn: number } | null {
+    const g = goboValues(l.gobo);
+    const id = g ? goboImageId(g) : null;
+    const im = id ? getImage(id) : undefined;
+    if (!g || !id || !im?.rgba8) return null;
+    let map = this.goboMaps.get(id);
+    if (!map) {
+      // Rows from the top in the registry, from the bottom in a texture.
+      const data = new Uint8Array(im.rgba8.length);
+      for (let y = 0; y < im.height; y++) data.set(im.rgba8.subarray(4 * y * im.width, 4 * (y + 1) * im.width), 4 * (im.height - 1 - y) * im.width);
+      map = new THREE.DataTexture(data, im.width, im.height, THREE.RGBAFormat, THREE.UnsignedByteType);
+      map.colorSpace = THREE.NoColorSpace;
+      map.generateMipmaps = true;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.magFilter = THREE.LinearFilter;
+      map.needsUpdate = true;
+      this.goboMaps.set(id, map);
+    }
+    return { map, fov: (g.fov * Math.PI) / 180, turn: g.rotation };
+  }
+
   private syncLights(state: ProjectState, pose: Pose | null): void {
     for (const child of [...this.lightRoot.children]) {
       child.removeFromParent();
@@ -1542,6 +1570,21 @@ export class PreviewEngine implements RenderEngine {
           const spot = new THREE.SpotLight(color, intensity, 0, half, blend, 2);
           spot.position.copy(pos);
           spot.target.position.copy(aim);
+          // L11: a spot's hot centre is not drawn here; its gobo is a projected map (an approximation: the status line says so).
+          const gobo = l.type === 'SPOT' ? this.goboMap(l) : null;
+          if (gobo) {
+            // A map needs the spot's shadow camera, whose field of view is the pattern's (`focus` scales it: three.js makes it `2 · angle · focus`).
+            spot.map = gobo.map;
+            spot.castShadow = true;
+            spot.shadow.mapSize.set(512, 512);
+            spot.shadow.focus = Math.min(1, gobo.fov / 2 / ((half * 180) / Math.PI));
+            spot.shadow.camera.far = size * 40;
+            // Turned anticlockwise as the light sees it: the shadow camera's up turns the other way (three.js ignores the map's own rotation).
+            const fwd = new THREE.Vector3().subVectors(aim, pos).normalize();
+            const up0 = toThree(f.up);
+            const turn = (gobo.turn * Math.PI) / 180;
+            spot.shadow.camera.up.copy(up0).multiplyScalar(Math.cos(turn)).addScaledVector(new THREE.Vector3().crossVectors(fwd, up0), Math.sin(turn));
+          }
           this.lightRoot.add(spot, spot.target);
         } else {
           const point = new THREE.PointLight(color, intensity, 0, 2);
@@ -1606,7 +1649,9 @@ export class PreviewEngine implements RenderEngine {
       // N1: a SUN_ARC without a sun light moves the sky's own sun.
       sun = skySunDirection(pose?.skySun ? { ...state, environment: { ...state.environment, skySun: pose.skySun } } : state, lights);
     }
-    const key =
+    // W1: the environment's pins are baked into the texture (the engine evaluates them exactly instead).
+    const pins = (env.pins ?? []).filter(isLivePin);
+    const baseKey =
       kind === 'FLAT'
         ? `FLAT:${env.color.join(',')}`
         : kind === 'SKY'
@@ -1614,12 +1659,27 @@ export class PreviewEngine implements RenderEngine {
           : kind === 'HDRI'
             ? `HDRI:${env.hdri!.id}`
             : 'STUDIO';
+    const key = pins.length > 0 ? `${baseKey}|PINS:${JSON.stringify(pins)}` : baseKey;
     if (key !== this.envKey) {
       this.envKey = key;
       this.envTexture?.dispose();
       this.envMap?.dispose();
       let tex: THREE.Texture;
-      if (kind === 'HDRI') {
+      if (pins.length > 0) {
+        // The base as a float panorama, the pins painted over it.
+        let base: EnvMap;
+        if (kind === 'HDRI') base = { width: hdri!.previewWidth ?? hdri!.width, height: hdri!.previewHeight ?? hdri!.height, rgb: hdri!.linear! };
+        else if (kind === 'SKY') {
+          const deg = 180 / Math.PI;
+          base = {
+            width: SKY_WIDTH,
+            height: SKY_HEIGHT,
+            rgb: skyImage({ model: env.skyModel, sunAzimuthDeg: Math.atan2(sun[1], sun[0]) * deg, sunElevationDeg: Math.asin(Math.max(-1, Math.min(1, sun[2]))) * deg, turbidity: env.skyTurbidity, floor: DOME_FLOOR, horizon: DOME_HORIZON, zenith: DOME_ZENITH, strength: 1 }),
+          };
+        } else base = rampMap(512, 256, DOME_FLOOR, DOME_HORIZON, DOME_ZENITH, kind === 'FLAT' ? env.color : undefined);
+        const baked = bakePins(base, pins);
+        tex = equirectTexture(baked.rgb, baked.width, baked.height);
+      } else if (kind === 'HDRI') {
         tex = equirectTexture(hdri!.linear!, hdri!.previewWidth ?? hdri!.width, hdri!.previewHeight ?? hdri!.height);
       } else if (kind === 'SKY') {
         // The engine's sky (core/sky.ts), unscaled by strength: environmentIntensity applies it.

@@ -226,6 +226,7 @@ struct Scene {
   upv1: vec4f,
   vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many
   strand: vec4f,    // S8, the strands: where the sets' numbers start in the tables and where the segments' do (both in units of 16 floats; 0: none), the sets and the segments
+  pins: vec4f,      // W1, the environment's pins: where their numbers start in the tables, how many, their share of the samples, the mass of the environment without them
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -233,6 +234,8 @@ override PLATE: bool = false;
 override EMIT: bool = false;
 // L8: some light has diffuse and specular weights or links to parts.
 override LINKS: bool = false;
+// L11: some panel or spot has a profile (a feather, a hot centre, barn doors, a grid) or a gobo.
+override SHAPES: bool = false;
 // G5: some material has images; light goes through some surface without turning (opacity).
 override TEXTURES: bool = false;
 override PASSABLE: bool = false;
@@ -268,6 +271,8 @@ override CAUSTICS: bool = false;
 override VOLUMES: bool = false;
 // S8: some part grows strands: curves in the BVH, shaded by a fibre's lobes.
 override STRANDS: bool = false;
+// W1: the environment has pins.
+override PINS: bool = false;
 // S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
 override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
@@ -1466,18 +1471,105 @@ fn envPixel(at: vec2f) -> vec3f {
     mix(textureLoad(envImage, vec2i(x0, y0), 0).rgb, textureLoad(envImage, vec2i(x1, y0), 0).rgb, t.x),
     mix(textureLoad(envImage, vec2i(x0, y1), 0).rgb, textureLoad(envImage, vec2i(x1, y1), 0).rgb, t.x), t.y);
 }
-fn sky(d: vec3f) -> vec3f {
-  if (ENV_MAP) { return envPixel(envAt(d)) * sc.map.x; }
-  return vec3f(ramp(d.z));
+// ---------------------------------------------------------------- the pins of the environment (W1; environment/pins.rs)
+/// The mass of the environment without its pins, what its ramp is sampled by (\`sc.env.w\` is the mass with them).
+fn rampMass() -> f32 { if (PINS && sc.pins.y > 0.5) { return sc.pins.w; } return sc.env.w; }
+fn pinF(i: u32, k: u32) -> f32 { return tables[u32(sc.pins.x) + i * 20u + k]; }
+fn pinV(i: u32, k: u32) -> vec3f { let a = u32(sc.pins.x) + i * 20u + k; return vec3f(tables[a], tables[a + 1u], tables[a + 2u]); }
+/// \`pins::edge\`: a smoothstep of the distance to the centre over the half-size.
+fn pinEdge(m: f32, feather: f32) -> f32 {
+  if (feather <= 0.0) { return select(0.0, 1.0, m <= 1.0); }
+  let t = clamp((1.0 - m) / feather, 0.0, 1.0);
+  return t * t * (3.0 - 2.0 * t);
 }
-fn skyPdf(d: vec3f) -> f32 {
+/// The coverage of pin i towards the unit direction d.
+fn pinCover(i: u32, d: vec3f) -> f32 {
+  let c = dot(d, pinV(i, 0u));
+  let feather = pinF(i, 7u);
+  if (pinF(i, 3u) < 0.5) {
+    if (c <= 0.0 || c <= pinF(i, 16u)) { return 0.0; }
+    return pinEdge(acos(min(c, 1.0)) / pinF(i, 17u), feather);
+  }
+  if (c <= 0.001) { return 0.0; }
+  let x = dot(d, pinV(i, 4u)) / c; let y = dot(d, pinV(i, 8u)) / c;
+  let m = max(abs(x) / pinF(i, 16u), abs(y) / pinF(i, 17u));
+  if (m >= 1.0) { return 0.0; }
+  return pinEdge(m, feather);
+}
+fn pinsRadiance(d: vec3f) -> vec3f {
+  var sum = vec3f(0.0);
+  for (var i = 0u; i < u32(sc.pins.y); i++) {
+    let c = pinCover(i, d);
+    if (c > 0.0) { sum += pinV(i, 12u) * c; }
+  }
+  return sum;
+}
+/// The density per steradian of pin i's own sampling at d (uniform over the cap, or over the rectangle's plane area).
+fn pinPdfOne(i: u32, d: vec3f) -> f32 {
+  let c = dot(d, pinV(i, 0u));
+  if (pinF(i, 3u) < 0.5) {
+    let cosR = pinF(i, 16u);
+    if (c > 0.0 && c > cosR) { return 1.0 / (TAU * (1.0 - cosR)); }
+    return 0.0;
+  }
+  if (c <= 0.001) { return 0.0; }
+  let x = dot(d, pinV(i, 4u)) / c; let y = dot(d, pinV(i, 8u)) / c;
+  let a = pinF(i, 16u); let b = pinF(i, 17u);
+  if (abs(x) >= a || abs(y) >= b) { return 0.0; }
+  return 1.0 / (4.0 * a * b * c * c * c);
+}
+/// The density of the pins' sampling: the pins chosen by their share of the flux.
+fn pinsPdf(d: vec3f) -> f32 {
+  var before = 0.0; var sum = 0.0;
+  for (var i = 0u; i < u32(sc.pins.y); i++) {
+    let cum = pinF(i, 11u);
+    let p = pinPdfOne(i, d);
+    if (p > 0.0) { sum += (cum - before) * p; }
+    before = cum;
+  }
+  return sum;
+}
+fn pinsSample(u: vec2f) -> vec3f {
+  let n = u32(sc.pins.y);
+  var index = n - 1u; var before = 0.0; var previous = 0.0;
+  for (var i = 0u; i < n; i++) {
+    let cum = pinF(i, 11u);
+    if (u.x < cum) { index = i; before = previous; break; }
+    previous = cum; before = cum;
+  }
+  let width = pinF(index, 11u) - before;
+  let u0 = select(0.5, clamp((u.x - before) / width, 0.0, 0.99999994), width > 0.0);
+  let nn = pinV(index, 0u); let tt = pinV(index, 4u); let bb = pinV(index, 8u);
+  if (pinF(index, 3u) < 0.5) {
+    let om = u0 * (1.0 - pinF(index, 16u));
+    let cosT = 1.0 - om; let sinT = sqrt(max(0.0, om * (2.0 - om)));
+    let phi = TAU * u.y;
+    return normalize(tt * (sinT * cos(phi)) + bb * (sinT * sin(phi)) + nn * cosT);
+  }
+  let x = pinF(index, 16u) * (2.0 * u0 - 1.0); let y = pinF(index, 17u) * (2.0 * u.y - 1.0);
+  return normalize(nn + tt * x + bb * y);
+}
+
+fn sky(d: vec3f) -> vec3f {
+  var base = vec3f(ramp(d.z));
+  if (ENV_MAP) { base = envPixel(envAt(d)) * sc.map.x; }
+  if (PINS) { base += pinsRadiance(d); }
+  return base;
+}
+fn skyBasePdf(d: vec3f) -> f32 {
   if (ENV_MAP) {
     let s = sqrt(max(0.0, (1.0 - d.z) * (1.0 + d.z)));
     if (s <= 0.0) { return 0.0; }
     let c = min(vec2u(envAt(d) * sc.grid.xy), vec2u(sc.grid.xy) - 1u);
     return tables[u32(sc.grid.z) + c.y * u32(sc.grid.x) + c.x] / (2.0 * PI * PI * s);
   }
-  return select(0.0, ramp(d.z) / (TAU * sc.env.w), sc.env.w > 0.0);
+  return select(0.0, ramp(d.z) / (TAU * rampMass()), rampMass() > 0.0);
+}
+/// The density of \`skySample\`: with pins, the mixture of the pins' sampling and the environment's own.
+fn skyPdf(d: vec3f) -> f32 {
+  let base = skyBasePdf(d);
+  if (PINS && sc.pins.y > 0.5) { return (1.0 - sc.pins.z) * base + sc.pins.z * pinsPdf(d); }
+  return base;
 }
 
 /// bitmap.rs \`search\`: the place of u in the n cumulative values from \`base\`: the bucket and where in it.
@@ -1494,6 +1586,14 @@ fn invert(a: f32, b: f32, u: f32) -> f32 {
   return select(0.0, clamp(2.0 * c / d, 0.0, 1.0), d > 0.0);
 }
 fn skySample(u: vec2f) -> vec3f {
+  if (PINS && sc.pins.y > 0.5) {
+    let q = sc.pins.z;
+    if (u.x < q) { return pinsSample(vec2f(min(u.x / q, 0.99999994), u.y)); }
+    return skyBaseSample(vec2f(clamp((u.x - q) / (1.0 - q), 0.0, 0.99999994), u.y));
+  }
+  return skyBaseSample(u);
+}
+fn skyBaseSample(u: vec2f) -> vec3f {
   if (ENV_MAP) {
     let w = u32(sc.grid.x); let h = u32(sc.grid.y);
     let start = u32(sc.grid.z);
@@ -1503,9 +1603,9 @@ fn skySample(u: vec2f) -> vec3f {
     let l = vec2f(cos(phi), -sin(phi)) * sin(theta);
     return normalize(vec3f(sc.map.z * l.x - sc.map.y * l.y, sc.map.y * l.x + sc.map.z * l.y, cos(theta)));
   }
-  let lower = 0.5 * (sc.env.x + sc.env.y); let t = u.x * sc.env.w;
+  let lower = 0.5 * (sc.env.x + sc.env.y); let t = u.x * rampMass();
   var z = 0.0;
-  if (t < lower) { z = invert(sc.env.x, sc.env.y, t / lower) - 1.0; } else { z = invert(sc.env.y, sc.env.z, clamp((t - lower) / (sc.env.w - lower), 0.0, 1.0)); }
+  if (t < lower) { z = invert(sc.env.x, sc.env.y, t / lower) - 1.0; } else { z = invert(sc.env.y, sc.env.z, clamp((t - lower) / (rampMass() - lower), 0.0, 1.0)); }
   z = clamp(z, -1.0, 1.0);
   return vec3f(sqrt(max(0.0, (1.0 - z) * (1.0 + z))) * vec2f(cos(TAU * u.y), sin(TAU * u.y)), z);
 }
@@ -1559,6 +1659,47 @@ fn iesShape(at: u32, local: vec3f) -> f32 {
   let row = own + (next - own) * t;
   return min((row + (second - row) * s) / peak, 1.0);
 }
+// L11 (light.rs shaping.rs): the profile and gobo of a panel or a spot, three vec4 at the place its record names (0: none).
+fn shapeOf(i: u32) -> u32 {
+  if (!SHAPES) { return 0u; }
+  let k = L(i, 0u).x;
+  if (k < 2.0) { return u32(L(i, 7u).x); }
+  if (k == 3.0) { return u32(L(i, 7u).w); }
+  return 0u;
+}
+fn goboShare(at: u32, p: vec2f, t: vec2f) -> f32 {
+  let g = surfaces[at + 1u]; let r = surfaces[at + 2u];
+  let image = u32(g.y);
+  if (image == 0u) { return 1.0; }
+  let u = -(p.x * g.w + t.x) * g.z; let v = (p.y * g.w + t.y) * g.z;
+  let ru = u * r.x + v * r.y; let rv = v * r.x - u * r.y;
+  if (!(abs(ru) <= 1.0 && abs(rv) <= 1.0)) { return 0.0; }
+  return sampleImage(image - 1u, vec2f(0.5 * ru + 0.5, 0.5 * rv + 0.5), r.z, 1u).x;
+}
+fn door(t: f32, barn: f32, soft: f32) -> f32 {
+  let w = barn * soft;
+  if (w > 0.0) { let k = clamp((barn - t) / w, 0.0, 1.0); return k * k * (3.0 - 2.0 * k); }
+  return select(0.0, 1.0, t <= barn);
+}
+/// The factor of area light i's profile and gobo for light leaving the point p (world) in the direction w (unit, away from the panel).
+fn areaShape(i: u32, p: vec3f, w: vec3f) -> f32 {
+  let at = shapeOf(i);
+  if (at == 0u) { return 1.0; }
+  let centre = L(i, 1u); let q = p - centre.xyz;
+  let px = dot(q, L(i, 2u).xyz); let py = dot(q, L(i, 3u).xyz);
+  let wz = dot(w, L(i, 4u).xyz);
+  if (!(wz > 0.0)) { return 0.0; }
+  var m = length(vec2f(px, py)) / centre.w;
+  if (L(i, 0u).x == 0.0) { m = max(abs(px) / centre.w, abs(py) / L(i, 2u).w); }
+  let a = surfaces[at]; let b = surfaces[at + 1u];
+  var f = 1.0;
+  if (a.x > 0.0) { let k = clamp((1.0 - m) / a.x, 0.0, 1.0); f *= k * k * (3.0 - 2.0 * k); }
+  if (a.y > 0.0) { let mm = min(m, 1.0); f *= 1.0 - a.y * mm * mm; }
+  let t = vec2f(dot(w, L(i, 2u).xyz) / wz, dot(w, L(i, 3u).xyz) / wz);
+  if (a.z > 0.0) { f *= door(abs(t.x), a.z, a.w) * door(abs(t.y), a.z, a.w); }
+  if (b.x > 0.0) { f *= max(0.0, 1.0 - abs(t.x) / b.x) * max(0.0, 1.0 - abs(t.y) / b.x); }
+  return f * goboShare(at, vec2f(px, py), t);
+}
 fn spotMask(i: u32, x: vec3f) -> f32 {
   if (IES) {
     // G10 (SphereLight::mask): an IES light's share of its peak towards x, by the direction from its centre in its own frame.
@@ -1576,9 +1717,19 @@ fn spotMask(i: u32, x: vec3f) -> f32 {
   if (!(l2 > 0.0)) { return 0.0; }
   let c = dot(d, L(i, 4u).xyz) / sqrt(l2);
   if (c <= edge.x) { return 0.0; }
-  if (c >= edge.y) { return 1.0; }
-  let t = (c - edge.x) / (edge.y - edge.x);
-  return t * t * (3.0 - 2.0 * t);
+  var m = 1.0;
+  if (c < edge.y) { let t = (c - edge.x) / (edge.y - edge.x); m = t * t * (3.0 - 2.0 * t); }
+  let at = shapeOf(i);
+  if (at > 0u) {
+    // L11: a spot's hot centre and its gobo, projected from its centre in the frame of its axis and its up.
+    let u = d / sqrt(l2); let a = surfaces[at];
+    var f = 1.0;
+    if (a.y > 0.0) { let s = clamp((1.0 - c) / (1.0 - edge.x), 0.0, 1.0); f *= 1.0 - a.y * s * s; }
+    let lx = dot(u, L(i, 2u).xyz); let ly = dot(u, L(i, 3u).xyz);
+    f *= goboShare(at, vec2f(0.0), vec2f(lx / c, ly / c));
+    m *= f;
+  }
+  return m;
 }
 fn facing(v: vec3f, d2: f32, axis: vec3f, bound: f32) -> f32 {
   if (d2 <= bound * bound) { return 1.0; }
@@ -1714,6 +1865,8 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
   r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5; r.photon = r.glossy && flags.x < 3.0;
   // L8: a light with weights or links sends no photons.
   if (LINKS) { r.link = linkOfLight(i); r.photon = r.photon && r.link == 0u; }
+  // L11: a light with a profile or a gobo sends no photons either.
+  if (SHAPES && shapeOf(i) != 0u) { r.photon = false; }
   if (flags.x == 2.0) {
     let sun = L(i, 7u);
     r.delta = sun.w > 0.5; r.radiance = L(i, 5u).xyz;
@@ -1731,6 +1884,7 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
     let cs = -dot(r.wi, L(i, 4u).xyz);
     if (!(cs > 0.0 && d2 > 0.0)) { return r; }
     r.radiance = L(i, 5u).xyz * spread(cs, L(i, 4u).w); r.pdf = pmf * d2 / (L(i, 3u).w * cs);
+    if (SHAPES) { r.radiance *= areaShape(i, c.x + d, -r.wi); }
     return r;
   }
   let mask = spotMask(i, c.x); let d = centre.xyz - c.x; let d2 = dot(d, d);
@@ -1780,7 +1934,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
     let centre = L(i, 1u);
     if (flags.x < 2.0) {
       // G13: the photon map brings the light of the area lights (they all send photons) where the path has been through a surface that focuses it.
-      if (noAreas && !(LINKS && linkOfLight(i) != 0u)) { continue; }
+      if (noAreas && !(LINKS && linkOfLight(i) != 0u) && !(SHAPES && shapeOf(i) != 0u)) { continue; }
       let n = L(i, 4u); let den = dot(d, n.xyz);
       if (den >= 0.0) { continue; }
       let t = dot(centre.xyz - o, n.xyz) / den;
@@ -1790,6 +1944,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       var w = 1.0;
       if (pdf >= 0.0) { let far = offset + t; w = heuristic(pdf, chance(i, c) * far * far / (L(i, 3u).w * -den)); }
       var part = L(i, 5u).xyz * (spread(-den, n.w) * w);
+      if (SHAPES) { part *= areaShape(i, o + d * t, -d); }
       // L1: the camera (pdf < 0) sees the clear field of a light that has one (camera flag 2), its luminance bounded.
       if (pdf < 0.0 && flags.z > 1.5) { part *= clearField(i, o, d, t) * min(1.0, CLEAR_MAX / max(lum(part), 1e-30)); }
       if (LINKS && pdf >= 0.0) { let lk = linkOfLight(i); if (lk != 0u) { part *= linkWeigh(lk); } }

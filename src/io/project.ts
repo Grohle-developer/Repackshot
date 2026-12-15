@@ -119,6 +119,7 @@
 // or the store are touched, so a damaged file leaves the open project as it was.
 
 import { sanitizeBakedFrom } from '../core/env-bake';
+import { sanitizePins } from '../core/env-pins';
 import { runDoctor } from '../core/doctor';
 import { parseIes } from '../core/ies';
 import type { LightInstance, SavedStudio } from '../core/lighting';
@@ -741,6 +742,13 @@ function withInteriorCamera(s: ProjectState): ProjectState {
     const { bakedFrom: _b, ...rest } = out.environment as EnvironmentState & { bakedFrom?: unknown };
     const ok = sanitizeBakedFrom(baked);
     out = { ...out, environment: (ok ? { ...rest, bakedFrom: ok } : rest) as EnvironmentState };
+  }
+  // W1: the pins of the environment, only the ones that read as pins (a project of before W1 has none).
+  const pins = (out.environment as EnvironmentState & { pins?: unknown }).pins;
+  if (pins !== undefined) {
+    const { pins: _p, ...rest } = out.environment as EnvironmentState & { pins?: unknown };
+    const ok = sanitizePins(pins);
+    out = { ...out, environment: (ok ? { ...rest, pins: ok } : rest) as EnvironmentState };
   }
   const img = out.image as ImageState & { exposureMode?: unknown };
   if (img.exposureMode !== undefined && img.exposureMode !== 'AUTO') {

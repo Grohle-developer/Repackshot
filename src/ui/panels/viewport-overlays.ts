@@ -418,6 +418,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
       else if (pm?.kind === 'focusObject') pickBanner.textContent = t('viewport.pickFocusObject');
       else if (pm?.kind === 'stack') pickBanner.textContent = t(pm.near ? 'viewport.pickStack.far' : 'viewport.pickStack.near');
       else if (pm?.kind === 'reflect') pickBanner.textContent = t('viewport.pickReflect', { light: lightName(s, pm.light, getLang()) });
+      else if (pm?.kind === 'highlight') pickBanner.textContent = t('viewport.pickHighlight', { n: pm.pin + 1 });
       else if (pm?.kind === 'pivot') pickBanner.textContent = t('viewport.pickPivot');
       else if (pm?.kind === 'link') pickBanner.textContent = t('viewport.pickLink');
       else if (pm?.kind === 'section') pickBanner.textContent = sectionBanner(pm.pick);
@@ -714,6 +715,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
         cmd.setPivot(ctx, 'CUSTOM', pm.ids, tg.hit.point);
       } else if (pm.kind === 'link') {
         cmd.linkMaterial(ctx, pm.parts, tg.part);
+      } else if (pm.kind === 'highlight') {
+        cmd.placePinHighlight(ctx, pm.pin, tg.part, tg.hit.point, tg.hit.normal);
       } else if (pm.kind === 'surface' || pm.kind === 'aim') {
         cmd.finishLightPick(ctx, pm, tg.part, tg.hit.point, tg.hit.normal);
       } else if (pm.kind === 'section') {
@@ -924,8 +927,24 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
   // The toolbar and the camera chip share one row, and the meter and the axes another: each pair is laid out by flex
   // (the toolbar scrolls, the chip keeps its place), so the cards can never sit on top of each other.
   const bar = hideWhenEmpty(toolbar(ctx, scope), true);
-  scope.onDispose(scrollHint(bar));
   const topRow = h('div', { class: 'ov-top' }, bar, topRight(ctx, scope));
+  // Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position: the same strip, in the row above or as a column down
+  // the left edge (.ov-left). The viewport says which (data-toolbar), and the cards and the banners leave room for the
+  // column by --ov-col (panels.css); the strip scrolls along its own axis when it does not fit.
+  const leftCol = h('div', { class: 'ov-left' });
+  scope.onDispose(scrollHint(bar, () => vp.dataset.toolbar === 'left'));
+  scope.watch(
+    (_s, u) => u.settings['viewport.toolbar'],
+    (position) => {
+      const left = position === 'LEFT';
+      vp.dataset.toolbar = left ? 'left' : 'top';
+      if (left) leftCol.append(bar);
+      else topRow.prepend(bar);
+      bar.setAttribute('aria-orientation', left ? 'vertical' : 'horizontal');
+      // The hint reads the strip again (its size did not necessarily change).
+      bar.dispatchEvent(new Event('scroll'));
+    },
+  );
   const bottomRow = h('div', { class: 'ov-bottom' }, meter(ctx, scope), hideWhenEmpty(axes(ctx, scope)));
-  return [topRow, bottomRow, label, box, pickBanner, lookBanner, confirmHost];
+  return [topRow, leftCol, bottomRow, label, box, pickBanner, lookBanner, confirmHost];
 }

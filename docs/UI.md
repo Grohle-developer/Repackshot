@@ -126,8 +126,13 @@ cut off without a way to reach it. The rules are layout, not per-device:
   a flex row (`.ov-top`), and the meter card and the axes card another
   (`.ov-bottom`); nothing in the corners is positioned on its own, so two
   cards cannot sit on top of each other. The banners under the toolbar
-  (pick modes, *Look through*, the brush) are placed from the row's
+  (pick modes, *Look through*, the brush's chip) are placed from the row's
   height (`--ov-row`: 38 px, 48 px on a touch screen).
+- **A mode's controls never cover what it works on.** The brush's controls
+  are a dock in a column of their own, beside the picture (§2.15), not a
+  card over it; the responsive test checks, at every size, that the dock
+  and the canvas do not overlap and that every control of the dock is
+  reachable.
 - **What gives way, and how.** The chip keeps its size and shortens a long
   camera name with an ellipsis. The toolbar scrolls sideways with no
   visible bar (a finger, the wheel, `Shift`+wheel) and fades the edge it
@@ -448,7 +453,8 @@ The viewport **is** the render: there is no "preview" mode distinct from the
 Layers over the viewport, always with a semi-transparent theme background and without
 covering the part:
 
-- **Top left, view bar**: Select (`V`), Orbit
+- **Top left, view bar** (or, with *Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position* at *Left*, a column down the
+  viewport's left edge: see *The toolbar on the left* below): Select (`V`), Orbit
   (`O`), **Lights and cameras** (phase L4, to the left of *Pan*: so
   *Scale* stays to its right), Pan (`P`), **Scale (`S`)** (phase
   U9, next to *Pan*), Zoom (`Z`), Move (`M`), separator, Frame
@@ -469,6 +475,19 @@ covering the part:
   the current output resolution (*16:9 · 1920 × 1080*; click: opens the
   render bar). In the list, each camera's aspect ratio follows its
   optics (*85 mm · f/5.6 · 4:3*).
+- **The toolbar on the left** (*Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position*: *Top*, the factory
+  one, or *Left*; a setting of the person's, kept with the other interface settings, never part of a project, and it takes
+  effect at once). *Left* is how most 3D applications place their tools: the same strip, with the same buttons, tooltips
+  and shortcuts, as a column down the viewport's left edge, in its own container (`.ov-left`) beside the two rows of the
+  corners. The tools stack, the separators lie flat, the text buttons (*Look through*, *Global · Local*, *X-ray*,
+  *Zones*, *Meter*) fill the column and wrap inside it; when the window is too low the column scrolls up and down with no
+  visible bar (a finger, the wheel) and fades the edge it still scrolls towards, as the row does sideways
+  (`scrollHint()` takes the axis). The camera chip stays at the top right. What would sit under the column leaves room
+  for it by the overlay variable `--ov-col` (its width: 54 px, 62 px on a touch screen, whose buttons stay 40 px): the
+  bottom cards start after it, and the banners and chips of the pick modes, *Look through*, the texture, label and walk
+  tools and the brush are centred in what is left (`.vp[data-toolbar='left']`, panels.css). The viewport says which
+  position is on (`data-toolbar`), and the responsive test (§2 *Responsive rules*) runs its overlap and clip checks in
+  both. The *main header* (the bar across the top of the window, §2.1) does not move: only the viewport's tools do.
 - **The viewport frame** (the image that is rendered, with the outside
   dimmed) is **the frame of the camera being viewed**: the active one, or the one
   being looked through (*Look through*), with **its** aspect ratio (U13). Changing the
@@ -873,7 +892,19 @@ except the two that build things: *Create studio* and *Render*.
    at least) and, if the setup has no sun light, *Sun azimuth* and
    *Sun elevation*; if it has one, a note says that the setup's sun
    places that of the sky. Intensity, rotation (hidden
-   with *Sky*: its sun places it). Background: *Same as environment*,
+   with *Sky*: its sun places it). **Pins** (W1): *Disc*, *Rectangle* and
+   *Strip* buttons add a light shape painted on the environment (at most
+   16); below them an unrolled picture of the environment (twice as wide
+   as high) shows each pin as an outline with a numbered marker, and a
+   marker can be dragged on it (or moved with the arrow keys, a degree,
+   ten with Shift); then one block of controls for each pin: *Lit* (a
+   switch), *Azimuth*, *Elevation*, *Intensity* (stops: the illuminance on
+   a card that faces it, 0 being a paper-white environment's), *Colour
+   temperature*, *Radius* (a disc) or *Width* and *Height*, *Soft edge*,
+   *Place highlight* (the next click on the product puts the pin where the
+   environment is reflected there, seen from the camera; *Esc* cancels)
+   and a trash can. The render evaluates the pins exactly; *Fast* shows them
+   baked into its environment. Each change is one undo step. Background: *Same as environment*,
    *Colour* (swatch), *Gradient* (L6: *Top* and *Bottom*, two swatches;
    set by the gradient-background sets), *Transparent*, *Background
    image*; with the latter,
@@ -3001,7 +3032,7 @@ group title in auxiliary small caps:
 | Group | Section | What is there |
 | --- | --- | --- |
 | **Application** | **General** | Language; theme (Dark · Light · System); on start (*Standard mode with the example* · *Empty project* · *Last project*); interface units (mm, cm, m, inches); automatic recovery (U8: a copy every N minutes in the platform's storage while there are unsaved changes; a close with unsaved changes is offered back at the next start, *Recover* or *Discard*; a save, a *Don't save* or a clean close clears the copies); confirm before closing with unsaved changes |
-| | **Preferences** | *Viewport and navigation* (the viewport always starts in *Fast*): mouse scheme (*Left button orbits* · *Alt + left button orbits* · *Middle button orbits*; the auxiliary line also says how the selection box is drawn in each), invert zoom, orbit and zoom speed, resolution during gestures in Full (Automatic · ½ · ¼), floor grid, gizmo size. *Selection*: default level, outline on hover. *Import defaults*: units if the file does not say, up axis, CAD tessellation quality, open the import sheet (*Always* · *Only when unsure*). *Lights* (L7): *A setup over lights* (*Ask* · *Replace* · *Hide* · *Add*), what a set or a setup does with the lights there are; the question's *Remember my choice* writes it here. *Render defaults for new projects*: name template, folder, format, DPI, *Finish by* |
+| | **Preferences** | *Viewport and navigation* (the viewport always starts in *Fast*): mouse scheme (*Left button orbits* · *Alt + left button orbits* · *Middle button orbits*; the auxiliary line also says how the selection box is drawn in each), invert zoom, orbit and zoom speed, resolution during gestures in Full (Automatic · ½ · ¼), floor grid, gizmo size, **toolbar position** (*Top* · *Left*: where the viewport's tools stand, see §2.3). *Selection*: default level, outline on hover. *Import defaults*: units if the file does not say, up axis, CAD tessellation quality, open the import sheet (*Always* · *Only when unsure*). *Lights* (L7): *A setup over lights* (*Ask* · *Replace* · *Hide* · *Add*), what a set or a setup does with the lights there are; the question's *Remember my choice* writes it here. *Render defaults for new projects*: name template, folder, format, DPI, *Finish by* |
 | | **Accessibility** | Interface size (90–150 %), text size, **high contrast** (stronger borders and auxiliary text, still achromatic), **reduce motion** (System · On · Off), focus always visible, tooltip delay, announce render progress to screen readers, **underline access letters in menus** (U8: the application menu says its word with its letter underlined, every entry underlines one, unique per level in the language on show, and Alt + letter opens or picks; while a menu is open it owns the Alt keys) |
 | | **Keyboard shortcuts** | The full list of §3, grouped and searchable; **changing a shortcut** (U8): click one and press the new combination — a combination another action already has is offered to *Swap*, an action's alternate is refused — each changed entry has its *Reset*, and the row has *Reset all shortcuts*; the windows' own keys (the last group) are not application actions and stay |
 | **Render** | **Render engine** | Engine (*Native, all threads* on desktop · *Browser, WebAssembly*); **render with** (G2: *Automatic* = the graphics card for the scenes it does whole · *CPU* · *GPU* = the same, saying why when the CPU renders; its line names the card, or says there is none. The viewport meter and the status bar name the card that renders; with *GPU* chosen the meter says why the CPU renders a scene); threads (*Automatic* or a number; in the browser, workers); SIMD (Automatic · Off); Full mode viewport limit (stop at N samples or after N seconds, to save battery); **while a render runs** (*Keep the viewport live (shared)*, the default: the render uses three quarters of the engine and the viewport continues with the rest · *Pause the viewport (fastest render)*); **particles per effect** (S4a: the cap of each *Ambient* effect; *Automatic* = 100 000 in the browser, 1 000 000 native); **Edge smoothing** (E11, below); **Measure performance** (renders the example scene for 10 s and shows the samples per second measured, with threads and SIMD; never an invented number); engine information (version, build, CPU, SIMD extensions, threads) |
@@ -3497,13 +3528,31 @@ nothing selected) says so in a toast instead of opening it. Achromatic, both the
 ### 2.15 · UV editor and brush (phases Y10 and E7c)
 
 **Brush mode.** The viewport's toolbar has a *Brush* button (`B`) and a *UV editor* button. With a part selected (and a
-material on it) the brush opens a bar at the top of the viewport, under the toolbar and over the picture, with two rows and a
-hint line: *Layer* (a list of the part's layers; *Effect* and *Material* menus that add one), opacity, an eye, *Fill*, *Clear*,
-*Delete layer*; then *Paint* / *Erase*, *Radius* (screen pixels), *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), the
-two pressure switches, undo, redo and *Done*. A part with no second set of UVs gets a line instead, with *Make UVs for painting*.
-Under the pointer a ring shows the radius and, dashed inside it, where the softness begins. Dragging on the selected part paints
-(the camera keeps the middle and right buttons and the wheel); a stroke is one undo step and shows while it is made. Keys: `[` and
-`]` the radius, `Shift+[` and `]` the strength, `E` erase, `X` swap, `P` paint, `Esc` leaves.
+material on it) the brush opens its **dock**: a panel beside the picture, never over it (the owner's tablet showed the first
+design, a toolbar over the picture, covering the part being painted at low sizes). The dock is a column of the
+application's grid between the viewport and the inspector, 0 wide while the mode is off; the picture, its frame, the guides
+and every overlay are laid out in what is left, so what is painted is always on screen. Where both side panels fit (1100 px
+and wider) the dock stands in the inspector's place while the brush is on; narrower, the panels are drawers and the dock sits
+beside the picture. Its head has the title with the part's name, *Done* (also `Esc`) and an arrow that folds the dock to a slim
+strip of 52 px (the way out stays in it). Below, three numbered steps: **1 · What to paint** (*Layer*, a list of the part's
+layers; *Effect* and *Material* menus that add one; opacity, *Shown*, *Fill*, *Clear*, *Delete layer*), **2 · The brush**
+(*Paint* / *Erase*, *Radius* in screen pixels, *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), the two pressure
+switches, undo and redo) and **3 · Paint on the part** (what a gesture does: drag to paint; the middle or right button orbits
+and the wheel zooms, or on a touch screen two fingers move the view; the keys). The dock scrolls inside when the window is low.
+A part with no second set of UVs gets a line at the top of the dock instead, with *Make UVs for painting*. A **chip** over the
+viewport, in the place of the pick modes' banners and with the same look, says in one line where it paints and how to leave
+("Painting on Cap · drag to paint · Esc to finish"; on a touch screen, "one finger paints, two move the view"); the pointer
+goes through it, and a pick mode or *Look through* takes its place. Under the pointer a ring shows the radius and, dashed
+inside it, where the softness begins. Dragging on the selected part paints (the camera keeps the middle and right buttons and
+the wheel); a stroke is one undo step and shows while it is made.
+
+*Touch.* One finger paints; a second finger put down hands both to the camera's own controls (pinch to zoom, two-finger pan
+and orbit), and a pinch leaves no mark: a finger waits 90 ms (or until it has travelled 10 px) before its first dab, so that of
+two fingers that land together the first paints nothing, and a tap paints a dot. A stroke already under way when the second
+finger lands stays (it was one finger's) and ends there. On a touch screen the dock's buttons, switches and selects are 40 px
+high, a switch is tapped through its whole row, and the sliders have a larger thumb. Keys: `[` and `]` the radius, `Shift+[` and
+`]` the strength, `E` erase, `X` swap, `P` paint, `Esc` leaves. The first time the brush is entered its guide (*The brush*,
+*What you paint*, *How you paint*, *Paint on the part*) points at the dock and its steps.
 
 **UV editor.** A window over the application, dimmed behind it: the layout on the left in the unit square (the wheel zooms, the right or
 middle button pans), the tools on the right. Title, *Its own UVs* / *Painting UVs* (the second set), undo, redo and *Close* on top.

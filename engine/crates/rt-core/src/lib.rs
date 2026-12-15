@@ -207,6 +207,17 @@ pub const FEATURE_STRANDS: u32 = 33554432;
 /// tinted reflectance. An engine without it skips the section and draws the plain Fresnel, so the
 /// page says that the coatings are drawn in the preview only.
 pub const FEATURE_THIN_FILM: u32 = 67108864;
+/// Bit 27 of [`FEATURES`] (L11): the engine reads the profile and the gobo of the lights (`LMOD`,
+/// [`scene::LightShape`]): the feather, the hot centre, the barn doors and the egg-crate grid of a
+/// panel, and a mask a panel or a spot projects. An engine without it skips the section and the
+/// lights are the bare panels and cones, so the page says that the profiles and gobos are not
+/// drawn.
+pub const FEATURE_LIGHT_SHAPES: u32 = 134217728;
+/// Bit 28 of [`FEATURES`] (W1): the engine reads the pins of the environment (`ENVP`,
+/// [`environment::pins`]) and adds them, exactly and importance sampled, to the environment's
+/// radiance. An engine without it skips the section and lights with the environment alone, so the
+/// page says that the pins are drawn in the preview only.
+pub const FEATURE_ENV_PINS: u32 = 268435456;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -237,7 +248,9 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_SMOKE
     | FEATURE_WOVEN
     | FEATURE_STRANDS
-    | FEATURE_THIN_FILM;
+    | FEATURE_THIN_FILM
+    | FEATURE_LIGHT_SHAPES
+    | FEATURE_ENV_PINS;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

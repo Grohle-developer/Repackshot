@@ -14,6 +14,7 @@
 import { fabricRecipe, PATN_PARAMS, seedOf, woodRecipe, wovenRecipe } from '../core/pattern-recipe';
 import { WOVEN_DEFAULTS } from '../data/weaves';
 import { coatingOf } from '../core/thin-film';
+import { wirePins, type EnvPinWire } from '../core/env-pins';
 import { playheadPose, posedMaterial, type Pose } from '../core/animation';
 import { shutterPoses } from '../core/motion-blur';
 import { partIsExempt, resolveSection } from '../core/section';
@@ -41,6 +42,7 @@ import { getMesh, type MeshData } from '../core/meshes';
 import { poseRows, visibleScatters } from '../core/scatter';
 import type { PassIds, PassInstance } from '../core/pass-ids';
 import { groupIndexes, lightGroupsOf } from '../core/light-mix';
+import { goboImageId, goboValues, hasLightShaping, profileValues } from '../core/light-shaping';
 import { hasLightControl, lightWeights, litUnderSolo, type PartLink, type Solo } from '../core/light-links';
 import { LIGHT_PASS_KEYS, passMask, type PassKey } from '../core/passes';
 import { autoCaustics, causticsFields, isCaster, type CausticsMode, type CausticsQuality } from '../core/caustics';
@@ -115,6 +117,7 @@ export const TAG_PORT = 'PORT';
 export const PORT_BYTES = 36;
 const TAG_LGRP = 'LGRP';
 const TAG_LLNK = 'LLNK';
+const TAG_LMOD = 'LMOD';
 /**
  * N5: the frame's motion (`u32 flags (bit 0: the camera moves); u32 count; [f32 position[3] target[3] up[3]]; (u32 instance; f32 transform[12])[count]`,
  * after LLNK, only when something moves): the poses when the shutter closes; CAMR and INST are the poses when it opens. An engine
@@ -145,6 +148,13 @@ export const LINK_FLOOR = 0xffffffff;
 export const TAG_MEDG = 'MEDG';
 /** M7: the thin films of the materials. */
 export const TAG_MFLM = 'MFLM';
+/**
+ * W1: the pins of the environment (`u32 count; count x (u32 shape; f32 az, el, size0, size1, feather, stops; f32 colour[3])`, 40 bytes
+ * each, after ENVR, only when the environment has some). An engine of before skips the section and lights with the environment alone.
+ */
+export const TAG_ENVP = 'ENVP';
+/** W1: the bytes of one pin of `ENVP`. */
+export const ENVP_PIN_BYTES = 40;
 /** `INST.flags` bit 1: the section view does not cut this instance (the studio, not the model). Written only with a section. */
 export const INSTANCE_NO_SECTION = 2;
 /** `INST.flags` bit 2 (K3): the camera does not see this instance; everything else does (rt-core `INSTANCE_NO_CAMERA`). */
@@ -635,7 +645,28 @@ export interface RsbLightLink {
   shadow?: RsbPartSet;
 }
 
+/** L11: the mask a light projects (`LMOD`, rt-core `scene::Gobo`): an image of `IMGS`, the angle it covers, its depth in front of a panel (half sizes), its turn and its softness. */
+export interface RsbGobo {
+  image: number;
+  fovDeg: number;
+  depth: number;
+  rotationDeg: number;
+  blur: number;
+}
+
+/** L11: the profile and gobo of a light (`LMOD`, rt-core `scene::LightShape`). */
+export interface RsbLightShape {
+  edge: number;
+  hot: number;
+  barnDeg: number;
+  barnSoft: number;
+  gridDeg: number;
+  gobo?: RsbGobo;
+}
+
 export interface RsbLight {
+  /** L11: its profile and gobo; absent, none. Written in `LMOD` for an engine that reads it (it skips what it does not know). */
+  shape?: RsbLightShape;
   /** L8: its weights and links; absent, none. Written in `LLNK` for an engine that reads it (it skips what it does not know). */
   link?: RsbLightLink;
   kind: number;
@@ -678,6 +709,8 @@ export interface RsbEnvironment {
   backplateRect: [number, number, number, number];
   /** E5c: SKY_MODEL_PHYSICAL or SKY_MODEL_CLASSIC. */
   skyModel: number;
+  /** W1: the pins painted on the environment (core/env-pins.ts `wirePins`); absent or empty: none, no `ENVP`. */
+  pins?: EnvPinWire[];
 }
 
 /** E5: an image the environment refers to (RSB `BMAP`). */
@@ -953,6 +986,12 @@ export function defaultLight(): RsbLight {
   return { kind: LIGHT_RECT, position: [0, 0, 1000], direction: [0, 0, -1], up: [0, 1, 0], sizeX: 500, sizeY: 500, color: [1, 1, 1], power: 1, spreadDeg: 180, angleDeg: 0.5, flags: LIGHT_FLAG_GLOSSY | LIGHT_FLAG_CAMERA };
 }
 
+/** W1: the environment's pins that are on, as the scene carries them (no field at all when there are none). */
+function pinFields(env: { pins?: Parameters<typeof wirePins>[0] }): { pins?: EnvPinWire[] } {
+  const pins = wirePins(env.pins);
+  return pins.length > 0 ? { pins } : {};
+}
+
 export function defaultEnvironment(): RsbEnvironment {
   return {
     kind: ENV_STUDIO,
@@ -1201,7 +1240,8 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
 
   const patterns = scene.patterns ?? [];
   const tex = scene.textures === true;
-  const images = tex ? (scene.images ?? []) : [];
+  // L11: a gobo's picture is an image of the file whether or not the materials carry textures.
+  const images = tex || scene.lights.some((l) => l.shape?.gobo) ? (scene.images ?? []) : [];
   const effects = scene.effects ?? [];
   const programs = scene.programs ?? [];
   const section = scene.section ?? null;
@@ -1216,6 +1256,10 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   while (linkCount > 0 && !linked(written[linkCount - 1])) linkCount--;
   const links = written.slice(0, linkCount).map((l) => l.link ?? { diffuse: 1, specular: 1 });
   const llnkBytes = (): number => 4 + links.reduce((n, k) => n + 24 + 4 * ((k.lit?.ids.length ?? 0) + (k.shadow?.ids.length ?? 0)), 0);
+  // L11: the profiles and gobos of the written lights, up to the last that has any (40 bytes each).
+  let shapeCount = written.length;
+  while (shapeCount > 0 && !written[shapeCount - 1].shape) shapeCount--;
+  const shapes = written.slice(0, shapeCount).map((l) => l.shape ?? { edge: 0, hot: 0, barnDeg: 0, barnSoft: 0, gridDeg: 0 });
   const camrBytes = CAMR_BYTES + (writesCameraK3(scene.camera) ? CAMR_K3_BYTES : 0);
   // S3: an effect's payload is longer with the S3 fields.
   const fxams = effects.map(fxamPayload);
@@ -1228,6 +1272,7 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   const glass = scene.camera.glass ?? null;
   if (glass) size += 8 + glasBytes(glass);
   size += 8 + ENVR_BYTES + 8 + FLOR_BYTES + 8 + renderBytes(scene.render);
+  if (scene.environment.pins && scene.environment.pins.length > 0) size += 8 + 4 + ENVP_PIN_BYTES * scene.environment.pins.length;
   if (withMeshes) for (const m of scene.meshes) size += 8 + meshBytes(m, tex);
   if (withMeshes) for (const b of scene.bitmaps) size += 8 + bitmapBytes(b);
   if (withMeshes && images.length > 0) size += 8 + imagesBytes(images);
@@ -1256,6 +1301,7 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
   const groupLights = groups ? scene.lights.flatMap((l, i) => (written.includes(l) ? [groups.lights[i] ?? 0] : [])) : [];
   if (groups) size += 8 + 16 + 4 * (groupLights.length + groups.materials.length);
   if (links.length > 0) size += 8 + llnkBytes();
+  if (shapes.length > 0) size += 8 + 4 + 40 * shapes.length;
   const portals = scene.portals ?? [];
   if (portals.length > 0) size += 8 + 4 + PORT_BYTES * portals.length;
   // N5: the poses at the closing of the shutter, only when something moves (a still frame is the bytes of before).
@@ -1560,6 +1606,16 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       }
     });
   }
+  if (shapes.length > 0) {
+    w.section(TAG_LMOD, 4 + 40 * shapes.length, () => {
+      w.u32(shapes.length);
+      for (const k of shapes) {
+        for (const v of [k.edge, k.hot, k.barnDeg, k.barnSoft, k.gridDeg]) w.f32(v);
+        w.u32(k.gobo ? k.gobo.image : 0xffffffff);
+        for (const v of k.gobo ? [k.gobo.fovDeg, k.gobo.depth, k.gobo.rotationDeg, k.gobo.blur] : [0, 0, 0, 0]) w.f32(v);
+      }
+    });
+  }
   if (motion) {
     w.section(TAG_MOTN, motnBytes(motion), () => {
       w.u32(motion.cameraClose ? 1 : 0);
@@ -1667,6 +1723,17 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
     for (const v of e.backplateRect) w.f32(v);
     w.u32(e.skyModel);
   });
+  // W1: the pins, only when the environment has some (the bytes of before W1 otherwise).
+  if (e.pins && e.pins.length > 0) {
+    w.section(TAG_ENVP, 4 + ENVP_PIN_BYTES * e.pins.length, () => {
+      w.u32(e.pins!.length);
+      for (const p of e.pins!) {
+        w.u32(p.shape);
+        for (const v of [p.azDeg, p.elDeg, p.size[0], p.size[1], p.feather, p.stops]) w.f32(v);
+        w.vec(p.color);
+      }
+    });
+  }
   const f = scene.floor;
   w.section(TAG_FLOR, FLOR_BYTES, () => {
     w.u32(f.mode);
@@ -2110,7 +2177,32 @@ export function effectMaterial(state: ProjectState, e: AmbientEffect): RsbMateri
  * in the recipes). A light that casts no shadow has LIGHT_FLAG_NO_SHADOW. A rect or disk the camera sees (`camera`) has
  * LIGHT_FLAG_CLEAR_FIELD too (L1): it reads as a soft disc, never as a panel with edges.
  */
-export function lightToRsb(state: ProjectState, l: LightInstance, opts: { ies?: boolean; parts?: readonly NodeId[] } = {}): RsbLight {
+export function lightToRsb(state: ProjectState, l: LightInstance, opts: { ies?: boolean; parts?: readonly NodeId[]; goboImage?: (id: string) => number } = {}): RsbLight {
+  const shaped = withShape(lightToRsbControlled(state, l, opts), l, opts.goboImage);
+  return shaped;
+}
+
+/** L11: the light with its profile and gobo, when it has any the engine reads (a panel's or a spot's). */
+function withShape(rsb: RsbLight, l: LightInstance, goboImage?: (id: string) => number): RsbLight {
+  if (!hasLightShaping(l) || (rsb.kind !== LIGHT_RECT && rsb.kind !== LIGHT_DISK && rsb.kind !== LIGHT_SPOT)) return rsb;
+  const spot = rsb.kind === LIGHT_SPOT;
+  const p = profileValues(l.profile);
+  const g = goboValues(l.gobo);
+  const id = g ? goboImageId(g) : null;
+  const image = g && id && goboImage ? goboImage(id) : -1;
+  const shape: RsbLightShape = {
+    edge: spot ? 0 : p.edge,
+    hot: p.hot,
+    barnDeg: spot ? 0 : p.barn,
+    barnSoft: spot ? 0 : p.barnSoft,
+    gridDeg: spot ? 0 : p.grid,
+    ...(g && image >= 0 ? { gobo: { image, fovDeg: g.fov, depth: spot ? 0 : g.depth, rotationDeg: g.rotation, blur: g.blur } } : {}),
+  };
+  const plain = shape.edge === 0 && shape.hot === 0 && shape.barnDeg === 0 && shape.gridDeg === 0 && !shape.gobo;
+  return plain ? rsb : { ...rsb, shape };
+}
+
+function lightToRsbControlled(state: ProjectState, l: LightInstance, opts: { ies?: boolean; parts?: readonly NodeId[] }): RsbLight {
   const rsb = lightKindToRsb(state, l, opts);
   // L8: its weights and links, when it has any. The parts are the scene's instances, in order (`opts.parts`: the part each is of).
   if (!hasLightControl(l)) return rsb;
@@ -2800,6 +2892,23 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     }
     return i;
   };
+  // L11: a gobo's picture as a linear grey image of IMGS (the luminance of a colour one), once per image.
+  const goboFor = (id: string): number => {
+    const key = `${id}|gobo`;
+    let i = imageIndex.get(key);
+    if (i === undefined) {
+      const im = getImage(id);
+      i = -1;
+      if (im?.rgba8) {
+        const grey = new Uint8Array(im.width * im.height);
+        for (let k = 0; k < grey.length; k++) grey[k] = Math.round(0.2126 * im.rgba8[4 * k] + 0.7152 * im.rgba8[4 * k + 1] + 0.0722 * im.rgba8[4 * k + 2]);
+        i = images.push({ width: im.width, height: im.height, channels: 1, colorSpace: IMAGE_LINEAR, data: grey }) - 1;
+        imageIds.push(key);
+      }
+      imageIndex.set(key, i);
+    }
+    return i;
+  };
   // M3b: the programs of the node materials, for an engine that runs them (they read IMGS and the UVs: textures on).
   const programs: RsbProgram[] = [];
   // N1: a material the animation changes (its colour, its opacity), and a part's fade on top: a copy of the material
@@ -2990,7 +3099,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     if (!l.enabled || !(l.power > 0)) continue;
     // L8: a solo that was asked for (the viewport's, or the render's when it was chosen) leaves out the other lights.
     if (!litUnderSolo(view.solo, l0.id)) continue;
-    const light = lightToRsb(state, l, { ies: view.ies === true, parts: instanceParts.map((p) => p.node) });
+    const light = lightToRsb(state, l, { ies: view.ies === true, parts: instanceParts.map((p) => p.node), goboImage: goboFor });
     if (l.type === 'SUN' && !toSun) toSun = [-light.direction[0], -light.direction[1], -light.direction[2]];
     lights.push(light);
     if (groupIds) lightGroupList.push(groupIds.light(l.id));
@@ -3084,6 +3193,8 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     // Each model clamps the turbidity to its own range (the physical sky 1 to 10, the classic one 1.7 to 10).
     skyTurbidity: Number.isFinite(env.skyTurbidity) ? Math.min(10, Math.max(1, env.skyTurbidity)) : DEFAULT_TURBIDITY,
     skyModel: env.skyModel === 'CLASSIC' ? SKY_MODEL_CLASSIC : SKY_MODEL_PHYSICAL,
+    // W1: the pins that are on, and nothing at all when there are none (the field stays out of the scene).
+    ...pinFields(env),
     sunAzimuthDeg: (Math.atan2(sun[1], sun[0]) * 180) / Math.PI,
     sunElevationDeg: (Math.asin(Math.max(-1, Math.min(1, sun[2] / sunLength))) * 180) / Math.PI,
     backplateRect,
@@ -3182,10 +3293,10 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   const lightGroups: RsbLightGroups | null = groupIds ? { environment: groupIds.environment, backdrop: groupIds.backdrop, lights: lightGroupList, materials: materials.map(() => groupIds.emitters) } : null;
 
   return {
-    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(volumes.length > 0 ? { volumes } : {}), ...(smoke.length > 0 ? { smoke } : {}), ...(strandSets.length > 0 ? { strands: strandSets } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
+    scene: { ...(lightGroups ? { lightGroups } : {}), camera, materials, patterns, meshes, instances, lights, environment, floor, render, bitmaps, ...(view.textures ? { textures: true, images } : images.length > 0 ? { images } : {}), ...(effects.length > 0 ? { effects } : {}), ...(programs.length > 0 ? { programs } : {}), ...(section ? { section } : {}), ...(wetParts.length > 0 ? { wetParts } : {}), ...(wetFalling.length > 0 ? { wetFalling } : {}), ...(wetFloor ? { wetFloor } : {}), ...(priorities.some((p) => p > 0) ? { priorities } : {}), ...(portals.length > 0 ? { portals } : {}), ...(scatterSets.length > 0 ? { scatter: scatterSets } : {}), ...(volumes.length > 0 ? { volumes } : {}), ...(smoke.length > 0 ? { smoke } : {}), ...(strandSets.length > 0 ? { strands: strandSets } : {}), ...(motion.cameraClose || motion.instances.length > 0 ? { motion } : {}) },
     // The bitmaps travel with the meshes (an update keeps both): a new image is a new key. With textures (M2a) the
     // meshes carry their UVs and IMGS travels with them too.
-    meshKey: meshKeys.join(';') + (strandSets.length > 0 ? `|strands:${strandSets.map((x) => x.key ?? '').join('~')}` : '') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : ''),
+    meshKey: meshKeys.join(';') + (strandSets.length > 0 ? `|strands:${strandSets.map((x) => x.key ?? '').join('~')}` : '') + (imageKeys.length ? `|images:${imageKeys.join(',')}` : '') + (view.textures ? `|textures:${imageIds.join(',')}` : imageIds.length ? `|gobos:${imageIds.join(',')}` : ''),
     ids: {
       instances: passInstances,
       floor:

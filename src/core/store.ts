@@ -40,6 +40,7 @@ import { reduceSection, type SectionAction, type SectionPlane } from './section'
 import { syncFocus } from './focus';
 import { syncFocusStack } from './focus-stack';
 import type { BakedFrom } from './env-bake';
+import type { EnvPin } from '../data/environments';
 
 /** A history label: plain text, or one text per language (shown in the current one). */
 export type ActionLabel = string | Label;
@@ -95,6 +96,11 @@ export interface EnvironmentState {
    * seen from the product's centre. Absent: an environment that is not a bake (every project of before L9).
    */
   bakedFrom?: BakedFrom;
+  /**
+   * W1: the pins painted on the environment (core/env-pins.ts): soft discs, rectangles and strips that the engine adds to the
+   * environment exactly and importance sampled. Absent: none, every project of before W1.
+   */
+  pins?: EnvPin[];
 }
 
 /** Image settings applied after the render (SPEC §3.6). All zero = unchanged. */

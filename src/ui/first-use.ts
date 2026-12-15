@@ -279,6 +279,7 @@ export const GUIDES: readonly Guide[] = [
       { id: 'bar', targets: ['brush-bar'] },
       { id: 'layers', targets: ['brush-layers'] },
       { id: 'controls', targets: ['brush-controls'] },
+      { id: 'paint', targets: ['brush-paint'] },
     ],
   },
 ];

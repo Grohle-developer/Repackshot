@@ -16,6 +16,7 @@ import { rustTable } from '../tools/gpu-tables.mjs';
 import { GPU_CASES, withCamera } from './browser/gpu-scene';
 import { withEffectsBlock } from './browser/gpu-effects-scene';
 import { writeRsb } from '../src/io/rsb';
+import { PIN_FLOATS } from '../src/render/gpu/pins';
 import { loadRt, RT_WASM } from './wasm-engine';
 
 const packScene = (s: GpuScene, withGlass = true) => {
@@ -194,7 +195,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, FILM: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, STRANDS: false, PASSES: false, SPLIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, FILM: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, SHAPES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, STRANDS: false, PINS: false, PASSES: false, SPLIT: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });
@@ -227,6 +228,56 @@ describe('the weights and links of the lights (L8)', () => {
     const shadow = packScene(GPU_CASES.linkShadow());
     const b2 = (shadow.surfaces[(at + 8) * 4 + 3] - 1) * 4;
     expect([...shadow.surfaces.slice(b2, b2 + 4)]).toEqual([1, 1, 0, 2]);
+  });
+});
+
+describe('the profile and gobo of the lights (L11)', () => {
+  it('a light without them packs the bytes of before, and one with them has a block of its own after the links', () => {
+    const plain = packScene(GPU_CASES.linkNone());
+    expect(plain.features.SHAPES).toBe(false);
+    // A shape that changes nothing is no shape: the same buffers, bit for bit.
+    const base = GPU_CASES.linkNone();
+    const nothing = { ...base, lights: base.lights.map((l) => ({ ...l, shape: { edge: 0, hot: 0, barnDeg: 0, barnSoft: 0, gridDeg: 0 } })) };
+    const same = packScene(nothing);
+    expect(same.features.SHAPES).toBe(false);
+    expect([...same.surfaces]).toEqual([...plain.surfaces]);
+    // A panel with a profile: its record's vec4 7 says where its three vec4 are, after the lights' other blocks.
+    const scene = GPU_CASES.profilePanel();
+    const shaped = packScene(scene);
+    expect(shaped.features.SHAPES).toBe(true);
+    const lights = (2 + scene.instances!.length) * SURFACE_VEC4;
+    const where = shaped.surfaces[(lights + 7) * 4];
+    expect(where).toBeGreaterThanOrEqual(lights + 9 * scene.lights.length);
+    const block = [...shaped.surfaces.slice(where * 4, where * 4 + 12)];
+    // The feather, the hot centre, the barn doors' tangent and softness; the grid's tangent, no gobo, no window, no depth; the turn.
+    expect(block.slice(0, 2).map((v) => Math.round(v * 100) / 100)).toEqual([0.35, 0.6]);
+    expect(block[2]).toBeCloseTo(Math.tan((50 * Math.PI) / 180), 5);
+    expect(block[3]).toBeCloseTo(0.4, 5);
+    expect(block[4]).toBeCloseTo(Math.tan((75 * Math.PI) / 180), 5);
+    expect(block[5]).toBe(0);
+    // A spot's gobo: the block is in the .w of its vec4 7, the image is named from 1, and the window is 1 / tan(half the pattern).
+    const spot = GPU_CASES.goboSpot();
+    const packed = packScene(spot);
+    const at = (2 + spot.instances!.length) * SURFACE_VEC4;
+    const place = packed.surfaces[(at + 7) * 4 + 3];
+    expect(place).toBeGreaterThan(0);
+    const g = [...packed.surfaces.slice(place * 4, place * 4 + 12)];
+    expect(g[5]).toBe(1);
+    expect(g[6]).toBeCloseTo(1 / Math.tan((26 * Math.PI) / 180), 5);
+    expect(g[7]).toBe(0);
+    expect(g[8]).toBeCloseTo(Math.cos((20 * Math.PI) / 180), 5);
+    expect(g[10]).toBeCloseTo(0.72, 5);
+    // The spot's frame is laid where an IES light keeps its own: x and y before the axis.
+    const x = packed.surfaces.slice((at + 2) * 4, (at + 2) * 4 + 3);
+    const y = packed.surfaces.slice((at + 3) * 4, (at + 3) * 4 + 3);
+    expect(Math.hypot(...x)).toBeCloseTo(1, 5);
+    expect(Math.abs(x[0] * y[0] + x[1] * y[1] + x[2] * y[2])).toBeLessThan(1e-6);
+  });
+
+  it('a light with a shape sends no photons, and a flag is the part hidden to the camera', () => {
+    const flagged = packScene(GPU_CASES.flagRim());
+    expect(flagged.features.HIDDEN).toBe(true);
+    expect(packScene(GPU_CASES.flagNone()).features.HIDDEN).toBe(false);
   });
 });
 
@@ -296,13 +347,13 @@ describe('the buffers', () => {
       const p = packScene(s);
       for (const b of [p.tris, p.edges, p.surfaces, p.tables, p.uniforms]) expect(b.every(Number.isFinite)).toBe(true);
       // The floor's and the catcher's records go first; the lights after the instances'.
-      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !p.features.LINKS && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + instancesOf(s).length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4 + movingRecords(s)) * 4]);
+      if (!p.features.EMIT && !p.features.TEXTURES && !p.features.PASSABLE && !p.features.GLASS && !p.features.PROGRAMS && !p.features.PATTERNS && !p.features.IES && !p.features.LINKS && !p.features.SHAPES && !s.effects?.length && !p.features.SECTION && !p.features.WEATHER && !p.features.FLOORWET) expect([name, p.surfaces.length]).toEqual([name, ((2 + instancesOf(s).length) * SURFACE_VEC4 + s.lights.length * LIGHT_VEC4 + movingRecords(s)) * 4]);
       // G8: the noise's permutation, twice, after the engine's tables.
       // G13: and, after them, the photon pass's numbers: the header, the spheres, the sources and the radii of every pass.
       const caustics = p.features.CAUSTICS ? SOURCES_AT + 4 * p.tables[p.uniforms[17 * 4] + 1] + RADII : 0;
-      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length);
-      // (N5: six vec4 for the motion, and S5's one for the volumes, at the end.)
-      expect(p.uniforms.length).toBe(26 * 4);
+      expect(p.tables.length).toBe(2048 + 256 + 64 + 512 + (p.features.ENV_MAP ? 2 * 8 + 2 : 0) + (p.features.GLASS ? 2 * 17 * 1024 : 0) + caustics + volumeBlock(s).length + (p.features.PINS ? PIN_FLOATS * (s.environment.pins?.length ?? 0) : 0));
+      // (N5: six vec4 for the motion, S5's one for the volumes, S8's for the strands and W1's for the pins, at the end.)
+      expect(p.uniforms.length).toBe(27 * 4);
       expect(p.uniforms[13 * 4 + 3]).toBe((2 + instancesOf(s).length) * SURFACE_VEC4);
       let short = -1;
       for (let t = 0; t < p.triangles && short < 0; t++) if (!(p.tris[t * 24 + 3] >= 2)) short = t;

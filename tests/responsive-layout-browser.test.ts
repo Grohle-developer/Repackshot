@@ -7,7 +7,10 @@
 //   - no control is clipped: every button of a tab strip, a segmented control, the top bar, the viewport toolbar and the
 //     status bar is inside the box that clips it, or that box scrolls to it (a strip whose own scroll reaches it);
 //   - the label of a control that is cut shorter ends in an ellipsis and has a tooltip (data-tip, title or aria-label);
-//   - the current tab of a strip is always in view.
+//   - the current tab of a strip is always in view;
+//   - with the brush on (E7c) its controls sit beside the canvas, never over it, every one is reachable (they scroll inside
+//     their dock), they are a finger wide (40 px) on a touch screen, and the canvas keeps room for the part (the owner's
+//     tablet showed the brush's toolbar covering the part being painted).
 // Skipped without Chromium (REPACKSHOT_CHROMIUM, /opt/pw-browsers, the Playwright cache). Set
 // REPACKSHOT_RESPONSIVE_SHOTS=<dir> to also leave a screenshot per size and language there.
 
@@ -102,6 +105,8 @@ function audit(): { boxes: Box[]; groups: { name: string; boxes: Box[] }[]; clip
   add('camera chip', '.ov-tr');
   add('meter card', '.ov-bl');
   add('axes card', '.ov-br');
+  // The brush mode's chip (E7c) is under the toolbar row, not over it.
+  add('brush chip', '.ov-brush-chip');
 
   const groups: { name: string; boxes: Box[] }[] = [];
   const kids = (name: string, root: Element | null, sel = ':scope > *') => {
@@ -182,6 +187,50 @@ function audit(): { boxes: Box[]; groups: { name: string; boxes: Box[] }[]; clip
   return { boxes, groups, clipped, cut, tabs, off, small };
 }
 
+/** The brush's controls against the canvas (run inside the page, with the brush on). */
+function auditBrush(): { dock: Box | null; canvas: Box | null; covered: number; unreachable: string[]; small: string[] } {
+  const dock = document.querySelector('[data-brush-bar]') as HTMLElement | null;
+  const canvas = ([...document.querySelectorAll('.vp-canvas-host canvas')].find((c) => !c.classList.contains('vp-backdrop')) ?? document.querySelector('.vp canvas')) as HTMLElement | null;
+  const box = (name: string, el: Element | null): Box | null => {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return r.width === 0 || r.height === 0 || getComputedStyle(el).display === 'none' ? null : { name, x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const d = box('brush controls', dock);
+  const c = box('canvas', canvas);
+  let covered = 0;
+  if (d && c) {
+    const ox = Math.min(c.x + c.w, d.x + d.w) - Math.max(c.x, d.x);
+    const oy = Math.min(c.y + c.h, d.y + d.h) - Math.max(c.y, d.y);
+    covered = Math.max(0, ox) * Math.max(0, oy);
+  }
+  const named = (el: Element) => ((el.getAttribute('aria-label') || el.textContent || el.className) as string).trim().replace(/\s+/g, ' ').slice(0, 28);
+  const coarse = matchMedia('(pointer: coarse)').matches;
+  const unreachable: string[] = [];
+  const small: string[] = [];
+  dock?.querySelectorAll('button, select, input[type=range]').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || getComputedStyle(el).display === 'none' || el.closest('[hidden]')) return;
+    // A switch is tapped through its whole row (its label); the number fields' step arrows are for the mouse (the slider is the finger's).
+    const target = Math.max(r.height, el.closest('label')?.getBoundingClientRect().height ?? 0);
+    if (coarse && el.matches('button, select') && !el.matches('.num-step') && target < 39) small.push(`${named(el)} is ${Math.round(r.height)} px high on a touch screen`);
+    // Reachable: inside the window now, or inside a box of the dock that scrolls down to it.
+    const inWindow = r.left >= -0.5 && r.top >= -0.5 && r.right <= window.innerWidth + 0.5 && r.bottom <= window.innerHeight + 0.5;
+    let scrollsTo = false;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+      const cs = getComputedStyle(p);
+      if (cs.overflowY === 'auto' || cs.overflowY === 'scroll') {
+        scrollsTo = p.scrollHeight > p.clientHeight + 1;
+        break;
+      }
+    }
+    if (!inWindow && !scrollsTo) unreachable.push(`${named(el)} is outside the window and nothing scrolls to it`);
+    // Nothing sticks out at the sides of the dock.
+    if (d && (r.left < d.x - 1 || r.right > d.x + d.w + 1)) unreachable.push(`${named(el)} sticks out of the brush controls`);
+  });
+  return { dock: d, canvas: c, covered, unreachable, small };
+}
+
 function overlaps(a: Box, b: Box): boolean {
   const ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
   const oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
@@ -219,8 +268,18 @@ describe.skipIf(!executablePath)('the interface keeps its layout at every screen
     await server?.close();
   });
 
-  async function open(size: Size, lang: 'en' | 'es', query = ''): Promise<{ page: Page; close: () => Promise<void> }> {
+  async function open(size: Size, lang: 'en' | 'es', query = '', settings: Record<string, unknown> = {}): Promise<{ page: Page; close: () => Promise<void> }> {
     const context = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: size.dpr, hasTouch: !!size.touch });
+    // Settings the person had chosen (the document the application keeps in the browser).
+    if (Object.keys(settings).length > 0) {
+      await context.addInitScript((doc) => {
+        try {
+          localStorage.setItem('repackshot.settings', JSON.stringify({ schema: 1, settings: doc, layout: { tourSeen: true, guidesOff: true } }));
+        } catch {
+          // No storage: nothing to seed.
+        }
+      }, settings);
+    }
     const page = await context.newPage();
     await page.goto(`${url}?lang=${lang}&example=1&tour=0&select=cap${query ? `&${query}` : ''}`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 120000 });
@@ -263,6 +322,149 @@ describe.skipIf(!executablePath)('the interface keeps its layout at every screen
       });
     }
   }
+
+  // The brush on (E7c): its controls are a dock beside the canvas, not a card over the part being painted.
+  const BRUSH_ES = ['small tablet', 'laptop 1366x768', 'portrait tablet 800x1280'];
+  for (const lang of ['en', 'es'] as const) {
+    for (const size of SIZES.filter((s) => lang === 'en' || BRUSH_ES.includes(s.name))) {
+      it(`${lang}: ${size.name} (${size.w} x ${size.h}) with the brush on keeps the canvas free and its controls reachable`, async () => {
+        const { page, close } = await open(size, lang);
+        try {
+          await page.keyboard.press('b');
+          await page.waitForSelector('[data-brush-bar]:not([hidden])', { timeout: 10000 });
+          await page.waitForTimeout(300);
+          const failures: string[] = [];
+          const b = await page.evaluate(auditBrush);
+          if (!b.dock) failures.push('the brush controls are not on screen');
+          if (!b.canvas) failures.push('the canvas is not on screen');
+          if (b.canvas && b.covered > 0) failures.push(`the brush controls cover ${Math.round((b.covered / (b.canvas.w * b.canvas.h)) * 100)} % of the canvas`);
+          // Room for the part: a bottle needs about this much to be painted on.
+          if (b.canvas && (b.canvas.w < 320 || b.canvas.h < 240)) failures.push(`the canvas is only ${Math.round(b.canvas.w)} x ${Math.round(b.canvas.h)} px with the brush on`);
+          failures.push(...b.unreachable, ...b.small);
+          for (const p of problemsOf(await page.evaluate(audit))) failures.push(p);
+          if (shots) await page.screenshot({ path: join(shots, `${size.w}x${size.h}-${lang}-brush.png`) });
+          expect(failures).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+    }
+  }
+
+  // The toolbar on the left (Settings ▸ Toolbar position): the same checks, with the strip as a column down the left edge.
+  const LEFT_SIZES = ['small tablet', 'small tablet 1024x600', 'tablet 1280x800', 'portrait tablet 768x1024', 'laptop 1366x768', 'desktop 2560x1440', 'phone landscape 900x420'];
+  const LEFT_ES = ['small tablet', 'portrait tablet 768x1024', 'phone landscape 900x420'];
+  for (const lang of ['en', 'es'] as const) {
+    for (const size of SIZES.filter((s) => LEFT_SIZES.includes(s.name) && (lang === 'en' || LEFT_ES.includes(s.name)))) {
+      it(`${lang}: ${size.name} (${size.w} x ${size.h}) with the toolbar on the left has no overlapping and no clipped control`, async () => {
+        const { page, close } = await open(size, lang, '', { 'viewport.toolbar': 'LEFT' });
+        try {
+          const failures: string[] = [];
+          await states(page, size, lang, async (label) => {
+            for (const p of problemsOf(await page.evaluate(audit))) failures.push(`${label}: ${p}`);
+            // It is a column: narrower than it is tall (when it fits), against the left edge of the viewport, under nothing.
+            const col = await page.evaluate(() => {
+              const tl = document.querySelector('.ov-tl') as HTMLElement;
+              const vp = document.querySelector('.vp') as HTMLElement;
+              const r = tl.getBoundingClientRect();
+              const v = vp.getBoundingClientRect();
+              const chip = document.querySelector('.ov-tr')!.getBoundingClientRect();
+              // A banner as the pick modes show it, a long line: it must start after the column and not run under the chip row.
+              const banner = document.createElement('div');
+              banner.className = 'ov ov-pick';
+              banner.textContent = 'Click the part to aim the light at it, or press Esc to leave this mode and go back to the view';
+              vp.append(banner);
+              const b = banner.getBoundingClientRect();
+              banner.remove();
+              const ov = (a: DOMRect, c: DOMRect) => Math.min(a.right, c.right) - Math.max(a.left, c.left) > 1 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 1;
+              return { position: vp.dataset.toolbar, left: r.left - v.left, top: r.top - v.top, width: r.width, bottom: r.bottom, window: window.innerHeight, bannerOverToolbar: ov(r, b), bannerOverChip: ov(chip, b) };
+            });
+            if (col.position !== 'left') failures.push(`${label}: the viewport says the toolbar is at "${col.position}"`);
+            if (col.left > 14 || col.left < 0) failures.push(`${label}: the toolbar is ${Math.round(col.left)} px from the left edge`);
+            if (col.width > 80) failures.push(`${label}: the toolbar column is ${Math.round(col.width)} px wide`);
+            if (col.bottom > col.window + 0.5) failures.push(`${label}: the toolbar runs past the bottom of the window`);
+            if (col.bannerOverToolbar) failures.push(`${label}: a banner runs under the toolbar`);
+            if (col.bannerOverChip) failures.push(`${label}: a banner runs under the camera chip`);
+          });
+          if (shots) await page.screenshot({ path: join(shots, `${size.w}x${size.h}-${lang}-toolbar-left.png`) });
+          expect(failures).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+    }
+  }
+
+  it('scrolls the toolbar column up and down, with a fade at the edge it still scrolls towards, when the window is low', async () => {
+    const { page, close } = await open({ name: 'phone landscape', w: 900, h: 420, dpr: 2, touch: true }, 'en', '', { 'viewport.toolbar': 'LEFT' });
+    try {
+      const r = await page.evaluate(async () => {
+        const tl = document.querySelector('.ov-tl') as HTMLElement;
+        const buttons = [...tl.querySelectorAll('button')].filter((b) => getComputedStyle(b).display !== 'none');
+        const fits = tl.scrollHeight <= tl.clientHeight + 1;
+        const first = { more: tl.dataset.more, axis: tl.dataset.axis, mask: getComputedStyle(tl).maskImage };
+        tl.scrollTop = tl.scrollHeight;
+        await new Promise((res) => setTimeout(res, 100));
+        const last = buttons[buttons.length - 1].getBoundingClientRect();
+        const box = tl.getBoundingClientRect();
+        return { fits, first, atEnd: { more: tl.dataset.more, reaches: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 }, sideways: tl.scrollWidth > tl.clientWidth + 1 };
+      });
+      expect(r.fits).toBe(false);
+      expect(r.sideways).toBe(false);
+      expect(r.first.axis).toBe('y');
+      expect(r.first.more).toBe('end');
+      // The fade runs down the strip (a gradient to the right is the horizontal one) and is on its bottom edge.
+      expect(r.first.mask).not.toContain('to right');
+      expect(r.first.mask).toContain('22px');
+      expect(r.atEnd.reaches).toBe(true);
+      expect(r.atEnd.more).toBe('start');
+    } finally {
+      await close();
+    }
+  });
+
+  it('keeps the camera chip at the top right and the bottom cards clear of the column', async () => {
+    const { page, close } = await open({ name: 'laptop', w: 1366, h: 768, dpr: 1 }, 'en', '', { 'viewport.toolbar': 'LEFT' });
+    try {
+      const r = await page.evaluate(() => {
+        const vp = document.querySelector('.vp')!.getBoundingClientRect();
+        const tl = document.querySelector('.ov-tl')!.getBoundingClientRect();
+        const chip = document.querySelector('.ov-tr')!.getBoundingClientRect();
+        const meter = document.querySelector('.ov-bl')!.getBoundingClientRect();
+        return { chipRight: vp.right - chip.right, chipTop: chip.top - vp.top, toolbarRight: tl.right, meterLeft: meter.left, toolbarBottom: tl.bottom, meterTop: meter.top };
+      });
+      expect(r.chipRight).toBeLessThan(14);
+      expect(r.chipTop).toBeLessThan(14);
+      // The meter card stands beside the column, not under it, so the column can run the full height.
+      expect(r.meterLeft).toBeGreaterThanOrEqual(r.toolbarRight);
+    } finally {
+      await close();
+    }
+  });
+
+  // The setting itself, in the Settings window: Preferences ▸ Viewport and navigation ▸ Toolbar position, which is kept.
+  it('changes the toolbar position from Settings, at once, and keeps it', async () => {
+    const { page, close } = await open({ name: 'laptop', w: 1366, h: 768, dpr: 1 }, 'en');
+    try {
+      const where = () => page.evaluate(() => (document.querySelector('.vp') as HTMLElement).dataset.toolbar);
+      expect(await where()).toBe('top');
+      await page.evaluate(() => (document.querySelector('[data-settings-link]') as HTMLElement | null)?.click());
+      await page.waitForSelector('[data-settings-window]');
+      await page.locator('.sw-option[data-section="preferences"]').click();
+      const row = page.locator('[data-row="viewport.toolbar"]');
+      await row.scrollIntoViewIfNeeded();
+      await row.getByRole('button', { name: 'Left', exact: true }).click();
+      await page.waitForTimeout(300);
+      expect(await where()).toBe('left');
+      const stored = await page.evaluate(() => localStorage.getItem('repackshot.settings') ?? '');
+      expect(stored).toContain('"viewport.toolbar":"LEFT"');
+      await row.getByRole('button', { name: 'Top', exact: true }).click();
+      await page.waitForTimeout(300);
+      expect(await where()).toBe('top');
+    } finally {
+      await close();
+    }
+  });
 
   it('keeps the viewport toolbar reachable by scrolling when it does not fit beside the camera chip', async () => {
     const { page, close } = await open({ name: 'tablet', w: 1180, h: 790, dpr: 1.7, touch: true }, 'en');

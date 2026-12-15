@@ -108,6 +108,8 @@ export type PickMode =
   /** F1: focus on an object, a part, group or model at the selection level (the camera's Focus, Object). */
   | { kind: 'focusObject'; camera?: string }
   | { kind: 'reflect'; light: string }
+  /** W1: Place highlight: the next click on a part puts pin number `pin` of the environment where the environment is reflected there. */
+  | { kind: 'highlight'; pin: number }
   /** L4: Place on surface (the light stands over the point along its normal) and Aim at… a point or a part. */
   | { kind: 'surface'; light: string }
   | { kind: 'aim'; light: string; part: boolean }

@@ -62,7 +62,7 @@ async function open() {
 try {
   const { context, page } = await open();
   const canvas = page.locator('canvas[aria-label="viewport"]').first();
-  const box = await canvas.boundingBox();
+  let box = await canvas.boundingBox();
   const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
 
   // ---- the brush
@@ -84,6 +84,8 @@ try {
   const options = await page.locator('[data-brush-layer] option').count();
   if (options !== 2) fail(`expected a layer in the list, found ${options - 1}`);
   await page.screenshot({ path: join(OUT, 'uv-brush-debug.png') });
+  // The brush's dock took room from the picture: the canvas is measured again.
+  box = await canvas.boundingBox();
   // A stroke over the part: one press, several moves, one release.
   await page.mouse.move(...at(0.43, 0.6));
   await page.mouse.down();

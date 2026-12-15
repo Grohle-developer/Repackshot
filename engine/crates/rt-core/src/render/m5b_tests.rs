@@ -97,9 +97,12 @@ fn a_white_fuzzy_fabric_in_a_uniform_environment_gives_back_no_more_than_the_env
 #[test]
 fn the_fuzz_adds_no_feature_bit() {
     // The fibres are S8's strands (bit 25) over M5a's woven sheen (bit 24): the page grows them,
-    // so an engine that reads those two already draws a fuzzy fabric. The last bit is M7's 26,
-    // and the total is the one `rt-app/tests/server.rs` pins.
-    assert_eq!(crate::FEATURES, 134_217_727);
+    // so an engine that reads those two already draws a fuzzy fabric. M5b's last bit is M7's 26
+    // (L11 added 27 and W1 28 after it), and the total is the one `rt-app/tests/server.rs` pins.
+    assert_eq!(
+        crate::FEATURES & !(crate::FEATURE_LIGHT_SHAPES | crate::FEATURE_ENV_PINS),
+        134_217_727
+    );
     assert_eq!(crate::FEATURE_THIN_FILM, 1 << 26);
 }
 

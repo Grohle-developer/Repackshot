@@ -17,6 +17,7 @@ import { ENV_RECIPES, envRecipe, type EnvField, type EnvPin, type EnvRecipe, typ
 import { buildRoom } from './env-rooms';
 import { kelvinTint, pixelDirection, recipeDirection, SkyField, skyOfRecipe, type Rgb, type SkyDisc } from './env-sky';
 import { sha256Hex } from './sha256';
+import { isLivePin } from './env-pins';
 
 /** A panorama: linear RGB floats, rows from the top, twice as wide as high. */
 export interface EnvMap {
@@ -359,6 +360,51 @@ export function incidentExposure(map: EnvMap): number {
   const lux = horizontalLux(map);
   if (!(lux > 0)) return 0;
   return Math.max(-8, Math.min(18, Math.log2(20000 / lux)));
+}
+
+// ---------------------------------------------------------------- W1: the environment's pins, baked for the Fast preview
+
+/** The width the Fast preview bakes the environment's pins at: a 2 degree pin is six pixels across. */
+export const PIN_BAKE_WIDTH = 1024;
+
+/**
+ * The environment's pins painted over `base` (what the Fast preview lights and shows; the engine evaluates them exactly instead,
+ * rt-core `environment/pins.rs`): `base` taken up to `minWidth` (`PIN_BAKE_WIDTH`) wide, each live pin added as the recipes' pins are, so that
+ * a card facing it gets the illuminance its stops say. `base` itself when there is nothing to paint.
+ */
+export function bakePins(base: EnvMap, pins: readonly EnvPin[] | undefined, minWidth = PIN_BAKE_WIDTH): EnvMap {
+  const live = (pins ?? []).filter(isLivePin);
+  if (live.length === 0) return base;
+  const w = Math.max(base.width, minWidth);
+  const h = Math.max(base.height, w / 2);
+  let rgb: Float32Array;
+  if (w === base.width && h === base.height) rgb = Float32Array.from(base.rgb);
+  else {
+    // Up to the baking width by nearest pixel: the preview's own filter smooths it, and the pins are what the bake is for.
+    rgb = new Float32Array(3 * w * h);
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(base.height - 1, Math.floor((y * base.height) / h));
+      for (let x = 0; x < w; x++) {
+        const sx = Math.min(base.width - 1, Math.floor((x * base.width) / w));
+        for (let k = 0; k < 3; k++) rgb[3 * (y * w + x) + k] = base.rgb[3 * (sy * base.width + sx) + k];
+      }
+    }
+  }
+  const tb = tables(w, h);
+  for (const p of live) paintPin(rgb, tb, p);
+  return { width: w, height: h, rgb };
+}
+
+/** A panorama of the studio dome's ramp (`floor`, `horizon`, `zenith` by the sine of the elevation, as the preview's dome) or a flat colour. */
+export function rampMap(w: number, h: number, floor: number, horizon: number, zenith: number, flat?: readonly number[]): EnvMap {
+  const rgb = new Float32Array(3 * w * h);
+  for (let y = 0; y < h; y++) {
+    const el = (0.5 - (y + 0.5) / h) * Math.PI;
+    const p = 0.5 + 0.5 * Math.sin(el);
+    const g = p < 0.5 ? floor + (horizon - floor) * (p / 0.5) : horizon + (zenith - horizon) * ((p - 0.5) / 0.5);
+    for (let x = 0; x < w; x++) for (let k = 0; k < 3; k++) rgb[3 * (y * w + x) + k] = flat ? flat[k] : g;
+  }
+  return { width: w, height: h, rgb };
 }
 
 export { ENV_RECIPES, pixelDirection };
