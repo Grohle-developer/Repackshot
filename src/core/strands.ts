@@ -281,13 +281,18 @@ export interface StrandResult {
 }
 
 const cache = new Map<string, StrandResult | null>();
-const CACHE_ENTRIES = 6;
+const CACHE_ENTRIES = 10;
 
 /** The strands of a part: worked out from its numbers and its mesh and matrix, and kept for the last few. null: none. */
 export function resolveStrands(state: ProjectState, id: NodeId): StrandResult | null {
+  const spec = state.scene.nodes[id]?.strands;
+  return spec ? resolveSpec(state, id, spec) : null;
+}
+
+/** The strands `spec` grows over part `id` (its own section, or M5b's fuzz of its fabric), kept for the last few. null: none. */
+export function resolveSpec(state: ProjectState, id: NodeId, spec: StrandSpec): StrandResult | null {
   const node = state.scene.nodes[id];
-  const spec = node?.strands;
-  if (!node || node.kind !== 'PART' || !spec || !node.mesh) return null;
+  if (!node || node.kind !== 'PART' || !node.mesh) return null;
   const data = getMesh(node.mesh.id);
   if (!data || data.indices.length < 3) return null;
   const m = worldMatrix(state, id);

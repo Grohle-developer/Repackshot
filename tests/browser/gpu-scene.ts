@@ -146,7 +146,7 @@ interface Staged {
   bevelMm?: number;
 }
 /** The app's own scene of those parts, framed, as the engine that runs programs gets it. */
-function staged(parts: Staged[], size: [number, number] = [320, 200], lamp = 0, alone = false): RsbScene {
+function staged(parts: Staged[], size: [number, number] = [320, 200], lamp = 0, alone = false, strands = false, camera: Record<string, unknown> = {}): RsbScene {
   let s: ProjectState = createInitialState();
   parts.forEach((p, i) => {
     // A hair over the floor: a face lying in it would be the floor's or the part's by the last bit.
@@ -162,8 +162,8 @@ function staged(parts: Staged[], size: [number, number] = [320, 200], lamp = 0, 
   });
   s = reduce(s, { type: 'camera/frame' });
   const cam = s.camera.cameras[s.camera.active];
-  s = reduce(s, { type: 'camera/set', id: cam.id, patch: { fstop: 64 } } as Action);
-  const { scene } = projectScene(s, { width: size[0], height: size[1], maxSamples: 64, maxSeconds: 0, textures: true, programs: true });
+  s = reduce(s, { type: 'camera/set', id: cam.id, patch: { fstop: 64, ...camera } } as Action);
+  const { scene } = projectScene(s, { width: size[0], height: size[1], maxSamples: 64, maxSeconds: 0, textures: true, programs: true, ...(strands ? { strands: true } : {}) });
   // G8: a small lamp up and to the left, `lamp` mm away, beside the studio's soft boxes (or `alone`, under a dim world): a
   // highlight narrow enough to show which way a grain runs.
   if (alone) {
@@ -924,6 +924,39 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
       [320, 200],
       40,
     ),
+  /** M5b: the fuzzy fabrics of the catalogue as the page grows them (core/fuzz.ts), from close, in the studio's light: a velvet box, a flannel one and a tennis ball's felt, a part's 60,000 strands at most and the scene's 120,000 thinned (about 100,000 curves of 2 segments each). */
+  fuzzFabrics: () =>
+    staged(
+      [
+        { kind: 'BOX', params: { width: 40, depth: 30, height: 20 }, at: [-34, 8, 10], turn: [0, 0, 12], material: 'WOVEN_VELVET' },
+        { kind: 'BOX', params: { width: 30, depth: 30, height: 10 }, at: [24, 22, 5], turn: [0, 0, -18], material: 'WOVEN_FLANNEL' },
+        { kind: 'SPHERE', params: { radius: 16 }, at: [14, -22, 16], material: 'WOVEN_TENNIS_FELT' },
+      ],
+      [320, 200],
+      0,
+      false,
+      true,
+      { distance: 190 },
+    ),
+  /** M5b: fuzz at a grazing angle with the light behind it (the silhouette's glow: the fibres lit through and along): a velvet ball and a tennis ball's felt, a low camera, a soft box behind and a dim world. */
+  fuzzGrazing: () => {
+    const back = light({ kind: 0, position: [0, 220, 110], direction: [0, -0.9, -0.4], up: [0, 0, 1], sizeX: 260, sizeY: 160, power: 9 });
+    const s = staged(
+      [
+        { kind: 'SPHERE', params: { radius: 24 }, at: [-22, 0, 24], material: 'WOVEN_VELVET' },
+        { kind: 'SPHERE', params: { radius: 16 }, at: [24, -10, 16], material: 'WOVEN_TENNIS_FELT' },
+      ],
+      [320, 200],
+      0,
+      false,
+      true,
+      { distance: 150, elevation: 6, azimuth: 0 },
+    );
+    return { ...s, lights: [back], environment: DIM };
+  },
+  /** M5b: the level of detail's middle: a velvet ball far enough that about half of its fibres are grown and its sheen is half way between (the blend in the middle of the way). */
+  fuzzBlend: () =>
+    staged([{ kind: 'SPHERE', params: { radius: 30 }, at: [0, 0, 30], material: 'WOVEN_VELVET' }], [320, 200], 0, false, true, { distance: 1100 }),
   /** G8: the sheen along a grain: satin, denim and a pine with nothing but a small lamp over them, whose highlight each stretches its own way. */
   sheen: () =>
     staged(

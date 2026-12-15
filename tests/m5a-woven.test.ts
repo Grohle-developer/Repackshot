@@ -22,6 +22,8 @@ import libSource from '../engine/crates/rt-core/src/lib.rs?raw';
 
 /** The woven presets of the catalogue (keys are stable: added, never renamed). */
 const WOVEN_KEYS = ['WOVEN_POPLIN', 'WOVEN_TWILL', 'WOVEN_DENIM', 'WOVEN_SATIN', 'WOVEN_PANAMA', 'WOVEN_TWEED', 'WOVEN_JERSEY', 'WOVEN_GABARDINE'];
+/** M5b adds four fuzzy ones after them. */
+const FUZZY_KEYS = ['WOVEN_VELVET', 'WOVEN_FLANNEL', 'WOVEN_FELT', 'WOVEN_TENNIS_FELT'];
 
 const text = (lang: 'en' | 'es', key: string): string | undefined => (STRINGS[lang] as Record<string, string>)[key];
 
@@ -68,7 +70,7 @@ describe('M5a weaves', () => {
 describe('M5a catalogue', () => {
   it('adds eight woven fabrics to the fabrics, one of each weave, keeping every older key', () => {
     const woven = MATERIAL_PRESETS.filter((m) => m.family === 'WOVEN');
-    expect(woven.map((m) => m.key)).toEqual(WOVEN_KEYS);
+    expect(woven.map((m) => m.key)).toEqual([...WOVEN_KEYS, ...FUZZY_KEYS]);
     for (const m of woven) expect(m.category, m.key).toBe('FABRIC');
     expect(new Set(woven.map((m) => m.params.weaveType)).size).toBe(8);
     for (const old of ['COTTON', 'LINEN', 'TWILL', 'DENIM', 'SATIN', 'CANVAS', 'VELVET', 'FELT', 'KNIT', 'MESH', 'MICROFIB', 'CARBON']) {
@@ -110,7 +112,7 @@ describe('M5a catalogue', () => {
   it('shows the controls a photographer reaches for, in an order that starts with the colours and the weave', () => {
     const inst = instanceFromPreset('m', 'WOVEN_SATIN', 100)!;
     expect(visibleParams(inst).map((s) => s.key)).toEqual([
-      'threadColor1', 'threadColor2', 'weaveType', 'warpCount', 'weftCount', 'threadWidth', 'yarnTwist', 'weaveDepth', 'fibreRoughness', 'highlightWidth', 'sheen', 'frayed',
+      'threadColor1', 'threadColor2', 'weaveType', 'warpCount', 'weftCount', 'threadWidth', 'yarnTwist', 'weaveDepth', 'fibreRoughness', 'highlightWidth', 'sheen', 'frayed', 'fuzzAmount', 'fuzzLengthMm', 'fuzzLean',
     ]);
     expect(visibleParams(inst).every((s) => paramEnabled(inst, s))).toBe(true);
     // What the Fast preview draws (roughness and sheen) and what only the engine does.

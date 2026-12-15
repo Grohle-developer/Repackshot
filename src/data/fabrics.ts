@@ -162,6 +162,11 @@ export const SOFT_MATERIALS: Readonly<Record<string, { fabric: FabricKey; weight
   WOVEN_TWEED: { fabric: 'WOOL', weightGsm: 400 },
   WOVEN_JERSEY: { fabric: 'WOOL', weightGsm: 250, stiffness: 0.5 },
   WOVEN_GABARDINE: { fabric: 'POPLIN', weightGsm: 280 },
+  // M5b: the fuzzy ones move as the fabric they look like (the fuzz weighs nothing).
+  WOVEN_VELVET: { fabric: 'WOOL', weightGsm: 350 },
+  WOVEN_FLANNEL: { fabric: 'WOOL', weightGsm: 200 },
+  WOVEN_FELT: { fabric: 'FELT' },
+  WOVEN_TENNIS_FELT: { fabric: 'FELT' },
 };
 
 /** The catalogue material (data/materials.ts) of the sheet Drape over the part lays: a plain cotton (its look is M5's). */

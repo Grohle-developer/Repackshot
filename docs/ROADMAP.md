@@ -20670,7 +20670,7 @@ the default rain, 30 mm across, square-on, with a 5 mm bar.
    no category of its own wet as paint; paper and board are known by their
    catalogue keys only (an imported paper-like material wets as paint).
 
-## M5 · Thread-by-thread weave and real fuzz — **Opus**, verdict **Fable** (after E6 and E9; the fuzz after S8) — M5a done (the weave); M5b waits for S8
+## M5 · Thread-by-thread weave and real fuzz — **Opus**, verdict **Fable** (after E6 and E9; the fuzz after S8) — M5a done (the weave); M5b done (the fuzz)
 
 Request: fabric type (*plain weave*, twill…) simulated
 thread by thread and an editable, real fuzz. Two parts:
@@ -20703,7 +20703,7 @@ fibres ≤ 1.5× the time per sample; determinism; sheet with four
 densities.
 
 **Done (M5a, the weave).** The `WOVEN` material: eight fabrics woven thread by thread by the engine and by the graphics
-card, with the fibres' sheen. **M5b, the real fuzz, waits for S8 as planned.**
+card, with the fibres' sheen. (M5b, the real fuzz, came after S8 as planned: see **Done (M5b)** below.)
 
 - **Engine** (`rt-core` `pattern/woven.rs`, `bsdf.rs`). `PATN` kind 3 (`PATTERN_WOVEN`), laid like E6's cloth (the box
   projection on the mesh's axes from its corner, blended by `|nᵢ|⁸`). Inside a projection the **weave diagram** says which
@@ -20821,6 +20821,116 @@ card, with the fibres' sheen. **M5b, the real fuzz, waits for S8 as planned.**
 - ◆5 *The weaves*: herringbone turns every six warp threads; gabardine is a 3-over-2 steep twill (63°); twill 2/1 is
   warp-faced; jersey's stitches are `warpCount` wide and `weftCount` high.
 - ◆6 *What Fast shows* (the mean colour, the roughness and the sheen, no weave) and *the weave under wear layers* (none).
+
+**Done (M5b, the fuzz).** The `WOVEN` fabric has real fibres standing off its threads: S8's strands, *generated from the fabric*,
+so that the silhouette and the grazing glow read as velvet, flannel, felt, a peach or a tennis ball. No new engine code: the page
+generates them and the engine and the card read them as they read any strands, so **there is no new feature bit** (the fibres need
+S8's bit 25 and the sheen M5a's bit 24; `FEATURES` stays `134217727`, pinned in `rt-app/tests/server.rs` and in `render/m5b_tests.rs`).
+
+- **The fabric's fuzz** (`src/core/fuzz.ts`, `data/weaves.ts`). Three controls on the `WOVEN` family, `fuzzAmount` (0: none, which every
+  fabric of before has, so each looks and hashes as it did), `fuzzLengthMm` (0.1 to 4) and `fuzzLean` (0 upright, 1 flat), make a
+  Strands section (`fuzzSpec`) for each *visible part that wears the fabric*: the density is `4000 × amount` fibres a cm², the length
+  and the lean are the fabric's, the thickness follows the length (about 0.02 mm for 1.2 mm), the colour is the fabric's mean colour
+  20 % lighter, and the seed is the part's id (two parts of one fabric grow other fuzz). S8's own generator grows them over S1's
+  placement. Four catalogue fabrics, with stable keys: `WOVEN_VELVET`, `WOVEN_FLANNEL`, `WOVEN_FELT`, `WOVEN_TENNIS_FELT` (the older
+  E6 `VELVET` and `FELT` are untouched; S9c's table of soft materials, `data/fabrics.ts`, has the four: they drape as wool and felt).
+  The page adds nothing to the file's format: the fibres are `STRN` sets after the parts' own.
+- **Cap and level of detail.** A part grows at most `FUZZ_PART_CAP` = 60,000 fibres and the scene `FUZZ_SCENE_CAP` = 120,000 (all the
+  parts thinned by one factor). By distance (the camera's pixel angle, or an orthographic pixel, against the fibre's length): a fibre
+  under a quarter of a pixel long is not grown, from two pixels up all of them are, a smooth step between, in sixteenths. The fibres
+  of a farther view are **the first of those of a nearer one** (each strand has a stream of its own, and the roots are drawn in
+  order), bit for bit: the camera moving changes how many, never which, so nothing pops. A part far off has no fuzz and no cost.
+- **The sheen blends.** The sheen lobe is what unresolved fibres look like, so the fibres take its place by the share in view:
+  `sheen × (1 − 0.5 × keep)` is what the engine is sent (`withFuzzBlend`, from the camera of the scene built), whole where no fibre is
+  drawn and half where all are. Both ends are the sheen the fabric always had; between them the two change together, and a test
+  walks the distance finely and checks there is no jump in the sheen, in the strands kept or, in the engine, in the picture. When
+  parts share a fabric the nearest one's share sets the sheen.
+- **The Fast view** shows the sheen alone and the status bar says so (*Fuzz: sheen only · its fibres in Full and Render*), as
+  *Strands: approximation* does for the lines.
+
+**Speed (measured, release, native Windows x64, one thread, 160 x 120, `rt-core` `m5b_tests::report_the_time_of_a_hundred_thousand_fibres`).**
+The fuzzy cushion of the engine's scene (a 40 x 30 mm box top of fibres 1.2 mm long, 0.02 mm thick, twill with its sheen), a sample:
+
+| view | no fibres | 25,000 fibres | 100,000 fibres |
+|---|---|---|---|
+| close (the cushion fills the picture) | 24.7 ms | 69.7 ms (2.8 times) | 108.4 ms (4.4 times) |
+| afar (the cushion is a fifth of it) | 9.6 ms | 11.5 ms (1.20 times) | 13.8 ms (**1.44 times**) |
+
+So M5's *100 k fibres at most 1.5 times the time a sample* is **met** where the fuzz is a patch or a distant part (1.44), and **not
+met** where it fills the view (4.4, and already 2.8 with a quarter of that). That is the cost of a curve a path has to find in a
+BVH of many tiny boxes and shade with four `exp`/`ln` lobes, as S8 measured; the page's answer is not to make it cheaper but to
+bound it (the caps, the level of detail that drops the fibres a pixel cannot show, a fuzz of at most 4 mm) and to say it
+(the checklist point records the near and far times). The card is several times faster than the CPU at it (below).
+
+**GPU parity** (`node tools/gpu-check.mjs --only fuzzFabrics,fuzzGrazing,fuzzBlend --samples 2048`, an NVIDIA Blackwell against `rt`,
+320 x 200; the page's own generator on the catalogue's fabrics):
+
+| scene | means (r, g, b) | 8 x 8 blocks RMS | p99 | card | `rt` (all cores) |
+|---|---|---|---|---|---|
+| `fuzzFabrics` a velvet box, a flannel one and a tennis ball's felt from close, 120,000 fibres | 0.00 / 0.00 / +0.01 % | 0.38 % | 1.79 % | 18.5 s | 51.8 s |
+| `fuzzGrazing` two balls lit from behind at a grazing angle (the rim's glow), 120,000 fibres | +0.09 / +0.10 / +0.10 % | 1.58 % | 8.07 % | 21.1 s | 56.5 s |
+| `fuzzBlend` a velvet ball far enough for half its fibres (30,000) and half the sheen | 0.00 / 0.00 / 0.00 % | 0.06 % | 0.19 % | 0.6 s | 8.9 s |
+
+(4,096 samples; the same three at 2,048 samples before the velvet's colour was darkened: 0.54 / 2.07 / 0.17 % blocks. The backlit scene is
+the noisy one, as S8's `furBehind` is: the fibres lit through (TT) and along. The card is 3 to 4 times faster than `rt` on this machine.)
+The GPU needed no change: the page grows the fibres, the card traces them as it traces any strands (S8), and its woven sheen is M5a's.
+**Deliberate breaks on the card** (1,024 samples, `fuzzFabrics` and `fuzzGrazing`, each restored after; the same run unbroken passes with
+blocks 0.84 % and 3.44 %): the strands' BVH box without the radius (the fibres are 0.02 mm thick, so the box is the fibre: `fuzzGrazing`
+fails, blocks 7.6 %, p99 37 %; `fuzzFabrics` still passes, 1.12 %: **only the grazing scene sees it**), the sheen's bookkeeping off in the shader
+(`SHEEN_MAX` 0: both fail, means +7.7 / +10.4 / +4.3 % and blocks 20.8 % in `fuzzFabrics`), the fibre's lobes 1.5 times too bright (both fail:
+means +15 % and +45 %).
+
+**Checks.** `rt-core` `render/m5b_tests.rs` (7, and two ignored reports, the sheen's share and the times): **white furnace** (white fabric, white fibres, a flat
+environment of 0.25: the fuzzy picture is within 2 % above and 10 % below the environment, and within 2 % of it of the bare fabric's:
+0.2298 against 0.2312; the woven fabric itself returns 92 %, M5a's sheen and relief), **determinism** (the same bits twice), the fibres change
+the picture (more than 2 % of the pixels), **continuity** (the mean of the picture as the fibres are thinned eighth by eighth with the sheen
+blend: no step above 2 %, near and far within 6 %; and the first sixty-fourth of the fibres moves the mean by less than 0.17 %, it is 0.04 %), no
+new feature bit, and the **pinned hash** `0xd9a450b7`
+of the fuzzy cushion, equal on every SIMD path here (scalar, SSE2, AVX2), native, **WASI scalar and WASI `+simd128`** (the two named
+lines in `engine.yml`). `tests/m5b-fuzz.test.ts` (25): off costs nothing (a fabric without fuzz, any other family, a hidden part,
+`fuzzAmount` 0: the same object and the same bytes, no `STRN`), the generator (the count the density and the area give, the
+roots' spread by chi-square, the length, the lean ordered, the colour lighter, determinism, the part's own seed), the caps, the level of
+detail (monotone, quantised, no jump, the farther view's fibres are the nearer one's first, none far off), the sheen blend (bounds,
+monotone, no jump along the whole distance, the project's materials untouched), what the engine is sent (near, far and between),
+the status note, the strings in both languages and the missing feature bit. `tests/m5b-fuzz-engine.test.ts` (with `rt.wasm`): the page's
+felt through the engine, differing from the bare one, and the pinned hash `2_823_315_570`.
+
+**Deliberate breaks, each caught** (restored after each):
+
+- **On the page** (`tests/m5b-fuzz.test.ts`, 13 breaks): the sheen jumping to its half at the first fibre (3 tests:
+  the blend's bounds, no jump along the distance, what the engine is sent); the level of detail a hard threshold (4); the strands depending on how many there
+  are, `seed + count` (the farther view's fibres are the nearer one's first); the density counted twice (4); no cap on a part (the bounds test); fuzz on every part
+  whatever it wears (13); a default `fuzzAmount` of 0.3, so that off costs something (6); the seed from `Math.random` (3); the blend mutating the project's own material (3);
+  no scene cap; the sheen of the *farthest* part and not the nearest when parts share a fabric (**first not caught**: the test had no two parts of one instance; it has now);
+  the strands sent when the view did not ask for them; the blend left out of the file. Every one is now caught.
+- **In the engine** (`render/m5b_tests.rs`): the fibre's lobes 2.5 times too bright (4 tests: the pin, the furnace, which sees the fuzzy picture 0.2462 against the bare 0.2312, and the two
+  continuity tests); the layers under the woven sheen keeping all their light, `SHEEN_ALBEDO_MAX` 0 (the pin only: the furnace is blind to it, the sheen being too faint to move the
+  mean of a white cushion); the fibres not the first of the full set, the seed changed by the count (the pin only); the page's blend jumping at the first fibre
+  (**first not caught**: the sheen moves the mean of this picture by less than the 0.5 % that test allowed; its bound is now 0.17 %, the unbroken picture being 0.04 % off, and it is caught).
+
+**What did not fit** (rule 12): parts with faces of their own materials (only a part wearing the fabric as a whole grows fuzz);
+fuzz on the older `FABRIC` family (E6) and on a material of nodes (the fuzz is a `WOVEN` parameter, the node graph has no output for
+it: M3c's ◆1 stays as it was); a point preview in Fast (it draws the sheen and says so, because a fuzz a pixel long is invisible as
+lines); culling the fuzz of parts outside the frame (it costs only memory and a bigger BVH, the level of detail already drops far
+ones); cutting the cost of a fuzz that fills the view (S8's fibre lobes are the cost: a cheaper lobe for fibres under a pixel is the
+next step, and a candidate for a phase of its own); the comb direction (fixed along +X: a nap direction is a control for later);
+the `STRN` sets' part ids in the passes (as S8). The M5 line *100 k fibres at most 1.5 times* is met in the distant and patch views only.
+
+**Judgement calls ◆** (Fable's, rule 11; the numbers are mine, a first look): 1. the fuzz controls' ranges and the four fabrics'
+numbers, retuned after review to real piles (velvet 1, 0.5 mm, lean 0.15; flannel 1, 0.65 mm, lean 0.3; felt 1, 0.4 mm, lean 0.5; tennis-ball felt 1, 1.4 mm, lean 0.35); 2. the
+caps (60,000 and 120,000 fibres), taken from the measured cost above, and `FUZZ_MAX_DENSITY` 4,000 a cm²; 3. the level of detail's ends,
+a quarter of a pixel and two pixels, and the sixteen steps; 4. **the sheen the fibres replace**, half (`SHEEN_REPLACED`), chosen
+*without* a measurement that picks it, and that is the honest finding: the engine's sheen is a faint lobe (about 8 % straight on and 35 % at the
+silhouette at full strength, M5a ◆2), and the fibres change the picture far more than any share of it does. Measured on the fuzzy cushion
+(`report_the_sheen_replaced_by_the_fibres`, 256 samples, 8 x 8 blocks of the near picture against the far one): key lit, the blocks' RMS
+goes 0.0290, 0.0288, 0.0284, 0.0282, 0.0279 as the share goes 0, 0.25, 0.5, 0.75, 1 (a 4 % change in a difference that is 14 % of the mean:
+the fibres' own look); lit from behind the same shares give 0.166 to 0.163 at sheen 0.3 and rise from 0.238 to 0.241 at full sheen, where the
+fibres' glow lit through (TT) dominates and no sheen can stand for it. The means: 0.2111 far, 0.2182 near with the whole sheen, 0.2213 with half
+(the fibres add 3 %, the lessened sheen 1.4 %). So no share is "right"; half is the middle, keeps the threads' own sheen (which does not come from
+the raised fibres) and gives the two ends the sheen the fabric always had. If a photographer finds the near look too bright, it is one constant
+(`SHEEN_REPLACED`, twinned in `m5b_tests.rs`); 5. the fibres' colour 20 % lighter than the mean, their matt shine, `messy` 0.6 and a little curl;
+6. the sheen set by the nearest part's share when parts share a fabric (the other choice, a copy of the material for each part, would
+break the engine's sharing of materials for a small effect).
 
 ## U12 · TIFF and RAW (DNG) output — **Sonnet** — done
 
@@ -22076,6 +22186,15 @@ it changes mean luminance and saturation by less than 0.1 %).
   - **Smoothing** is 3 % of the product's size with a 35° crease cut-off; **Orbit** around a picked point aims at it.
   - **Automatic power** is E = P / (4 (a² + d²)): ×4 per doubling for a light with no window, the panel's size as a near-field term.
   - *Set power for this exposure* from L9's meter is not built (a measurement of a session must not rewrite the project).
+
+- **M5b, the fuzz (the lead, 2026-12-14):**
+  - **The look (retuned).** Real velvet and felt on a 10 cm object are a short, dense pile, not fur: *Velvet* 0.5 mm, upright (lean 0.15); *Felt* 0.4 mm
+    (lean 0.5); *Flannel* 0.65 mm (lean 0.3); each at amount 1 and with low curl below 1 mm; a fibre is at least 0.012 mm thick so that coverage stays
+    solid. *Tennis-ball felt* stays 1.4 mm, lean 0.35: its nap really is longer and wilder. On a ball of 36 mm the 60,000-fibre cap binds (about
+    1,470 a cm² against the 4,000 asked for), so the trade-off is the fibre thickness, not more fibres.
+  - **The caps (60,000 a part, 120,000 a scene) and 4,000 a cm² at amount 1; the level of detail's ends (a quarter of a pixel, two pixels; sixteen steps);**
+    **half the sheen replaced by the fibres** (no measurement picks the share: the sheen is faint and the fibres dominate the difference); **the fibres' colour
+    20 % lighter than the fabric's mean** (a factor, so a dark velvet stays dark); **the sheen taken from the nearest part when parts share a fabric.**
 
 - **Y17, a stale CLI forwards to the newer installed one (the lead, 2026-12-14):**
   - **A stale `repackshot-cli` hands over** to the install `install.json` points at when it is a newer version and its script exists: same arguments and stdio, its exit code, one stderr line first. This makes a path registered long ago (an old portable, an MCP registration) run the current version.

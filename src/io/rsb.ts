@@ -20,6 +20,7 @@ import { partIsExempt, resolveSection } from '../core/section';
 import { activeVolumes, effectFxam, engineParticleCap, fxamPayload, isAirEffect, type AmbientEffect, type FxamFields } from '../core/effects';
 import { activeSmoke } from '../core/smoke';
 import { visibleStrands } from '../core/strands';
+import { pixelAngleOf, planFuzz, resolveFuzz, withFuzzBlend } from '../core/fuzz';
 import { instanceFromPreset } from '../core/materials';
 import type { EffectMaterial } from '../data/effects';
 import { flattenGraph } from '../core/material-preview';
@@ -2707,19 +2708,22 @@ export function glassFrameRsb(state: ProjectState, cameraId: string): { rsb: Uin
 export function projectScene(project: ProjectState, view: SceneView): ProjectScene {
   // E7c: what is painted on the parts is laid over their materials as nodes (core/paint-graph.ts), so that it is drawn by the
   // programs and the images the engine already reads.
-  const state = paintedState(project);
-  const pose = view.pose === undefined ? currentPose(state) : view.pose;
+  const painted = paintedState(project);
+  const pose = view.pose === undefined ? currentPose(painted) : view.pose;
   const width = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.width)));
   const height = Math.max(1, Math.min(MAX_DIMENSION, Math.round(view.height)));
 
-  const { cam, frame } = viewCamera(state, view, pose);
+  const { cam, frame } = viewCamera(painted, view, pose);
   const camera = withWindow(withSensorScale(cameraToRsb(cam, frame.w, frame.h, width, height, view.viewport), view.sensorScale), view.window, frame.w, frame.h);
+  // M5b: the fuzz of the fabrics, for a camera: how much of it the distance keeps, and the sheen it takes the place of (core/fuzz.ts).
+  const fuzz = view.strands ? planFuzz(painted, { eye: [camera.position[0], camera.position[1], camera.position[2]], pixelAngle: pixelAngleOf(camera.focalMm, camera.sensorMm, Math.max(width, height)), ...(camera.ortho ? { pixelMm: camera.orthoWidth / Math.max(1, width) } : {}) }) : null;
+  const state = fuzz ? withFuzzBlend(painted, fuzz) : painted;
   // N5: when the shutter is open for a while the frame has three poses: the opening (the frame's own), the middle (what does
   // not blur) and the closing (what moves).
-  const shutter = view.motionBlur ? shutterPoses(state, pose, view.camera) : null;
+  const shutter = view.motionBlur ? shutterPoses(painted, pose, view.camera) : null;
   const motion: RsbMotion = { instances: [] };
   if (shutter) {
-    const closing = cameraToRsb(viewCamera(state, view, shutter.close).cam, frame.w, frame.h, width, height, view.viewport);
+    const closing = cameraToRsb(viewCamera(painted, view, shutter.close).cam, frame.w, frame.h, width, height, view.viewport);
     const differs = (a: readonly number[], b: readonly number[]) => a.some((v, k) => v !== b[k]);
     if (differs(closing.position, camera.position) || differs(closing.target, camera.target) || differs(closing.up, camera.up)) motion.cameraClose = { position: closing.position, target: closing.target, up: closing.up };
   }
@@ -3011,7 +3015,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
   // S8: the strands of the parts, for an engine that reads them: their points and fibre, and the material of the part they grow on.
   const strandSets: RsbStrands[] = [];
   if (view.strands) {
-    for (const r of visibleStrands(state)) {
+    for (const r of [...visibleStrands(state), ...(fuzz ? fuzz.parts.flatMap((p) => resolveFuzz(state, p) ?? []) : [])]) {
       const target = nodes[r.target];
       const data = target?.mesh ? getMesh(target.mesh.id) : undefined;
       const partOpacity = opacityOf(r.target);
