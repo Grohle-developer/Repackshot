@@ -137,8 +137,8 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
 
   // The controls in three steps, top to bottom: what to paint, the brush, and how to paint on the part.
   const inline = (label: string, ...c: Node[]) => h('label', { class: 'brush-field is-inline' }, h('span', { class: 'aux' }, label), ...c);
-  const step = (n: number, title: string, guide: string, ...c: Child[]) =>
-    h('section', { class: 'brush-step', 'data-brush-step': String(n), 'data-guide': guide }, h('h3', { class: 'brush-step-title' }, h('span', { class: 'brush-step-num', 'aria-hidden': 'true' }, String(n)), title), ...c);
+  const step = (n: number, title: string, anchor: Record<string, string>, ...c: Child[]) =>
+    h('section', { class: 'brush-step', 'data-brush-step': String(n), ...anchor }, h('h3', { class: 'brush-step-title' }, h('span', { class: 'brush-step-num', 'aria-hidden': 'true' }, String(n)), title), ...c);
   const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   const tips = h(
     'ul',
@@ -147,9 +147,9 @@ export function viewportBrush(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLElem
     h('li', {}, t(touch ? 'brush.tip.touch' : 'brush.tip.mouse')),
     h('li', {}, t('brush.tip.keys')),
   );
-  const step1 = step(1, t('brush.step1'), 'brush-layers', field(t('brush.layer'), layerSel), h('div', { class: 'brush-row' }, addEffect, addMaterial), field(t('brush.opacity'), opacity.el), inline(t('brush.visible'), shown.el), h('div', { class: 'brush-row' }, fill, clear, remove));
-  const step2 = step(2, t('brush.step2'), 'brush-controls', mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), inline(t('brush.pressureSize'), pSize.el), inline(t('brush.pressureStrength'), pStrength.el), h('div', { class: 'brush-row' }, undo, redo));
-  const step3 = step(3, t('brush.step3'), 'brush-paint', tips);
+  const step1 = step(1, t('brush.step1'), { 'data-guide': 'brush-layers' }, field(t('brush.layer'), layerSel), h('div', { class: 'brush-row' }, addEffect, addMaterial), field(t('brush.opacity'), opacity.el), inline(t('brush.visible'), shown.el), h('div', { class: 'brush-row' }, fill, clear, remove));
+  const step2 = step(2, t('brush.step2'), { 'data-guide': 'brush-controls' }, mode.el, field(t('brush.radius'), radius.el), field(t('brush.softness'), softness.el), field(t('brush.strength'), strength.el), field(t('brush.symmetry'), symmetry.el), inline(t('brush.pressureSize'), pSize.el), inline(t('brush.pressureStrength'), pStrength.el), h('div', { class: 'brush-row' }, undo, redo));
+  const step3 = step(3, t('brush.step3'), { 'data-guide': 'brush-paint' }, tips);
   const needUvs = h('div', { class: 'brush-row brush-uvs', hidden: true, 'data-brush-uvs': '' }, h('span', { class: 'note' }, t('brush.needUvs')), h('button', { type: 'button', class: 'btn sm', 'data-brush-make-uvs': '', onclick: () => {
     const tl = tool();
     if (tl) makePaintUvs(ctx, tl.part);
