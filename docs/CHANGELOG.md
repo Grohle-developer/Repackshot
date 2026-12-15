@@ -9,6 +9,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 - **Rooms lit through their windows render with far less noise (K4).** The windows of a *Room* (and, in the *Interior* scene type, the panes the program recognises in an imported room) were already marked as the openings the sky comes in by; the renderer now aims the sky's light samples through them instead of all round the sphere, where inside a closed room nearly all of them met a wall. In a room lit by the sky through one window the noise at 64 samples falls to about a fifth (a third at equal time), and the picture is the same: only the noise changes. A window's *Lets light in* switch in the Room section is what marks it. The graphics card renders these rooms as before, with the old noise, for now. A scene without a room renders exactly as it did.
 
+### Interface
+
+- **The interface never zooms as a web page (Y18).** Pinch, double-tap, Ctrl + wheel, a trackpad pinch, Ctrl + / - / 0 and Safari's gestures no longer scale the interface, in the Android app, the desktop window, a browser tab and the installed web app. The viewport, the UV editor and the image viewers keep their own zoom exactly as before.
+
 ## v0.2.13 — 2026-12-15
 
 ### Brush

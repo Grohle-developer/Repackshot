@@ -12707,6 +12707,20 @@ string in English and Spanish, the chrome achromatic.
 - **Left out.** The ring is a flat annulus in the tangent plane drawn over the model, not draped on the surface (where the surface curves away its edge floats over it); draping it would take a ray cast per vertex a move. The Android check of the ring's weight under a finger is in the Windows checklist's tablet line.
 
 
+## Y18 · The interface never zooms as a page — **Sonnet** — done
+
+**What.** The owner's report (2026-12-15): zooming the interface zooms the whole web page, above all on Android; it must always behave like a normal application UI. Pinch, double-tap, Ctrl + wheel, trackpad pinch and the browser zoom keys must never scale the interface on any host (Android WebView, the Windows/Linux desktop window, a browser tab or installed web app, iPad Safari), while the viewport's own zoom keeps working.
+
+**Done.**
+- **What was found.** Most layers existed already: `ui/guards.ts` prevented Ctrl + wheel (capture, non-passive on the window, so the viewport's OrbitControls still gets the event) and Ctrl/⌘ + `+ - = 0` (the app's own shortcuts are marked `preventedByGuard` and still run); the desktop host's policy (`platform/policy.rs`) already had `zoom_control: false` and `pinch_zoom: false`, applied in `host.rs`; the Android WebView had `setSupportZoom(false)` and `setBuiltInZoomControls(false)`. What was missing: the page's viewport meta had no scaling limit (so Chrome on Android, the installed web app and iPad Safari could pinch- and double-tap-zoom it, which is the likeliest source of the owner's report), no `touch-action` on the page, nothing for Safari's gesture events or iOS's scaling `touchmove`, and the WebView did not set `setUseWideViewPort`, `setLoadWithOverviewMode(false)` or `setDisplayZoomControls(false)` explicitly.
+- **Page.** `index.html`: `width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover`. `layout.css`: `html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100% }`. Elements that set `touch-action: none` (the viewport's canvas via OrbitControls, the brush, texture and UV tools, the split viewer) keep their gestures because the effective action is the intersection; panels still scroll by finger. No element that pinches by pointer events lacks its own `touch-action: none`.
+- **Guards.** `ui/guards.ts` (instead of a second module, since it is already installed once at startup and has its test harness): `gesturestart`, `gesturechange` and `gestureend` are prevented, and so is a `touchmove` whose `scale` is not 1.
+- **Android.** `MainActivity.createWebView`: `setUseWideViewPort(true)` (the page's meta decides), `setLoadWithOverviewMode(false)`, `setDisplayZoomControls(false)`.
+- **Desktop.** Confirmed off in the policy that the window uses; no Rust change.
+- **Tests.** `tests/no-page-zoom.test.ts` (meta content, CSS rule, Android calls, desktop policy flags) and one case in `tests/guards.test.ts` (gesture events and scaling touchmove prevented, scale 1 not, a canvas still receives a Ctrl + wheel, dispose removes them); the existing guard test already covers Ctrl + wheel prevented, plain wheel not, Ctrl + `=` prevented. `tools/y18-zoom-check.mjs` (local Chrome): Ctrl + wheel, a CDP pinch and the zoom keys on the chrome leave `visualViewport.scale`, `devicePixelRatio` and the layout width unchanged, and Ctrl + wheel and a pinch on the 3D viewport still change its picture.
+
+**What did not fit the plan.** Headless desktop Chrome does not page-zoom on the CDP pinch even with the fix removed (checked with the meta and CSS reverted in `dist/`), so `y18-zoom-check.mjs` proves the viewport keeps its zoom and the page metrics stay put, but does not discriminate the meta and CSS: the unit tests do that. Nothing was tested on a real Android tablet, an iPad or in the Windows window: point 318 of the checklist covers them.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
