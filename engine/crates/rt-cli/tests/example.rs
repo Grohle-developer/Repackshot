@@ -904,7 +904,8 @@ fn the_guides_through_glass_change_the_denoise_and_nothing_else() {
         through.passes.as_ref().expect("passes"),
     );
     assert!(a.guide_albedo.is_empty() && !b.guide_albedo.is_empty());
-    let planes = |p: &rt_core::passes::Passes| p.planes().iter().map(Plane::fnv1a).collect::<Vec<_>>();
+    let planes =
+        |p: &rt_core::passes::Passes| p.planes().iter().map(Plane::fnv1a).collect::<Vec<_>>();
     assert_eq!(planes(a), planes(b), "the passes of X2 are the first hit's");
     assert_ne!(
         first_hit.denoised(4).expect("guides"),

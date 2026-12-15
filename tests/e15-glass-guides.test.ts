@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { DENOISE_GLASS_GUIDES, DENOISE_IMAGE, DENOISE_KEEP_NOISY, denoiseBits } from '../src/core/caustics';
 import { AI_PASS_KEYS, passMask } from '../src/core/passes';
 import { DEFAULT_ADVANCED, defaultRenderSettings, engineFieldsOf, migrateRender, patchSettings } from '../src/core/render';
-import { defaultCamera, defaultEnvironment, defaultFloor, defaultMaterial, defaultRender, IDENTITY_ROWS, writeRsb, type RsbMesh, type RsbScene } from '../src/io/rsb';
+import { defaultCamera, defaultEnvironment, defaultFloor, defaultMaterial, defaultRender, writeRsb, type RsbMesh, type RsbScene } from '../src/io/rsb';
 import { ALBEDO_BIT, GUIDE_GLASS_BIT, hasGuideExports, NORMAL_BIT, PassAccumulator, Scratch, tileAlbedo, tileGuideAlbedo, tileGuideNormal } from '../src/render/pass-planes';
 import { tileGrid } from '../src/render/tiles';
 import { loadRt, RT_WASM } from './wasm-engine';

@@ -26,7 +26,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Nothing yet.
+#### E15 · Denoise guides through glass
+
+<a id="c-e15-glass-guides"></a><img src="ui/e15-glass-guides.png" width="480" alt="Four renders in two rows of two of the same scene: a pane of glass over a label of vertical stripes (cream, red, black, blue, yellow, green) that runs on beyond the pane at both sides. Top left, the picture at 4 samples, grainy. Top right, denoised with the guides of the first hit: the stripes behind the glass are blotchy and the black one is smeared grey. Bottom left, denoised with the guides through glass: the stripes behind the glass are clean and their edges crisp. Bottom right, the render at 1024 samples, which the bottom left matches.">
+`e15-glass-guides.png` · `eb0ca01e` · what the denoiser makes of a label seen through glass (`node tools/e15-sheet.mjs`, the engine, 320 x 180 per panel): a pane of glass 10 mm thick over a label of coloured stripes, at 4 samples (top left), denoised with the guides of the first hit (top right), denoised with the guides through glass (bottom left) and a 1024-sample render (bottom right). On the pane of the unit test (two-tone stripes) the error against the long render falls from 0.00111 to 0.00016.
 
 ### v0.2.12 · 2026-12-15
 
@@ -1557,6 +1560,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`e15-glass-guides.png`](#c-e15-glass-guides) · Unreleased · E15, the denoiser through glass
 - [`gpu-pins.png`](#c-gpu-pins) · Unreleased · W1
 - [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7

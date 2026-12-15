@@ -5,7 +5,9 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Rendering
+
+- **The denoiser sees through glass (E15).** Behind a lens, a window or a bottle, what is seen through the glass (a label, the inner elements of a lens) used to be smeared by the denoiser, which only knew the glass's own colour and shape there. With **Advanced ▸ Denoise ▸ Guide through glass** (on in a new project, off in a saved one, so old renders denoise as they did) the denoiser's guides follow the reflection or refraction a smooth glass or mirror takes, up to 12 events, to the first surface that is not one, with the light the glass lets through: the detail behind the glass stays sharp, in the render and in the Full viewport. On a pane of glass over a striped label the error against a long render drops about sevenfold, and the stripes keep 96 % of their contrast (79 % before). The albedo and normal passes the AI post-processing receives are not changed. Where nothing but the environment lies behind the glass, the guides are what they were.
 
 ## v0.2.12 — 2026-12-15
 

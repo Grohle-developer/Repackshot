@@ -65,6 +65,12 @@ fn stripe(x0: f32, x1: f32, material: u32) -> Mesh {
 /// A pane of glass over a label of alternating paper and ink stripes, seen from the front: the
 /// pane covers the middle of the picture and the label runs on beyond it.
 fn pane_over_stripes() -> Scene {
+    pane_over(&[Rgb::splat(0.8), Rgb::splat(0.08)])
+}
+
+/// [`pane_over_stripes`] with the stripes cycling through `palette` (the first stripe takes the
+/// first colour).
+fn pane_over(palette: &[Rgb]) -> Scene {
     let mut meshes = vec![box_mesh(
         Vec3::new(-30.0, -5.0, -25.0),
         Vec3::new(30.0, 5.0, 25.0),
@@ -72,13 +78,22 @@ fn pane_over_stripes() -> Scene {
     let n = (120.0 / STRIPE_MM) as usize;
     for k in 0..n {
         let x0 = -60.0 + k as f32 * STRIPE_MM;
-        meshes.push(stripe(x0, x0 + STRIPE_MM, 1 + (k % 2) as u32));
+        meshes.push(stripe(x0, x0 + STRIPE_MM, 1 + (k % palette.len()) as u32));
     }
-    let lambert = |c: f32| Material {
-        base_color: Rgb::splat(c),
+    let lambert = |c: Rgb| Material {
+        base_color: c,
         ior: 1.0,
         ..Material::default()
     };
+    let mut materials = vec![Material {
+        kind: MATERIAL_GLASS,
+        base_color: Rgb::WHITE,
+        roughness: 0.0,
+        ior: 1.5,
+        transmission: 1.0,
+        ..Material::default()
+    }];
+    materials.extend(palette.iter().map(|&c| lambert(c)));
     Scene {
         camera: Camera {
             position: Vec3::new(0.0, -120.0, 0.0),
@@ -87,18 +102,7 @@ fn pane_over_stripes() -> Scene {
             sensor_mm: 36.0,
             ..Camera::default()
         },
-        materials: vec![
-            Material {
-                kind: MATERIAL_GLASS,
-                base_color: Rgb::WHITE,
-                roughness: 0.0,
-                ior: 1.5,
-                transmission: 1.0,
-                ..Material::default()
-            },
-            lambert(0.8),
-            lambert(0.08),
-        ],
+        materials,
         geometry: Geometry::from_meshes(meshes),
         render: RenderSettings {
             width: W,
@@ -114,9 +118,10 @@ fn pane_over_stripes() -> Scene {
 fn render(scene: &Scene, samples: u32) -> (Film, Passes) {
     let prepared = Prepared::new(scene);
     let mask = GUIDE_PASSES | PASS_GUIDE_GLASS;
-    let mut film = Film::new(W, H);
-    let mut passes = Passes::new(W, H, mask);
-    for tile in tile_grid(W, H, 32) {
+    let (w, h) = (scene.render.width, scene.render.height);
+    let mut film = Film::new(w, h);
+    let mut passes = Passes::new(w, h, mask);
+    for tile in tile_grid(w, h, 32) {
         let mut pf = PassFilm::region(tile.x, tile.y, tile.w, tile.h, mask);
         render_tile_exact(scene, &prepared, tile, &mut pf, Isa::Scalar);
         for s in 0..samples {
@@ -235,6 +240,62 @@ fn the_denoised_pane_has_a_pinned_hash_and_bands_of_any_height_give_the_same_ima
         fnv1a(&means(&denoise(&old).expect("denoise"), samples)),
         hash
     );
+}
+
+/// The sheet of E15 (`docs/ui/e15-glass-guides.png`): a pane over a coloured label, 2 x 2: the
+/// image at 4 samples, denoised with the first hit's guides, denoised with the guides through
+/// glass, and a many-sample render. Run by `tools/e15-sheet.mjs`; it writes nothing by itself.
+#[test]
+#[ignore = "writes the sheet of docs/ui when REPACK_E15_SHEET names a file"]
+fn the_sheet_of_the_pane_over_a_coloured_label() {
+    let Ok(path) = std::env::var("REPACK_E15_SHEET") else {
+        return;
+    };
+    let palette = [
+        Rgb::new(0.85, 0.82, 0.75),
+        Rgb::new(0.65, 0.05, 0.04),
+        Rgb::new(0.05, 0.05, 0.06),
+        Rgb::new(0.06, 0.18, 0.62),
+        Rgb::new(0.9, 0.62, 0.08),
+        Rgb::new(0.04, 0.4, 0.15),
+    ];
+    let mut scene = pane_over(&palette);
+    scene.render.width = 320;
+    scene.render.height = 180;
+    let samples = 4;
+    let (film, passes) = render(&scene, samples);
+    let sums = rgba_sums(&film);
+    let denoised = |p: &Passes| {
+        let input = DenoiseInput::whole(samples, &sums, &film.lum2, p).expect("input");
+        denoise(&input).expect("denoise")
+    };
+    let (reference, _) = render(&scene, 1024);
+    let panels = [
+        (sums.clone(), samples),
+        (denoised(&first_hit_guides(&passes)), samples),
+        (denoised(&passes), samples),
+        (rgba_sums(&reference), 1024),
+    ];
+    let (w, h) = (320usize, 180usize);
+    let mut rgb = vec![0u8; 2 * w * 2 * h * 3];
+    for (k, (sums, n)) in panels.iter().enumerate() {
+        let (ox, oy) = ((k % 2) * w, (k / 2) * h);
+        for y in 0..h {
+            for x in 0..w {
+                for c in 0..3 {
+                    // The sRGB curve of the mean, without a tone map.
+                    let v = (sums[(y * w + x) * 4 + c] / *n as f32).clamp(0.0, 1.0);
+                    let s = if v <= 0.003_130_8 {
+                        12.92 * v
+                    } else {
+                        1.055 * v.powf(1.0 / 2.4) - 0.055
+                    };
+                    rgb[((oy + y) * 2 * w + ox + x) * 3 + c] = (s * 255.0 + 0.5) as u8;
+                }
+            }
+        }
+    }
+    std::fs::write(path, rt_core::png::encode(2 * w as u32, 2 * h as u32, &rgb)).expect("write");
 }
 
 /// Pinned hash of the denoised pane over its stripes at 4 samples per pixel.

@@ -9,7 +9,9 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 312.
+Point 312 is E14's and 314 is O7's; this one is 313.
+
+313. [ ] **A label seen through glass stays sharp after the denoise.** Make a new project (the setting is on in it), open the example bottle (or any glass part with something behind it: a label on the wall behind a glass pane works too) and open *Render*. In *Advanced ▸ Denoise* find *Guide through glass*: it must be on in a new project, and it must be off in a project saved with an earlier version when you open it. Set *Denoise* to *Both*, *Strength* to 100 %, choose a *Preview* quality with few samples (say 16) and render the part seen through the glass with the switch **on**; then render it again with the switch **off**. With it on, the label, the bars or the inner edges seen through the glass must be as crisp as the same detail outside the glass, only dimmer; with it off, they must be blurrier. Neither image may show new smears, halos or black edges at the outline of the glass, and where nothing but the studio lies behind the glass the two images must look alike. Do the same in the *Full* viewport (the denoise switch in the viewport's bar): the glass in front of the label must stay readable while the picture accumulates. Turn the switch off and on again: the picture must start over each time, and *Ctrl+Z* must undo the change in the settings. Do it in Spanish: the row reads *Guiar a través del vidrio*. Record: the two renders side by side and the version.
 
 ## v0.2.12
 
