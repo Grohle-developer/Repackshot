@@ -1460,9 +1460,10 @@ except the two that build things: *Create studio* and *Render*.
    the family say so); **woven fabric** (M5a, the *Fabric* category's *Woven …* entries: two thread colours, *Weave*
    —plain, twill 2/1, twill 3/1, satin, basket, herringbone, knit, gabardine—, *Warp threads per cm* and *Weft threads per cm*,
    *Thread width*, *Yarn twist*, *Weave relief*, *Fibre roughness*, *Highlight width* (1 round, 0 a narrow band across
-   the thread), *Sheen* and *Fraying*; Full mode and the renders weave every thread at its real size, with the "·" dot on what
+   the thread), *Sheen* and *Fraying*, and (M5b) *Fuzz*, *Fuzz length* (mm) and *Fuzz lean*: real fibres standing off the
+   threads, from none (0, the default) to the most the page grows, short, and upright or lying over; Full mode and the renders weave every thread at its real size, with the "·" dot on what
    only they draw; Fast shows the mean colour with the sheen and the fibre roughness, which the two controls
-   that carry no dot change); emitter (type, temperature,
+   that carry no dot change, and the status bar says *Fuzz: sheen only* where a visible part has fuzz); emitter (type, temperature,
    power).
    Only those the family uses are drawn. A *Make it my own material* button
    separates the instance from the preset when edited (the name becomes

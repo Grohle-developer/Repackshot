@@ -70,3 +70,21 @@ export const WOVEN_LIMITS = {
   /** A thread's width over the distance between threads. */
   threadWidth: { min: 0.4, max: 0.98 },
 } as const;
+
+/**
+ * What a woven fabric's fuzz starts with (phase M5b, `core/fuzz.ts`): none (`amount` 0: every fabric of before looks as it did). The
+ * fibres are real curves (S8's strands) that stand off the threads: `amount` is their density as a share of the most the page grows
+ * (`FUZZ_MAX_DENSITY` a square centimetre), `lengthMm` how far they stand off and `lean` how far they lie over (0: upright, 1: flat).
+ */
+export const FUZZ_DEFAULTS = {
+  amount: 0,
+  lengthMm: 1.2,
+  lean: 0.45,
+} as const;
+
+/** Limits of the woven material's fuzz controls (◆ the lengths: a velvet's pile is 1 to 3 mm, a felt's fuzz under 1, a peach's under 0.5). */
+export const FUZZ_LIMITS = {
+  amount: { min: 0, max: 1 },
+  lengthMm: { min: 0.1, max: 4 },
+  lean: { min: 0, max: 1 },
+} as const;

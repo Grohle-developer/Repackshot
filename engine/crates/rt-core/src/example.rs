@@ -1440,6 +1440,102 @@ pub fn m5a_woven_scene() -> Scene {
     scene
 }
 
+/// The M5b fuzzy fabric (`render/m5b_tests.rs` pins its hash): a twill cushion (a box 40 x 30 x 12 mm
+/// with its fibres' sheen) whose top carries `strands` fibres of fuzz, 1 mm long and a hundredth of
+/// a millimetre thick, in the fabric's own colour made a little paler, over the example's floor,
+/// seen from a low angle in the key light. `sheen` is the woven sheen the cushion keeps (the page
+/// takes some of it away as the fibres show: `src/core/fuzz.ts`). Instances: 0 floor, 1 cushion.
+pub fn m5b_fuzz_scene_with(strands: u32, sheen: f32) -> Scene {
+    m5b_fuzz_scene_coloured(strands, sheen, [0.6, 0.27, 0.24])
+}
+
+/// [`m5b_fuzz_scene_with`] with fibres of another colour (a white fabric gives a white fibre).
+pub fn m5b_fuzz_scene_coloured(strands: u32, sheen: f32, fibre_color: [f32; 3]) -> Scene {
+    use crate::bsdf::fibre::FibreParams;
+    use crate::geometry::strands::grow::{grow, GrowParams};
+    use crate::geometry::{BvhWidth, StrandSet};
+    use crate::pattern::{Pattern, PARAMS, PATTERN_WOVEN};
+    let mut scene = e6_scene();
+    let meshes = vec![
+        floor_quad(0.0, 900.0, 0),
+        split_box(
+            Vec3::new(-20.0, -15.0, 0.0),
+            Vec3::new(20.0, 15.0, 12.0),
+            &[0, 1, 2, 3, 4, 5],
+        ),
+    ];
+    let instances = vec![
+        Instance::new(0, Transform::IDENTITY, 0),
+        Instance::new(1, Transform::IDENTITY, 1),
+    ];
+    scene.geometry = Geometry::new(meshes, instances).unwrap_or_default();
+    scene.materials.truncate(2);
+    scene.materials[1] = Material {
+        base_color: Rgb::new(0.5, 0.12, 0.1),
+        roughness: 0.6,
+        ..Material::default()
+    };
+    // Relief, twist, weft pitch (mm), thread width, fibre roughness, highlight width, sheen, wear.
+    let mut params = [0.0; PARAMS];
+    params[..8].copy_from_slice(&[0.3, 0.6, 0.7, 0.9, 0.5, 0.4, sheen, 0.0]);
+    scene.patterns = vec![Pattern {
+        material: 1,
+        kind: PATTERN_WOVEN,
+        color_a: Rgb::new(0.56, 0.13, 0.11),
+        color_b: Rgb::new(0.46, 0.1, 0.09),
+        scale_mm: 0.7,
+        params,
+        variant: 1,
+        seed: 0,
+    }];
+    let target = Vec3::new(0.0, 0.0, 10.0);
+    let eye = Vec3::new(6.0, -70.0, 22.0);
+    scene.camera = Camera {
+        position: eye,
+        target,
+        focal_mm: 85.0,
+        fstop: 0.0,
+        focus_dist: (target - eye).length(),
+        ..scene.camera
+    };
+    scene.render.width = 96;
+    scene.render.height = 72;
+    if strands > 0 {
+        let (points, counts) = grow(&GrowParams {
+            count: strands,
+            patch: [-20.0, -15.0, 20.0, 15.0],
+            z0: 12.0,
+            length: 1.2,
+            length_var: 0.4,
+            radius_root: 0.02,
+            radius_tip: 0.02,
+            points: 3,
+            lean: 0.45,
+            comb: [1.0, 0.0],
+            curl_turns: 0.3,
+            curl_radius: 0.12,
+            droop: 0.1,
+            seed: 5,
+        });
+        let fibre = FibreParams {
+            color: fibre_color,
+            beta_m: 0.7,
+            beta_n: 0.6,
+            ..FibreParams::default()
+        };
+        if let Ok(set) = StrandSet::new(1, fibre, points, counts, BvhWidth::native()) {
+            scene.strands = vec![std::sync::Arc::new(set)];
+            scene.apply_section();
+        }
+    }
+    scene
+}
+
+/// The pinned M5b scene: 12,000 fibres and the sheen the page leaves a fabric whose fuzz shows.
+pub fn m5b_fuzz_scene() -> Scene {
+    m5b_fuzz_scene_with(12_000, 0.3)
+}
+
 /// The M7 thin-film scene (`render.rs` pins its hash): on the floor of the example, under its
 /// light, four glass balls of 22 mm (bare, then coated with the multicoat designed at 620 nm, at
 /// 430 nm and at 700 nm: magenta turning green, amber, blue) and a slab of a sensor's violet half

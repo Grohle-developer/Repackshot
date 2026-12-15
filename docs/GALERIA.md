@@ -26,8 +26,15 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); pins on the environment (W1).
+Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); pins on the environment (W1).
 
+#### M5b · Fuzz
+
+<a id="c-m5b-fuzz"></a><img src="ui/m5b-fuzz.png" width="480" alt="A sheet of eight renders of balls of fabric on a grey floor, in two rows of four. The top row shows fuzzy fabrics: a deep red velvet ball covered in upright fibres, a tan felt ball with a fine short fuzz, a grey flannel ball with fibres lying over it and a yellow-green tennis-ball felt ball with a coarse pile whose fibres stand out against the floor at the rim. The bottom row shows the same four fabrics with their fuzz off, smooth balls with only a soft glow: the red one a plain satiny ball, the tan one speckled, the grey one with pale speckles and the yellow-green one plain.">
+`m5b-fuzz.png` · `d46c450c` · the fuzzy fabrics of the catalogue (`node tools/m5b-sheet.mjs`, the engine at 96 samples, 480 x 360, denoised, camera 120 mm away): a ball of 36 mm of *Velvet* (0.5 mm pile), *Felt* (0.4), *Flannel* (0.65) and *Tennis-ball felt* (1.4), above with their fuzz (real fibres, S8's strands grown from the fabric's own density, length, lean and colour; 60,000 of them on each ball, the cap) and below the same fabric with *Fuzz* at 0, the sheen alone. The numbers of the four fabrics are ◆ a first look (Fable's call).
+
+<a id="c-gpu-fuzz"></a><img src="ui/gpu-fuzz.png" width="480" alt="Three rows of three pictures: GPU, CPU (rt) and their difference times ten. The top row shows a pink velvet box, a grey flannel one and a yellow-green tennis-ball ball, all furry. The middle row shows two dark balls, one red and one olive green, lit from behind, with a bright furry rim. The bottom row shows a small pink ball far away on a grey floor. In each row the GPU and the CPU pictures look the same and the difference is speckle.">
+`gpu-fuzz.png` · `d46c450c` · the graphics card against the engine on the fuzz (`tools/gpu-check.mjs --only fuzzFabrics,fuzzGrazing,fuzzBlend --sheet`): three fuzzy fabrics from close, two balls lit from behind at a grazing angle, and a velvet ball far enough that half of its fibres are grown; at 4,096 samples the means are within 0.1 % and the blocks within 0.38 % (RMS) in the first, 0.06 % in the last and 1.58 % in the backlit one (the noise of fibres lit through).
 #### M7 · Thin-film coatings and optics/electronics materials
 
 <a id="c-m7-films"></a><img src="ui/m7-films.png" width="480" alt="A sheet of renders of coatings and optics materials. The top row shows five 80 mm balls of glass over a dark floor: a violet lens element whose reflections of the lights are white, and four coated glasses whose reflections are tinted by the film, a green and magenta multicoat, an amber one, a blue one, and an IR-cut glass with a cyan reflection and a blue-green body, each with a rainbow sheen at the rim. The middle row shows a violet silicon sensor slab with its film, with a sheen turning to magenta at the right edge, the same slab without it in a flatter lilac, a satin gold ball, a black flocked ball and a black ceramic ball. The bottom row shows a lens stack in a black flocked tube seen from slightly off its axis: with uncoated elements it reflects white and a violet tint, with multicoated ones the reflections are green, yellow and magenta.">
@@ -1396,6 +1403,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`material-nodes.png`](#c-material-nodes) (v0.1.6): the node-based material editor with the marble and its result sphere.
 
+- [`m5b-fuzz.png`](#c-m5b-fuzz) · Unreleased · M5b
+- [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`m7-films.png`](#c-m7-films) · Unreleased · M7
 - [`brush.png`](#c-brush) · v0.2.7 · E7c
 - [`uv-editor.png`](#c-uv-editor) · v0.2.7 · Y10
@@ -1526,6 +1535,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
 - [`gpu-pins.png`](#c-gpu-pins) · Unreleased · W1
+- [`gpu-fuzz.png`](#c-gpu-fuzz) · Unreleased · M5b
 - [`gpu-film.png`](#c-gpu-film) · Unreleased · M7
 - [`gpu-woven.png`](#c-gpu-woven) · Unreleased · M5a
 - [`gpu-setting.png`](#c-gpu-setting) · v0.2.0 · G2

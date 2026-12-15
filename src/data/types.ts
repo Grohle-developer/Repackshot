@@ -392,6 +392,10 @@ export interface MaterialParams {
   highlightWidth?: number;
   sheen?: number;
   frayed?: number;
+  /** WOVEN (M5b): the fuzz, real fibres over the threads: its density as a share of the most the page grows (0: none), how far it stands off in millimetres and how far it lies over, 0 to 1 (core/fuzz.ts). */
+  fuzzAmount?: number;
+  fuzzLengthMm?: number;
+  fuzzLean?: number;
   /** EMISSIVE: BLACKBODY uses `temperature`, COLOR uses `emitColor`. */
   emitKind?: 'BLACKBODY' | 'COLOR';
   /** Kelvin. */
