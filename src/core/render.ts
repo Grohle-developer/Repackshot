@@ -128,6 +128,13 @@ export interface AdvancedSettings {
   caustics: CausticsMode;
   /** E5b-1, Advanced ▸ Caustic quality: photons per sample and first radius (core/caustics.ts). */
   causticsQuality: CausticsQuality;
+  /**
+   * E15, Advanced ▸ Denoise ▸ Guide through glass (`RNDR.denoise` bit 2): the denoiser's albedo and normal guides follow the
+   * reflection or refraction a smooth glass or mirror surface takes to the first surface that is not one, so what is seen
+   * through a lens or a bottle stays sharp. Not the albedo and normal passes of the AI, which stay the first hit's. A new
+   * project has it on; a project saved before E15 renders as it did (`migrateRender`: off).
+   */
+  denoiseGlass: boolean;
 }
 
 /**
@@ -135,7 +142,7 @@ export interface AdvancedSettings {
  * `.caustics`): the viewport (Full mode) or a Render. The viewport never keeps the noisy image.
  */
 export function engineFieldsOf(a: AdvancedSettings, where: 'VIEWPORT' | 'RENDER'): { denoise: number; denoiseStrength: number; caustics: { mode: CausticsMode; quality: CausticsQuality } } {
-  return { denoise: denoiseBits(a.denoise, where, a.saveNoisy), denoiseStrength: denoiseFraction(a.denoiseStrength), caustics: { mode: a.caustics, quality: a.causticsQuality } };
+  return { denoise: denoiseBits(a.denoise, where, a.saveNoisy, a.denoiseGlass), denoiseStrength: denoiseFraction(a.denoiseStrength), caustics: { mode: a.caustics, quality: a.causticsQuality } };
 }
 
 /** U11b: the strength of Advanced ▸ Denoise (percent) as the engine takes it, a fraction 0..1 (`RNDR.denoise_strength`). */
@@ -166,6 +173,7 @@ export const DEFAULT_ADVANCED: Readonly<AdvancedSettings> = Object.freeze({
   saveNoisy: false,
   caustics: 'AUTO',
   causticsQuality: 'MEDIUM',
+  denoiseGlass: true,
 });
 
 export type VideoCodec = 'MP4' | 'WEBM';
@@ -731,6 +739,7 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
       saveNoisy: a.saveNoisy === true,
       caustics: CAUSTICS_MODES.includes(a.caustics) ? a.caustics : DEFAULT_ADVANCED.caustics,
       causticsQuality: CAUSTICS_QUALITIES.includes(a.causticsQuality) ? a.causticsQuality : DEFAULT_ADVANCED.causticsQuality,
+      denoiseGlass: typeof a.denoiseGlass === 'boolean' ? a.denoiseGlass : DEFAULT_ADVANCED.denoiseGlass,
     };
   }
   // Animation.
@@ -1356,9 +1365,12 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
           saveNoisy: bool(adv.saveNoisy) ?? false,
           caustics: oneOf<CausticsMode>(adv.caustics, CAUSTICS_MODES) ?? DEFAULT_ADVANCED.caustics,
           causticsQuality: oneOf<CausticsQuality>(adv.causticsQuality, CAUSTICS_QUALITIES) ?? DEFAULT_ADVANCED.causticsQuality,
+          // E15: a project saved before it has no guides through glass: its denoiser is guided as it was. Explicit: only a new
+          // project (DEFAULT_ADVANCED) has them on.
+          denoiseGlass: bool(adv.denoiseGlass) ?? false,
         }
-      : // E14: a settings block of before even Advanced renders as it did.
-        { ...DEFAULT_ADVANCED, glassBounces: 0 },
+      : // E14, E15: a settings block of before even Advanced renders as it did.
+        { ...DEFAULT_ADVANCED, glassBounces: 0, denoiseGlass: false },
     animation: anim
       ? {
           range: oneOf<'ALL' | 'RANGE'>(anim.range, ['ALL', 'RANGE']) ?? 'ALL',
@@ -1426,8 +1438,9 @@ function migrateJob(raw: unknown, index: number): RenderJob | null {
  */
 export function migrateRender(raw: unknown): RenderState {
   const base = defaultRenderState();
-  // E14: no render block at all is a project of before it (a new project is never loaded this way): one counter.
-  if (!isObj(raw)) return { ...base, advanced: { ...base.advanced, glassBounces: 0 } };
+  // E14, E15: no render block at all is a project of before them (a new project is never loaded this way): one counter for
+  // the glass, and the denoiser guided as it was (the first hit).
+  if (!isObj(raw)) return { ...base, advanced: { ...base.advanced, glassBounces: 0, denoiseGlass: false } };
   const settings = migrateSettings(raw, defaultRenderSettings());
   const seen = new Set<string>();
   const queue: RenderJob[] = [];

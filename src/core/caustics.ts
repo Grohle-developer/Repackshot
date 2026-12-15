@@ -37,6 +37,8 @@ export const DENOISE_MODES: readonly DenoiseMode[] = ['OFF', 'VIEWPORT', 'RENDER
 export const DENOISE_IMAGE = 1;
 /** `RNDR.denoise` bit 1: also the one without denoise. */
 export const DENOISE_KEEP_NOISY = 2;
+/** E15, `RNDR.denoise` bit 2: the denoiser's guides follow the delta chain behind glass and mirrors (rt_core::scene::DENOISE_GLASS_GUIDES). */
+export const DENOISE_GLASS_GUIDES = 4;
 
 /** True when `mode` denoises `where`. */
 export function denoiseIn(mode: DenoiseMode, where: 'VIEWPORT' | 'RENDER'): boolean {
@@ -58,9 +60,9 @@ export function toggledViewportDenoise(mode: DenoiseMode): DenoiseMode {
 }
 
 /** `RNDR.denoise` of a view: the image denoised where the mode says, and the noisy one too when asked. */
-export function denoiseBits(mode: DenoiseMode, where: 'VIEWPORT' | 'RENDER', keepNoisy: boolean): number {
+export function denoiseBits(mode: DenoiseMode, where: 'VIEWPORT' | 'RENDER', keepNoisy: boolean, glass = false): number {
   if (!denoiseIn(mode, where)) return 0;
-  return DENOISE_IMAGE | (keepNoisy && where === 'RENDER' ? DENOISE_KEEP_NOISY : 0);
+  return DENOISE_IMAGE | (keepNoisy && where === 'RENDER' ? DENOISE_KEEP_NOISY : 0) | (glass ? DENOISE_GLASS_GUIDES : 0);
 }
 
 // ------------------------------------------------------------------ Automatic
