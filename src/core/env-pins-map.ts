@@ -83,5 +83,7 @@ export function pinOutline(p: EnvPin, points = 48): [number, number][][] {
     piece.push(cur);
   }
   if (piece.length > 0) pieces.push(piece);
+  // The loop starts anywhere: the piece it ends in continues the one it started in.
+  if (pieces.length > 1) pieces[0] = pieces.pop()!.concat(pieces[0].slice(1));
   return pieces;
 }

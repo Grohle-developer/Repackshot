@@ -2744,3 +2744,5 @@ mod section_tests;
 mod tests;
 #[cfg(test)]
 mod w1_tests;
+#[cfg(test)]
+mod w1_place_tests;

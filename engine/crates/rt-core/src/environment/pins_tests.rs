@@ -312,3 +312,35 @@ fn without_pins_the_environment_is_what_it_was() {
     let (d, pdf) = black.sample((0.4, 0.7)).unwrap();
     assert!(black.radiance(d).g > 0.0 && pdf > 0.0);
 }
+
+/// The radiance on the axis and the solid angle of three pins, as the page's `packPins` has them
+/// (tests/w1-pins.test.ts pins the same numbers): the two implementations of the integrals agree.
+const PINNED_PEAKS: [(f32, f32); 3] = [
+    (336.4675, 0.026465628),
+    (35.335636, 0.27835777),
+    (8.878208, 0.17983446),
+];
+
+#[test]
+fn the_peaks_and_the_solid_angles_are_the_ones_the_page_computes() {
+    let list = [
+        pin(PinShape::Disc, 0.0, 30.0, [6.0, 0.0], 0.25, 1.5),
+        pin(PinShape::Rect, 40.0, 50.0, [110.0, 16.0], 0.6, 1.5),
+        pin(PinShape::Rect, -70.0, 10.0, [30.0, 20.0], 0.0, -1.0),
+    ];
+    for (i, p) in list.iter().enumerate() {
+        let light = pins_of(&[*p], 1.0);
+        let peak = light.radiance(direction(p.az_deg, p.el_deg)).g;
+        let solid = light.solid_angles()[0];
+        eprintln!("PEAK {i}: {peak:?} {solid:?}");
+        let (want_peak, want_solid) = PINNED_PEAKS[i];
+        assert!(
+            (peak / want_peak - 1.0).abs() < 1.0e-4,
+            "peak of pin {i}: {peak}"
+        );
+        assert!(
+            (solid / want_solid - 1.0).abs() < 1.0e-4,
+            "solid angle of pin {i}: {solid}"
+        );
+    }
+}
