@@ -149,7 +149,7 @@ export interface SceneRequest {
   /** E8: the engine's passes to write beside the image (`RNDR.passes`). */
   passes?: readonly PassKey[];
   /** E8: the job's advanced settings, as the application hands them to the engine (bounces, clamp, seed). */
-  advanced?: Pick<AdvancedSettings, 'maxBounces' | 'clampIndirect' | 'seed'>;
+  advanced?: Pick<AdvancedSettings, 'maxBounces' | 'clampIndirect' | 'seed'> & Partial<Pick<AdvancedSettings, 'glassBounces'>>;
   /**
    * Y15: finish by noise, a threshold in percent as the application's Finish by Noise field takes it (clamped to its range):
    * the engine samples adaptively to it (`RNDR.adaptive`, `RNDR.noise_threshold`), at most the samples. Absent: what the
@@ -173,7 +173,7 @@ export function projectSceneOf(state: ProjectState, req: SceneRequest = {}): Pro
     // A frame of an animation: the pose of that instant, as the application's scene source builds it (main.ts).
     ...(req.time !== undefined ? { pose: evaluate(state, req.time) } : {}),
     ...(req.noise !== undefined ? { adaptive: { noiseThreshold: noiseFraction(req.noise) } } : adaptiveOf(req.finishSettings ?? r)),
-    ...(req.advanced ? { maxDepth: req.advanced.maxBounces ?? undefined, clampIndirect: req.advanced.clampIndirect, seed: req.advanced.seed } : {}),
+    ...(req.advanced ? { maxDepth: req.advanced.maxBounces ?? undefined, clampIndirect: req.advanced.clampIndirect, seed: req.advanced.seed, glassBounces: req.advanced.glassBounces } : {}),
     ...(req.passes && req.passes.length > 0 ? { passes: req.passes } : {}),
     textures: true,
     programs: true,

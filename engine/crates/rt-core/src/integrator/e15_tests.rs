@@ -301,7 +301,7 @@ fn a_stack_of_eight_slabs_is_followed_to_the_paper() {
     // A lens of six elements needs about 25 delta events: eight slabs are 16 surfaces. The guide
     // reaches the paper behind them (it falls back to the first hit's with a cap of 12) with
     // (1 - F)^16 of its light.
-    assert!(MAX_EVENTS >= 25);
+    const { assert!(MAX_EVENTS >= 25) };
     let mut meshes = Vec::new();
     for k in 0..8 {
         let y = k as f32 * 6.0;

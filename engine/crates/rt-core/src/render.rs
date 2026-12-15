@@ -1738,6 +1738,41 @@ mod tests {
     pub(crate) const PINNED_W1_PINS_4SPP: u32 = 0x0e3a_9273;
 
     #[test]
+    fn the_e14_lens_stack_has_a_pinned_hash_on_every_platform() {
+        // E14: six glass elements in a black tube with an iris, a panel behind and a softbox in
+        // front, rendered with the specular budget (48 events beside 8 diffuse ones), through an
+        // RSB round trip. The same hash natively and in WASI, scalar and simd128: `cargo test`
+        // on `wasm32-wasip1` runs this very test. No hash of any other scene changed with it.
+        let scene = crate::example::e14_scene(48);
+        assert_eq!(Scene::from_rsb(&scene.to_rsb()).as_ref(), Ok(&scene));
+        for isa in Isa::available() {
+            let hash = scene_4spp_hash(&scene, isa);
+            eprintln!("E14 lens stack at 4 spp on {}: {hash:#010x}", isa.name());
+            assert_eq!(hash, PINNED_E14_LENS_4SPP, "lens stack on {}", isa.name());
+        }
+        // The mode off (the single counter of before E14) is another image: the inside of the
+        // stack is black at depth 8; and it is the scene of before, which ends at 8 events.
+        let off = crate::example::e14_scene(0);
+        assert_ne!(scene_4spp_hash(&off, Isa::detect()), PINNED_E14_LENS_4SPP);
+        assert_eq!(
+            scene_4spp_hash(&off, Isa::detect()),
+            PINNED_E14_LENS_STACK_OFF_4SPP
+        );
+        // With the clamp on, only the paths that met a diffuse vertex are cut.
+        let mut clamped = scene.clone();
+        clamped.render.clamp_indirect = 0.5;
+        assert_ne!(
+            scene_4spp_hash(&clamped, Isa::detect()),
+            PINNED_E14_LENS_4SPP
+        );
+    }
+
+    /// Pinned hash of the E14 lens stack at 4 samples per pixel (specular budget 48).
+    pub(crate) const PINNED_E14_LENS_4SPP: u32 = 0x716f_3405;
+    /// Pinned hash of the same scene with the mode off (one counter, 8 events).
+    pub(crate) const PINNED_E14_LENS_STACK_OFF_4SPP: u32 = 0x4c3a_6b30;
+
+    #[test]
     fn the_m2b_textures_have_a_pinned_hash_on_every_platform() {
         // M2b added the image textures and labels of the shading (crate::texture): the IMGS
         // images and their mipmaps, every projection, normal and height maps, a cut-out, an

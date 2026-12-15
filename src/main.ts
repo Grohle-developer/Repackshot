@@ -292,7 +292,7 @@ const sceneSource: SceneSource = {
       ...(solo && (view.viewport || ui.get().soloInRender) ? { solo } : {}),
       // A frame of an animation: the pose of that instant (the camera track's camera unless one is named).
       ...(view.time !== undefined ? { pose: evaluate(state, view.time) } : {}),
-      ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed } : {}),
+      ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed, glassBounces: view.advanced.glassBounces } : {}),
     });
     // G11: a lens or a front glass goes to the card with the camera as the engine prepares it (once for each camera).
     const gpuScene = wantsCameraBlock(scene.camera)

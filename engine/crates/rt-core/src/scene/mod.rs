@@ -955,6 +955,12 @@ pub struct RenderSettings {
     /// which a block needs no more samples, `0..=1` (0.01 is 1 %); 0, none: the render ends by its
     /// samples or its time.
     pub noise_threshold: f32,
+    /// E14, `RNDR.glass_depth`: the most specular events (smooth glass and mirror reflections and
+    /// refractions, and lobes narrower than [`crate::integrator::SHARP_PDF`]) of a path. 0, and a file
+    /// without it, is the old single counter: `max_depth` counts every event and the clamp counts
+    /// every bounce. Above 0, `max_depth` counts only the diffuse and glossy events, and a path that
+    /// has met no such event is not "indirect" for the clamp ([`crate::integrator`]).
+    pub glass_depth: u32,
 }
 
 /// `RNDR.denoise` bit 0: the host denoises the finished image.
@@ -974,6 +980,8 @@ impl RenderSettings {
     pub const DEFAULT_MAX_DEPTH: u32 = 8;
     /// Largest path depth the renderer honours.
     pub const MAX_DEPTH_LIMIT: u32 = 1024;
+    /// E14: largest `glass_depth` the renderer honours.
+    pub const MAX_GLASS_DEPTH_LIMIT: u32 = 1024;
     /// Most caustic photons per sample index.
     pub const MAX_CAUSTIC_PHOTONS: u32 = 1 << 22;
     /// Gather radius of the first sample, in pixels, when `caustic_radius` is 0.
@@ -993,6 +1001,12 @@ impl RenderSettings {
         } else {
             self.max_depth.min(RenderSettings::MAX_DEPTH_LIMIT)
         }
+    }
+
+    /// E14: the specular budget to render with: 0 for the old single counter, else `glass_depth`
+    /// at most [`RenderSettings::MAX_GLASS_DEPTH_LIMIT`].
+    pub fn glass(&self) -> u32 {
+        self.glass_depth.min(RenderSettings::MAX_GLASS_DEPTH_LIMIT)
     }
 }
 
@@ -1017,6 +1031,7 @@ impl Default for RenderSettings {
             edge_supersample: 1,
             adaptive: 0,
             noise_threshold: 0.0,
+            glass_depth: 0,
         }
     }
 }

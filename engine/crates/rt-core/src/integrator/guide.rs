@@ -30,17 +30,14 @@
 //! denoiser reads them ([`crate::passes::PASS_GUIDE_GLASS`]).
 
 use super::{beer_lambert, medium_of, surface_albedo, FirstHit, Prepared, Tracer};
-use crate::bsdf::{fresnel_dielectric, refract};
+use crate::bsdf::{fresnel_dielectric, refract, NARROW_ALPHA};
 use crate::color::Rgb;
 use crate::math::{offset_origin, Ray, Vec3};
 use crate::scene::{Material, Scene, MATERIAL_FLAG_THIN, MATERIAL_GLASS};
 
 /// Most events (reflections and refractions) of a delta chain. Beyond them the guide is the first
-/// hit's. A pane, a bottle and a lens of a few elements fit; a whole camera lens does not.
+/// hit's. A lens of six elements needs about 25.
 pub const MAX_EVENTS: u32 = 32;
-/// The widest GGX `α` (roughness squared) a lobe may have and still count as a delta here: 0.15
-/// of roughness, the narrow-lobe definition of E14.
-pub const NARROW_ALPHA: f32 = 0.0225;
 
 /// What a surface does to a ray as far as the guides are concerned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

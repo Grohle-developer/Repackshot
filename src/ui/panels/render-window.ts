@@ -32,6 +32,8 @@ import {
   colourSpacesOf,
   isLinearFile,
   effectiveBounces,
+  effectiveGlassBounces,
+  MAX_GLASS_BOUNCES,
   expandJobs,
   estimateSamples,
   estimateSeconds,
@@ -776,6 +778,27 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     ariaLabel: t('rw.bounces'),
     onChange: (v, g) => set({ advanced: { ...get().advanced, maxBounces: v <= 0 ? null : v } }, g),
   });
+  // E14: the diffuse and glossy bounces when the glass is counted apart (the same setting as Max bounces, named for what it counts then).
+  const diffuse = numberField({
+    value: s0.advanced.maxBounces ?? 0,
+    min: 0,
+    max: 64,
+    step: 1,
+    format: (v) => (v <= 0 ? t('rw.auto', { n: effectiveBounces({ ...get(), advanced: { ...get().advanced, maxBounces: null } }) }) : String(v)),
+    ariaLabel: t('rw.diffuseBounces'),
+    onChange: (v, g) => set({ advanced: { ...get().advanced, maxBounces: v <= 0 ? null : v } }, g),
+  });
+  const glass = numberField({
+    value: s0.advanced.glassBounces ?? 0,
+    min: 0,
+    max: MAX_GLASS_BOUNCES,
+    step: 1,
+    format: (v) => (v <= 0 ? t('rw.auto', { n: effectiveGlassBounces({ ...get(), advanced: { ...get().advanced, glassBounces: null } }) }) : String(v)),
+    ariaLabel: t('rw.glass'),
+    onChange: (v, g) => set({ advanced: { ...get().advanced, glassBounces: v <= 0 ? null : v } }, g),
+  });
+  const glassNote = h('div', { class: 'note' });
+  const glassOn = toggle(s0.advanced.glassBounces !== 0, (v) => setAdvanced({ glassBounces: v ? null : 0 }), t('rw.glassMode'));
   const clamp = numberField({ value: s0.advanced.clampIndirect, min: 0, max: 1000, step: 0.5, digits: 1, format: (v) => (v <= 0 ? t('rw.clampOff') : formatNumber(v, getLang(), 1)), ariaLabel: t('rw.clamp'), onChange: (v, g) => set({ advanced: { ...get().advanced, clampIndirect: v } }, g) });
   const seed = numberField({ value: s0.advanced.seed, min: 0, max: 4294967295, step: 1, ariaLabel: t('rw.seed'), onChange: (v, g) => set({ advanced: { ...get().advanced, seed: v } }, g) });
   // E5b-1: the engine's caustics (photon map) and its own denoiser.
@@ -816,11 +839,17 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
   const glassGuidesRow = row(t('rw.denoiseGlass'), h('div', { class: 'rw-inline' }, glassGuides.el, h('span', { class: 'note' }, t('rw.denoiseGlassNote'))));
   const saveNoisy = toggle(s0.advanced.saveNoisy, (v) => setAdvanced({ saveNoisy: v }), t('rw.saveNoisy'));
   const saveNoisyRow = row(t('rw.saveNoisy'), h('div', { class: 'rw-inline' }, saveNoisy.el, h('span', { class: 'note' }, t('rw.saveNoisyNote'))));
+  const glassRow = row(t('rw.glass'), glass.el);
+  const diffuseRow = row(t('rw.diffuseBounces'), diffuse.el);
+  const bouncesRow = row(t('rw.bounces'), bounces.el);
   const advancedBody = h(
     'div',
     { class: 'rw-section' },
     row(t('rw.firstOf'), h('div', { class: 'rw-inline' }, firstOf.el, h('span', { class: 'note' }, t('rw.firstOfNote')))),
-    row(t('rw.bounces'), bounces.el),
+    row(t('rw.glassMode'), h('div', { class: 'rw-stack' }, glassOn.el, glassNote)),
+    glassRow,
+    diffuseRow,
+    bouncesRow,
     row(t('rw.clamp'), clamp.el),
     row(t('rw.seed'), seed.el),
     row(t('rw.causticsQuality'), h('div', { class: 'rw-stack' }, causticsQuality.el, causticsQualityNote)),
@@ -1138,6 +1167,14 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     time.set(s.maxSeconds);
     firstOf.set(s.finishBy === 'FIRST');
     bounces.set(s.advanced.maxBounces ?? 0);
+    diffuse.set(s.advanced.maxBounces ?? 0);
+    glass.set(s.advanced.glassBounces ?? 0);
+    const glassIsOn = s.advanced.glassBounces !== 0;
+    glassOn.set(glassIsOn);
+    glassRow.style.display = glassIsOn ? '' : 'none';
+    diffuseRow.style.display = glassIsOn ? '' : 'none';
+    bouncesRow.style.display = glassIsOn ? 'none' : '';
+    glassNote.textContent = t(glassIsOn ? 'rw.glassModeNote' : 'rw.glassModeOffNote');
     clamp.set(s.advanced.clampIndirect);
     seed.set(s.advanced.seed);
     caustics.set(s.advanced.caustics);

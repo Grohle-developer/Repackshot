@@ -130,7 +130,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch', PINS: 'pinHot' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch', PINS: 'pinHot', GLASS_LOBE: 'lensStack', GLASS_BUDGET: 'lensStack', GLASS_CLAMP: 'lensStackClamp' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -555,7 +555,84 @@ const plume = (x: number, y: number, z: number): number => {
   return Math.exp(-r2 / (2 * width * width)) * lumps * (1 - 0.6 * z);
 };
 
+
+/** E14: an open tube about Z, its side facing in (rt-core example.rs `open_tube`). */
+function openTube(radius: number, z0: number, z1: number, segments: number): { positions: Float32Array; normals: Float32Array; indices: Uint32Array } {
+  const p: number[] = [];
+  const n: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i < segments; i++) {
+    const a = (2 * Math.PI * i) / segments;
+    const [c, sn] = [Math.cos(a), Math.sin(a)];
+    p.push(radius * c, radius * sn, z0, radius * c, radius * sn, z1);
+    n.push(-c, -sn, 0, -c, -sn, 0);
+    const [u, v] = [2 * i, 2 * ((i + 1) % segments)];
+    idx.push(u, v, u + 1, u + 1, v, v + 1);
+  }
+  return { positions: Float32Array.from(p), normals: Float32Array.from(n), indices: Uint32Array.from(idx) };
+}
+
+/** E14: a flat ring about Z at height `z`, facing up (rt-core example.rs `flat_ring`). */
+function flatRing(inner: number, outer: number, z: number, segments: number): { positions: Float32Array; normals: Float32Array; indices: Uint32Array } {
+  const p: number[] = [];
+  const idx: number[] = [];
+  for (let i = 0; i < segments; i++) {
+    const a = (2 * Math.PI * i) / segments;
+    const [c, sn] = [Math.cos(a), Math.sin(a)];
+    p.push(inner * c, inner * sn, z, outer * c, outer * sn, z);
+    const [u, v] = [2 * i, 2 * ((i + 1) % segments)];
+    idx.push(u, u + 1, v + 1, u, v + 1, v);
+  }
+  return { positions: Float32Array.from(p), normals: Float32Array.from({ length: p.length }, (_, k) => (k % 3 === 2 ? 1 : 0)), indices: Uint32Array.from(idx) };
+}
+
+/**
+ * E14: a lens stack (rt-core example.rs `e14_scene`): six clear glass elements, ellipsoids of 26 by 7.8 mm spaced 20 mm, in a black matt tube,
+ * an iris plate with a 10 mm hole between the third and the fourth, a bright panel behind and a softbox in front that only the glossy rays find,
+ * seen down the axis. A ray to the panel crosses twelve glass surfaces: one counter of 8 leaves the inside black.
+ */
+export function lensStack(render: Partial<RsbScene['render']> = {}): RsbScene {
+  const unit = sphere(1);
+  const panel = { positions: Float32Array.from([-60, -60, 0, 60, -60, 0, 60, 60, 0, -60, 60, 0]), normals: Float32Array.from([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1]), indices: Uint32Array.from([0, 1, 2, 0, 2, 3]) };
+  const meshes = [
+    { ...openTube(30, 0, 130, 64), materialId: 1 },
+    { ...flatRing(10, 29.5, 68, 64), materialId: 1 },
+    { ...panel, materialId: 2 },
+    { positions: unit.positions, normals: unit.normals, indices: unit.indices, materialId: 0 },
+  ];
+  const instances = [
+    { mesh: 0, transform: at(0, 0, 0), materialId: 1, flags: 0 },
+    { mesh: 1, transform: at(0, 0, 0), materialId: 1, flags: 0 },
+    { mesh: 2, transform: at(0, 0, 0), materialId: 2, flags: 0 },
+    ...Array.from({ length: 6 }, (_, k) => ({ mesh: 3, transform: [26, 0, 0, 0, 0, 26, 0, 0, 0, 0, 7.8, 18 + 20 * k], materialId: 0, flags: 0 })),
+  ];
+  const position: [number, number, number] = [0, 0, 400];
+  const target: [number, number, number] = [0, 0, 60];
+  const from: [number, number, number] = [160, -120, 330];
+  const aim: [number, number, number] = [-160, 120, -260];
+  const norm = Math.hypot(...aim);
+  return {
+    camera: { ...defaultCamera(), position, target, up: [0, 1, 0], focalMm: 120, sensorMm: 36, fstop: 0, focusDist: 0, ortho: false },
+    materials: ([
+      { kind: 1, transmission: 1, roughness: 0, ior: 1.5, baseColor: [1, 1, 1] },
+      { baseColor: [0.03, 0.03, 0.03], roughness: 0.9, ior: 1 },
+      { kind: 2, emission: [1, 1, 1], emissionPower: 3 },
+    ] as Partial<RsbMaterial>[]).map(material),
+    meshes,
+    instances,
+    lights: [light({ kind: 0, position: from, direction: [aim[0] / norm, aim[1] / norm, aim[2] / norm], up: [0, 1, 0], sizeX: 120, sizeY: 120, power: 20 })],
+    environment: { ...defaultEnvironment(), strength: 0, backgroundMode: 1, backgroundColor: [0, 0, 0] },
+    floor: { mode: 0, z: 0, color: [0, 0, 0] },
+    render: { ...defaultRender(), width: 96, height: 96, seed: 7, pixelFilter: 0, maxDepth: 8, glassDepth: 48, ...render },
+    bitmaps: [],
+  };
+}
+
 export const GPU_CASES: Record<string, () => RsbScene> = {
+  /** E14: the lens stack with its glass counted apart (48 events beside 8): the inside of the tube is lit. */
+  lensStack: () => lensStack(),
+  /** E14: the same with the clamp on: a path of glass alone is not clamped, the one that met the tube's wall is. */
+  lensStackClamp: () => lensStack({ clampIndirect: 1.2 }),
   /** S5: haze through the studio: the parts, the floor and the key light, a white medium of 1.2 per metre around them (aerial perspective and the glow round the light). */
   hazeStudio: () => ({ ...base(MIXED, { lights: [{ ...KEY, power: 7 }], environment: DIM }), volumes: [volume({ sigmaT: 0.0004, g: 0.5 })] }),
   /** S5: a warm, absorbing haze, backward-scattering, thicker: the albedo and the sign of the phase function matter. */
