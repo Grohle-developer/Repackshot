@@ -13,6 +13,21 @@
 //!   survives with probability `max(throughput)`, clamped to `[0.05, 1]`.
 //! * **Clamp**: with `clamp_indirect > 0`, every contribution of light that bounced at least
 //!   twice before reaching the camera is scaled so that its largest channel is at most that.
+//! * **Glass depth** (E14, `RNDR.glass_depth`; 0, and a file without it, is everything above as
+//!   it was). A lens of six elements needs about twenty-five specular events to reach its iris and
+//!   come back, and one counter at 8 leaves its inside black; the clamp, counting bounces, cuts
+//!   what is seen through two glass surfaces. With a glass depth the events are counted apart:
+//!   a **specular** event is a straight one (a thin wall) or a sample of a lobe no wider than
+//!   [`crate::bsdf::NARROW_ALPHA`] (a smooth dielectric's reflection and refraction, a mirror, a
+//!   smooth coat: the *lobe* decides, not the density of the direction drawn, because a smooth
+//!   GGX lobe's tail has low density), and every other event is a **diffuse** one. `max_depth`
+//!   then counts only the diffuse events and `glass_depth` only the specular ones, and a path
+//!   ends when either is spent ([`Prepared::spent`]). Russian roulette starts at the third diffuse
+//!   vertex and never at a specular one: a delta chain keeps its weight, so skipping it is
+//!   unbiased (the survival probability of the vertices that have it is unchanged). The clamp
+//!   counts the vertices since the first one that was not specular, the one itself included:
+//!   camera, glass, glass, emitter is not indirect; camera, diffuse, glass, emitter is. All of
+//!   it with the paths of only diffuse events, as before, bit for bit.
 //! * **Random numbers**: the [`PixelSampler`] of the pixel and sample, with the dimension layout
 //!   of [`crate::sampler`]: the same numbers whatever the tile, thread or order.
 //! * **Floor**: `FLOR` mode 1 is an infinite Lambertian plane seen by every ray; mode 2 (shadow

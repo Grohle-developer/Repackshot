@@ -1028,6 +1028,12 @@ export interface GpuFeatures {
   VOLUMES: boolean;
   /** S8: the scene has strands (wgsl-strands.ts). */
   STRANDS: boolean;
+  /** E14: the render has a specular budget: the lobe of a sample says whether it is specular. */
+  GLASS_LOBE: boolean;
+  /** E14: the specular events have a budget apart from the diffuse ones. */
+  GLASS_BUDGET: boolean;
+  /** E14: the clamp counts the bounces after the first that was not specular. */
+  GLASS_CLAMP: boolean;
   /** W1: the environment has pins: the shader adds them to the sky, samples them and weighs them (`pinsRadiance`, `pinsPdf`, `pinsSample`). */
   PINS: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
@@ -1623,6 +1629,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const lens = !ortho && !pano && c.fstop > 0 && c.focusDist > 0 ? c.focalMm / c.fstop / 2 : 0;
   const fovX = (pano ? (c.fovXDeg ?? 360) : 0) * RAD_F32;
   const depth = s.render.maxDepth === 0 ? DEFAULT_DEPTH : s.render.maxDepth;
+  // E14: the specular budget of a path (0: the single counter of before).
+  const glassDepth = Math.min(1024, Math.max(0, Math.floor(s.render.glassDepth ?? 0)));
   const plate = plateOf(s);
   // As the engine: a background image that is not there is the colour, a mode it does not know the environment.
   const mode = s.environment.backgroundMode;
@@ -1702,7 +1710,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     // W1: where the pins' numbers start in the tables, how many, their share of the samples, and the mass of the environment without them (the ramp's own).
     l.pins ? pinsAt : 0, l.pins?.count ?? 0, l.pins?.share ?? 0, l.baseMass,
     // E14: the specular budget of a path (0: the single counter of before).
-    Math.min(1024, Math.max(0, Math.floor(s.render.glassDepth ?? 0))), 0, 0, 0,
+    glassDepth, 0, 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : pinsAt + pinTable.length);
@@ -1716,7 +1724,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (laidStrands) tables.set(laidStrands.block, strandAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, GLASS_LOBE: glassDepth > 0, GLASS_BUDGET: glassDepth > 0, GLASS_CLAMP: glassDepth > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

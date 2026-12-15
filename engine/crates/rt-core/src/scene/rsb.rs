@@ -465,6 +465,12 @@
 //!   the rest unused (0); `variant` the weave (0
 //!   plain, 1 twill 2/2, 2 satin, 3 canvas, 4 knit, 5 felt, 6 twill 3/1). Unknown kinds draw
 //!   nothing. The writer emits the `PATN` sections right after the `MATL` ones.
+//! * `RNDR.glass_depth` (E14): the most specular events (smooth dielectric reflection and refraction,
+//!   mirrors, other lobes of roughness up to 0.15, thin walls' straight transmission) of a path; 0, and a
+//!   file without the field, counts every event in `max_depth` and every bounce for the clamp, as
+//!   before E14. Above 0, `max_depth` counts the others (diffuse and glossy) and a path that met only
+//!   specular events is not clamped ([`crate::FEATURE_GLASS_DEPTH`] says which engine reads it; at
+//!   most 1024). It follows `adaptive` and `noise_threshold`, which are written then whatever they are.
 //! * `RNDR.tonemap`: **0** linear (no curve, clipped), **1** ACES (Narkowicz fit), **2** filmic
 //!   (log2 shaper and S-curve, Blender-like), **3** AgX, **4** standard (sRGB, clipped); unknown
 //!   values mean ACES. `exposure_ev` multiplies by `2^ev` before the curve. `max_depth` is the

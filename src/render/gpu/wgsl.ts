@@ -274,6 +274,10 @@ override VOLUMES: bool = false;
 override STRANDS: bool = false;
 // W1: the environment has pins.
 override PINS: bool = false;
+// E14: the render has a specular budget (RNDR.glass_depth). Three pieces, each of which the check breaks on its own: the lobe says which events are specular (and the roulette waits for the others), the budget is apart from the diffuse one, and the clamp counts only the bounces after a diffuse or glossy one.
+override GLASS_LOBE: bool = false;
+override GLASS_BUDGET: bool = false;
+override GLASS_CLAMP: bool = false;
 // S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
 override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
@@ -2042,7 +2046,10 @@ fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) ->
   return d;
 }
 /// E14: whether the path has used its budget (integrator/mod.rs Prepared::spent): the diffuse and glossy events (depth), or the specular ones (sc.glass.x; 0: the single counter of before).
-fn spent(diff: u32, spec: u32) -> bool { return diff >= u32(sc.floor.z) || (sc.glass.x > 0.0 && f32(spec) >= sc.glass.x); }
+fn spent(diff: u32, spec: u32) -> bool {
+  if (!GLASS_BUDGET) { return diff + spec >= u32(sc.floor.z); }
+  return diff >= u32(sc.floor.z) || (sc.glass.x > 0.0 && f32(spec) >= sc.glass.x);
+}
 /// E14: whether the last lobe scatter() drew from is no wider than bsdf.rs NARROW_ALPHA.
 var<private> lobeNarrow: bool;
 const NARROW_ALPHA = 0.0225;
@@ -2997,10 +3004,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       through *= e.f * (abs(l.z) / e.pdf);
     }
     // E14: a straight event or a sample of a narrow lobe spends the specular budget; the roulette waits for a vertex that is not one.
-    let delta = sc.glass.x > 0.0 && (passes0 || lobeNarrow);
+    let delta = GLASS_LOBE && sc.glass.x > 0.0 && (passes0 || lobeNarrow);
     if (diff >= 2u && !delta) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
     if (!(peak(through) > 0.0 && finite(through))) { break; }
-    if (delta) { spec++; if (clampN > 0u) { clampN++; } } else { diff++; clampN++; }
+    if (delta) { spec++; if (!GLASS_CLAMP || clampN > 0u) { clampN++; } } else { diff++; clampN++; }
     if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
     let travelled = offset + h.t;
     cone += sc.cone.y * (offset + near); offset = 0.0;
