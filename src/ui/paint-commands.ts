@@ -10,18 +10,19 @@ import { uvEditAction } from '../core/uv-edit';
 import { unwrapData, type UnwrapMode } from '../core/uv-unwrap';
 import type { BrushSettings, BrushTool } from './ui-state';
 import type { Ctx } from './reactive';
+import { setSetting } from './commands';
 import { L, t } from './strings';
 
 /** The brush as the person left it, so that a second visit starts from it. */
-export const BRUSH_START: BrushSettings = { mode: 'paint', radiusPx: 36, hardness: 0.5, strength: 0.6, symmetry: 'none', pressureSize: true, pressureStrength: true };
+export const BRUSH_START: BrushSettings = { mode: 'paint', radiusPx: 36, hardness: 0.5, strength: 0.6, symmetry: 'none', pressureSize: true, pressureStrength: true, orientation: 'surface' };
 let remembered: BrushSettings = { ...BRUSH_START };
 
 /** The brush as it is now (kept between uses), for the UV editor's paint tool. */
 export const brushSettings = (): BrushSettings => ({ ...remembered });
 
 export function rememberBrush(tool: NonNullable<BrushTool>): void {
-  const { mode, radiusPx, hardness, strength, symmetry, pressureSize, pressureStrength } = tool;
-  remembered = { mode, radiusPx, hardness, strength, symmetry, pressureSize, pressureStrength };
+  const { mode, radiusPx, hardness, strength, symmetry, pressureSize, pressureStrength, orientation } = tool;
+  remembered = { mode, radiusPx, hardness, strength, symmetry, pressureSize, pressureStrength, orientation };
 }
 
 /** The part both tools work on: the first selected part that has a mesh. */
@@ -103,7 +104,9 @@ export function startBrush(ctx: Ctx): boolean {
     return false;
   }
   const layers = s.paint?.[part]?.layers ?? [];
-  ctx.ui.set({ brushTool: { part, layer: layers.length > 0 ? layers[layers.length - 1].id : null, ...remembered }, labelTool: null, textureTool: null, walkTool: null, pickMode: null, uvEditor: null });
+  // The orientation is a preference (kept between sessions); the rest of the brush is as it was left.
+  const orientation = ctx.ui.get().settings['brush.orientation'] === 'SCREEN' ? 'screen' : 'surface';
+  ctx.ui.set({ brushTool: { part, layer: layers.length > 0 ? layers[layers.length - 1].id : null, ...remembered, orientation }, labelTool: null, textureTool: null, walkTool: null, pickMode: null, uvEditor: null });
   return true;
 }
 
@@ -122,6 +125,8 @@ export function setBrush(ctx: Ctx, patch: Partial<BrushSettings & { layer: strin
   const next = { ...tool, ...patch };
   rememberBrush(next);
   ctx.ui.set({ brushTool: next });
+  // The orientation outlives the session: it is a setting (Settings ▸ Preferences ▸ Viewport and navigation).
+  if (patch.orientation !== undefined) setSetting(ctx, 'brush.orientation', patch.orientation === 'screen' ? 'SCREEN' : 'SURFACE');
 }
 
 /** A new layer on the part, painted next (one undo step). Null at the limit. */

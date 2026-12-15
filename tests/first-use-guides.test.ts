@@ -292,7 +292,7 @@ describe('the trigger', () => {
       ['camera-moves', { workspace: 'animation', guidesSeen: ['animation'], sections: { 'camera-moves': false } }],
       // Y10 and E7c: the UV editor's window, and the brush mode.
       ['uv-editor', { workspace: 'render', uvEditor: { part: 'p1', set: 0 } }],
-      ['brush', { workspace: 'render', brushTool: { part: 'p1', layer: null, mode: 'paint', radiusPx: 36, hardness: 0.5, strength: 0.6, symmetry: 'none', pressureSize: true, pressureStrength: true } }],
+      ['brush', { workspace: 'render', brushTool: { part: 'p1', layer: null, mode: 'paint', radiusPx: 36, hardness: 0.5, strength: 0.6, symmetry: 'none', pressureSize: true, pressureStrength: true, orientation: 'surface' } }],
     ];
     expect(entries.map((e) => e[0])).toEqual(IDS);
     for (const [id, patch] of entries) {

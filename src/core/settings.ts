@@ -96,6 +96,8 @@ export interface Settings {
   'viewport.gizmoSize': number;
   /** Where the viewport's tool strip stands: a row along the top, or a column down the left edge as in other 3D applications. */
   'viewport.toolbar': 'TOP' | 'LEFT';
+  /** E7c: the brush's footprint follows the surface under the pointer (a disc on its tangent plane) or the screen (a ball, as in the first brush). */
+  'brush.orientation': 'SURFACE' | 'SCREEN';
   /** Y11: the 3D mouse (percent of the factory feel; the deadzone in percent of a full push). */
   'input.mouse3d.enabled': boolean;
   'input.mouse3d.orbit': number;
@@ -303,6 +305,7 @@ export function defaultSettings(): Settings {
     'viewport.floorGrid': false,
     'viewport.gizmoSize': 100,
     'viewport.toolbar': 'TOP',
+    'brush.orientation': 'SURFACE',
     'input.mouse3d.enabled': true,
     'input.mouse3d.orbit': 100,
     'input.mouse3d.pan': 100,
@@ -508,6 +511,7 @@ export const SETTING_ROWS: readonly RowMeta[] = [
   setting('viewport.gestureResolution', 'preferences', 'viewport', choice(['AUTO', 'HALF', 'QUARTER']), kw('gesture, resolution, full, half, quarter, path tracer', 'gesto, resolución, completo, mitad, cuarto'), { aux: true }),
   setting('viewport.floorGrid', 'preferences', 'viewport', toggle, kw('grid, floor, ground', 'rejilla, suelo, cuadrícula'), { aux: true }),
   setting('viewport.gizmoSize', 'preferences', 'viewport', num(50, 200, 10, '%'), kw('gizmo, handles, move tool, size', 'gizmo, asas, mover, tamaño')),
+  setting('brush.orientation', 'preferences', 'viewport', choice(['SURFACE', 'SCREEN']), kw('brush, orientation, paint, surface, screen, tangent, normal, follow', 'pincel, orientación, pintar, superficie, pantalla, tangente, normal, seguir'), { aux: true }),
   setting('viewport.toolbar', 'preferences', 'viewport', choice(['TOP', 'LEFT']), kw('toolbar, tools, tool strip, position, left, top, side, layout', 'barra de herramientas, herramientas, posición, izquierda, arriba, lado, disposición'), { aux: true }),
   // Preferences ▸ Selection
   setting('input.mouse3d.enabled', 'preferences', 'input', toggle, kw('3d mouse, spacemouse, 3dconnexion, puck, navigation', 'ratón 3d, spacemouse, 3dconnexion, navegación')),

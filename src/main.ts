@@ -805,6 +805,7 @@ const viewport: ViewportPort | null = preview
       // E7c: a brush stroke shows as it is made, and its radius in pixels is a length on the surface.
       paintLive: (part, layer, written) => preview!.paintLive(part, layer, written),
       unitsPerPixel: (point) => preview!.unitsPerPixel(point),
+      setBrushCursor: (spec) => preview!.setBrushCursor(spec),
       // F1: focus with a click casts the engine's own ray of the pixel (the Full view's camera), else the preview's.
       pickFocus: (x, y, opts) => focusPickAt(x, y, opts),
       setHover: (ids) => preview!.setHover(ids),

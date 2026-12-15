@@ -3536,14 +3536,18 @@ and wider) the dock stands in the inspector's place while the brush is on; narro
 beside the picture. Its head has the title with the part's name, *Done* (also `Esc`) and an arrow that folds the dock to a slim
 strip of 52 px (the way out stays in it). Below, three numbered steps: **1 · What to paint** (*Layer*, a list of the part's
 layers; *Effect* and *Material* menus that add one; opacity, *Shown*, *Fill*, *Clear*, *Delete layer*), **2 · The brush**
-(*Paint* / *Erase*, *Radius* in screen pixels, *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), the two pressure
+(*Paint* / *Erase*, *Radius* in screen pixels, *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), *Brush orientation*
+(*Follow the surface*, the default, or *Screen*; also in *Settings ▸ Preferences ▸ Viewport and navigation*), the two pressure
 switches, undo and redo) and **3 · Paint on the part** (what a gesture does: drag to paint; the middle or right button orbits
 and the wheel zooms, or on a touch screen two fingers move the view; the keys). The dock scrolls inside when the window is low.
 A part with no second set of UVs gets a line at the top of the dock instead, with *Make UVs for painting*. A **chip** over the
 viewport, in the place of the pick modes' banners and with the same look, says in one line where it paints and how to leave
 ("Painting on Cap · drag to paint · Esc to finish"; on a touch screen, "one finger paints, two move the view"); the pointer
-goes through it, and a pick mode or *Look through* takes its place. Under the pointer a ring shows the radius and, dashed
-inside it, where the softness begins. Dragging on the selected part paints (the camera keeps the middle and right buttons and
+goes through it, and a pick mode or *Look through* takes its place. Under the pointer a ring shows the radius and, inside
+it, where the softness begins: with *Follow the surface* it **lies on the part**, turned by the surface's smoothed normal (a circle where
+the part faces the camera, an ellipse where it turns away) and drawn over the model; with *Screen* it is a circle on the screen. The
+radius in pixels is turned into millimetres on the surface at the point under the pointer, and the stamp is a disc of that radius on
+the tangent plane, so it is the same size on the surface from any angle and does not stretch at a grazing angle. Dragging on the selected part paints (the camera keeps the middle and right buttons and
 the wheel); a stroke is one undo step and shows while it is made.
 
 *Touch.* One finger paints; a second finger put down hands both to the camera's own controls (pinch to zoom, two-finger pan
