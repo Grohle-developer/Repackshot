@@ -12,6 +12,8 @@ import { DENOISE_IMAGE } from '../src/core/caustics';
 /** The example room, in the Interior scene type, with a camera 1.2 m up looking at the sofa. */
 export function interiorsState(): ProjectState {
   let s = createInitialState();
+  // E14: the scene the CI pins (its file's hash and its render's) counts the bounces as it did before the glass depth, which a new project has on.
+  s = reduce(s, { type: 'render/set', patch: { advanced: { ...s.render.advanced, glassBounces: 0 } }, label: 'Glass bounces' });
   s = reduce(s, { type: 'scene/setType', sceneType: 'INTERIOR', label: 'Scene type' });
   s = reduce(s, { type: 'room/addExample', names: undefined, sofa: 'Sofa', lamp: 'Lamp', label: 'Add example room' });
   const id = s.camera.active;

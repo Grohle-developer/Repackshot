@@ -224,10 +224,9 @@ struct Scene {
   tgt1: vec4f,
   upv0: vec4f,     // N5: its up direction when the shutter opens, and closes (upv1)
   upv1: vec4f,
-  vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many
+  vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many; E14 (z): the specular budget of a path (0: the single counter of before)
   strand: vec4f,    // S8, the strands: where the sets' numbers start in the tables and where the segments' do (both in units of 16 floats; 0: none), the sets and the segments
   pins: vec4f,      // W1, the environment's pins: where their numbers start in the tables, how many, their share of the samples, the mass of the environment without them
-  glass: vec4f,     // E14: the specular budget of a path (0: the single counter of before)
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -2045,10 +2044,10 @@ fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) ->
   }
   return d;
 }
-/// E14: whether the path has used its budget (integrator/mod.rs Prepared::spent): the diffuse and glossy events (depth), or the specular ones (sc.glass.x; 0: the single counter of before).
+/// E14: whether the path has used its budget (integrator/mod.rs Prepared::spent): the diffuse and glossy events (depth), or the specular ones (sc.vol.z; 0: the single counter of before).
 fn spent(diff: u32, spec: u32) -> bool {
   if (!GLASS_BUDGET) { return diff + spec >= u32(sc.floor.z); }
-  return diff >= u32(sc.floor.z) || (sc.glass.x > 0.0 && f32(spec) >= sc.glass.x);
+  return diff >= u32(sc.floor.z) || (sc.vol.z > 0.0 && f32(spec) >= sc.vol.z);
 }
 /// E14: whether the last lobe scatter() drew from is no wider than bsdf.rs NARROW_ALPHA.
 var<private> lobeNarrow: bool;
@@ -3004,7 +3003,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       through *= e.f * (abs(l.z) / e.pdf);
     }
     // E14: a straight event or a sample of a narrow lobe spends the specular budget; the roulette waits for a vertex that is not one.
-    let delta = GLASS_LOBE && sc.glass.x > 0.0 && (passes0 || lobeNarrow);
+    let delta = GLASS_LOBE && sc.vol.z > 0.0 && (passes0 || lobeNarrow);
     if (diff >= 2u && !delta) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
     if (!(peak(through) > 0.0 && finite(through))) { break; }
     if (delta) { spec++; if (!GLASS_CLAMP || clampN > 0u) { clampN++; } } else { diff++; clampN++; }

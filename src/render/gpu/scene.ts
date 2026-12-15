@@ -1703,14 +1703,12 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     ...(cameraClose ? v3(cameraClose.position) : v3(c.position)), movers.length > 0 ? movers[movers.length - 1].end : 0,
     ...v3(c.target), 0, ...(cameraClose ? v3(cameraClose.target) : v3(c.target)), 0,
     ...v3(c.up), 0, ...(cameraClose ? v3(cameraClose.up) : v3(c.up)), 0,
-    // S5: where the ambient volumes' numbers start in the tables (0: none), and how many.
-    volumes.length > 0 ? volAt : 0, volumeCount, 0, 0,
+    // S5: where the ambient volumes' numbers start in the tables (0: none), and how many; E14: the specular budget of a path (0: the single counter of before).
+    volumes.length > 0 ? volAt : 0, volumeCount, glassDepth, 0,
     // S8: where the strands' numbers start in the tables, in units of 16 floats (0: none), the sets, and where the segments start in them (also in units of 16).
     laidStrands ? strandAt / 16 : 0, s.strands?.length ?? 0, laidStrands ? (strandAt + (s.strands?.length ?? 0) * SET_FLOATS) / 16 : 0, laidStrands?.segments ?? 0,
     // W1: where the pins' numbers start in the tables, how many, their share of the samples, and the mass of the environment without them (the ramp's own).
     l.pins ? pinsAt : 0, l.pins?.count ?? 0, l.pins?.share ?? 0, l.baseMass,
-    // E14: the specular budget of a path (0: the single counter of before).
-    glassDepth, 0, 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : pinsAt + pinTable.length);

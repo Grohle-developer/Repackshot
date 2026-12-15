@@ -23309,7 +23309,7 @@ byte for byte and pixel for pixel) and feature bit 29 (`FEATURE_GLASS_DEPTH`, 53
   that the lobe sets; the sampling dimensions still run on the total count (`bounce`), so nothing else moved.
 - **The clamp.** It counts the vertices since the first one that was not specular, itself included: camera, glass, glass, emitter is not
   indirect; camera, diffuse, glass, emitter is; a path of only diffuse events counts exactly as before.
-- **The card.** The same in the path loop of `wgsl.ts` (uniform `glass`, the lobe flag set by `scatter()`), with three controls the check
+- **The card.** The same in the path loop of `wgsl.ts` (the scene uniform `vol.z`, the lobe flag set by `scatter()`), with three controls the check
   breaks one by one: `GLASS_LOBE`, `GLASS_BUDGET`, `GLASS_CLAMP` (shader overrides, on when the scene has a glass depth: a scene without it
   compiles the shader of before).
 - **The page.** `AdvancedSettings.glassBounces`: `null` the quality tier's (Draft 24, Preview 48, Final 64, custom 48), 0 off, or a number up

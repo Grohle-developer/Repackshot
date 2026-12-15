@@ -990,7 +990,7 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   and the old clamp, byte for byte and pixel for pixel (every pinned hash). The page writes it from
   *Advanced ▸ Count glass apart* (on in a new project, off in one saved before it:
   `migrateRender`); `rt_features` and `/api/info` raise bit 29 (536870912,
-  `FEATURE_GLASS_DEPTH`; `FEATURES` is now 1073741823). The card has the same (uniform `glass`,
+  `FEATURE_GLASS_DEPTH`; `FEATURES` is now 1073741823). The card has the same (the scene uniform `vol.z`,
   features `GLASS_LOBE`, `GLASS_BUDGET` and `GLASS_CLAMP` of the shader). Also `max_depth` (0 = 8, cap 1024),
   `clamp_indirect` (0 = disabled) and, since X2, `passes`: the **mask
   of exact passes** that are written next to the image, bit *i* =
