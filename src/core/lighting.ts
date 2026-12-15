@@ -21,6 +21,7 @@ import { partMaterials, pruneMaterials, type MaterialId, type MaterialInstance }
 import { applyMix, type LightGroup, type LightGroupKey, type LightMix } from './light-mix';
 import { productBounds, type FaceRange, type NodeId } from './scene';
 import type { LightFlicker, PartLink } from './light-links';
+import type { LightGobo, LightProfile } from './light-shaping';
 
 /**
  * The profile of an IES light (L5): the file as `IesRef` has it and `base`, the power the light was given with it (what
@@ -93,6 +94,10 @@ export interface LightInstance {
   autoPower?: boolean;
   /** L8: its power wavers in an animation (deterministic seeded noise); absent, steady. */
   flicker?: LightFlicker;
+  /** L11: the profile of its emission (the feather, the hot centre, barn doors, an egg-crate grid); absent, a bare panel or cone. */
+  profile?: LightProfile;
+  /** L11: the mask it projects; absent, none. */
+  gobo?: LightGobo;
   /** L6: the pool of light of a set (a spot aimed at its backdrop): set decoration, like its cards (core/sets.ts). */
   setPiece?: 'POOL';
   /**

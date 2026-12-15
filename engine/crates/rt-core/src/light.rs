@@ -115,6 +115,7 @@ use crate::scene::{
 };
 use crate::scene::{LightLink, PartSet};
 use crate::warp;
+use shaping::Shaper;
 use std::sync::Arc;
 
 /// A light without weights or links (L8): [`LightSample::link`] of the lights that have none.
@@ -202,6 +203,8 @@ pub(crate) struct AreaLight {
     camera: bool,
     /// The camera sees a soft disc, not the panel (`LIGHT_FLAG_CLEAR_FIELD`, L1).
     clear_field: bool,
+    /// Its profile and gobo (L11), when it has any: it then sends no caustic photons.
+    shaper: Option<Shaper>,
     shadow: bool,
     /// Its entry in the selection.
     entry: u32,
@@ -271,6 +274,36 @@ fn orientation_bound(v: Vec3, d2: f32, axis: Vec3, cos_sin_o: (f32, f32), bound:
 }
 
 impl AreaLight {
+    /// L11: the factor of its profile and gobo for light leaving the point `p` of the panel in
+    /// the direction `w` (unit, away from the panel); 1 for a light without them.
+    #[inline]
+    fn shaping(&self, p: Vec3, w: Vec3) -> f32 {
+        let Some(s) = &self.shaper else { return 1.0 };
+        let q = p - self.centre;
+        let (px, py) = (q.dot(self.frame.x), q.dot(self.frame.y));
+        let wz = w.dot(self.frame.z);
+        if !positive(wz) {
+            return 0.0;
+        }
+        let m = match self.shape {
+            AreaShape::Rect { half_x, half_y } => (px.abs() / half_x).max(py.abs() / half_y),
+            AreaShape::Disk { radius } => (px * px + py * py).sqrt() / radius,
+        };
+        s.panel(px, py, m, w.dot(self.frame.x), w.dot(self.frame.y), wz)
+    }
+
+    /// The radiance leaving the point `p` of the panel in the direction `w` (unit, away from it;
+    /// `cos` from the normal): [`AreaLight::radiance_at`] times the profile and gobo.
+    #[inline]
+    pub(crate) fn emission(&self, p: Vec3, w: Vec3, cos: f32) -> Rgb {
+        let le = self.radiance_at(cos);
+        if self.shaper.is_none() {
+            le
+        } else {
+            le * self.shaping(p, w)
+        }
+    }
+
     /// Radiance leaving at angle `cos` from the normal.
     #[inline]
     pub(crate) fn radiance_at(&self, cos: f32) -> Rgb {
@@ -289,7 +322,7 @@ impl AreaLight {
         if self.clear_field {
             self.clear_field_radiance(ray, t, cos)
         } else {
-            self.radiance_at(cos)
+            self.emission(ray.at(t), -ray.dir, cos)
         }
     }
 
@@ -313,7 +346,7 @@ impl AreaLight {
         if w <= 0.0 {
             return Rgb::BLACK;
         }
-        let le = self.radiance_at(cos);
+        let le = self.emission(ray.at(t), -ray.dir, cos);
         let lum = le.luminance();
         let bound = if lum > CLEAR_FIELD_MAX_RADIANCE {
             CLEAR_FIELD_MAX_RADIANCE / lum
@@ -465,6 +498,8 @@ struct SphereLight {
     /// An IES light's profile and frame (L5): its mask is the profile's share of its peak towards
     /// the receiver.
     ies: Option<IesShape>,
+    /// A spot's hot centre and gobo (L11) and the frame (`z` the axis) the gobo is projected in.
+    shaper: Option<(Shaper, Frame)>,
     glossy: bool,
     camera: bool,
     shadow: bool,
@@ -507,13 +542,20 @@ impl SphereLight {
             return 0.0;
         }
         let c = d.dot(self.axis) / len2.sqrt();
-        if c <= self.cos_outer {
-            0.0
+        let edge = if c <= self.cos_outer {
+            return 0.0;
         } else if c >= self.cos_inner {
             1.0
         } else {
             let t = (c - self.cos_outer) / (self.cos_inner - self.cos_outer);
             t * t * (3.0 - 2.0 * t)
+        };
+        match &self.shaper {
+            None => edge,
+            Some((s, frame)) => {
+                let l = frame.to_local(d / len2.sqrt());
+                edge * s.spot((1.0 - c) / (1.0 - self.cos_outer), l.x, l.y, l.z)
+            }
         }
     }
 
@@ -908,6 +950,7 @@ impl Lights {
                     if !positive(area) || frame.z.length_squared() < 0.5 {
                         continue;
                     }
+                    let shape_extent = shape;
                     let color = light.color.map(|v| v.max(0.0));
                     let radiance = color * (power / (fmath::PI * area * MM2_TO_M2));
                     let exponent = spread_exponent(light.spread_deg);
@@ -927,6 +970,13 @@ impl Lights {
                         glossy,
                         camera,
                         clear_field: camera && light.flags & LIGHT_FLAG_CLEAR_FIELD != 0,
+                        shaper: scene.light_shape(i).map(|shape| {
+                            let rc = match shape_extent {
+                                AreaShape::Rect { half_x, half_y } => half_x.max(half_y),
+                                AreaShape::Disk { radius } => radius,
+                            };
+                            Shaper::new(shape, &scene.images, rc)
+                        }),
                         shadow,
                         entry,
                         group,
@@ -1010,6 +1060,17 @@ impl Lights {
                     if !positive(flux) {
                         continue;
                     }
+                    // L11: a spot's hot centre and gobo, projected in the frame of its axis and
+                    // its `up`.
+                    let shaper = if light.kind == LightKind::Spot {
+                        scene.light_shape(i).and_then(|shape| {
+                            let frame = light_frame(light.direction, light.up);
+                            (frame.z.length_squared() > 0.5)
+                                .then(|| (Shaper::new(shape, &scene.images, 1.0), frame))
+                        })
+                    } else {
+                        None
+                    };
                     let r_m = radius * MM_TO_M;
                     let radiance = if radius > 0.0 {
                         intensity * (1.0 / (fmath::PI * r_m * r_m))
@@ -1025,6 +1086,7 @@ impl Lights {
                         cos_outer,
                         cos_inner,
                         ies,
+                        shaper,
                         glossy,
                         camera,
                         shadow,
@@ -1420,11 +1482,11 @@ impl Lights {
                 LightSample {
                     wi,
                     distance,
-                    radiance: light.radiance_at(cos),
+                    radiance: light.emission(p, -wi, cos),
                     pdf: pmf * dist2 / (light.area * cos),
                     delta: false,
                     glossy: light.glossy,
-                    photon: light.glossy && light.link == NO_LINK,
+                    photon: light.glossy && light.link == NO_LINK && light.shaper.is_none(),
                     shadow: light.shadow,
                     group: light.group,
                     link: light.link,
@@ -1617,8 +1679,9 @@ impl Lights {
                 None => light.camera,
                 Some(_) => light.glossy,
             };
-            // L8: a light with weights or links sends no photons, so the paths find it always.
-            if !visible || !(photons || light.link != NO_LINK) {
+            // L8, L11: a light with weights, links, a profile or a gobo sends no photons, so the
+            // paths find it always.
+            if !visible || !(photons || light.link != NO_LINK || light.shaper.is_some()) {
                 continue;
             }
             let Some((t, cos)) = light.intersect(ray, t_max) else {
@@ -1634,7 +1697,7 @@ impl Lights {
             };
             let mut c = match bsdf {
                 None => light.seen(ray, t, cos),
-                Some(_) => light.radiance_at(cos),
+                Some(_) => light.emission(ray.at(t), -ray.dir, cos),
             } * weight;
             if let (Some(s), true) = (bsdf, light.link != NO_LINK) {
                 c = c * self.weigh(light.link, &s.receiver);
@@ -3252,3 +3315,7 @@ mod tests {
 
 #[cfg(test)]
 mod clear_field_tests;
+
+mod shaping;
+#[cfg(test)]
+mod shaping_tests;

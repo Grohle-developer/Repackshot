@@ -89,6 +89,7 @@ import { encodePassFiles } from './io/passes';
 import { buildViewer } from './io/viewer360';
 import { zipStore } from './io/zip';
 import { loadCameraPictures } from './io/aperture';
+import { loadLightGobos, onGoboLoaded } from './io/gobo';
 import { onAperturePicture } from './core/aperture';
 import { NativeEngine } from './render/native';
 import { GpuLane } from './render/gpu/choice';
@@ -1738,6 +1739,15 @@ const desktopStart = nativeReady.then(async (native) => {
 // path tracer starts the image again with it (until then the lens draws its iris).
 loadCameraPictures(store.get());
 store.subscribe((s) => loadCameraPictures(s));
+// L11: the catalogue gobos the lights use, read as they are chosen (the render waits for none) and the scene built again when one arrives.
+loadLightGobos(store.get());
+store.subscribe((s, prev) => {
+  if (s.studio.lights !== prev.studio.lights) loadLightGobos(s);
+});
+onGoboLoaded(() => {
+  preview?.sync(store.get(), null);
+  tracer?.sceneChanged();
+});
 // O2: the Fast viewport draws the active camera's traced lens with its distortion and falloff, the engine's numbers.
 if (preview) {
   const p = preview;
@@ -1769,7 +1779,7 @@ const decodeTextures = (state: ReturnType<typeof store.get>) =>
   });
 decodeTextures(store.get());
 store.subscribe((s, prev) => {
-  if (s.materials !== prev.materials) decodeTextures(s);
+  if (s.materials !== prev.materials || s.studio.lights !== prev.studio.lights) decodeTextures(s);
 });
 
 if (preview) {
