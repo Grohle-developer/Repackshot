@@ -26,6 +26,11 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+#### E15 · Denoise guides through glass
+
+<a id="c-e15-glass-guides"></a><img src="ui/e15-glass-guides.png" width="480" alt="Four renders in two rows of two of the same scene: a pane of glass over a label of vertical stripes (cream, red, black, blue, yellow, green) that runs on beyond the pane at both sides. Top left, the picture at 4 samples, grainy. Top right, denoised with the guides of the first hit: the stripes behind the glass are blotchy and the black one is smeared grey. Bottom left, denoised with the guides through glass: the stripes behind the glass are clean and their edges crisp. Bottom right, the render at 1024 samples, which the bottom left matches.">
+`e15-glass-guides.png` · `eb0ca01e` · what the denoiser makes of a label seen through glass (`node tools/e15-sheet.mjs`, the engine, 320 x 180 per panel): a pane of glass 10 mm thick over a label of coloured stripes, at 4 samples (top left), denoised with the guides of the first hit (top right), denoised with the guides through glass (bottom left) and a 1024-sample render (bottom right). On the pane of the unit test (two-tone stripes) the error against the long render falls from 0.00111 to 0.00016.
+
 The path depth and clamp that count glass apart (E14).
 
 #### E14 · Glass-aware path depth and clamp
@@ -35,6 +40,11 @@ The path depth and clamp that count glass apart (E14).
 
 <a id="c-gpu-lens-stack"></a><img src="ui/gpu-lens-stack.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. Both rows show the lens stack as a bright disc inside a dark ring, the top one unclamped and the bottom one with a clamp. The difference pictures are black with a noisy grain inside the disc and two brighter patches where the softbox is reflected.">
 `gpu-lens-stack.png` · `5c7576ef` · the graphics card against the engine on the lens stack with the glass depth (`tools/gpu-check.mjs --only lensStack,lensStackClamp --samples 4096 --controls --sheet`): means within 0.23 % and blocks within 1.7 % RMS (99th percentile 6.5 %); with `GLASS_LOBE` off the means fall 17 %, with `GLASS_BUDGET` off 17 %, and with `GLASS_CLAMP` off on the clamped scene 28 %.
+
+#### E7c · The brush, painting live
+
+<a id="c-brush-live-paint"></a><img src="ui/brush-live-paint.png" width="480" alt="The Repackshot window with the example bottle in the viewport. A rust-coloured, soft-edged stroke covers the shoulders of the dark blue bottle body above the white label; the rest of the bottle is untouched. To the right, the brush's panel with the Rust layer, opacity 1, and the brush's radius, softness and strength.">
+`brush-live-paint.png` · `c5b2a220` · a stroke of *Rust* over the body's shoulders in *Fast*, as it shows while it is made (`node tools/brush-bench.mjs --throttle 1 --strokes 4 --effect rust --shot docs/ui/brush-live-paint.png`): the layer is drawn over the part, lit as the part is, and only that stroke is on the bottle.
 
 #### O7 · Lens generator from prescriptions
 
@@ -1400,6 +1410,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
 - [`toolbar-left.png`](#c-toolbar-left) and [`toolbar-left-touch.png`](#c-toolbar-left-touch) · Unreleased · the toolbar on the left
+- [`brush-live-paint.png`](#c-brush-live-paint) · Unreleased · E7c, the brush painting live
 - [`brush-panel-after-1000.png`](#c-brush-panel-after-1000) (before: [`brush-panel-before-1000.png`](#c-brush-panel-before-1000)) · Unreleased · E7c, the brush's panel
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
@@ -1570,6 +1581,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 ### Engine and quality
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
+
+- [`e15-glass-guides.png`](#c-e15-glass-guides) · Unreleased · E15, the denoiser through glass
 
 - [`e14-glass-depth.png`](#c-e14-glass-depth) · Unreleased · E14
 - [`gpu-lens-stack.png`](#c-gpu-lens-stack) · Unreleased · E14

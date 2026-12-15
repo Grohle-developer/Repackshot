@@ -324,7 +324,7 @@ fn a_film_and_its_passes_make_the_input_and_bands_of_it_need_no_copies() {
 }
 
 /// FNV-1a over the little-endian bytes of every float.
-fn fnv1a(values: &[f32]) -> u32 {
+pub(crate) fn fnv1a(values: &[f32]) -> u32 {
     values
         .iter()
         .flat_map(|v| v.to_le_bytes())

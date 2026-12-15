@@ -3089,6 +3089,11 @@ const TABLE = {
     "The engine's own filter, guided by the albedo, normals, depth and part of every pixel: it never blends two parts",
     'El filtro propio del motor, guiado por el albedo, las normales, la profundidad y la pieza de cada píxel: nunca mezcla dos piezas',
   ],
+  'rw.denoiseGlass': ['Guide through glass', 'Guiar a través del vidrio'],
+  'rw.denoiseGlassNote': [
+    'The denoiser follows reflections and refractions to what lies behind glass, so a lens or a bottle keeps the detail inside',
+    'El reductor de ruido sigue reflejos y refracciones hasta lo que hay tras el vidrio, así una lente o una botella conserva el detalle interior',
+  ],
   'rw.saveNoisy': ['Also save without denoise', 'Guardar también sin reducción de ruido'],
   'rw.saveNoisyNote': ['A second file, with “-noisy” in its name', 'Un segundo archivo, con «-noisy» en el nombre'],
   // U11b: the strength of the denoise.
@@ -6463,6 +6468,8 @@ const TABLE = {
   'brush.strength': ['Strength', 'Fuerza'],
   'brush.opacity': ['Opacity', 'Opacidad'],
   'brush.visible': ['Shown', 'Visible'],
+  'brush.faint': ['The layer is at {pct}% opacity: what you paint will hardly show.', 'La capa está al {pct}% de opacidad: lo que pintes apenas se verá.'],
+  'brush.fastApprox': ['Fast shows the colour and gloss of the layer; its relief, and the textures of the part under it, come out in Full and in the render.', 'Rápido muestra el color y el brillo de la capa; su relieve, y las texturas propias de la pieza debajo, salen en Completo y en el render.'],
   'brush.symmetry': ['Symmetry', 'Simetría'],
   'brush.symmetry.none': ['None', 'Ninguna'],
   'brush.symmetry.X': ['Mirror X', 'Espejo X'],

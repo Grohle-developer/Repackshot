@@ -161,6 +161,13 @@ export interface ViewportPort {
    * and which part. Placing a light checks the way to it with this. Absent or null without a viewport that can tell.
    */
   castRay?(origin: [number, number, number], dir: [number, number, number]): { distance: number; node: NodeId } | null;
+  /**
+   * E7c: a stroke in progress. The mask rows it wrote (tile numbers and bytes, and the first and last mask row) are drawn in the
+   * part's layer at once, before the store knows of them; the stroke is committed with one action when it ends.
+   */
+  paintLive?(part: NodeId, layer: string, written: { tiles: Iterable<[number, Uint8Array]>; rows: readonly number[] }): void;
+  /** E7c: the length (mm) one pixel of the view is worth at a world point, or null when the view cannot tell. */
+  unitsPerPixel?(point: [number, number, number]): number | null;
   /** L10: the triangles of a part whose centre is within `radius` mm of `point`, in model space, for the smoothed normal. */
   surfaceTriangles?(node: NodeId, point: [number, number, number], radius: number): Triangle[] | null;
   /**

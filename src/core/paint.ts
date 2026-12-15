@@ -19,7 +19,7 @@
 
 import { paintEffect, type PaintEffectKey } from '../data/paint-effects';
 import type { ImageRef } from './images';
-import { getImage, registerImage } from './images';
+import { getImage, registerImage, unregisterImage } from './images';
 import type { MaterialId } from './materials';
 import type { NodeId } from './scene';
 import type { ActionBase, ProjectState } from './store';
@@ -189,6 +189,11 @@ export function maskPixels(layer: Pick<PaintLayer, 'size' | 'tiles'>): Uint8Arra
 }
 
 const masks = new Map<string, ImageRef>();
+/**
+ * How many mask images are kept. One is 4 bytes a texel (16 MB at 2K) and a stroke makes a new one, so without a bound a
+ * session of strokes (and of undo) fills a tablet's memory; one that is dropped is made again, from its tiles, when asked.
+ */
+export const MASK_IMAGES_KEPT = 4;
 
 /** The registry id a layer's mask image has: the size and the content of its tiles. */
 export function maskImageId(layer: Pick<PaintLayer, 'size' | 'tiles'>): string {
@@ -208,15 +213,29 @@ export function maskImageId(layer: Pick<PaintLayer, 'size' | 'tiles'>): string {
 export function maskImage(layer: Pick<PaintLayer, 'size' | 'tiles'>): ImageRef {
   const id = maskImageId(layer);
   const hit = masks.get(id);
-  if (hit && getImage(id)) return hit;
+  if (hit && getImage(id)) {
+    // Most recently used last.
+    masks.delete(id);
+    masks.set(id, hit);
+    return hit;
+  }
   const n = layer.size;
   const mask = maskPixels(layer);
   const rgba = new Uint8Array(n * n * 4).fill(255);
   for (let i = 0; i < mask.length; i++) rgba[4 * i + 3] = mask[i];
   const ref = registerImage(id, 'paint mask', { format: 'PNG', bytes: new Uint8Array(0), width: n, height: n, rgba8: rgba, channels: 4 });
+  masks.delete(id);
   masks.set(id, ref);
+  while (masks.size > MASK_IMAGES_KEPT) {
+    const oldest = masks.keys().next().value as string;
+    masks.delete(oldest);
+    unregisterImage(oldest);
+  }
   return ref;
 }
+
+/** How many mask images are alive now (a test, the bench). */
+export const maskImageCount = (): number => masks.size;
 
 // --- Normalising -------------------------------------------------------------------------------------------------
 

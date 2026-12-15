@@ -37,39 +37,112 @@ export function falloff(t: number, hardness: number): number {
   return s * s * (3 - 2 * s);
 }
 
+/**
+ * What one dab writes: the most weight it gives each texel it covers (a texel in two triangles is written once), in 16 bits,
+ * with the list of texels touched so that clearing it costs what the dab touched, not the mask.
+ */
+export class StampBuffer {
+  private readonly weight: Uint16Array;
+  private touched = new Int32Array(1 << 14);
+  private count = 0;
+
+  constructor(readonly size: number) {
+    this.weight = new Uint16Array(size * size);
+  }
+
+  /** Raises texel `k` (y * size + x) to weight `a` (0..1) if it is more than it has. */
+  put(k: number, a: number): void {
+    if (!(a > 0)) return;
+    const w = Math.min(65535, Math.round(a * 65535));
+    const cur = this.weight[k];
+    if (cur === 0) {
+      if (this.count === this.touched.length) {
+        const bigger = new Int32Array(this.touched.length * 2);
+        bigger.set(this.touched);
+        this.touched = bigger;
+      }
+      this.touched[this.count++] = k;
+    }
+    if (w > cur) this.weight[k] = w;
+  }
+
+  /** Blends everything put into the mask and empties the buffer. */
+  apply(ed: MaskEditor, mode: BrushMode): void {
+    for (let i = 0; i < this.count; i++) {
+      const k = this.touched[i];
+      const w = this.weight[k];
+      this.weight[k] = 0;
+      if (w > 0) {
+        const y = (k / this.size) | 0;
+        ed.blend(k - y * this.size, y, w / 65535, mode);
+      }
+    }
+    this.count = 0;
+  }
+}
+
 // --- The mask being painted --------------------------------------------------------------------------------------
 
 export class MaskEditor {
   readonly size: number;
   private readonly per: number;
-  private readonly tiles = new Map<number, Uint8Array>();
+  /** The tiles by number (undefined: no paint there yet): an array, since a dab reads and writes it for every texel. */
+  private readonly tiles: (Uint8Array | undefined)[];
   private readonly dirty = new Set<number>();
+  private readonly dirtyFlag: Uint8Array;
+  private readonly liveFlag: Uint8Array;
+  /** The tiles written since the last `takeLive` (the viewport shows a stroke before it is committed). */
+  private readonly live = new Set<number>();
+  /** The rows (of the mask, from the top) written since the last `takeLive`. */
+  private readonly liveRows: Set<number> = new Set();
 
   constructor(layer: Pick<PaintLayer, 'size' | 'tiles'>) {
     this.size = layer.size;
     this.per = tilesPerRow(layer.size);
+    this.tiles = new Array<Uint8Array | undefined>(this.per * this.per).fill(undefined);
+    this.dirtyFlag = new Uint8Array(this.per * this.per);
+    this.liveFlag = new Uint8Array(this.per * this.per);
     for (const [k, id] of Object.entries(layer.tiles)) {
       const data = getTile(id);
-      if (data) this.tiles.set(Number(k), Uint8Array.from(data));
+      const i = Number(k);
+      if (data && i >= 0 && i < this.tiles.length) this.tiles[i] = Uint8Array.from(data);
     }
+  }
+
+  private scratch: StampBuffer | null = null;
+
+  /** The scratch a dab writes its weights into (kept: a dab allocates nothing). */
+  stamp(): StampBuffer {
+    return (this.scratch ??= new StampBuffer(this.size));
   }
 
   /** The mask's value (0..255) at a texel (column, row from the top); 0 outside. */
   get(x: number, y: number): number {
     if (x < 0 || y < 0 || x >= this.size || y >= this.size) return 0;
-    const t = this.tiles.get(Math.floor(y / TILE) * this.per + Math.floor(x / TILE));
+    const t = this.tiles[((y / TILE) | 0) * this.per + ((x / TILE) | 0)];
     return t ? t[(y % TILE) * TILE + (x % TILE)] : 0;
   }
 
   set(x: number, y: number, v: number): void {
     if (x < 0 || y < 0 || x >= this.size || y >= this.size) return;
-    const i = Math.floor(y / TILE) * this.per + Math.floor(x / TILE);
-    let t = this.tiles.get(i);
-    if (!t) this.tiles.set(i, (t = new Uint8Array(TILE * TILE)));
+    const i = ((y / TILE) | 0) * this.per + ((x / TILE) | 0);
+    let t = this.tiles[i];
     const at = (y % TILE) * TILE + (x % TILE);
-    if (t[at] === v) return;
+    if (!t) {
+      // A tile appears with its first paint (a write of nothing makes none).
+      if (v === 0) return;
+      this.tiles[i] = t = new Uint8Array(TILE * TILE);
+    } else if (t[at] === v) return;
     t[at] = v;
-    this.dirty.add(i);
+    if (!this.dirtyFlag[i]) {
+      this.dirtyFlag[i] = 1;
+      this.dirty.add(i);
+    }
+    if (!this.liveFlag[i]) {
+      this.liveFlag[i] = 1;
+      this.live.add(i);
+    }
+    this.liveRows.add(y);
   }
 
   /** Lays `a` (0..1) of paint, or takes `a` of it away, at a texel. */
@@ -93,10 +166,32 @@ export class MaskEditor {
     return this.dirty.size > 0;
   }
 
+  /**
+   * The tiles written since the last call (number and bytes: the editor's own, not copies, so read them now) and the first
+   * mask rows written (a stroke over scattered charts touches rows far apart), so that the viewport can draw a stroke while it
+   * is made and upload only those rows, without a store action per frame. `flush` still gives all of the stroke. Null when
+   * nothing was written.
+   */
+  takeLive(): { tiles: [number, Uint8Array][]; rows: number[] } | null {
+    if (this.live.size === 0) return null;
+    const tiles: [number, Uint8Array][] = [];
+    for (const i of this.live) {
+      tiles.push([i, this.tiles[i]!]);
+      this.liveFlag[i] = 0;
+    }
+    const rows = [...this.liveRows].sort((a, b) => a - b);
+    this.live.clear();
+    this.liveRows.clear();
+    return { tiles, rows };
+  }
+
   /** The tiles that changed, as the ids of their content (null: empty now), and a fresh start for the next stroke. */
   flush(): Record<string, string | null> {
     const out: Record<string, string | null> = {};
-    for (const i of this.dirty) out[String(i)] = registerTile(this.tiles.get(i)!);
+    for (const i of this.dirty) {
+      out[String(i)] = registerTile(this.tiles[i]!);
+      this.dirtyFlag[i] = 0;
+    }
     this.dirty.clear();
     return out;
   }
@@ -132,13 +227,61 @@ export function dabCanvas(ed: MaskEditor, u: number, v: number, brush: Brush, pr
   applyStamp(ed, stamp, brush.mode);
 }
 
-/** A mesh made ready to be painted through one of its UV sets: the bounds of each triangle. */
+/** The triangles of a mesh binned in a coarse grid of its bounds: a dab visits the cells its ball reaches, not every triangle. */
+interface Grid {
+  n: number;
+  min: [number, number, number];
+  inv: [number, number, number];
+  /** Offsets into `items` of each cell (n^3 + 1). */
+  start: Int32Array;
+  items: Int32Array;
+  /** The dab (epoch) that last visited each triangle, so that one in several cells is visited once. */
+  mark: Uint32Array;
+  epoch: number;
+}
+
+/** A mesh made ready to be painted through one of its UV sets: the bounds of each triangle, and a grid of them. */
 export interface Surface {
   positions: Float32Array;
   indices: Uint32Array;
   uvs: Float32Array;
   lo: Float32Array;
   hi: Float32Array;
+  grid: Grid | null;
+}
+
+function gridOf(positions: Float32Array, lo: Float32Array, hi: Float32Array, T: number): Grid | null {
+  if (T < 64) return null;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let t = 0; t < T; t++) {
+    for (let k = 0; k < 3; k++) {
+      if (lo[3 * t + k] < min[k]) min[k] = lo[3 * t + k];
+      if (hi[3 * t + k] > max[k]) max[k] = hi[3 * t + k];
+    }
+  }
+  void positions;
+  const n = Math.max(2, Math.min(32, Math.round(Math.cbrt(T / 6))));
+  const inv: [number, number, number] = [0, 0, 0];
+  for (let k = 0; k < 3; k++) inv[k] = max[k] - min[k] > 1e-12 ? n / (max[k] - min[k]) : 0;
+  const cell = (v: number, k: number) => Math.max(0, Math.min(n - 1, Math.floor((v - min[k]) * inv[k])));
+  const start = new Int32Array(n * n * n + 1);
+  for (let pass = 0; pass < 2; pass++) {
+    const fill = pass === 1 ? start.slice() : null;
+    const items = pass === 1 ? new Int32Array(start[n * n * n]) : null;
+    for (let t = 0; t < T; t++) {
+      for (let z = cell(lo[3 * t + 2], 2); z <= cell(hi[3 * t + 2], 2); z++)
+        for (let y = cell(lo[3 * t + 1], 1); y <= cell(hi[3 * t + 1], 1); y++)
+          for (let x = cell(lo[3 * t], 0); x <= cell(hi[3 * t], 0); x++) {
+            const c = (z * n + y) * n + x;
+            if (fill && items) items[fill[c]++] = t;
+            else start[c + 1]++;
+          }
+    }
+    if (pass === 0) for (let c = 0; c < n * n * n; c++) start[c + 1] += start[c];
+    else return { n, min, inv, start, items: items!, mark: new Uint32Array(T), epoch: 0 };
+  }
+  return null;
 }
 
 /** The surface of a mesh as UV set `set` (0 or 1) paints it, or null when the mesh has not that set. */
@@ -161,7 +304,7 @@ export function surfaceOf(data: Pick<MeshData, 'positions' | 'indices' | 'uvs' |
       hi[3 * t + k] = b;
     }
   }
-  return { positions: data.positions, indices: data.indices, uvs, lo, hi };
+  return { positions: data.positions, indices: data.indices, uvs, lo, hi, grid: gridOf(data.positions, lo, hi, T) };
 }
 
 /** Rasterises triangle `t` through its UVs, calling `put(x, y, point)` for every texel it covers (with a texel of margin). */
@@ -206,29 +349,101 @@ function rasterise(s: Surface, size: number, t: number, put: (x: number, y: numb
   }
 }
 
-/** A dab on the surface: a ball of `brush.radius` (the part's units) at `centre`, written through the UVs of every triangle it reaches. */
-export function dabSurface(ed: MaskEditor, s: Surface, centre: readonly [number, number, number], brush: Brush, pressure = 1): void {
-  const r = brush.radius;
-  const stamp: Stamp = new Map();
-  const T = s.indices.length / 3;
-  for (let t = 0; t < T; t++) {
-    // The ball against the triangle's box.
+/** The triangles whose box is within `r` of `centre`: through the grid when there is one, else every triangle. */
+function nearTriangles(s: Surface, centre: readonly [number, number, number], r: number, visit: (t: number) => void): void {
+  const near = (t: number): boolean => {
     let d2 = 0;
     for (let k = 0; k < 3; k++) {
       const c = centre[k];
       const e = c < s.lo[3 * t + k] ? s.lo[3 * t + k] - c : c > s.hi[3 * t + k] ? c - s.hi[3 * t + k] : 0;
       d2 += e * e;
     }
-    if (d2 > r * r) continue;
-    rasterise(s, ed.size, t, (x, y, i0, i1, i2, l0, l1, l2) => {
-      const px = l0 * s.positions[3 * i0] + l1 * s.positions[3 * i1] + l2 * s.positions[3 * i2];
-      const py = l0 * s.positions[3 * i0 + 1] + l1 * s.positions[3 * i1 + 1] + l2 * s.positions[3 * i2 + 1];
-      const pz = l0 * s.positions[3 * i0 + 2] + l1 * s.positions[3 * i1 + 2] + l2 * s.positions[3 * i2 + 2];
-      const d = Math.hypot(px - centre[0], py - centre[1], pz - centre[2]);
-      putStamp(stamp, ed.size, x, y, brush.strength * pressure * falloff(d / r, brush.hardness));
-    });
+    return d2 <= r * r;
+  };
+  const g = s.grid;
+  if (!g) {
+    const T = s.indices.length / 3;
+    for (let t = 0; t < T; t++) if (near(t)) visit(t);
+    return;
   }
-  applyStamp(ed, stamp, brush.mode);
+  const cell = (v: number, k: number) => Math.max(0, Math.min(g.n - 1, Math.floor((v - g.min[k]) * g.inv[k])));
+  const epoch = ++g.epoch;
+  for (let z = cell(centre[2] - r, 2); z <= cell(centre[2] + r, 2); z++)
+    for (let y = cell(centre[1] - r, 1); y <= cell(centre[1] + r, 1); y++)
+      for (let x = cell(centre[0] - r, 0); x <= cell(centre[0] + r, 0); x++) {
+        const c = (z * g.n + y) * g.n + x;
+        for (let i: number = g.start[c]; i < g.start[c + 1]; i++) {
+          const t = g.items[i];
+          if (g.mark[t] === epoch) continue;
+          g.mark[t] = epoch;
+          if (near(t)) visit(t);
+        }
+      }
+}
+
+/** A dab on the surface: a ball of `brush.radius` (the part's units) at `centre`, written through the UVs of every triangle it reaches. */
+export function dabSurface(ed: MaskEditor, s: Surface, centre: readonly [number, number, number], brush: Brush, pressure = 1): void {
+  const r = brush.radius;
+  const r2 = r * r;
+  const size = ed.size;
+  const gain = brush.strength * pressure;
+  const stamp = ed.stamp();
+  nearTriangles(s, centre, r, (t) => {
+    const i0 = s.indices[3 * t];
+    const i1 = s.indices[3 * t + 1];
+    const i2 = s.indices[3 * t + 2];
+    const ax = s.uvs[2 * i0] * size;
+    const ay = (1 - s.uvs[2 * i0 + 1]) * size;
+    const bx = s.uvs[2 * i1] * size;
+    const by = (1 - s.uvs[2 * i1 + 1]) * size;
+    const cx = s.uvs[2 * i2] * size;
+    const cy = (1 - s.uvs[2 * i2 + 1]) * size;
+    const det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+    if (Math.abs(det) < 1e-9) return;
+    // The altitude of each corner over its opposite edge, in texels: a barycentric coordinate of -1/h is a texel outside.
+    const m0 = -Math.hypot(cx - bx, cy - by) / Math.abs(det);
+    const m1 = -Math.hypot(cx - ax, cy - ay) / Math.abs(det);
+    const m2 = -Math.hypot(bx - ax, by - ay) / Math.abs(det);
+    const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx)) - 1);
+    const x1 = Math.min(size - 1, Math.ceil(Math.max(ax, bx, cx)) + 1);
+    const y0 = Math.max(0, Math.floor(Math.min(ay, by, cy)) - 1);
+    const y1 = Math.min(size - 1, Math.ceil(Math.max(ay, by, cy)) + 1);
+    const p = s.positions;
+    const ux = p[3 * i0] - centre[0];
+    const uy = p[3 * i0 + 1] - centre[1];
+    const uz = p[3 * i0 + 2] - centre[2];
+    const vx = p[3 * i1] - centre[0];
+    const vy = p[3 * i1 + 1] - centre[1];
+    const vz = p[3 * i1 + 2] - centre[2];
+    const wx = p[3 * i2] - centre[0];
+    const wy = p[3 * i2 + 1] - centre[1];
+    const wz = p[3 * i2 + 2] - centre[2];
+    for (let y = y0; y <= y1; y++) {
+      const py = y + 0.5 - ay;
+      for (let x = x0; x <= x1; x++) {
+        const px = x + 0.5 - ax;
+        const l1 = (px * (cy - ay) - (cx - ax) * py) / det;
+        const l2 = ((bx - ax) * py - px * (by - ay)) / det;
+        const l0 = 1 - l1 - l2;
+        if (l0 < m0 || l1 < m1 || l2 < m2) continue;
+        // Outside the triangle the position is its nearest on the edge: the barycentrics are held inside.
+        let k0 = l0 > 0 ? l0 : 0;
+        let k1 = l1 > 0 ? l1 : 0;
+        let k2 = l2 > 0 ? l2 : 0;
+        const sum = k0 + k1 + k2;
+        k0 /= sum;
+        k1 /= sum;
+        k2 /= sum;
+        const dx = k0 * ux + k1 * vx + k2 * wx;
+        const dy = k0 * uy + k1 * vy + k2 * wy;
+        const dz = k0 * uz + k1 * vz + k2 * wz;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 >= r2) continue;
+        stamp.put(y * size + x, gain * falloff(Math.sqrt(d2) / r, brush.hardness));
+      }
+    }
+  });
+  stamp.apply(ed, brush.mode);
 }
 
 /** The whole part painted (or, with mode erase, cleared): every texel any triangle covers. */
@@ -264,6 +479,8 @@ export interface StrokeOptions {
   pressureStrength?: boolean;
   /** Pressure scales the radius. */
   pressureSize?: boolean;
+  /** Dabs wait in a queue until `run` (the viewport paints as many as a frame has time for); otherwise each is made at once. */
+  deferred?: boolean;
 }
 
 /** One stroke, point by point. Make one on each press; `flush()` the editor to commit what it wrote. */
@@ -271,6 +488,28 @@ export class Stroke {
   private last: { p: [number, number, number]; pressure: number } | null = null;
   private lastUv: { u: number; v: number; pressure: number } | null = null;
   private carry = 0;
+  private readonly queue: (() => void)[] = [];
+
+  /** Dabs waiting for `run`. */
+  get pending(): number {
+    return this.queue.length;
+  }
+
+  private emit(dab: () => void): void {
+    this.queue.push(dab);
+    if (!this.options.deferred) this.run(Infinity);
+  }
+
+  /** Makes the waiting dabs, in order, until `ms` milliseconds have gone by (at least one); returns how many are left. */
+  run(ms: number): number {
+    const end = performance.now() + ms;
+    let first = true;
+    while (this.queue.length > 0 && (first || performance.now() < end)) {
+      this.queue.shift()!();
+      first = false;
+    }
+    return this.queue.length;
+  }
 
   constructor(
     readonly editor: MaskEditor,
@@ -294,8 +533,10 @@ export class Stroke {
     this.lastUv = { u, v, pressure };
     const put = (uu: number, vv: number, pr: number) => {
       const s = this.shaped(pr);
-      dabCanvas(this.editor, uu, vv, s.brush, s.pressure);
-      if (this.options.symmetry === 'U') dabCanvas(this.editor, 1 - uu, vv, s.brush, s.pressure);
+      this.emit(() => {
+        dabCanvas(this.editor, uu, vv, s.brush, s.pressure);
+        if (this.options.symmetry === 'U') dabCanvas(this.editor, 1 - uu, vv, s.brush, s.pressure);
+      });
     };
     if (!prev) {
       put(u, v, pressure);
@@ -314,9 +555,11 @@ export class Stroke {
     this.last = { p, pressure };
     const put = (q: [number, number, number], pr: number) => {
       const s = this.shaped(pr);
-      dabSurface(this.editor, this.surface!, q, s.brush, s.pressure);
-      const sym = this.options.symmetry;
-      if (sym === 'X' || sym === 'Y' || sym === 'Z') dabSurface(this.editor, this.surface!, mirrorPoint(q, sym, this.options.symmetryOffset ?? 0), s.brush, s.pressure);
+      this.emit(() => {
+        dabSurface(this.editor, this.surface!, q, s.brush, s.pressure);
+        const sym = this.options.symmetry;
+        if (sym === 'X' || sym === 'Y' || sym === 'Z') dabSurface(this.editor, this.surface!, mirrorPoint(q, sym, this.options.symmetryOffset ?? 0), s.brush, s.pressure);
+      });
     };
     if (!prev) {
       put(p, pressure);
