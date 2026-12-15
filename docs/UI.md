@@ -2610,7 +2610,11 @@ decides what is going to be rendered. Below, three collapsible sections.
   do not yet send photons);
   *Off*, the shadow of solid glass stays dark. The *Full* viewport follows the
   same switch.
-- **Advanced** (collapsed): max bounces, indirect clamp,
+- **Advanced** (collapsed): **Count glass apart** (E14; a switch, on in a new project and
+  off in one saved before it, one undo step, with its note), then *Glass and mirror bounces*
+  (*Auto (n)*: 24 in Draft, 48 in Preview, 64 in Final, 48 in a custom quality) and *Diffuse
+  bounces* (*Auto*: 6, 8, 12) when on, or *Max bounces* alone, counting every event, when off;
+  indirect clamp (a path of glass alone is not clamped when on),
   seed, **Caustic quality** (*Low · Medium · High*, with the note of
   its photons per sample and its first radius, and that more photons are a
   finer caustic and more time per sample, also in *Full*),

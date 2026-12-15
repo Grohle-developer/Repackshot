@@ -224,7 +224,7 @@ struct Scene {
   tgt1: vec4f,
   upv0: vec4f,     // N5: its up direction when the shutter opens, and closes (upv1)
   upv1: vec4f,
-  vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many
+  vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many; E14 (z): the specular budget of a path (0: the single counter of before)
   strand: vec4f,    // S8, the strands: where the sets' numbers start in the tables and where the segments' do (both in units of 16 floats; 0: none), the sets and the segments
   pins: vec4f,      // W1, the environment's pins: where their numbers start in the tables, how many, their share of the samples, the mass of the environment without them
 }
@@ -273,6 +273,10 @@ override VOLUMES: bool = false;
 override STRANDS: bool = false;
 // W1: the environment has pins.
 override PINS: bool = false;
+// E14: the render has a specular budget (RNDR.glass_depth). Three pieces, each of which the check breaks on its own: the lobe says which events are specular (and the roulette waits for the others), the budget is apart from the diffuse one, and the clamp counts only the bounces after a diffuse or glossy one.
+override GLASS_LOBE: bool = false;
+override GLASS_BUDGET: bool = false;
+override GLASS_CLAMP: bool = false;
 // S1: some part is an instance of a mesh that others are (a scattered set): the top level over the instances.
 override INSTANCED: bool = false;
 // N5: some part moves during the exposure, or the camera does (the poses at the closing of the shutter, MOTN): each sample draws a time.
@@ -924,7 +928,9 @@ fn respondF(s: Surface, wo: vec3f, wi: vec3f, w: vec4f, diffuseOnly: bool, fs: f
 }
 /// The next direction in the local frame (z 0: none; below: through the surface). A thin wall's straight way is -wo itself.
 fn scatter(s: Surface, wo: vec3f, w: vec4f, u: vec2f) -> vec3f {
+  lobeNarrow = false;
   if (GLASS && w.w > 0.0 && u.x >= w.x + w.y + w.z) {
+    lobeNarrow = max(s.ax, s.ay) <= NARROW_ALPHA;
     var v = vec2f(clamp((u.x - w.x - w.y - w.z) / w.w, 0.0, 0.99999994), u.y);
     var reflects = false; var h: vec3f;
     if (s.clearA >= 0.0) { h = vndf(wo, s.ax, s.ay, v); reflects = rnd() < clearFresnel(s, dot(wo, h)); }
@@ -943,7 +949,7 @@ fn scatter(s: Surface, wo: vec3f, w: vec4f, u: vec2f) -> vec3f {
   }
   if (u.x < w.x + w.y) {
     var h: vec3f;
-    if (u.x < w.x) { h = vndf(wo, s.coatA, s.coatA, vec2f(u.x / w.x, u.y)); } else { h = vndf(wo, s.ax, s.ay, vec2f((u.x - w.x) / w.y, u.y)); }
+    if (u.x < w.x) { lobeNarrow = s.coatA <= NARROW_ALPHA; h = vndf(wo, s.coatA, s.coatA, vec2f(u.x / w.x, u.y)); } else { lobeNarrow = max(s.ax, s.ay) <= NARROW_ALPHA; h = vndf(wo, s.ax, s.ay, vec2f((u.x - w.x) / w.y, u.y)); }
     let l = h * (2.0 * dot(wo, h)) - wo;
     return select(vec3f(0.0), l, l.z > 0.0);
   }
@@ -2038,6 +2044,14 @@ fn diffuseLobe(s: Surface, wo: vec3f, wi: vec3f, fs: f32, fg: f32, fa: vec3f) ->
   }
   return d;
 }
+/// E14: whether the path has used its budget (integrator/mod.rs Prepared::spent): the diffuse and glossy events (depth), or the specular ones (sc.vol.z; 0: the single counter of before).
+fn spent(diff: u32, spec: u32) -> bool {
+  if (!GLASS_BUDGET) { return diff + spec >= u32(sc.floor.z); }
+  return diff >= u32(sc.floor.z) || (sc.vol.z > 0.0 && f32(spec) >= sc.vol.z);
+}
+/// E14: whether the last lobe scatter() drew from is no wider than bsdf.rs NARROW_ALPHA.
+var<private> lobeNarrow: bool;
+const NARROW_ALPHA = 0.0225;
 fn finite(c: vec3f) -> bool { return all(c < vec3f(1e30)) && all(c > vec3f(-1e30)); }
 fn capped(c: vec3f, indirect: bool) -> vec3f {
   if (!finite(c)) { return vec3f(0.0); }
@@ -2439,7 +2453,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   let depth = u32(sc.floor.z);
   // Since the last vertex: the distance through what let the ray pass without turning. The cut-outs so far. The width of the path's cone at that vertex (G5).
   var offset = 0.0; var cutouts = 0u; var cone = sc.cone.z;
-  var bounce = 0u;
+  // E14: the events spent against the diffuse and the specular budgets, and the bounces the clamp counts (the vertices since the first one that was not specular). With the mode off every event is a diffuse one and all of them are the bounces of before.
+  var diff = 0u; var spec = 0u; var clampN = 0u;
   // G6: the absorption of the solid the path is in, and the wavelength it carries since its first dispersive glass (0: none yet).
   var inside = vec3f(0.0); var lambda0 = 0.0;
   // G9: the steps of the path's walks in a medium; where a walk left (the albedo of the exit lobe: 0 at any other vertex); the false hits crossed; the light selection and density of the last exit vertex, and the wall its rays are inside (E9b).
@@ -2486,12 +2501,12 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     // After a walk, the segment to its exit vertex crosses no light.
     var on = vec3f(0.0);
     if (exitEta2 == 0.0) { tell = SPLIT; on = crossed(o, d, vT, pdf, prior, offset, dropped); tell = false; }
-    let seen = capped(through * on, bounce >= 2u);
+    let seen = capped(through * on, clampN >= 2u);
     sum += seen;
     giveParts(through, through * on, seen);
     if (VOLUMES && vHit) {
       // S5: a real collision in the air: a scattering vertex. The albedo is what it keeps (the rest is a weight lost, so a white medium loses nothing).
-      if (bounce >= depth) { break; }
+      if (spent(diff, spec)) { break; }
       let p = o + d * vT;
       through *= evAlbedo;
       let g = evG;
@@ -2507,7 +2522,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           kept *= volThrough(p, ls.wi, ls.distance);
           var k = 1.0;
           if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, ph); }
-          let added = capped(through * kept * ls.radiance * (ph * k / ls.pdf), bounce >= 1u);
+          let added = capped(through * kept * ls.radiance * (ph * k / ls.pdf), clampN >= 1u);
           sum += added;
 //#passes
           if (SPLIT) { giveOne(added, vec3f(0.0), ls.group); }
@@ -2517,13 +2532,13 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       // The next direction: the phase function's own, so its weight is one.
       let ps = phaseSample(d, g, rnd2());
       if (!(ps.w > 0.0 && ps.w < FAR)) { break; }
-      if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+      if (diff >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
       if (!(peak(through) > 0.0 && finite(through))) { break; }
       cone += sc.cone.y * (offset + vT);
       pdf = ps.w; prior = here; sharp = false; crossings = 0u; offset = 0.0;
       linkKnown = false; linkShare = vec3f(0.0);
       exitPdf = -1.0; wallId = NONE;
-      o = p; d = ps.xyz; bounce++;
+      o = p; d = ps.xyz; diff++; clampN++;
       continue;
     }
     if (near >= FAR) {
@@ -2536,7 +2551,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         }
       } else {
         tell = SPLIT; let lit = through * escaped(d, pdf, prior, dropped); tell = false;
-        let added = capped(lit, bounce >= 2u);
+        let added = capped(lit, clampN >= 2u);
         sum += added;
         giveParts(through, lit, added);
       }
@@ -2544,7 +2559,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     // S8: a strand hit scatters by its fibre's lobes (integrator/mod.rs, bsdf/fibre.rs): a vertex of its own, like the air's: next-event estimation, the lobes for the next direction, and the shadow and bounce rays start beyond the strand's own tube.
     if (STRANDS && tf >= h.t && h.tri != NONE && h.tri != CAP && tris[h.tri].n0.w < -2.5) {
-      if (bounce >= depth) { break; }
+      if (spent(diff, spec)) { break; }
       let rec = u32(tris[h.tri].p0.w); let fset = u32(tris[h.tri].n1.y);
       let sh = strandShade(h.tri, o, d, h.t);
       let nrm = normalize(sh.normal - sh.tangent * dot(sh.normal, sh.tangent));
@@ -2573,7 +2588,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
             if (VOLUMES) { kept *= volThrough(org, ls.wi, max(dist, 0.0)); }
             var k = 1.0;
             if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, fibrePdf(fset, wo, wl)); }
-            let added = capped(through * kept * f * ls.radiance * (sgCosine(wl) * k / ls.pdf), bounce >= 1u);
+            let added = capped(through * kept * f * ls.radiance * (sgCosine(wl) * k / ls.pdf), clampN >= 1u);
             sum += added;
 //#passes
             if (SPLIT) { giveOne(added, vec3f(0.0), ls.group); }
@@ -2584,7 +2599,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let fs = fibreSample(fset, wo, vec4f(rnd(), rnd(), rnd(), rnd()));
       if (!(fs.pdf > 0.0)) { break; }
       through *= fs.weight;
-      if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+      if (diff >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
       if (!(peak(through) > 0.0 && finite(through))) { break; }
       let wn = normalize(fx * fs.wi.x + fy * fs.wi.y + fz * fs.wi.z);
       let acrossN = sqrt(max(1.0e-4, 1.0 - dot(wn, sh.tangent) * dot(wn, sh.tangent)));
@@ -2594,7 +2609,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       offset = max(dot(origin - p, wn), 0.0);
       linkKnown = false; linkShare = vec3f(0.0);
       exitPdf = -1.0; wallId = NONE;
-      o = origin; d = wn; bounce++;
+      o = origin; d = wn; diff++; clampN++;
       continue;
     }
     var x: vec3f; var ng: vec3f; var ns: vec3f; var id = 0u; var block = 0u; var prog = 0u; var m: Mat; var from0: vec3f; var outside = true;
@@ -2849,7 +2864,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           var w = 1.0;
           if (pdf >= 0.0 && e.w >= 0.0) { let l = u32(e.w); let far = offset + h.t; w = heuristic(pdf, chance(l, prior) * far * far / (L(l, 3u).w * max(abs(dot(facing, d)), 1e-7))); }
           var light = e.xyz; if ((TEXTURES || PROGRAMS) && block > 0u) { light = m.emission; }
-          if (!(dropped && e.w >= 0.0)) { let added = capped(through * light * w, bounce >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
+          if (!(dropped && e.w >= 0.0)) { let added = capped(through * light * w, clampN >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
           break;
         }
       }
@@ -2858,9 +2873,9 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         cutouts++;
         if (rnd() >= max(m.opacity, 0.0)) { let next = lift(hit, -ng); offset += dot(next - o, d); o = next; if (MEDIA && !outside) { scat = false; } continue; }
       }
-      if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { let added = capped(through * m.emission, bounce >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
+      if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { let added = capped(through * m.emission, clampN >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
     }
-    if (bounce >= depth) { break; }
+    if (spent(diff, spec)) { break; }
     let onFirst = pdf < 0.0;
     var s = load(id);
     if (floorMat) { s = principled(m, s, true); }
@@ -2900,7 +2915,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let caster = surfaces[id * ${SURFACE_VEC4}u + 24u].w > 0.5;
       if (!caster) {
         // A medium's exit vertex gathers the photons on the outside of its surface, where its lobe looks.
-        let budget = select(0u, depth - bounce - 1u, depth > bounce + 1u);
+        let budget = select(0u, depth - diff - 1u, depth > diff + 1u);
         tell = SPLIT;
         let bright = through * gatherPhotons(from0, select(ng, -ng, ex), budget, false, s, wo, f, select(0.0, exitEta2, ex));
         tell = false;
@@ -2946,7 +2961,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         if (peak(kept) > 0.0) {
           var k = 1.0;
           if (!ls.delta && ls.glossy) { k = heuristic(ls.pdf, e.pdf); }
-          let added = capped(through * e.f * kept * ls.radiance * (abs(wi.z) * k / ls.pdf), bounce >= 1u);
+          let added = capped(through * e.f * kept * ls.radiance * (abs(wi.z) * k / ls.pdf), clampN >= 1u);
           sum += added;
           // At the first surface, the share of this light its specular lobes reflect (none of a light that only lights the diffuse lobe).
 //#passes
@@ -2960,6 +2975,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
     }
     var l: vec3f;
+    lobeNarrow = false;
     if (ex) { let c = cosine(rnd2()); l = vec3f(c.x, c.y, -c.z); }
     else if (EFFECTS && fs > 0.0) {
       // The lobe is chosen with probability its share, and inside it the direction; the surface keeps the rest.
@@ -2986,9 +3002,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (dot(wi, ng) * l.z <= 0.0) { break; }
       through *= e.f * (abs(l.z) / e.pdf);
     }
-    if (bounce >= 2u) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+    // E14: a straight event or a sample of a narrow lobe spends the specular budget; the roulette waits for a vertex that is not one.
+    let delta = GLASS_LOBE && sc.vol.z > 0.0 && (passes0 || lobeNarrow);
+    if (diff >= 2u && !delta) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
     if (!(peak(through) > 0.0 && finite(through))) { break; }
-    bounce++;
+    if (delta) { spec++; if (!GLASS_CLAMP || clampN > 0u) { clampN++; } } else { diff++; clampN++; }
     if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
     let travelled = offset + h.t;
     cone += sc.cone.y * (offset + near); offset = 0.0;

@@ -93,6 +93,10 @@ pub mod forward;
 
 /// Smallest GGX width: roughness 0 renders as an almost perfect mirror.
 pub const MIN_ALPHA: f32 = 1.0e-3;
+/// E14: the widest GGX (`α`) whose samples spend the specular budget of a path instead of the
+/// diffuse one: roughness 0.15 (`α = roughness²`), the narrowest [`crate::integrator::SHARP_PDF`]
+/// calls a mirror-like lobe.
+pub const NARROW_ALPHA: f32 = 0.0225;
 /// Specular reflectance at normal incidence of the clear coat (ior 1.5).
 const COAT_F0: f32 = 0.04;
 /// M5a: the largest albedo of the sheen lobe of unit strength ([`Bsdf::sheen_f`]) over all
@@ -127,6 +131,11 @@ pub struct BsdfSample {
     /// The thin wall's straight transmission (`wi = -wo`, a direction delta): no other technique
     /// can find it, so it takes no part in multiple importance sampling.
     pub straight: bool,
+    /// E14: the sample came from a lobe no wider than [`NARROW_ALPHA`] (a smooth dielectric's
+    /// reflection or refraction, a mirror, a smooth coat), whichever direction it drew from the
+    /// lobe's tails. A straight sample counts as narrow too. The integrator spends its specular
+    /// budget on these ([`crate::scene::RenderSettings::glass_depth`]).
+    pub narrow: bool,
 }
 
 /// A GGX distribution, isotropic or anisotropic.
@@ -140,6 +149,11 @@ struct Ggx {
 }
 
 impl Ggx {
+    /// E14: whether the distribution is no wider than [`NARROW_ALPHA`] along either axis.
+    fn narrow(&self) -> bool {
+        self.ax.max(self.ay) <= NARROW_ALPHA
+    }
+
     fn new(alpha: f32, anisotropy: f32) -> Ggx {
         if anisotropy > 0.0 {
             let s = (1.0 - 0.9 * anisotropy).sqrt();
@@ -1039,14 +1053,19 @@ impl Bsdf {
                 weight: Rgb::splat(self.exit),
                 pdf,
                 straight: false,
+                narrow: false,
             });
         }
         let w = self.lobe_weights(wo);
         let (u0, u1) = u;
+        // E14: which lobe drew the direction says whether the event is specular.
+        let mut narrow = false;
         let wi = if u0 < w.coat {
+            narrow = self.coat_ggx.narrow();
             let h = sample_vndf(wo, self.coat_ggx.ax, self.coat_ggx.ay, (u0 / w.coat, u1));
             h * (2.0 * wo.dot(h)) - wo
         } else if u0 < w.coat + w.specular {
+            narrow = self.spec.narrow();
             let h = sample_vndf(
                 wo,
                 self.spec.ax,
@@ -1079,6 +1098,7 @@ impl Bsdf {
             weight,
             pdf,
             straight: false,
+            narrow,
         })
     }
 
@@ -1106,6 +1126,7 @@ impl Bsdf {
                 weight,
                 pdf,
                 straight: false,
+                narrow: self.spec.narrow(),
             });
         }
         if self.thin {
@@ -1120,6 +1141,7 @@ impl Bsdf {
                 weight,
                 pdf: chance,
                 straight: true,
+                narrow: true,
             });
         }
         let ut = ((uc - pr) / (1.0 - pr)).clamp(0.0, 0.999_999_94);
@@ -1138,6 +1160,7 @@ impl Bsdf {
             weight,
             pdf,
             straight: false,
+            narrow: self.spec.narrow(),
         })
     }
 
@@ -1168,6 +1191,7 @@ impl Bsdf {
                 weight,
                 pdf,
                 straight: false,
+                narrow: self.spec.narrow(),
             });
         }
         let wi = refract(wo, h, self.eta)?;
@@ -1184,6 +1208,7 @@ impl Bsdf {
             weight,
             pdf,
             straight: false,
+            narrow: self.spec.narrow(),
         })
     }
 }
