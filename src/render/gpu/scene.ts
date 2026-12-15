@@ -71,7 +71,9 @@ export interface GpuScene {
   /** G4: the HDRI and the background image, as the scene file carries them. */
   bitmaps?: { format: number; width: number; height: number; data: Uint8Array }[];
   floor: { mode: number; z: number; color: Vec };
-  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number; pixelFilter: number; causticPhotons: number;
+  render: { width: number; height: number; seed: number; maxDepth: number; clampIndirect: number;
+    /** E14: the specular budget of a path (`RNDR.glass_depth`; 0 or absent: the single counter of before). */
+    glassDepth?: number; pixelFilter: number; causticPhotons: number;
     /** G13: the first radius the photons are gathered within, in pixels (0: the engine's 3). */
     causticRadius?: number };
   /** G5: the texture images. */
@@ -1699,6 +1701,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     laidStrands ? strandAt / 16 : 0, s.strands?.length ?? 0, laidStrands ? (strandAt + (s.strands?.length ?? 0) * SET_FLOATS) / 16 : 0, laidStrands?.segments ?? 0,
     // W1: where the pins' numbers start in the tables, how many, their share of the samples, and the mass of the environment without them (the ramp's own).
     l.pins ? pinsAt : 0, l.pins?.count ?? 0, l.pins?.share ?? 0, l.baseMass,
+    // E14: the specular budget of a path (0: the single counter of before).
+    Math.min(1024, Math.max(0, Math.floor(s.render.glassDepth ?? 0))), 0, 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
   const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : pinsAt + pinTable.length);

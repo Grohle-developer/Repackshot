@@ -3471,10 +3471,11 @@ mod tests {
         with_header.extend_from_slice(&bytes[8..]);
         assert_eq!(Scene::from_rsb(&with_header), Ok(scene.clone()));
 
-        // A newer writer appended a field to RNDR.
+        // A newer writer appended a field to RNDR (after E14's `glass_depth`, which stays 0).
         let mut extended = bytes[..8].to_vec();
         for (tag, mut payload) in sections(&bytes) {
             if tag == TAG_RNDR {
+                payload.extend_from_slice(&0u32.to_le_bytes());
                 payload.extend_from_slice(&42u32.to_le_bytes());
             }
             extended.extend(unknown_section(&tag, &payload));
