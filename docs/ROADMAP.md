@@ -23313,7 +23313,7 @@ The albedo and normal guides stop at the first glass surface, so the denoiser sm
   reflection, the base colour once at the exit of a solid or through a thin wall (Beer–Lambert over the segment inside
   when it has an absorption distance), Schlick's reflectance for a metal. The normal is that hit's, from the centre
   ray, as X2's is. A first hit that is not a delta surface casts no ray more and gives X2's own values bit for bit.
-  A chain that does not end on a surface (the environment, absorbed, the floor of a shadow catcher, more than 12
+  A chain that does not end on a surface (the environment, absorbed, the floor of a shadow catcher, more than 32
   events) gives the first hit's guide, so a pane with nothing behind it is guided as before.
 - **Apart from the contract.** `PASS_GUIDE_GLASS` (bit 30, outside `PASS_KEYS` and `PASS_ALL`) asks a `PassFilm` for
   two more planes (`guide_albedo` summed with the albedo's samples, `guide_normal`); `Passes::planes()` never writes
@@ -23362,7 +23362,7 @@ rule (above one half reflects, a tie transmits) and no random choice, so every s
 guide has no noise of its own; OIDN's text picks the path that carries more light, as here. (b) **A chain that finds no
 surface gives the first hit's guide** (not black): a pane over the environment keeps its glass tint and edges, as
 before. (c) **32 events** at most (the lead raised it from my 12: a lens of six elements needs about 25)
-(its inside is seen by the denoiser as flat glass, as before); raise it with a profile in hand. (d) **Narrow-lobe
+(d) **Narrow-lobe
 threshold** `NARROW_ALPHA = 0.0225` (roughness 0.15), a local copy of E14's constant: when E14 is on `main`,
 `guide.rs` can use `bsdf::NARROW_ALPHA`. (e) **A new setting with the migration of E14**: on for a new project, off
 for a saved one, and no feature bit (the page tests export presence, the launcher ignores the bit it does not know).
