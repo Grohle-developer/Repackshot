@@ -150,6 +150,10 @@ kbd,
 .scroll-hint[data-more] {
   mask-image: linear-gradient(to right, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent);
 }
+/* A column (the viewport's toolbar on the left): the same edge, at the top and the bottom. */
+.scroll-hint[data-axis='y'][data-more] {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-l, 0px), #000 calc(100% - var(--fade-r, 0px)), transparent);
+}
 
 /* Segmented control --------------------------------------------------- */
 .seg {

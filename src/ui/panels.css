@@ -430,6 +430,75 @@
 .ov-tl > * {
   flex: none;
 }
+/* The toolbar on the left (Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position): the same strip as a column
+   down the viewport's left edge, in a container of its own (.ov-left, a flex column like the two rows). Its tools stack,
+   the separators lie flat, and it scrolls up and down, with the same fade, when the window is low; the camera chip stays at
+   the top right. The width of the column is --ov-col, and what would sit under it (the bottom cards, the banners) starts
+   after it. */
+.ov-left {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 10px;
+  z-index: 10;
+  display: none;
+  flex-direction: column;
+  align-items: flex-start;
+  pointer-events: none;
+  zoom: var(--ui-zoom);
+}
+.vp[data-toolbar='left'] .ov-left {
+  display: flex;
+}
+.ov-left > .ov {
+  position: static;
+  pointer-events: auto;
+  zoom: 1;
+}
+.ov-left > .ov-tl {
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: stretch;
+  width: var(--ov-col);
+  min-height: 0;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+.ov-left > .ov-tl > .icon-btn {
+  align-self: center;
+}
+.ov-left .ov-sep {
+  align-self: center;
+  width: 18px;
+  height: 1px;
+  margin: 3px 0;
+}
+/* The text buttons (Look through, Global / Local, X-ray, Zones, Meter) fill the column and wrap inside it. */
+.ov-left .ov-text-btn {
+  width: 100%;
+  height: auto;
+  min-height: 28px;
+  padding: 3px 2px;
+  font-size: var(--fs-aux);
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (pointer: coarse) {
+  .ov-left .ov-text-btn {
+    min-height: 40px;
+  }
+}
+.vp[data-toolbar='left'] .ov-bottom {
+  left: calc(10px + var(--ov-col) + 8px);
+}
+.vp[data-toolbar='left'] .ov-pick {
+  left: calc(50% + (var(--ov-col) + 8px) / 2);
+  max-width: calc(100% - var(--ov-col) - 28px);
+}
 /* The chip keeps its size (the toolbar is what scrolls); only a long camera name is shortened, with its tooltip. */
 .ov-tr {
   flex: none;
@@ -484,10 +553,13 @@
    buttons on a touch screen. */
 .vp {
   --ov-row: 38px;
+  /* The width of the toolbar when it stands on the left (see .ov-left): the icons, and room for a word to wrap. */
+  --ov-col: 54px;
 }
 @media (pointer: coarse) {
   .vp {
     --ov-row: 48px;
+    --ov-col: 62px;
   }
 }
 /* Little room across: the chip is the camera's name alone (the output size is in the render window, one tap on the

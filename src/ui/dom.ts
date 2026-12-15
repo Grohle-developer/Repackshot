@@ -205,17 +205,23 @@ export function cssZoom(el: Element): number {
 /**
  * A row of controls that scrolls sideways when it does not fit (no visible scrollbar): fades the edge it still scrolls
  * towards (`data-more` = `start`, `end` or `both`, read by `.scroll-hint` in components.css) and lets a mouse wheel move
- * it. Returns what stops it.
+ * it. `vertical` says whether the strip is a column just now (the viewport's toolbar standing on the left): it then
+ * scrolls up and down, the fade is at the top and the bottom (`data-axis="y"`) and the wheel does its own work. Returns
+ * what stops it.
  */
-export function scrollHint(row: HTMLElement): () => void {
+export function scrollHint(row: HTMLElement, vertical: () => boolean = () => false): () => void {
   row.classList.add('scroll-hint');
   const update = () => {
-    const max = row.scrollWidth - row.clientWidth;
+    const col = vertical();
+    if (col) row.dataset.axis = 'y';
+    else delete row.dataset.axis;
+    const max = col ? row.scrollHeight - row.clientHeight : row.scrollWidth - row.clientWidth;
+    const at = col ? row.scrollTop : row.scrollLeft;
     if (max <= 1) delete row.dataset.more;
-    else row.dataset.more = row.scrollLeft <= 1 ? 'end' : row.scrollLeft >= max - 1 ? 'start' : 'both';
+    else row.dataset.more = at <= 1 ? 'end' : at >= max - 1 ? 'start' : 'both';
   };
   const wheel = (e: WheelEvent) => {
-    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    if (vertical() || row.scrollWidth <= row.clientWidth || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
     row.scrollLeft += e.deltaY;
     e.preventDefault();
   };

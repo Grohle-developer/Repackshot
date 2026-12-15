@@ -219,8 +219,18 @@ describe.skipIf(!executablePath)('the interface keeps its layout at every screen
     await server?.close();
   });
 
-  async function open(size: Size, lang: 'en' | 'es', query = ''): Promise<{ page: Page; close: () => Promise<void> }> {
+  async function open(size: Size, lang: 'en' | 'es', query = '', settings: Record<string, unknown> = {}): Promise<{ page: Page; close: () => Promise<void> }> {
     const context = await browser.newContext({ viewport: { width: size.w, height: size.h }, deviceScaleFactor: size.dpr, hasTouch: !!size.touch });
+    // Settings the person had chosen (the document the application keeps in the browser).
+    if (Object.keys(settings).length > 0) {
+      await context.addInitScript((doc) => {
+        try {
+          localStorage.setItem('repackshot.settings', JSON.stringify({ schema: 1, settings: doc, layout: { tourSeen: true, guidesOff: true } }));
+        } catch {
+          // No storage: nothing to seed.
+        }
+      }, settings);
+    }
     const page = await context.newPage();
     await page.goto(`${url}?lang=${lang}&example=1&tour=0&select=cap${query ? `&${query}` : ''}`, { waitUntil: 'load', timeout: 60000 });
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 120000 });
@@ -263,6 +273,121 @@ describe.skipIf(!executablePath)('the interface keeps its layout at every screen
       });
     }
   }
+
+  // The toolbar on the left (Settings ▸ Toolbar position): the same checks, with the strip as a column down the left edge.
+  const LEFT_SIZES = ['small tablet', 'small tablet 1024x600', 'tablet 1280x800', 'portrait tablet 768x1024', 'laptop 1366x768', 'desktop 2560x1440', 'phone landscape 900x420'];
+  const LEFT_ES = ['small tablet', 'portrait tablet 768x1024', 'phone landscape 900x420'];
+  for (const lang of ['en', 'es'] as const) {
+    for (const size of SIZES.filter((s) => LEFT_SIZES.includes(s.name) && (lang === 'en' || LEFT_ES.includes(s.name)))) {
+      it(`${lang}: ${size.name} (${size.w} x ${size.h}) with the toolbar on the left has no overlapping and no clipped control`, async () => {
+        const { page, close } = await open(size, lang, '', { 'viewport.toolbar': 'LEFT' });
+        try {
+          const failures: string[] = [];
+          await states(page, size, lang, async (label) => {
+            for (const p of problemsOf(await page.evaluate(audit))) failures.push(`${label}: ${p}`);
+            // It is a column: narrower than it is tall (when it fits), against the left edge of the viewport, under nothing.
+            const col = await page.evaluate(() => {
+              const tl = document.querySelector('.ov-tl') as HTMLElement;
+              const vp = document.querySelector('.vp') as HTMLElement;
+              const r = tl.getBoundingClientRect();
+              const v = vp.getBoundingClientRect();
+              const chip = document.querySelector('.ov-tr')!.getBoundingClientRect();
+              // A banner as the pick modes show it, a long line: it must start after the column and not run under the chip row.
+              const banner = document.createElement('div');
+              banner.className = 'ov ov-pick';
+              banner.textContent = 'Click the part to aim the light at it, or press Esc to leave this mode and go back to the view';
+              vp.append(banner);
+              const b = banner.getBoundingClientRect();
+              banner.remove();
+              const ov = (a: DOMRect, c: DOMRect) => Math.min(a.right, c.right) - Math.max(a.left, c.left) > 1 && Math.min(a.bottom, c.bottom) - Math.max(a.top, c.top) > 1;
+              return { position: vp.dataset.toolbar, left: r.left - v.left, top: r.top - v.top, width: r.width, bottom: r.bottom, window: window.innerHeight, bannerOverToolbar: ov(r, b), bannerOverChip: ov(chip, b) };
+            });
+            if (col.position !== 'left') failures.push(`${label}: the viewport says the toolbar is at "${col.position}"`);
+            if (col.left > 14 || col.left < 0) failures.push(`${label}: the toolbar is ${Math.round(col.left)} px from the left edge`);
+            if (col.width > 80) failures.push(`${label}: the toolbar column is ${Math.round(col.width)} px wide`);
+            if (col.bottom > col.window + 0.5) failures.push(`${label}: the toolbar runs past the bottom of the window`);
+            if (col.bannerOverToolbar) failures.push(`${label}: a banner runs under the toolbar`);
+            if (col.bannerOverChip) failures.push(`${label}: a banner runs under the camera chip`);
+          });
+          if (shots) await page.screenshot({ path: join(shots, `${size.w}x${size.h}-${lang}-toolbar-left.png`) });
+          expect(failures).toEqual([]);
+        } finally {
+          await close();
+        }
+      });
+    }
+  }
+
+  it('scrolls the toolbar column up and down, with a fade at the edge it still scrolls towards, when the window is low', async () => {
+    const { page, close } = await open({ name: 'phone landscape', w: 900, h: 420, dpr: 2, touch: true }, 'en', '', { 'viewport.toolbar': 'LEFT' });
+    try {
+      const r = await page.evaluate(async () => {
+        const tl = document.querySelector('.ov-tl') as HTMLElement;
+        const buttons = [...tl.querySelectorAll('button')].filter((b) => getComputedStyle(b).display !== 'none');
+        const fits = tl.scrollHeight <= tl.clientHeight + 1;
+        const first = { more: tl.dataset.more, axis: tl.dataset.axis, mask: getComputedStyle(tl).maskImage };
+        tl.scrollTop = tl.scrollHeight;
+        await new Promise((res) => setTimeout(res, 100));
+        const last = buttons[buttons.length - 1].getBoundingClientRect();
+        const box = tl.getBoundingClientRect();
+        return { fits, first, atEnd: { more: tl.dataset.more, reaches: last.bottom <= box.bottom + 1 && last.top >= box.top - 1 }, sideways: tl.scrollWidth > tl.clientWidth + 1 };
+      });
+      expect(r.fits).toBe(false);
+      expect(r.sideways).toBe(false);
+      expect(r.first.axis).toBe('y');
+      expect(r.first.more).toBe('end');
+      // The fade runs down the strip (a gradient to the right is the horizontal one) and is on its bottom edge.
+      expect(r.first.mask).not.toContain('to right');
+      expect(r.first.mask).toContain('22px');
+      expect(r.atEnd.reaches).toBe(true);
+      expect(r.atEnd.more).toBe('start');
+    } finally {
+      await close();
+    }
+  });
+
+  it('keeps the camera chip at the top right and the bottom cards clear of the column', async () => {
+    const { page, close } = await open({ name: 'laptop', w: 1366, h: 768, dpr: 1 }, 'en', '', { 'viewport.toolbar': 'LEFT' });
+    try {
+      const r = await page.evaluate(() => {
+        const vp = document.querySelector('.vp')!.getBoundingClientRect();
+        const tl = document.querySelector('.ov-tl')!.getBoundingClientRect();
+        const chip = document.querySelector('.ov-tr')!.getBoundingClientRect();
+        const meter = document.querySelector('.ov-bl')!.getBoundingClientRect();
+        return { chipRight: vp.right - chip.right, chipTop: chip.top - vp.top, toolbarRight: tl.right, meterLeft: meter.left, toolbarBottom: tl.bottom, meterTop: meter.top };
+      });
+      expect(r.chipRight).toBeLessThan(14);
+      expect(r.chipTop).toBeLessThan(14);
+      // The meter card stands beside the column, not under it, so the column can run the full height.
+      expect(r.meterLeft).toBeGreaterThanOrEqual(r.toolbarRight);
+    } finally {
+      await close();
+    }
+  });
+
+  // The setting itself, in the Settings window: Preferences ▸ Viewport and navigation ▸ Toolbar position, which is kept.
+  it('changes the toolbar position from Settings, at once, and keeps it', async () => {
+    const { page, close } = await open({ name: 'laptop', w: 1366, h: 768, dpr: 1 }, 'en');
+    try {
+      const where = () => page.evaluate(() => (document.querySelector('.vp') as HTMLElement).dataset.toolbar);
+      expect(await where()).toBe('top');
+      await page.evaluate(() => (document.querySelector('[data-settings-link]') as HTMLElement | null)?.click());
+      await page.waitForSelector('[data-settings-window]');
+      await page.locator('.sw-option[data-section="preferences"]').click();
+      const row = page.locator('[data-row="viewport.toolbar"]');
+      await row.scrollIntoViewIfNeeded();
+      await row.getByRole('button', { name: 'Left', exact: true }).click();
+      await page.waitForTimeout(300);
+      expect(await where()).toBe('left');
+      const stored = await page.evaluate(() => localStorage.getItem('repackshot.settings') ?? '');
+      expect(stored).toContain('"viewport.toolbar":"LEFT"');
+      await row.getByRole('button', { name: 'Top', exact: true }).click();
+      await page.waitForTimeout(300);
+      expect(await where()).toBe('top');
+    } finally {
+      await close();
+    }
+  });
 
   it('keeps the viewport toolbar reachable by scrolling when it does not fit beside the camera chip', async () => {
     const { page, close } = await open({ name: 'tablet', w: 1180, h: 790, dpr: 1.7, touch: true }, 'en');
