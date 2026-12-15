@@ -26,6 +26,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+Nothing yet.
+
+### v0.2.13 · 2026-12-15
+
 #### E15 · Denoise guides through glass
 
 <a id="c-e15-glass-guides"></a><img src="ui/e15-glass-guides.png" width="480" alt="Four renders in two rows of two of the same scene: a pane of glass over a label of vertical stripes (cream, red, black, blue, yellow, green) that runs on beyond the pane at both sides. Top left, the picture at 4 samples, grainy. Top right, denoised with the guides of the first hit: the stripes behind the glass are blotchy and the black one is smeared grey. Bottom left, denoised with the guides through glass: the stripes behind the glass are clean and their edges crisp. Bottom right, the render at 1024 samples, which the bottom left matches.">

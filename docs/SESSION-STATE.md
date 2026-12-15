@@ -359,6 +359,12 @@ after each *commit* (or the lead does).
    - **Tools:** the Android test bench (#201).
    - **Since 2026-12-14** the owner has delegated the ◆ calls to the lead (*Judgement calls*).
    - **Not in it:** E14 (glass depth), being built.
+4zq. **Release v0.2.13** (2026-12-15), on the owner's request ("finish what you are on and put out a new release"):
+   - **Glass:** E14 glass-aware depth and clamp; E15 denoise guides through glass.
+   - **Lenses:** O7 lenses from prescriptions, with the thin-film fix at cemented faces.
+   - **The brush:** painting live and fast, following the surface, and the paint layers in the scene tree.
+   - **The machine:** drive H: (the repository) stopped answering for a while. The last two PRs (#219, #220) were merged from GitHub only, after their CI results were read.
+   - **Docs:** the Windows checklist is points 312 to 317 (**the next one starts at 318**).
 **PR and release rule (owner's request, 2026-10-17):** **one PR per change** (each phase, or each loose fix, in its PR to `main`: from its branch `wip/ccr-8df3f848/<phase>` after merging `main` into it and passing the gates; the lead's documents, from the session branch), and **releases that group several changes** (one every two or three merged phases, or sooner if a fix the owner is waiting for goes in), with their own version PR from the session branch (version, CHANGELOG, notes) and `release.yml` on `main`. Up to 2026-10-17 one release per change was made (v0.1.7 to v0.1.13).
 5. **Release v0.1.6 published** (2026-10-14, run 38600597560 on `c413669`, tag `v0.1.6`, release 412955577): the four *assets* uploaded by the workflow (Windows 11 portable 329 872 B, Linux portable 11 158 342 B, installer 9 426 684 B, `SHA256SUMS.txt`). The first attempt (run 38599628176) failed in the *smoke test* because it read the launcher's frame with a 48 B header (U11 raised it to 52): fix in `packaging/smoke.mjs` (PR #8). **`film-0.1.0.rpk` is missing as an asset**: the session's GitHub proxy rejects binary bodies (only JSON), so the owner uploads it by hand (the file was delivered in the chat; sha `a60dd9ed…3d8a`, 1 956 072 B); until then *Settings ▸ Plugins ▸ Install* from the registry fails the download (installing from a file does work).
    (procedure in `ROADMAP.md` P1 and `release-notes/`): also upload
