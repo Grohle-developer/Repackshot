@@ -3551,6 +3551,162 @@ evaluated in the page: a render of a still frame at a time `t` is the frame of t
 animation, but a still render with no time is steady. (6) The link is by part
 (a group stands for its parts); linking by material or by face is not offered.
 
+### L11 · Emitters with a profile, gobos, flags and reflectors — **Opus** — done
+
+**What.** The part of the *Studio tools* row L7 (*Emitters with procedural profile, gobos, flags,
+reflectors*) that the *Sets and Lights* section of L7 did not deliver; the table's numbering moved it
+here (`STUDIO-TOOLS.md` §3, *Light shaping*). The exact scope:
+
+1. **A profile for panels and spots**, procedural and evaluated in the engine, in the radiance and never
+   in a pdf (so next-event estimation and MIS are the same estimators with another emitted radiance, and
+   stay unbiased). A rect or a disk takes a **feather** (a smoothstep to 0 over `edge` of the half size
+   inwards from the edge), a **hot centre** (`1 − hot·m²`, `m` the normalised distance from the centre),
+   **barn doors** (across each axis, 1 up to `tan(barn)` of the direction's tangent and a smoothstep to 0
+   over `barn_soft` of it: a rectangular beam) and an **egg-crate grid** (the open share of a cell,
+   `max(0, 1 − |t|/tan(grid))` across each axis). A spot takes the hot centre (`1 − hot·s²`, `s` the share
+   of its cone out from the axis); its soft edge was already there (L4).
+2. **Gobos.** A grey mask on a panel or a spot (255 lets light through): the twelve patterns A6 generated
+   (`public/assets/gobo`), or an image the person imports (it travels in the project like a texture). The
+   pattern is projected: a spot from its centre, a panel through a plane `depth` half sizes in front of it
+   (so a big panel softens the pattern as a real one does), covering a window `fov` degrees wide, turned
+   by `rotation` and read from a smaller mipmap by `blur`.
+3. **Flags**, black cards that cut a light: **geometry with a preset** (a plane of the catalogue's
+   `CARD_BLACK`, hidden to the camera, `SceneNode.cameraHidden`, which the engine already honoured for
+   camera rays only), placed between the light and the product; and **negative fill**, a big black card at
+   the side. L8's shadow linking already says that a card cuts one light and not the others.
+4. **Reflectors and bounce cards**: a plane of `CARD_WHITE` or `ALU_BRUSH` on the far side, angled to take
+   the light and the product at the same angle, hidden to the camera and visible in reflections. L10's
+   placement has not landed: they are just placed, as a start, and are parts like any.
+5. **The scene file**: a new optional `LMOD` section after `LLNK`, **feature bit 27** (value 134217728):
+   `rt-app/tests/server.rs` pins the total at **268435455** (bits 0 to 27).
+6. **CPU and GPU together**, measured with `tools/gpu-check.mjs`.
+7. **Fast preview**: a three.js spot light's `map` for a spot's gobo (its shadow camera's field of view is
+   the pattern's), flagged in the status line (*Light shapes: …*) as an approximation; a panel's profile
+   and gobo and a spot's hot centre are not drawn there.
+
+**Done.**
+- Engine: `LightShape` and `Gobo` in `scene/mod.rs`; the `LMOD` section (`scene/rsb.rs`, documented
+  there; a scene without shapes writes nothing and renders bit for bit as before, and a list of plain shapes
+  is not written); `FEATURE_LIGHT_SHAPES` (bit 27). `light/shaping.rs` holds the factor (`Shaper`) and
+  `light.rs` reads it in the three places a panel's radiance is read: next-event estimation (the point it
+  sampled, the direction it leaves it by), a ray that finds the panel (the point it hit, its own direction
+  reversed) and the camera (the same). A spot folds it into its `mask`, which every spot path already used
+  (selection weight, next-event estimation, the rays that find it). A light with a shape sends no caustic
+  photons (its caustics are the paths').
+- GPU: a `SHAPES` feature of the shader (a scene without shapes compiles as before), three vec4 per shaped
+  light after the link blocks, the same factor in next-event estimation, in the rays that find the panel and
+  in the spot's mask, the gobo read through the shader's own image pyramids (`sampleImage`), no photons.
+- Page: `core/light-shaping.ts` (the numbers a light carries and their limits), `core/light-cards.ts` (the
+  four cards and where they go), `data/gobos.ts` (the catalogue, in both languages), `io/gobo.ts` (the A6
+  pictures read once, exactly, and halved to 512²), the `LMOD` writer and the gobo's `IMGS` image in
+  `io/rsb.ts` (a gobo needs no texture on the materials), the *Shape of the light* section of the light
+  inspector (`ui/panels/light-shaping.ts`), every edit one `studio/setLight` undo step and every card one
+  step (`store.transaction`), strings in `en` and `es`.
+- Tests: `light/shaping_tests.rs` (10), `integrator/l11_tests.rs` (8, one of them that a camera-hidden flag changes no pixel outside its shadow; the sheet's dark slab in an earlier flag tile was that flag's own floor shadow, honest but badly placed: the flag now stands near the rim panel and cuts its left half), `render.rs` (the pin),
+  `rt-cli/tests/example.rs` (the pin on 1, 4 and 16 threads), `tests/l11-light-shaping.test.ts` (14, two of
+  them with the real `rt.wasm`), `tests/g1-gpu.test.ts` (the packing), and the ten `L11` scenes of
+  `tools/gpu-check.mjs` (below).
+
+**Physical tests.** (1) *Emitted power against its pdf*: the flux of a panel with each term alone and all
+together is found by sampling (the radiance and pdf `Lights::sample` gives, from 6000 receivers on a sphere
+around it, added up over the sphere) and by integrating the profile in tangent-plane coordinates of the
+test's own, within 1.5 %. (2) The egg crate against its closed form. (3) *The gobo's transmitted fraction is
+its mask's mean*: the flux through the round-hole mask over the flux through an all-open one, a spot and a
+panel at three depths, within 3 % of the mask's mean and 1.5 % of its solid-angle-weighted mean. (4) *A flag
+blocks*: the floor under it is 2 % of what it was, the rest of the picture is as before, the flag is not in the
+picture hidden and is when it is not; and with a metal floor next-event estimation and BSDF sampling agree on
+its shadow. (5) *Reciprocity*, where it applies: an emitter's profile is not a BSDF, so the form that applies
+is that a ray that finds the panel reads exactly the radiance next-event estimation gave for the same point
+and direction (`a_shaped_light_is_what_a_ray_that_finds_it_sees`), and that light sampling alone, BSDF
+sampling alone and MIS converge to one image under a shaped panel and a gobo spot. (6) *Determinism*: the
+same bits twice, the pinned hash on 1, 4 and 16 threads, and the same hash in WASI.
+
+**Measured** (4096 samples, `node tools/gpu-check.mjs --only … --controls`, an NVIDIA Blackwell card
+against `rt`; means per channel, blocks of 8 × 8 pixels):
+
+| Scene | What | Means (R G B) | Blocks RMS | p99 |
+| --- | --- | --- | --- | --- |
+| `wallPlain` | a bare spot on a wall behind the parts | −0.03 −0.02 −0.01 % | 0.29 % | 1.11 % |
+| `wallGobo` | the same spot with a window as its gobo, turned −8° | −0.03 −0.02 −0.01 % | 0.38 % | 1.53 % |
+| `wallHot` | the same spot with a hot centre of 100 % | −0.03 −0.02 −0.02 % | 0.32 % | 1.29 % |
+| `goboSpot` | a spot with round holes, turned 20°, a little soft | −0.07 −0.05 −0.03 % | 0.99 % | 4.66 % |
+| `hotSpot` | a spot with a hot centre of 70 % | −0.03 −0.01 0.00 % | 0.65 % | 2.88 % |
+| `goboPanel` | a panel with a gobo 0.7 half sizes in front of it | 0.06 0.05 0.04 % | 0.93 % | 3.09 % |
+| `profilePanel` | a feather, a hot centre, barn doors and a grid | 0.01 −0.00 −0.01 % | 0.30 % | 1.10 % |
+| `profileDisk` | a disk the camera sees, with a profile (the clear field) | 0.01 −0.01 −0.01 % | 0.31 % | 1.10 % |
+| `flagNone` | a rim light from behind | −0.01 −0.01 −0.01 % | 0.30 % | 1.20 % |
+| `flagRim` | the same rim light with a flag (hidden to the camera) in its way | −0.01 −0.01 −0.01 % | 0.36 % | 1.56 % |
+
+`--controls`: without `SHAPES` the shader draws `goboSpot` 149 %, 149 % and 158 % too bright (blocks 300 %).
+The scenes already there are as before (at 1024 samples `plastics`, `linkPart`, `hidden` and `clearBacklit` are
+ok: 0.00 %, 0.05 %, −0.01 % and −0.01 % in the means). `ies` is 6.35 % in the blocks at 1024 samples and 1.65 % at 4096, as in L8: the noise of that scene.
+
+**Pins.** The pinned hash of the L11 scene (`example::l11_scene`: the example under a key panel with a feather, a
+hot centre and barn doors, a spot projecting a round-hole gobo turned 20°, and a flag hidden to the camera) at 4
+samples per pixel is `0xbab52335` (`PINNED_L11_LIGHTS_4SPP`), the same natively (x86-64, scalar), in WASI scalar and
+in WASI `+simd128` (`RUSTUP_TOOLCHAIN=1.97.0`, `CARGO_TARGET_WASM32_WASIP1_RUNNER="node …/wasi-run.mjs"`, the runner
+copied to a path without spaces), in the real `rt.wasm` (`tests/l11-light-shaping.test.ts`) and on 1, 4 and 16 threads
+(`rt-cli/tests/example.rs`); `engine.yml`'s WebAssembly step names the pin and `shaping_tests` and `l11_tests` in
+both builds (its triggers are untouched). No other hash changed; a list of plain shapes renders the bare scene bit for
+bit. The server's `features` total is pinned at **268435455** (`rt-app/tests/server.rs`). The first pin was `0x952b27b2`:
+it changed when the gobo was turned to read right way round (below), and `a_gobo_reads_right_way_round_and_turns_anticlockwise`
+pins that.
+
+**Breaks** (each applied, checked failing and restored; `engine/crates/rt-core`). (B1) Next-event estimation
+ignoring the profile and the gobo: `a_panels_flux_follows_its_profile`, `the_egg_crate_has_its_closed_form`,
+`a_panels_gobo_passes_the_mean_of_its_mask_whatever_its_depth` and `a_shaped_light_is_what_a_ray_that_finds_it_sees`
+fail. (B2) A ray that finds the panel ignoring it: `the_profile_and_the_gobo_agree_between_the_techniques` fails
+(light sampling and BSDF sampling no longer meet). (B3) The gobo read inverted: `a_gobo_passes_the_mean_of_its_mask`,
+`a_panels_gobo_…` and `a_gobo_on_a_spot_lights_the_floor_with_the_mean_of_its_mask`. (B4) The grid closing at twice
+its angle: `the_egg_crate_has_its_closed_form` and `a_panels_flux_follows_its_profile`. (B5) A flag hidden to the camera
+stopping to block (`skips_camera_hidden` true for shadow rays): `a_flag_blocks_the_light` and
+`a_flag_cuts_the_light_whichever_technique_finds_it`. (B6) The profile depending on how many times it was asked (a
+counter in the factor): `a_shaped_scene_is_the_same_bits_twice` and the pin. (B7) The reader accepting a feather past
+1: `the_rsb_round_trip_keeps_the_shapes_and_refuses_what_is_out_of_range`. (B8) A spot's hot centre dropped:
+`a_hot_centre_dims_a_spots_rim_only` (the pin does not catch it: its spot has none; its key panel has one). The
+GPU, `--only` each scene at 2048 samples, one piece at a time in `wgsl.ts` or `gpu/scene.ts`: (G1) the gobo turning the
+wrong way: `wallGobo` and `goboSpot` fail (blocks 68 % and 192 %); (G2) the grid not applied: `profilePanel` (means
++12 %, blocks 19 %); (G3) the barn doors' soft band twice as wide: `profilePanel` (−7 %, 12 %); (G4) the rays that find
+the panel, and the camera, ignoring its shape: `profileDisk` (+3 %, 10 %); (G5) the hot centre brightening the rim:
+`hotSpot` (+16 %, 31 %); (G6) parts hidden to the camera hidden to every ray, so a flag stops blocking: `flagRim` (+31 %,
+92 %); (G7) the gobo's depth in the wrong unit: `goboPanel` (−68 %, 104 %). And the packing (`tests/g1-gpu.test.ts`): a
+spot's frame, the gobo's window and turn, the profile's tangents and the position of the block are read back from the
+buffer.
+
+**A bug found on the way, and fixed with its test.** The first version read the gobo mirrored left to right as a
+slide would look from behind: the panel's `x` axis is the viewer's left (`x = y × z`), so a text gobo would have
+read backwards on the wall. The pattern now reads as drawn seen from the light (`u` to the viewer's right, `v` up) and
+a positive `rotation` turns it anticlockwise. The engine, the shader and Fast agree; `a_gobo_reads_right_way_round_and_turns_anticlockwise`
+(a picture with its right half open) fails with the old reading and the pin moved with it.
+
+**What did not fit the plan.** (1) The profile and the gobo apply to rects, disks and spots; **not to
+point, sun or IES lights, to sphere lights, nor to emissive meshes**. (2) The profile only takes light away:
+nothing renormalises the power (see ◆1), and the selection among several lights still weighs a light by its
+bare flux, so a light that a gobo mostly blocks is chosen as often as before (more noise, no bias). (3) A
+light with a shape sends no caustic photons. (4) The *bake to an environment* of L9 and the light meter see
+the bare lights. (5) L10's *Direct* and *Orbit* placement and automatic power have not landed: the cards are
+placed by a fixed rule and do not follow the light when it moves. (6) The Fast preview draws only a spot's
+gobo (as a cookie: outside the pattern's window, when the pattern is narrower than the cone, it leaks full
+light) and none of the profiles. (7) The catalogue's gobos are read at 512² (halved exactly from A6's
+1024²) and an imported one counts in the project's texture budget. (8) The profile and the gobo are not
+animatable.
+
+**Look decisions, for the session lead (◆).** ◆1 *The profile only removes light*: every factor is at most
+1 and nothing renormalises, so *power* stays the flux of the bare light, a ceiling the meter can be
+honest about, instead of a number that means something else once a barn door is closed. A hot centre
+is then a dimmer rim, not a brighter middle. ◆2 *The shapes of the profile*: a smoothstep feather, a
+quadratic hot centre, barn doors that cut a rectangular beam (two pairs of flaps) and a square egg crate whose
+open share falls linearly with the tangent: the simplest forms that behave as the real accessories do, with
+closed forms to test them against. ◆3 *A gobo is a projection*, parametrised by the angle it covers (by default
+the cone's own), with a depth in front of a panel that makes its penumbra physical instead of a blur slider
+alone (*Pattern softness* is the extra). ◆4 *Cards*: a flag, negative fill, a bounce card and a silver
+reflector are planes of the catalogue's `CARD_BLACK`, `CARD_WHITE` and `ALU_BRUSH`, **hidden to the camera by
+default** (all four: a card in the frame is nearly always a mistake, and it still blocks, bounces and shows in
+reflections), 0.9 × 1.4, 1.4 × 2, 1.1 × 1.1 and 0.8 × 0.8 part sizes, a flag 0.6 of the way to the light and
+the others 1 to 1.3 part sizes on the far side. ◆5 *The catalogue is read at 512²* (a quarter of the memory;
+the engine builds the mipmaps). ◆6 *A shaped light sends no photons*, as L8's linked ones do: its caustics
+are the paths'.
+
 ## M2a · Textures: import, mapping, labels and preview — **Opus** — done
 
 **What.** The engine-free part of M2 (the model already has `textures`, the
@@ -16573,7 +16729,7 @@ one*.
 | **W1** | Opus | Pin evaluator in the engine with importance sampling; pin editor; *Place highlight* |
 | **W2** — done | Sonnet | Library of 39 environments (recipes, thumbnails, hash), export HDR/EXR, baked interiors |
 | **L6** → **L10** — done | Sonnet | *Reflection · Direct · Orbit* placement, smoothed normal, obstacles, automatic power (the L6 section did not cover them: they are L10) |
-| **L7** | Opus | Emitters with procedural profile, gobos, flags, reflectors |
+| **L7** — done (as L7, *Sets and Lights*, and L11) | Opus | Emitters with procedural profile, gobos, flags, reflectors: the *Sets* / *Lights* catalogue in L7, the shape of a light (profile, gobos, flags, reflectors) in L11 |
 | **L8** — done | Opus | Diffuse/specular per light, light and shadow linking, solo, flicker |
 | **L9** — done | Sonnet | False colour by zones, light meter, baking the light setup to an environment |
 | **N4** — done | Sonnet | Library of camera moves, handheld camera, ramps, aspect ratios |
@@ -23179,7 +23335,7 @@ owner says otherwise.
          lights to an environment.
        - The table's light-shaping rows, which the L6 and L7 of their own
          sections did not cover, now numbered **L10** (*Direct* and *Orbit*
-         placement, obstacles, automatic power) and **L11** (emitters with a
+         placement, obstacles, automatic power) and **L11** (done: emitters with a
          profile, gobos, flags and reflectors).
        - **O3** (done): the veiling glare.
        - **O6** (done): ghosts, the diffraction star, bloom and halation, dust and
@@ -23213,7 +23369,7 @@ owner says otherwise.
         - **E10**'s finish-by-noise criterion waits for its **Fable**
           decision.
     13. **H1** at the close of each version.
-    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11**; **W1**; **Y17**
+    14. **After the owner's 2026-12-14 review** (in this order): **M5b**; **L10** (done) and **L11** (done); **W1**; **Y17**
         (the owner's request, brought forward), **Y14**–**Y16**; **E14** and **E15** (glass), **O7**; **K4**; **X7**
         when X3d is there.
 
