@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.2.12 — 2026-12-15
+
 ### Command line and MCP
 
 - **The command line tells you when Repackshot has a newer version (Y17).** Each `repackshot-cli` command (and the MCP server when it starts) looks, at most once a day and with a short time limit, whether a newer release exists, and says so in one line on stderr: the version, and how to update (*Settings ▸ Updates* in the app, or the release page). It never touches stdout (`--json`, the MCP protocol), never delays a render, says nothing offline, and is turned off with `--no-update-check` or `REPACKSHOT_NO_UPDATE_CHECK=1`. The MCP server hands the same notice to the assistant inside the protocol (in its instructions and as a log notification).
@@ -18,6 +22,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 - **Pins on the environment (W1).** The *Environment* section has a **Pins** editor: soft **discs**, **rectangles** and **strips** of light painted on any environment (the studio dome, a flat colour, the sky or an HDRI), each with its position (azimuth and elevation), intensity in stops, colour temperature, size and soft edge. The render evaluates them **exactly**, where they are, instead of baking them into a picture: a 2° pin is as sharp as its edge asks for at any size of image, and the renderer aims its samples at them, so a small bright pin does not make the picture noisy. They turn with the environment's rotation. The Fast preview shows them baked into its environment, and the graphics card renders them too. An unrolled preview of the environment shows the pins, and each can be dragged on it (or moved with the arrow keys); up to 16 pins.
 - **Place highlight (W1).** In a pin's controls, *Place highlight* and then a click on the product put the pin where the environment is reflected at that point, seen from the camera (the camera's ray mirrored about the surface's smoothed normal, as *Place by reflection* does for a light). One undo step each.
 - **Pins in the saved environment (W1).** *Save the environment as a file* now includes the pins, painted on the panorama.
+- **`repackshot-cli quads`: where each part lands in the image (Y16).** `repackshot-cli quads device.repack -o quads.json --screen-parts Screen` writes, for the camera, size and lens of the render, each named part's 2-D bounding box and, for flat parts (screens, displays: detected by flatness, or named), the four corners of the face in pixels, in the order of a picture (top-left, top-right, bottom-right, bottom-left), with the homography and the CSS `matrix3d` that put a canvas on it, for an interactive simulator that maps a screen onto a device. The numbers are those of the render itself (lens shift and the camera's frame included): the pixels of the part in the part-id pass are inside its quad. `--visibility` also says how much of each part something else hides.
 
 ### Lights
 
@@ -37,6 +42,7 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ### Interface
 
+- **The viewport's toolbar can stand on the left.** *Settings ▸ Preferences ▸ Viewport and navigation ▸ Toolbar position* has *Top* (as it was) and *Left*: the viewport's tools (select, orbit, move, scale, zoom, the brush, views, guides, Zones, Meter, lock…) become a column down the left edge, as in most 3D applications, with the same icons, tooltips and shortcuts. The camera chip stays at the top right, the cards and the banners leave room for the column, it scrolls with a soft fade when the window is low, and on a touch screen its buttons stay 40 px high. The choice takes effect at once and is kept.
 - **The brush's controls no longer cover the part you paint (E7c).** At low sizes (a small tablet, a laptop with a large interface size) the brush's toolbar sat over the middle of the picture, on top of the part being painted, and its rows were hard to read. The controls now live in a panel beside the picture (where the inspector is when both side panels fit, next to it otherwise), in three numbered steps: *What to paint* (the layer, an effect or a material), *The brush* (paint or erase, radius, softness, strength, symmetry, pressure) and *Paint on the part*. *Done* (or `Esc`) is always at the top, and an arrow folds the panel to a slim strip. A one-line chip over the viewport says where it paints and how to leave. On a touch screen one finger paints and two fingers move the view (a pinch no longer leaves a mark), and the panel's buttons, switches and selects are 40 px high.
 
 ## v0.2.11 — 2026-12-14

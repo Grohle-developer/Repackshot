@@ -23480,11 +23480,61 @@ decide when the engine stops, are the glass regions the mask was for; a threshol
 4. *No mean.* `rt` does not give it; the command does not make one up (rule 10).
 5. *The mask is left out* (above).
 
-### Y16 · Per-object screen-quad export — **Sonnet**
+### Y16 · Per-object screen-quad export — **Sonnet** — done
 For interactive simulators that map a canvas onto a device's screen with a CSS homography.
 - **What it writes.** A JSON with each named part's projected quad corners and its 2-D bounding box, for the
   camera of the render.
 - **What already exists.** The `partId` pass and its legend.
+
+**Done.** `repackshot-cli quads <project> [-o quads.json] [--camera X] [--variant V] [--size WxH] [--screen-parts a,b]
+[--parts a,b] [--flat-ratio R] [--visibility]` (a command of its own, see ◆ 1).
+- **The camera is the render's.** `quads` builds the engine's scene for that camera, size and variant exactly as `render`
+  does (`projectSceneOf`: the lens shift, the camera's own frame ratio and the sensor are in the RSB camera it writes) and
+  projects with that camera: the chief ray through the lens centre, `rt_core::scene::Camera::generate_ray` and
+  `Lens::thin_ray`'s shift, for perspective, orthographic, equirectangular and fisheye cameras (`src/cli/quads.ts`
+  `projectorOf`). Pixel coordinates are continuous, origin at the image's top-left corner, pixel `i` spanning `i` to `i+1`.
+- **Per part** (the parts of the product, by name; the studio's own set pieces are left out; a part with several
+  materials is one entry with all its `partIds`): the projected 2-D `bbox`, whether it is `onScreen` or `partlyBehindCamera`,
+  its triangle count and its `flatness` (thickness over longest extent).
+- **Planar parts.** A part whose flatness is at most `--flat-ratio` (default 0.03) or that `--screen-parts` names gets
+  `planar`: the face towards the camera as a rectangle (the best-fit plane of its vertices, the smallest rectangle round
+  its outline on that plane, at the face's depth), its size in mm, its thickness, its normal and how squarely it faces the
+  camera, the four `quad` corners in pixels **top-left, top-right, bottom-right, bottom-left of the face as a picture** (its
+  up is the rectangle's axis along the model's +Z, or the camera's up for a face lying flat; its right such that it reads
+  correctly from the camera), the `contentSize` (the quad's mean width and height in pixels), the 3 x 3 `homography` from a
+  content box to the quad and the CSS `matrix3d` of it (`transform-origin: 0 0` on an element of `contentSize`). The
+  homography is exact for a pinhole: every point of the face, not only its corners, lands where it says (tested).
+- **Visibility.** `--visibility` renders one sample with `rt` for the `partId` pass and says per part `visiblePixels`, the
+  `footprintPixels` its triangles would cover alone (rasterised by the command) and the `fraction`. Cheap (one sample of
+  the scene, a pass over the part's triangles) and approximate at the edges (one jittered sample per pixel).
+- **Tests** (`tests/cli-quads.test.ts`): known points at known pixels for the 50 mm / 36 mm camera (landscape and portrait,
+  with a lens shift, orthographic); a known slab seen by a known camera has the known four corners, top-left first, and
+  stays upright turned a quarter; flatness; the homography carries the corners and an interior point; `matrix3d` in column
+  order; the smallest rectangle of a turned outline; named screens; and with the engine built: **every pixel of the part in
+  the `partId` pass is inside its quad** (1.5 px slack), the quad is within 7 % of the pixel count, the box holds the pixels, also
+  with a lens shift and a 4:3 frame, and a part half hidden by another reports about half (the blocker, 95 % or more). Deliberate
+  breaks: a sensor 3 % off fails six tests (the engine one among them), a wrong handedness of the face four, ignoring the
+  lens shift two (one of them against the engine).
+
+**What did not fit.** `--quads` on `render` (see ◆ 1). Animation frames (the quads are for the project's pose, not
+a frame's instant). A traced lens (a prescription) is projected as a pinhole: its distortion is not applied and the JSON
+says so in `notes`; panoramic cameras get exact corners but no homography and the edges between corners are curved.
+Triangles that cross the camera's near plane are not clipped: a part partly behind the camera has its box from the
+vertices in front and says `partlyBehindCamera`. A part's face is a rectangle: a rounded or notched screen gets its bounding
+rectangle, not its outline.
+
+**◆ Judgement calls (the lead records them).**
+1. *A `quads` command, not an option of `render`.* It needs no rendering (pure geometry on the same scene), so it runs in
+   milliseconds and without `rt` unless `--visibility` asks for the pass; a render option would tie it to an image.
+2. *The corner order is the face's own, not the image's.* A simulator maps a picture that has an up: the corners are
+   top-left, top-right, bottom-right, bottom-left of the picture on the face, with up the model's +Z (the camera's up for a
+   face lying flat), not whichever corner is top-left in the image (which would turn a device on its side).
+3. *Flat means thickness at most 3 % of the longest side, and `--screen-parts` overrides it.* A 0.5 mm glass is flat; a phone
+   body (about 5 %) is not unless named or `--flat-ratio 0.06`.
+4. *The face is the side that looks at the camera,* at the extreme of the part's vertices on that side (the glass, not the
+   back of the housing).
+5. *Part names are the project's.* Two parts of one name are two entries (Y14's `import` makes names unique).
+6. *Set pieces are not reported;* the room's walls and any other part are.
 
 ### Y17 · The CLI recommends updating; an app update updates the CLI and MCP — **Sonnet** — done
 The owner's request.

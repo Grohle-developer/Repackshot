@@ -29,6 +29,8 @@ import { noiseTarget, parseNoise, sampleReader, sampleSummary, targetMet, type S
 import { importModel, parseUnits } from './import-job';
 import { serializeProject } from '../io/project';
 import type { ImportUnit } from '../core/import-options';
+import { quadsOf, DEFAULT_FLAT_RATIO } from './quads';
+import { parsePasses } from '../core/passes-file';
 
 const USAGE = `repackshot-cli ${VERSION}: Repackshot renders without a window
 
@@ -39,6 +41,7 @@ USAGE:
     repackshot-cli scene <project.repack> -o <scene.rsb> [options]
     repackshot-cli info <project.repack> [--json]
     repackshot-cli import <model> [-o <project.repack.json>] [--units mm|cm|m|in] [--template <project>] [--json]
+    repackshot-cli quads <project.repack> [-o <quads.json>] [--camera <name|id>] [--size WxH] [--screen-parts <name,...>] [--visibility]
     repackshot-cli mcp
     repackshot-cli --help | --version
 
@@ -52,6 +55,8 @@ COMMANDS:
     info     the project's cameras, variants, parts, materials and render settings
     import   reads a model (STEP, IGES, GLB/glTF, OBJ, 3DM... as the application's import does) into a project that
              keeps the name of every body in the file, with the application's default materials and studio
+    quads    where each named part lands in the image of a camera (its 2-D bounding box and, for a flat part such as a
+             screen, the four corners of its face with the CSS homography), as the render of that camera sees them
     mcp      a Model Context Protocol server on stdio, with the tools project_info, render_project, export_scene and
              render_scene, for an assistant (Claude Desktop, Claude Code...) to render with
 
@@ -84,6 +89,10 @@ OPTIONS:
                             render: the images written and the samples each reached)
     --units <u>             import: the unit of the model's numbers, mm, cm, m or in (default: the file's own)
     --template <project>    import: keep this project's studio, cameras and render settings (its product is replaced)
+    --screen-parts <names>  quads: part names (comma separated) that are screens, whatever their thickness
+    --parts <names>         quads: only these parts (comma separated; default every part of the product)
+    --flat-ratio <R>        quads: a part whose thickness is at most R of its longest side is flat (default ${DEFAULT_FLAT_RATIO})
+    --visibility            quads: also say how much of each part the part-id pass shows (renders one sample with rt)
     --no-update-check       do not look for a newer Repackshot (also: REPACKSHOT_NO_UPDATE_CHECK=1)
     --no-forward            do not hand over to a newer installed Repackshot (also: REPACKSHOT_NO_FORWARD=1)
 
@@ -126,11 +135,15 @@ interface Options {
   noise?: number;
   units?: ImportUnit;
   template?: string;
+  screenParts?: string[];
+  onlyParts?: string[];
+  flatRatio?: number;
+  visibility: boolean;
   files: string[];
 }
 
 function parse(argv: string[]): Options {
-  const o: Options = { animation: false, denoise: false, transparent: false, json: false, noUpdateCheck: false, files: [] };
+  const o: Options = { visibility: false, animation: false, denoise: false, transparent: false, json: false, noUpdateCheck: false, files: [] };
   const value = (i: number, name: string): string => {
     const v = argv[i + 1];
     if (v === undefined || v.startsWith('--')) throw new UsageError(`${name} needs a value`);
@@ -217,6 +230,20 @@ function parse(argv: string[]): Options {
         break;
       case '--template':
         o.template = value(i++, a);
+        break;
+      case '--screen-parts':
+        o.screenParts = value(i++, a).split(',').map((n) => n.trim()).filter(Boolean);
+        break;
+      case '--parts':
+        o.onlyParts = value(i++, a).split(',').map((n) => n.trim()).filter(Boolean);
+        break;
+      case '--flat-ratio':
+        o.flatRatio = Number(value(i, a));
+        if (!Number.isFinite(o.flatRatio) || o.flatRatio <= 0) throw new UsageError(`${a} expects a positive number (got "${argv[i + 1]}")`);
+        i++;
+        break;
+      case '--visibility':
+        o.visibility = true;
         break;
       case NO_FORWARD_FLAG:
         break; // read before the parse (see main); a copy that does not forward ignores it here
@@ -743,6 +770,58 @@ async function run(command: string, o: Options, log: (line: string) => void): Pr
 `);
       else for (const p of done.parts) process.stdout.write(`${p.name}  ${p.triangles} triangles  [${p.bounds.min.join(', ')}] to [${p.bounds.max.join(', ')}] mm
 `);
+      return 0;
+    }
+    case 'quads': {
+      if (o.files.length !== 1) throw new UsageError('quads takes one project');
+      if (o.camera?.toLowerCase() === 'all') throw new UsageError('quads is for one camera: name it (or leave the project\'s active one)');
+      const state = resolveLook(await open(o.files[0], log), o.variant);
+      const [cam] = resolveCameras(state, o.camera);
+      const r = state.render;
+      const width = o.size?.width ?? r.width;
+      const height = o.size?.height ?? r.height;
+      // The scene of the render's own camera: its size, lens shift and crop are the render's (the engine's RSB camera).
+      const made = projectSceneOf(state, { camera: cam.id, width, height, passes: o.visibility ? ['partId'] : [] });
+      let plane: Uint32Array | undefined;
+      if (o.visibility) {
+        const rt = findRt(o.rt);
+        const work = mkdtempSync(join(tmpdir(), 'repackshot-cli-'));
+        try {
+          writeFileSync(join(work, 'q.rsb'), writeRsb(made.scene));
+          await runRt(rt, rtArguments(join(work, 'q.rsb'), { output: join(work, 'q.png'), samples: 1, aiInputs: join(work, 'q') }), () => undefined);
+          const rpp = readFileSync(join(work, 'q.rpp'));
+          const passes = parsePasses(rpp.buffer.slice(rpp.byteOffset, rpp.byteOffset + rpp.byteLength) as ArrayBuffer).passes;
+          plane = passes.partId as Uint32Array | undefined;
+          if (!plane) throw new Error('the engine returned no partId pass');
+        } finally {
+          rmSync(work, { recursive: true, force: true });
+        }
+      }
+      const done = quadsOf(made, state.scene.nodes, made.scene.render.width, made.scene.render.height, { screenParts: o.screenParts, only: o.onlyParts, flatRatio: o.flatRatio }, plane);
+      const camera = made.scene.camera;
+      const notes: string[] = [];
+      if (!done.cam.exactLines) notes.push(done.cam.kind === 'perspective' ? 'the camera has a traced lens: its distortion is not applied, so straight edges are approximate' : `the ${done.cam.kind} projection bends straight lines: corners are exact, edges between them are not straight`);
+      if (!done.cam.homographic) notes.push('no homography for this projection');
+      for (const name of o.screenParts ?? []) if (!done.parts.some((p) => p.name.toLowerCase() === name.toLowerCase())) notes.push(`--screen-parts: no part named "${name}"`);
+      for (const name of o.onlyParts ?? []) if (!done.parts.some((p) => p.name.toLowerCase() === name.toLowerCase())) notes.push(`--parts: no part named "${name}"`);
+      const out = {
+        project: state.meta.name || stem(o.files[0]),
+        camera: { id: cam.id, name: cameraLabel(state, cam) },
+        image: { width: made.scene.render.width, height: made.scene.render.height },
+        projection: done.cam.kind,
+        coordinates: 'pixels, origin at the top-left corner of the image, pixel i spanning i to i+1',
+        corners: 'top-left, top-right, bottom-right, bottom-left of the face as a picture (its up is the model +Z; the camera up for a face lying flat)',
+        lensShiftMm: camera.lens ? [camera.lens.shiftXMm, camera.lens.shiftYMm] : [0, 0],
+        ...(notes.length > 0 ? { notes } : {}),
+        parts: done.parts,
+      };
+      const text = `${JSON.stringify(out, null, 2)}\n`;
+      if (o.output) {
+        mkdirSync(dirname(resolve(o.output)), { recursive: true });
+        writeFileSync(o.output, text);
+        log(`wrote ${o.output} (${done.parts.length} part${done.parts.length === 1 ? '' : 's'}, ${done.parts.filter((p) => p.planar?.quad).length} with a face quad)`);
+      } else process.stdout.write(text);
+      for (const n of notes) log(`${basename(o.files[0])}: ${n}`);
       return 0;
     }
     case 'mcp':
