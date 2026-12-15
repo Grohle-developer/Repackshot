@@ -691,18 +691,20 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     return { ...s, camera: { ...s.camera, focalMm: 24 } };
   },
   /**
-   * W1: a small hot pin on chrome: a 2 degree disc four stops up over a dim studio dome (no lights), seen in the polished box, cylinder and balls and in the
-   * floor's mirror; and a second, a quarter as bright and four times as wide, on the other side, turned with the environment.
+   * W1: a small hot pin on chrome: a 6 degree disc one and a half stops up over a studio dome (no lights), seen in the polished box, cylinder and balls; and a
+   * second, a quarter as bright and four times as wide, on the other side, turned with the environment. No floor: with one, the pin's light would reach it
+   * only through the chrome (a caustic that both engines estimate with enormous noise, and that says nothing of the pins).
    */
   pinHot: () =>
     base([CHROME, CHROME, { ...CHROME, baseColor: [0.9, 0.55, 0.35] }, CHROME], {
       lights: [],
+      floor: { mode: 0, z: 0, color: [0, 0, 0] },
       environment: {
         ...defaultEnvironment(),
-        strength: 0.3,
+        strength: 0.8,
         rotationDeg: 25,
         pins: [
-          { shape: 0, azDeg: 70, elDeg: 32, size: [2, 0], feather: 0.2, stops: 4, color: [1.05, 0.98, 0.85] },
+          { shape: 0, azDeg: 70, elDeg: 32, size: [6, 0], feather: 0.25, stops: 1.5, color: [1.05, 0.98, 0.85] },
           { shape: 0, azDeg: -110, elDeg: 20, size: [8, 0], feather: 0.6, stops: 2, color: [0.8, 0.9, 1.1] },
         ],
       },

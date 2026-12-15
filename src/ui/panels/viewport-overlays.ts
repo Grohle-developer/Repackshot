@@ -418,6 +418,7 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
       else if (pm?.kind === 'focusObject') pickBanner.textContent = t('viewport.pickFocusObject');
       else if (pm?.kind === 'stack') pickBanner.textContent = t(pm.near ? 'viewport.pickStack.far' : 'viewport.pickStack.near');
       else if (pm?.kind === 'reflect') pickBanner.textContent = t('viewport.pickReflect', { light: lightName(s, pm.light, getLang()) });
+      else if (pm?.kind === 'highlight') pickBanner.textContent = t('viewport.pickHighlight', { n: pm.pin + 1 });
       else if (pm?.kind === 'pivot') pickBanner.textContent = t('viewport.pickPivot');
       else if (pm?.kind === 'link') pickBanner.textContent = t('viewport.pickLink');
       else if (pm?.kind === 'section') pickBanner.textContent = sectionBanner(pm.pick);
@@ -714,6 +715,8 @@ export function viewportOverlays(ctx: Ctx, scope: Scope, vp: HTMLElement): HTMLE
         cmd.setPivot(ctx, 'CUSTOM', pm.ids, tg.hit.point);
       } else if (pm.kind === 'link') {
         cmd.linkMaterial(ctx, pm.parts, tg.part);
+      } else if (pm.kind === 'highlight') {
+        cmd.placePinHighlight(ctx, pm.pin, tg.part, tg.hit.point, tg.hit.normal);
       } else if (pm.kind === 'surface' || pm.kind === 'aim') {
         cmd.finishLightPick(ctx, pm, tg.part, tg.hit.point, tg.hit.normal);
       } else if (pm.kind === 'section') {

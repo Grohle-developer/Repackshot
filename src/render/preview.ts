@@ -41,6 +41,8 @@ import { posedCloth, type PosedCloth } from '../core/cloth';
 import type { PassIds } from '../core/pass-ids';
 import type { PassKey, RenderPasses } from '../core/passes';
 import { SKY_HEIGHT, SKY_WIDTH, skyImage } from '../core/sky';
+import { bakePins, rampMap, type EnvMap } from '../core/env-recipes';
+import { isLivePin } from '../core/env-pins';
 import { areaLightRadiance, pointLightIntensity, SUN_IRRADIANCE_PER_POWER } from '../core/photometry';
 import { ancestors, hiddenToCamera, isSetPiece, partsUnder, productBounds, worldMatrix, type NodeId, type SceneNode } from '../core/scene';
 import { movableTargets, selectionFrame, type GizmoDelta, type GizmoHandle, type Space } from '../core/transform';
@@ -1606,7 +1608,9 @@ export class PreviewEngine implements RenderEngine {
       // N1: a SUN_ARC without a sun light moves the sky's own sun.
       sun = skySunDirection(pose?.skySun ? { ...state, environment: { ...state.environment, skySun: pose.skySun } } : state, lights);
     }
-    const key =
+    // W1: the environment's pins are baked into the texture (the engine evaluates them exactly instead).
+    const pins = (env.pins ?? []).filter(isLivePin);
+    const baseKey =
       kind === 'FLAT'
         ? `FLAT:${env.color.join(',')}`
         : kind === 'SKY'
@@ -1614,12 +1618,27 @@ export class PreviewEngine implements RenderEngine {
           : kind === 'HDRI'
             ? `HDRI:${env.hdri!.id}`
             : 'STUDIO';
+    const key = pins.length > 0 ? `${baseKey}|PINS:${JSON.stringify(pins)}` : baseKey;
     if (key !== this.envKey) {
       this.envKey = key;
       this.envTexture?.dispose();
       this.envMap?.dispose();
       let tex: THREE.Texture;
-      if (kind === 'HDRI') {
+      if (pins.length > 0) {
+        // The base as a float panorama, the pins painted over it.
+        let base: EnvMap;
+        if (kind === 'HDRI') base = { width: hdri!.previewWidth ?? hdri!.width, height: hdri!.previewHeight ?? hdri!.height, rgb: hdri!.linear! };
+        else if (kind === 'SKY') {
+          const deg = 180 / Math.PI;
+          base = {
+            width: SKY_WIDTH,
+            height: SKY_HEIGHT,
+            rgb: skyImage({ model: env.skyModel, sunAzimuthDeg: Math.atan2(sun[1], sun[0]) * deg, sunElevationDeg: Math.asin(Math.max(-1, Math.min(1, sun[2]))) * deg, turbidity: env.skyTurbidity, floor: DOME_FLOOR, horizon: DOME_HORIZON, zenith: DOME_ZENITH, strength: 1 }),
+          };
+        } else base = rampMap(512, 256, DOME_FLOOR, DOME_HORIZON, DOME_ZENITH, kind === 'FLAT' ? env.color : undefined);
+        const baked = bakePins(base, pins);
+        tex = equirectTexture(baked.rgb, baked.width, baked.height);
+      } else if (kind === 'HDRI') {
         tex = equirectTexture(hdri!.linear!, hdri!.previewWidth ?? hdri!.width, hdri!.previewHeight ?? hdri!.height);
       } else if (kind === 'SKY') {
         // The engine's sky (core/sky.ts), unscaled by strength: environmentIntensity applies it.

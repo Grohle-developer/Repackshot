@@ -7,7 +7,8 @@ import { makeLineDrawing } from './line-drawing-run';
 import { materialPreset } from '../data/materials';
 import { arParts, type ArFormat, type ArOptions } from '../core/ar-export';
 import { hdriLibrary } from '../data/hdris';
-import { envRecipe } from '../data/environments';
+import { envRecipe, type EnvPin } from '../data/environments';
+import { highlightPosition, MAX_ENV_PINS, newPin, PIN_LIMITS, pinsOf, withAdded, withChanged, withRemoved, type PinShape } from '../core/env-pins';
 import { STUDIO_PRESETS, studioPreset } from '../data/studios';
 import type { DoctorCheckKey, IesRef, Label, Lang, SceneType, StudioPreset } from '../data/types';
 import { sceneTypeEntry } from '../data/scene-types';
@@ -1584,6 +1585,67 @@ export function directLight(ctx: Ctx, id: string, node: NodeId, point: Vec3, fac
   const name = lightName(s, id, getLang());
   const what = (o.node && s.scene.nodes[o.node]?.name) || t('light.obstacle.part');
   ctx.ui.toast(t(o.status === 'pushed' ? 'light.obstacle.pushed' : 'light.obstacle.blocked', { light: name, part: what }));
+}
+
+// --- W1: the pins of the environment ------------------------------------------------
+
+/** Adds a pin of `shape` to the environment (one undo step); a toast says so when it has the most it takes. */
+export function addEnvPin(ctx: Ctx, shape: PinShape): void {
+  const env = ctx.store.get().environment;
+  const count = pinsOf(env).length;
+  const pins = withAdded(env.pins, newPin(shape, wrapAzimuth(-40 + 70 * count), 35));
+  if (!pins) {
+    ctx.ui.toast(t('env.pins.full', { max: MAX_ENV_PINS }));
+    return;
+  }
+  ctx.store.dispatch({ type: 'env/set', patch: { pins }, label: L('undo.pinAdd') });
+}
+
+const wrapAzimuth = (az: number): number => ((((az + 180) % 360) + 360) % 360) - 180;
+
+/** Changes pin number `i`: `what` names the control for the undo entry; a `gesture` joins a drag into one step. */
+export function editEnvPin(ctx: Ctx, i: number, patch: Partial<EnvPin>, what: StringKey, gesture?: string): void {
+  const env = ctx.store.get().environment;
+  if (i < 0 || i >= pinsOf(env).length) return;
+  ctx.store.dispatch({ type: 'env/set', patch: { pins: withChanged(env.pins, i, patch) }, gesture, label: L('undo.pinEdit', { n: i + 1, what: L(what) }) });
+}
+
+/** A pin dragged on the environment's preview: its azimuth and elevation, one undo step per drag. */
+export function moveEnvPin(ctx: Ctx, i: number, az: number, el: number, gesture?: string): void {
+  const env = ctx.store.get().environment;
+  if (i < 0 || i >= pinsOf(env).length) return;
+  ctx.store.dispatch({ type: 'env/set', patch: { pins: withChanged(env.pins, i, { az: wrapAzimuth(az), el: Math.min(PIN_LIMITS.el.max, Math.max(PIN_LIMITS.el.min, el)) }) }, gesture, label: L('undo.pinMove', { n: i + 1 }) });
+}
+
+export function removeEnvPin(ctx: Ctx, i: number): void {
+  const env = ctx.store.get().environment;
+  if (i < 0 || i >= pinsOf(env).length) return;
+  const pins = withRemoved(env.pins, i);
+  ctx.store.dispatch({ type: 'env/set', patch: { pins: pins.length > 0 ? pins : undefined }, label: L('undo.pinRemove', { n: i + 1 }) });
+}
+
+/** Place highlight: the next click on the product puts pin `i` where the environment is reflected there; again, or Esc, cancels. */
+export function pickPinHighlight(ctx: Ctx, i: number): void {
+  const pm = ctx.ui.get().pickMode;
+  ctx.ui.set({ pickMode: pm?.kind === 'highlight' && pm.pin === i ? null : { kind: 'highlight', pin: i } });
+}
+
+/**
+ * Place highlight, the click: pin `i` goes where the camera's ray, mirrored about the surface's smoothed normal (L10's, so a
+ * faceted CAD part does not throw it off) at `point`, comes from. One undo step.
+ */
+export function placePinHighlight(ctx: Ctx, i: number, node: NodeId, point: Vec3, facet: Vec3): void {
+  const s = ctx.store.get();
+  if (i < 0 || i >= pinsOf(s.environment).length) return;
+  const tris = ctx.services.viewport?.surfaceTriangles?.(node, point, smoothRadius(s.scene.partSizeMm));
+  const normal = tris ? smoothedNormal(tris, point, facet, smoothRadius(s.scene.partSizeMm)) : facet;
+  const at = highlightPosition(s, point, normal);
+  if (!at) {
+    ctx.ui.toast(t('env.pin.placeNone'));
+    return;
+  }
+  ctx.store.dispatch({ type: 'env/set', patch: { pins: withChanged(s.environment.pins, i, at) }, label: L('undo.pinPlace', { n: i + 1 }) });
+  ctx.ui.toast(t('env.pin.placed', { n: i + 1 }));
 }
 
 /** Orbit: a drag on the viewport carries the light around the product (or the point a click picks); again, or Esc, ends it. */
