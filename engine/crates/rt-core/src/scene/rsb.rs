@@ -3772,7 +3772,10 @@ mod tests {
         let payload = rndr(&bytes);
         assert_eq!(payload.len(), 76);
         assert_eq!(payload[72..76], 48u32.to_le_bytes());
-        assert_eq!(Scene::from_rsb(&bytes).expect("reads").render.glass_depth, 48);
+        assert_eq!(
+            Scene::from_rsb(&bytes).expect("reads").render.glass_depth,
+            48
+        );
         // Without the others set, they are still written (zeros) so that it stays at its place.
         scene.render.adaptive = 0;
         scene.render.noise_threshold = 0.0;

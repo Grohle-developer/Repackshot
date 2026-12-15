@@ -351,11 +351,20 @@ fn every_sample_of_a_smooth_dielectric_is_narrow_and_none_of_a_rough_one() {
     };
     for entering in [true, false] {
         let (total, narrow) = count(&glass(0.0), entering);
-        assert!(total > 2000 && narrow == total, "smooth {entering}: {narrow}/{total}");
+        assert!(
+            total > 2000 && narrow == total,
+            "smooth {entering}: {narrow}/{total}"
+        );
         let (total, narrow) = count(&glass(0.14), entering);
-        assert!(total > 2000 && narrow == total, "0.14 {entering}: {narrow}/{total}");
+        assert!(
+            total > 2000 && narrow == total,
+            "0.14 {entering}: {narrow}/{total}"
+        );
         let (total, narrow) = count(&glass(0.3), entering);
-        assert!(total > 2000 && narrow == 0, "rough {entering}: {narrow}/{total}");
+        assert!(
+            total > 2000 && narrow == 0,
+            "rough {entering}: {narrow}/{total}"
+        );
     }
     let (total, narrow) = count(&lambert(0.5), true);
     assert!(total > 2000 && narrow == 0, "{narrow}/{total}");

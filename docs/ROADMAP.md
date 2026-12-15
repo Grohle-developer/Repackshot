@@ -23329,16 +23329,16 @@ byte for byte and pixel for pixel) and feature bit 29 (`FEATURE_GLASS_DEPTH`, 53
   (1.5 % and 3 %); determinism across tile and thread order; every sample of a smooth lobe is narrow however far in its tail, none of a
   rough or diffuse one; the RSB bytes with and without the field; on the page the setting, the tiers, the migration (an old project is
   off, a new one on), the project file round trip, the bytes of `RNDR`, and undo in the store.
-- **Breaks, each run on purpose** (the tests above fail, then were restored):
+- **Breaks, each run on purpose** (the tests fail, then the code was restored):
   1. *The lobe flag read from the density of the sample (`bs.pdf >= SHARP_PDF`)*, my first version: the slab-stack clamp test failed
-     (0.553 against 0.6): a smooth GGX lobe's tail has a low density, 3.5 % of the events of a smooth glass looked diffuse. It is why the
-     flag is the lobe's.
-  2. *`is_delta` always false*: the slab stack goes black again, the lens-stack reference test fails and the pinned hash changes.
-  3. *The budget `spent` ignoring the specular one (one counter again)*: the 16-surface stack is black.
-  4. *The clamp counting every bounce (`clamp_n` as `bounce`)*: the pure-delta-chain test fails (0.5 against 0.6).
-  5. *Roulette at specular vertices too*: no test fails: a lossless chain has a throughput near one, so it is variance, not bias, and it is
-     the one piece the checks cannot tell.
-  6. *The depth counter kept as the total (`diff + spec`)*: the stack at 10 events passes its budget test, but the one at 16 fails.
+     (0.553 against 0.6): a smooth GGX lobe's tail has a low density, so 3.5 % of the events of a smooth glass looked diffuse. It is why
+     the flag is the lobe's.
+  2. *`is_delta` always false*: six of the nine tests fail (the 16-surface stack is black again, the closed forms of 2, 4 and 6 slabs, the
+     clamp test, the lens stack against its reference, the specular classification) and the pinned hash changes.
+  3. *The budget as one counter (`diff + spec >= max_depth`)*: the same six fail.
+  4. *The clamp counting every bounce*: only the clamp test fails (the pure delta chain is cut to 0.5, not 0.6).
+  5. *Roulette at specular vertices too*: only the pinned hash fails. The statistical tests cannot tell it: it is variance, not bias, so
+     it is the pin that holds it.
 - **The card's parity** (`tools/gpu-check.mjs --only lensStack,lensStackClamp --samples 4096 --controls --sheet docs/ui/gpu-lens-stack.png`, the
   lens stack of `tests/browser/gpu-scene.ts`, 96 × 96): see the table in *Report* of the PR; and the three pieces broken on the card, each of
   which the check catches: without `GLASS_LOBE` the means fall 17 % (blocks 32 % RMS), without `GLASS_BUDGET` 17 % (32 %), and without
