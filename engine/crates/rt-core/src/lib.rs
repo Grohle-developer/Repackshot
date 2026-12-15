@@ -48,6 +48,7 @@ pub mod passes;
 pub mod pattern;
 pub mod pixel_filter;
 pub mod png;
+pub mod portal;
 pub mod program;
 pub mod render;
 pub mod rng;
@@ -223,6 +224,11 @@ pub const FEATURE_ENV_PINS: u32 = 268435456;
 /// [`integrator`]). An engine without it ends every path at `max_depth` events of any kind, so the
 /// page says that a lens stack's inside renders dark there.
 pub const FEATURE_GLASS_DEPTH: u32 = 536870912;
+/// Bit 30 of [`FEATURES`] (K4): the engine reads the portals of a room (`PORT`, [`portal`]) and
+/// draws the environment's samples through them. An engine without it skips the section and
+/// renders the same picture with the noise of the whole sphere's sampling. (Bit 30 of a job's
+/// *pass* mask is another set: [`passes::PASS_GUIDE_GLASS`].)
+pub const FEATURE_PORTALS: u32 = 1_073_741_824;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -256,7 +262,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_THIN_FILM
     | FEATURE_LIGHT_SHAPES
     | FEATURE_ENV_PINS
-    | FEATURE_GLASS_DEPTH;
+    | FEATURE_GLASS_DEPTH
+    | FEATURE_PORTALS;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

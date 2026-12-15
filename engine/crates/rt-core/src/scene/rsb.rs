@@ -152,9 +152,13 @@
 //!             f32 sigma_max (extinction per mm of a density of 1) albedo[3] g (Henyey-Greenstein,
 //!             -0.9 to 0.9); then one packed frame of `rt_sim::gas` (`SMKF`, u32 nx ny nz, a bitmap
 //!             of the 8x8x8 bricks that are stored, the bricks; each voxel is round(255 sqrt(d)))
+//! PORT  4 B+  the portals of the rooms (K4, new, at most one, written after the STRN sections,
+//!             only when the scene has one): u32 count (at most 4096); count x f32
+//!             corner[3] u[3] v[3] (world millimetres, `u × v` pointing into the room; see
+//!             [`crate::portal`])
 //! ```
 //!
-//! `CAMR`, `ENVR`, `ENVP`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK`, `LMOD` and `MOTN` may appear at most once (a missing one means
+//! `CAMR`, `ENVR`, `ENVP`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK`, `LMOD`, `MOTN` and `PORT` may appear at most once (a missing one means
 //! "defaults"; a missing `LENS` is the plain thin lens);
 //! `MESH`, `MATL`, `LGHT`, `INST`, `BMAP`, `PATN`, `FXAM`, `IESP`, `PROG`, `WETP` and `WTP2` repeat. A mesh refers to a material by its position
 //! among the `MATL` sections, an instance to a mesh by its position among the `MESH` sections, the
@@ -302,6 +306,15 @@
 //! before skips the section and draws the environment without them
 //! ([`crate::FEATURE_ENV_PINS`] says which engine reads it). A second `ENVP`, more than
 //! [`crate::scene::MAX_ENV_PINS`] pins or an unknown shape make the file invalid.
+//!
+//! **Portals** (K4). `PORT` lists the openings of the rooms the environment comes in by (the page
+//! writes the windows of a `ROOM` node and, in the Interior scene type, the panes its heuristic
+//! finds). The engine draws most of the environment's samples through them at the points that see
+//! one ([`crate::portal`]); the picture is the same, with less noise. A file without `PORT` renders
+//! bit for bit as before K4; an engine of before skips it ([`crate::FEATURE_PORTALS`] says which
+//! engine reads it). Every file carries its own list (an update without the section has none). A
+//! second `PORT`, more than [`MAX_PORTALS`] portals, a short payload or a non-finite number make the
+//! file invalid; a portal without an area is kept and never sampled.
 //!
 //! **Light groups** (K8). `LGRP` says which of the eight `light` passes
 //! ([`crate::passes::PASS_LIGHTS`]) the light of every light, of every material's emission, of the
@@ -533,12 +546,13 @@
 //!   the traced lens derives what belongs to the frame's corner from it (0 or absent: from
 //!   `CAMR.sensor_mm`), so a viewport and the render see the same lens.
 
+use super::Portal;
 use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, EnvPin, Environment, Floor, FloorMode,
     Geometry, Gobo, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink,
     LightShape, Material, MaterialTextures, Mesh, PartSet, PinShape, PixelFootprint, Projection,
     RenderSettings, Scene, SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS,
-    MATERIAL_FLAG_EDGE_TINT, MATERIAL_FLAG_FILM, MAX_ENV_PINS, NO_BITMAP, NO_GOBO,
+    MATERIAL_FLAG_EDGE_TINT, MATERIAL_FLAG_FILM, MAX_ENV_PINS, MAX_PORTALS, NO_BITMAP, NO_GOBO,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;
@@ -617,6 +631,8 @@ pub const TAG_VOLM: [u8; 4] = *b"VOLM";
 pub const TAG_SMOK: [u8; 4] = *b"SMOK";
 /// S8: strands (`STRN`).
 pub const TAG_STRN: [u8; 4] = *b"STRN";
+/// K4: the portals of the rooms (`PORT`).
+pub const TAG_PORT: [u8; 4] = *b"PORT";
 /// S8: the most strand sets a scene uses (the rest of a file's are left out).
 pub const MAX_STRAND_SETS: usize = 8;
 /// `LLNK`: the id of the studio floor in a link's list.
@@ -1446,6 +1462,26 @@ fn parse_render(r: &mut Reader) -> Result<RenderSettings, RsbError> {
 }
 
 /// Stores `value` in `slot`, failing if the section was already seen.
+/// K4: `PORT`, `u32 count; count x (f32 corner[3] u[3] v[3])`.
+fn parse_portals(r: &mut Reader) -> Result<Vec<Portal>, RsbError> {
+    let count = r.u32()? as usize;
+    if count > MAX_PORTALS {
+        return Err(r.invalid("more portals than MAX_PORTALS"));
+    }
+    if count.saturating_mul(36) > r.remaining() {
+        return Err(RsbError::SectionTooShort { tag: TAG_PORT });
+    }
+    (0..count)
+        .map(|_| {
+            Ok(Portal {
+                corner: r.vec3()?,
+                u: r.vec3()?,
+                v: r.vec3()?,
+            })
+        })
+        .collect()
+}
+
 fn set_once<T>(slot: &mut Option<T>, tag: [u8; 4], value: T) -> Result<(), RsbError> {
     if slot.replace(value).is_some() {
         Err(RsbError::DuplicateSection { tag })
@@ -1547,6 +1583,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut light_links: Option<Vec<LightLink>> = None;
     let mut light_shapes: Option<Vec<LightShape>> = None;
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
+    let mut portals: Option<Vec<Portal>> = None;
     let mut volumes: Vec<crate::integrator::volume::Volume> = Vec::new();
     let mut smoke: Vec<crate::integrator::smoke::GridVolume> = Vec::new();
     let mut strand_raw: Vec<RawStrands> = Vec::new();
@@ -1840,6 +1877,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             TAG_VOLM => volumes.push(parse_volume(&mut r)?),
             TAG_SMOK => smoke.push(parse_smoke(&mut r)?),
             TAG_STRN => strand_raw.push(parse_strands(&mut r)?),
+            TAG_PORT => set_once(&mut portals, tag, parse_portals(&mut r)?)?,
             _ => {} // Unknown section: skipped for forward compatibility.
         }
     }
@@ -2291,6 +2329,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     if !scene.strands.is_empty() {
         scene.apply_section();
     }
+    scene.portals = portals.unwrap_or_default();
     Ok(scene)
 }
 
@@ -2762,6 +2801,17 @@ impl Scene {
                     for &v in p {
                         w.f32(v);
                     }
+                }
+            });
+        }
+        // K4: the portals, only when there are any (after the strands, as the page writes them).
+        if !self.portals.is_empty() {
+            w.section(TAG_PORT, |w| {
+                w.u32(self.portals.len() as u32);
+                for p in &self.portals {
+                    w.vec3(p.corner);
+                    w.vec3(p.u);
+                    w.vec3(p.v);
                 }
             });
         }

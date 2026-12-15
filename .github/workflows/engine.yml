@@ -402,6 +402,13 @@ jobs:
             node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/k3-$view.rsb" --expect "$expected"
             node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/k3-$view.rsb" --expect "$expected" --passes
           done
+          # K4: the same room lit only by the sky through its window, which is a portal (PORT): the
+          # environment's samples drawn through it, alone and with the passes interleaved.
+          cargo run --release -p rt-cli -- --write-k4-example "$RUNNER_TEMP/k4.rsb"
+          expected=$(sed -n 's/.*PINNED_K4_PORTAL_4SPP: u32 = 0x\([0-9a-f_]*\);.*/\1/p' crates/rt-core/src/render/k4_tests.rs | tr -d _)
+          test -n "$expected"
+          node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/k4.rsb" --expect "$expected"
+          node tools/wasm-parity.mjs target/wasm32-unknown-unknown/release/rt_wasm.wasm "$RUNNER_TEMP/k4.rsb" --expect "$expected" --passes
 
       - name: Passes through the page's own code (the real rt.wasm in Node)
         working-directory: .

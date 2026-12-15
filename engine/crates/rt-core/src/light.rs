@@ -109,6 +109,7 @@ use crate::environment::EnvLight;
 use crate::fmath;
 use crate::ies::IesProfile;
 use crate::math::{Frame, Ray, Vec3};
+use crate::portal::{Portals, Seen, PORTAL_SHARE};
 use crate::scene::{
     LightKind, Scene, INSTANCE_ONE_SIDED, LIGHT_FLAG_CAMERA, LIGHT_FLAG_CLEAR_FIELD,
     LIGHT_FLAG_GLOSSY, LIGHT_FLAG_NO_SHADOW, MATERIAL_FLAG_LIGHT,
@@ -780,6 +781,9 @@ pub struct Lights {
     env_base: f32,
     /// The environment's light group (K8).
     env_group: u8,
+    /// K4: the portals the environment's samples are drawn through ([`crate::portal`]); none
+    /// without a portal or with a black environment.
+    portals: Option<Box<Portals>>,
     entries: Vec<LightRef>,
     /// Cumulative selection probabilities of `entries` by flux (the last one is exactly 1): the
     /// static selection, for scenes of more than [`MAX_LOCAL_LIGHTS`] entries.
@@ -1216,6 +1220,13 @@ impl Lights {
             entries.push(LightRef::Environment);
         }
 
+        // K4: the portals, for an environment that shines.
+        let portals = if env.is_black() || scene.portals.is_empty() {
+            None
+        } else {
+            Portals::new(&scene.portals, |d| env.radiance(d)).map(Box::new)
+        };
+
         let cdf = build_cdf(&weights);
         let entries = if cdf.is_empty() { Vec::new() } else { entries };
         let flux_pmf = (0..cdf.len())
@@ -1231,6 +1242,7 @@ impl Lights {
             env_entry: env_entry.filter(|_| !entries.is_empty()),
             env_base,
             env_group: scene.environment_group(),
+            portals,
             // One entry is chosen for certain either way, with the same bits (a test renders it both
             // ways): by flux it costs nothing.
             per_point: (2..=MAX_LOCAL_LIGHTS).contains(&entries.len()),
@@ -1292,6 +1304,58 @@ impl Lights {
     /// The environment.
     pub fn environment(&self) -> &EnvLight {
         &self.env
+    }
+
+    /// K4: the portals the environment's samples go through, when the scene has any.
+    pub fn portals(&self) -> Option<&Portals> {
+        self.portals.as_deref()
+    }
+
+    /// K4: the density per steradian of the environment's direction `dir` for next-event
+    /// estimation at a point that sees the portals as `seen`: the mixture of the portals' share
+    /// ([`PORTAL_SHARE`], where the point sees one) and the environment's own.
+    #[inline]
+    fn mixed_pdf(&self, portals: &Portals, seen: &Seen, dir: Vec3) -> f32 {
+        let own = self.env.pdf(dir);
+        if seen.total() > 0.0 {
+            PORTAL_SHARE * seen.pdf(portals, dir) + (1.0 - PORTAL_SHARE) * own
+        } else {
+            own
+        }
+    }
+
+    /// The density per steradian with which next-event estimation at `x` draws the environment's
+    /// direction `dir` (its selection apart): the environment's own, or, where `x` sees a portal,
+    /// the mixture of the portals' and the environment's ([`crate::portal`]).
+    #[inline]
+    pub(crate) fn environment_pdf(&self, x: Vec3, dir: Vec3) -> f32 {
+        match self.portals.as_deref() {
+            Some(p) => self.mixed_pdf(p, &p.seen(x), dir),
+            None => self.env.pdf(dir),
+        }
+    }
+
+    /// A direction of the environment for next-event estimation at `x`, and its density
+    /// ([`Lights::environment_pdf`]); with `u` in `[0, 1)²`. Without portals, or where `x` sees
+    /// none, the environment's own sample, bit for bit.
+    fn environment_sample(&self, x: Vec3, u: (f32, f32)) -> Option<(Vec3, f32)> {
+        let Some(portals) = self.portals.as_deref() else {
+            return self.env.sample(u);
+        };
+        let seen = portals.seen(x);
+        if seen.total() <= 0.0 {
+            return self.env.sample(u);
+        }
+        // One number chooses the way and, rescaled, the direction.
+        let share = PORTAL_SHARE;
+        let dir = if u.0 < share {
+            seen.sample(portals, ((u.0 / share).min(0.999_999_94), u.1))?
+        } else {
+            let rest = ((u.0 - share) / (1.0 - share)).clamp(0.0, 0.999_999_94);
+            self.env.sample((rest, u.1))?.0
+        };
+        let pdf = self.mixed_pdf(portals, &seen, dir);
+        (pdf > 0.0 && pdf.is_finite()).then_some((dir, pdf))
     }
 
     /// Number of lights next-event estimation chooses from.
@@ -1605,7 +1669,7 @@ impl Lights {
                 }
             }
             LightRef::Environment => {
-                let (wi, pdf) = self.env.sample(u)?;
+                let (wi, pdf) = self.environment_sample(x, u)?;
                 LightSample {
                     wi,
                     distance: f32::INFINITY,
@@ -1894,7 +1958,8 @@ impl Lights {
         let env = self.env.radiance(dir);
         match self.env_entry {
             Some(e) => {
-                env * self.found_weight(bsdf.pdf, self.pmf(e, bsdf.from) * self.env.pdf(dir))
+                let pdf = self.environment_pdf(bsdf.from.point, dir);
+                env * self.found_weight(bsdf.pdf, self.pmf(e, bsdf.from) * pdf)
             }
             None => env,
         }
