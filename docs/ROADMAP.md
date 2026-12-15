@@ -23307,7 +23307,7 @@ The albedo and normal guides stop at the first glass surface, so the denoiser sm
 - **The chain** (`rt-core/src/integrator/guide.rs`). When a camera ray's first hit is a delta surface (smooth clear
   glass or a thin clear wall, roughness² at most `NARROW_ALPHA` 0.0225, E14's narrow-lobe definition; a polished metal
   that is not glass), the guide follows the ray: at each interface the exact Fresnel term picks the reflection if it is
-  above one half and the refraction otherwise (a tie transmits), until the first surface that is not one, at most 12
+  above one half and the refraction otherwise (a tie transmits), until the first surface that is not one, at most 32
   events. The albedo there (`surface_albedo`, which `first_hit` now shares: pattern, program, textures and labels,
   weather) is multiplied by the throughput: `1 − F` (or `2R/(1+R)` for a thin sheet) per refraction, `F` per
   reflection, the base colour once at the exit of a solid or through a thin wall (Beer–Lambert over the segment inside
@@ -23361,7 +23361,7 @@ GPU change, so no `gpu-check` scene: the card's image is untouched and its guide
 rule (above one half reflects, a tie transmits) and no random choice, so every sample of a pixel agrees and the
 guide has no noise of its own; OIDN's text picks the path that carries more light, as here. (b) **A chain that finds no
 surface gives the first hit's guide** (not black): a pane over the environment keeps its glass tint and edges, as
-before. (c) **12 events** at most; a lens of six elements needs about 24, so it falls back to the first hit's guide
+before. (c) **32 events** at most (the lead raised it from my 12: a lens of six elements needs about 25)
 (its inside is seen by the denoiser as flat glass, as before); raise it with a profile in hand. (d) **Narrow-lobe
 threshold** `NARROW_ALPHA = 0.0225` (roughness 0.15), a local copy of E14's constant: when E14 is on `main`,
 `guide.rs` can use `bsdf::NARROW_ALPHA`. (e) **A new setting with the migration of E14**: on for a new project, off

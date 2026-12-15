@@ -297,6 +297,38 @@ fn a_chain_longer_than_the_most_events_gives_the_first_hits_guide() {
 }
 
 #[test]
+fn a_stack_of_eight_slabs_is_followed_to_the_paper() {
+    // A lens of six elements needs about 25 delta events: eight slabs are 16 surfaces. The guide
+    // reaches the paper behind them (it falls back to the first hit's with a cap of 12) with
+    // (1 - F)^16 of its light.
+    assert!(MAX_EVENTS >= 25);
+    let mut meshes = Vec::new();
+    for k in 0..8 {
+        let y = k as f32 * 6.0;
+        meshes.push(box_mesh(
+            Vec3::new(-30.0, y, -20.0),
+            Vec3::new(30.0, y + 3.0, 20.0),
+        ));
+    }
+    meshes.push(quad(80.0, (-60.0, 60.0), (-20.0, 20.0), 1));
+    let mut scene = pane_over_label(false, 16, 16);
+    scene.materials = vec![clear_glass(), paper(PAPER)];
+    scene.geometry = Geometry::from_meshes(meshes);
+    let (guide, first) = guide_of(
+        &scene,
+        Vec3::new(0.0, -120.0, 0.0),
+        Vec3::new(0.0, 1.0, 0.0),
+    );
+    assert_ne!(guide, first);
+    let want = PAPER as f64 * (1.0 - fresnel(1.0, 1.0, IOR as f64)).powi(16);
+    assert!(
+        (guide.albedo.g as f64 / want - 1.0).abs() < 1.0e-3,
+        "{} vs {want}",
+        guide.albedo.g
+    );
+}
+
+#[test]
 fn which_materials_are_delta_surfaces() {
     let glass = clear_glass();
     assert_eq!(delta_of(&glass), Some(Delta::Glass { thin: false }));
