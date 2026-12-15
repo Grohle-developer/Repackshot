@@ -417,6 +417,16 @@ const wall = (shape: RsbLight['shape'] | undefined, power: number, spread: numbe
 const shaped = (key: Partial<RsbLight>, shape: NonNullable<RsbLight['shape']>, patch: Partial<RsbScene> = {}): RsbScene =>
   base(MIXED, { lights: [light({ ...KEY, ...key, shape })], environment: { ...defaultEnvironment(), strength: 0.12 }, images: [goboMask()], ...patch });
 
+/** L11: the rim light from behind with a flag between it and the parts (flags 4: hidden to the camera). */
+const flagged = (flags: number): RsbScene => {
+  const s = base([...MIXED, { baseColor: [0.01, 0.01, 0.01], roughness: 1 }], { environment: { ...defaultEnvironment(), strength: 0.1 } });
+  const flag = moved(box([-220, 235, 0], [10, 241, 300]));
+  s.meshes.push({ positions: flag.positions, normals: flag.normals, indices: flag.indices, materialId: 4 });
+  s.instances!.push({ mesh: 4, transform: at(0, 0, 0), materialId: 4, flags });
+  s.lights = [light({ ...KEY, power: 0.4 }), light({ kind: 0, position: [40, 340, 170], direction: [-0.1, -0.9, -0.4], up: [0, 0, 1], sizeX: 320, sizeY: 180, power: 4 })];
+  return s;
+};
+
 /** N5: a transform that turns about the vertical through (x, y) by `a` radians, then moves by (dx, dy), at height z (rows). */
 const turned = (a: number, x: number, y: number, z: number, dx = 0, dy = 0): number[] => {
   const [c, k] = [Math.cos(a), Math.sin(a)];
@@ -662,18 +672,13 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   /** L11: the same profile on a disk the camera sees (the profile shows on the panel itself, through the clear field). */
   profileDisk: () => shaped({ kind: 1, sizeX: 260, sizeY: 260, power: 9, flags: GLOSSY | CAMERA | CLEAR_FIELD }, { edge: 0.2, hot: 0.5, barnDeg: 0, barnSoft: 0, gridDeg: 60 }),
   /** L11: a rim light from behind and a flag between it and the parts: geometry hidden to the camera that blocks the rim on one side, a flagged rim. */
-  flagRim: () => {
-    const s = base([...MIXED, { baseColor: [0.01, 0.01, 0.01], roughness: 1 }], { environment: { ...defaultEnvironment(), strength: 0.1 } });
-    const flag = moved(box([-30, 150, 0], [150, 156, 130]));
-    s.meshes.push({ positions: flag.positions, normals: flag.normals, indices: flag.indices, materialId: 4 });
-    s.instances!.push({ mesh: 4, transform: at(0, 0, 0), materialId: 4, flags: 4 });
-    s.lights = [light({ ...KEY, power: 2 }), light({ kind: 0, position: [40, 340, 170], direction: [-0.1, -0.9, -0.4], up: [0, 0, 1], sizeX: 320, sizeY: 180, power: 4 })];
-    return s;
-  },
+  flagRim: () => flagged(4),
+  flagSeen: () => flagged(0),
   /** L11: the same rim light without the flag: the picture the flagged one is shown against (tools/l11-sheet.mjs). */
   flagNone: () => {
-    const s = base(MIXED, { environment: { ...defaultEnvironment(), strength: 0.1 } });
-    s.lights = [light({ ...KEY, power: 2 }), light({ kind: 0, position: [40, 340, 170], direction: [-0.1, -0.9, -0.4], up: [0, 0, 1], sizeX: 320, sizeY: 180, power: 4 })];
+    const s = flagged(4);
+    s.meshes.pop();
+    s.instances!.pop();
     return s;
   },
   /** L1: a panel behind the parts that the camera sees (BACKLIT): a soft disc, its rim well inside the frame, seen through a glass ball too. */

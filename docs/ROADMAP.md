@@ -3602,7 +3602,7 @@ here (`STUDIO-TOOLS.md` §3, *Light shaping*). The exact scope:
   `io/rsb.ts` (a gobo needs no texture on the materials), the *Shape of the light* section of the light
   inspector (`ui/panels/light-shaping.ts`), every edit one `studio/setLight` undo step and every card one
   step (`store.transaction`), strings in `en` and `es`.
-- Tests: `light/shaping_tests.rs` (10), `integrator/l11_tests.rs` (7), `render.rs` (the pin),
+- Tests: `light/shaping_tests.rs` (10), `integrator/l11_tests.rs` (8, one of them that a camera-hidden flag changes no pixel outside its shadow; the sheet's dark slab in an earlier flag tile was that flag's own floor shadow, honest but badly placed: the flag now stands near the rim panel and cuts its left half), `render.rs` (the pin),
   `rt-cli/tests/example.rs` (the pin on 1, 4 and 16 threads), `tests/l11-light-shaping.test.ts` (14, two of
   them with the real `rt.wasm`), `tests/g1-gpu.test.ts` (the packing), and the ten `L11` scenes of
   `tools/gpu-check.mjs` (below).

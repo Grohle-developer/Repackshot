@@ -367,3 +367,25 @@ fn a_shaped_scene_is_the_same_bits_twice() {
     let b = render(&scene, 8).resolve();
     assert_eq!(a, b);
 }
+
+#[test]
+fn a_camera_hidden_flag_contributes_nothing_to_pixels_outside_its_shadow() {
+    // Direct light only: where the flag's shadow does not fall, the picture with the hidden flag is the
+    // picture without it, pixel for pixel (camera rays do not see the flag, and a ray that misses it is
+    // not changed); inside its shadow the floor is darker, and nothing of the flag shows.
+    let open = render(&flagged(false, false), 64).resolve();
+    let cut = render(&flagged(true, true), 64).resolve();
+    let (mut same, mut darker) = (0, 0);
+    for y in 0..16usize {
+        for x in 0..16usize {
+            let i = (y * 16 + x) * 3 + 1;
+            if x < 2 || y < 2 || x >= 14 || y >= 14 {
+                assert_eq!(open[i], cut[i], "outside the shadow ({x}, {y})");
+                same += 1;
+            } else if cut[i] < 0.5 * open[i] {
+                darker += 1;
+            }
+        }
+    }
+    assert!(same > 0 && darker > 0, "{same} {darker}");
+}

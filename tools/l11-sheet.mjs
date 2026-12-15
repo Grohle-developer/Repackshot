@@ -34,7 +34,7 @@ const cells = [
   ['wallHot', 'The same spot with a hot centre'],
   ['profilePanel', 'A panel: feather, hot centre, barn doors, grid'],
   ['flagNone', 'A rim light from behind'],
-  ['flagRim', 'With a flag between it and the parts'],
+  ['flagRim', 'With a flag (hidden to the camera) cutting the left half'],
 ];
 const pictures = {};
 for (const [name] of cells) {
