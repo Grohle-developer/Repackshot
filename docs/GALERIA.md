@@ -32,7 +32,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 `brush-live-paint.png` · `c5b2a220` · a stroke of *Rust* over the body's shoulders in *Fast*, as it shows while it is made (`node tools/brush-bench.mjs --throttle 1 --strokes 4 --effect rust --shot docs/ui/brush-live-paint.png`): the layer is drawn over the part, lit as the part is, and only that stroke is on the bottle.
 
 <a id="c-brush-surface-cursor"></a><img src="ui/brush-surface-cursor.png" width="480" alt="The Repackshot window with the example bottle in the viewport and a rust-coloured stroke over the shoulders of its dark blue body. On the right shoulder, where the surface turns away from the camera, the brush's cursor is a narrow ellipse lying on the bottle, a white ring with a dark halo and a smaller ring inside it. In the brush panel on the right, under Symmetry, Brush orientation shows two choices and Follow the surface is selected.">
-`brush-surface-cursor.png` · `BRUSHSURF` · the brush following the surface (`node tools/brush-bench.mjs --throttle 1 --strokes 3 --effect rust --hover 696,412 --shot docs/ui/brush-surface-cursor.png`): the cursor lies on the part under the pointer and is an ellipse where the shoulder turns away; *Brush orientation* in the panel.
+`brush-surface-cursor.png` · `6e372ce6` · the brush following the surface (`node tools/brush-bench.mjs --throttle 1 --strokes 3 --effect rust --hover 696,412 --shot docs/ui/brush-surface-cursor.png`): the cursor lies on the part under the pointer and is an ellipse where the shoulder turns away; *Brush orientation* in the panel.
 
 ### v0.2.12 · 2026-12-15
 
