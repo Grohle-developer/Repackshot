@@ -56,7 +56,11 @@ it is **never bundled** into the Vite *chunks*, it is loaded by URL in a
 worker only when importing a STEP or IGES, it carries its LGPL-2.1 licence
 text and the link to its source code next to it, and *About* names it. That way it
 does not affect the project's licence or the holder's ability to license it
-commercially. No other LGPL without a new decision. The
+commercially. The command line's `import` (Y14) keeps every one of those
+conditions: `repackshot-cli.mjs` never contains the library; it loads the same
+unmodified `occt-import-js.js` and `.wasm` by path at run time, from
+`app/vendor/occt-import-js/` beside `cli/` (or the folder `REPACKSHOT_VENDOR`
+names), in the process instead of a worker. No other LGPL without a new decision. The
 **engine admits no dependencies**: `engine/Cargo.lock` contains only the
 crates of the workspace itself, and CI checks it.
 
