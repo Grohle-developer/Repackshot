@@ -13,6 +13,9 @@ import { libraryFoot, mineEmpty, mineRows, namePrompt, type MineSpec } from '../
 import { registerDropZone } from '../components/material-drag';
 import { confirmBox, openMenu, tabs, type MenuItems } from '../components/widgets';
 import { partMenu } from './part-menu';
+import type { PaintLayer } from '../../core/paint';
+import * as paintCmd from '../paint-commands';
+import { layerName } from './viewport-brush';
 import { clipIcon } from './anim-tree';
 import * as anim from '../anim-commands';
 import { clipSentence, clipShort } from '../sentence';
@@ -153,6 +156,67 @@ function treeRows(ctx: Ctx, scope: Scope): HTMLElement {
     return el;
   };
 
+  // E7c: the paint layers of a part under it (top of the stack first, as a layers panel lists them): the layer's icon, its
+  // name and what it is, an eye that hides it in Fast and in the render (its *Shown* flag), a click that opens the brush on
+  // it, a double click that renames it and a menu that reorders and deletes it. Each is one undo step.
+  const startLayerRename = (el: HTMLElement, part: NodeId, layer: PaintLayer) => {
+    const nameEl = el.querySelector('.tree-name');
+    if (!nameEl) return;
+    const f = textField(layerName(ctx, layer), (v) => paintCmd.renameLayer(ctx, part, layer.id, v), t('common.rename'));
+    nameEl.replaceWith(f.el);
+    f.el.focus();
+    (f.el as HTMLInputElement).select();
+    f.el.addEventListener('blur', () => rebuild());
+    f.el.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if ((e as KeyboardEvent).key === 'Escape') rebuild();
+    });
+  };
+  const layerRow = (part: NodeId, layer: PaintLayer, index: number, count: number, depth: number) => {
+    const kind = layer.kind === 'effect' ? t('tree.layer.effect') : t('tree.layer.material');
+    const el = h(
+      'div',
+      {
+        class: `tree-row tree-layer${layer.visible ? '' : ' is-hidden'}`,
+        role: 'treeitem',
+        'aria-level': depth + 1,
+        'data-paint-part': part,
+        'data-paint-layer': layer.id,
+        'data-tip': `${kind} · ${layerName(ctx, layer)}`,
+        tabindex: -1,
+      },
+      h('span', { class: 'tree-indent', style: `width:${depth * 14}px` }),
+      h('span', { class: 'tree-twisty' }),
+      h('span', { class: 'tree-kind' }, icon(layer.kind === 'effect' ? 'brush' : 'sphere', 14)),
+      h(
+        'span',
+        { class: 'tree-text' },
+        h('span', { class: 'tree-name' }, layerName(ctx, layer)),
+        h('span', { class: 'aux tree-mat' }, Object.keys(layer.tiles).length === 0 ? `${kind} · ${t('tree.layer.empty')}` : layer.opacity < 1 ? `${kind} · ${Math.round(layer.opacity * 100)} %` : kind),
+      ),
+      h('span', { class: 'tree-actions' }, actionBtn(layer.visible ? 'eye' : 'eyeOff', layer.visible ? t('tree.hide') : t('tree.show'), !layer.visible, () => paintCmd.setLayerVisible(ctx, part, layer.id, !layer.visible))),
+    );
+    el.addEventListener('click', () => paintCmd.paintLayer(ctx, part, layer.id));
+    el.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      startLayerRename(el, part, layer);
+    });
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      const entries: MenuItems = [
+        { label: t('tree.layer.paint'), run: () => void paintCmd.paintLayer(ctx, part, layer.id) },
+        { label: t('common.rename'), run: () => startLayerRename(el, part, layer) },
+        { label: layer.visible ? t('tree.hide') : t('tree.show'), run: () => paintCmd.setLayerVisible(ctx, part, layer.id, !layer.visible) },
+        // Up is towards the top of the stack: the end of the array.
+        { label: t('tree.layer.up'), disabled: index >= count - 1, run: () => paintCmd.moveLayer(ctx, part, layer.id, 1) },
+        { label: t('tree.layer.down'), disabled: index <= 0, run: () => paintCmd.moveLayer(ctx, part, layer.id, -1) },
+        { label: t('tree.layer.delete'), run: () => paintCmd.deleteLayer(ctx, part, layer.id) },
+      ];
+      openMenu(el, entries);
+    });
+    return el;
+  };
+
   const rebuild = () => {
     const s = store.get();
     const u = ui.get();
@@ -174,8 +238,10 @@ function treeRows(ctx: Ctx, scope: Scope): HTMLElement {
       if (filter && !keep.has(id)) return;
       const folded = !filter && u.folded[id] === true;
       const kids = node.children.filter((c) => s.scene.nodes[c]);
-      list.appendChild(row(node, depth, kids.length > 0, folded));
+      const layers = node.kind === 'PART' ? (s.paint?.[id]?.layers ?? []) : [];
+      list.appendChild(row(node, depth, kids.length > 0 || layers.length > 0, folded));
       order.push(id);
+      if (!folded) for (let i = layers.length - 1; i >= 0; i--) list.appendChild(layerRow(id, layers[i], i, layers.length, depth + 1));
       // N1: its animations (the model's under the first root), before its children.
       if (!folded) for (const c of s.animation.clips) if ((c.target.kind === 'NODE' && c.target.id === id) || (c.target.kind === 'SUBJECT' && id === s.scene.roots[0])) list.appendChild(clipRow(c, depth + 1));
       if (!folded) for (const c of kids) walk(c, depth + 1);
@@ -198,6 +264,15 @@ function treeRows(ctx: Ctx, scope: Scope): HTMLElement {
         el.setAttribute('aria-selected', String(clips.has(clip)));
         continue;
       }
+      const layer = el.dataset.paintLayer;
+      if (layer) {
+        // A paint layer's row is selected while the brush is on it.
+        const tool = ui.get().brushTool;
+        const on = !!tool && tool.part === el.dataset.paintPart && tool.layer === layer;
+        el.classList.toggle('is-selected', on);
+        el.setAttribute('aria-selected', String(on));
+        continue;
+      }
       const id = el.dataset.id!;
       el.classList.toggle('is-selected', sel.has(id));
       el.setAttribute('aria-selected', String(sel.has(id)));
@@ -205,8 +280,8 @@ function treeRows(ctx: Ctx, scope: Scope): HTMLElement {
     }
   };
 
-  scope.watch((s, u) => [s.scene.nodes, s.scene.roots, s.materials, s.animation.clips, s.studio.lights, s.meta.lang, u.treeFilter, u.folded], rebuild, shallowEq);
-  scope.watch((s, u) => [s.selection, u.hover, u.selectedClips], paint, shallowEq);
+  scope.watch((s, u) => [s.scene.nodes, s.scene.roots, s.materials, s.paint, s.animation.clips, s.studio.lights, s.meta.lang, u.treeFilter, u.folded], rebuild, shallowEq);
+  scope.watch((s, u) => [s.selection, u.hover, u.selectedClips, u.brushTool?.part, u.brushTool?.layer], paint, shallowEq);
 
   // A material dragged onto a row (a part, a group or the model) goes to everything under it, in one action.
   // The row lights up, and so do the parts in the viewport (the same outline as the pointer over them).

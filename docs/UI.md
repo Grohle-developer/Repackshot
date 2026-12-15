@@ -261,6 +261,16 @@ carries different materials, an inline question comes first (§4.1). Context men
 (right button): Isolate, Hide, Show all, Rename, Rest on the floor,
 Centre, Delete.
 
+**Paint layers** (phase E7c). A part that carries paint shows its layers as rows under it, the last one made (the top of the
+stack, drawn over the others) first: the layer's icon (a brush for an effect, a sphere for another material), its name (the
+one it was given, or the effect's or the material's own) and, in auxiliary text, what it is (*Paint effect*, *Paint with a
+material*) with its opacity when it is under 100 % and *empty* before it has a stroke. The part's twisty folds them. Each has
+the same **eye** as any row, always shown, which is the layer's *Shown* flag: hidden, the layer is off the Fast view, the
+renders and the exports, and its paint is kept. A click opens the brush on that layer (and selects the part); a double click
+renames it (an empty name gives back its own); the context menu has *Paint on this layer*, *Rename*, *Hide*/*Show*, *Move up*,
+*Move down* (towards the top of the stack, or away) and *Delete layer*. Each change is one undo step (*Hide a paint layer of
+Body*, *Move a paint layer of Body*…).
+
 Above the tree, a **filter** field by name with a **`+`** button to
 its right (phase U9: it opens the same *Add ▸ Primitive* as the header) and,
 below, the **level selector** of the selection (see §4.1).
@@ -3547,14 +3557,18 @@ and wider) the dock stands in the inspector's place while the brush is on; narro
 beside the picture. Its head has the title with the part's name, *Done* (also `Esc`) and an arrow that folds the dock to a slim
 strip of 52 px (the way out stays in it). Below, three numbered steps: **1 · What to paint** (*Layer*, a list of the part's
 layers; *Effect* and *Material* menus that add one; opacity, *Shown*, *Fill*, *Clear*, *Delete layer*), **2 · The brush**
-(*Paint* / *Erase*, *Radius* in screen pixels, *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), the two pressure
+(*Paint* / *Erase*, *Radius* in screen pixels, *Softness*, *Strength*, *Symmetry* (none, mirror X, Y or Z), *Brush orientation*
+(*Follow the surface*, the default, or *Screen*; also in *Settings ▸ Preferences ▸ Viewport and navigation*), the two pressure
 switches, undo and redo) and **3 · Paint on the part** (what a gesture does: drag to paint; the middle or right button orbits
 and the wheel zooms, or on a touch screen two fingers move the view; the keys). The dock scrolls inside when the window is low.
 A part with no second set of UVs gets a line at the top of the dock instead, with *Make UVs for painting*. A **chip** over the
 viewport, in the place of the pick modes' banners and with the same look, says in one line where it paints and how to leave
 ("Painting on Cap · drag to paint · Esc to finish"; on a touch screen, "one finger paints, two move the view"); the pointer
-goes through it, and a pick mode or *Look through* takes its place. Under the pointer a ring shows the radius and, dashed
-inside it, where the softness begins. Dragging on the selected part paints (the camera keeps the middle and right buttons and
+goes through it, and a pick mode or *Look through* takes its place. Under the pointer a ring shows the radius and, inside
+it, where the softness begins: with *Follow the surface* it **lies on the part**, turned by the surface's smoothed normal (a circle where
+the part faces the camera, an ellipse where it turns away) and drawn over the model; with *Screen* it is a circle on the screen. The
+radius in pixels is turned into millimetres on the surface at the point under the pointer, and the stamp is a disc of that radius on
+the tangent plane, so it is the same size on the surface from any angle and does not stretch at a grazing angle. Dragging on the selected part paints (the camera keeps the middle and right buttons and
 the wheel); a stroke is one undo step and shows while it is made.
 
 *Touch.* One finger paints; a second finger put down hands both to the camera's own controls (pinch to zoom, two-finger pan

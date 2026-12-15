@@ -2,7 +2,7 @@
 // Browser bench and check of the brush (phases E7c, Y10 and the brush fixes) in headless Chromium, with the app served by
 // Vite from this process (REPACKSHOT_CHROMIUM is the browser), Fast mode, the example bottle:
 //
-//   node tools/brush-bench.mjs [--throttle 4,6] [--part Body|Label|...] [--effect dust] [--strokes 6] [--shot docs/ui/x.png] [--profile]
+//   node tools/brush-bench.mjs [--throttle 4,6] [--part Body|Label|...] [--effect dust] [--strokes 6] [--shot docs/ui/x.png] [--hover x,y] [--profile]
 //
 // For each CPU throttling rate it drags strokes over the part with the mouse and reports, per pointer event, how long the
 // handler took (the dab itself), how long the main thread was busy between a move and the next frame (the dab to screen
@@ -175,7 +175,9 @@ try {
     }
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     if (SHOT && rate === THROTTLES[0]) {
-      await page.mouse.move(1000, 700);
+      const [hx, hy] = opt('hover', '1000,700').split(',').map(Number);
+      await page.mouse.move(hx - 3, hy);
+      await page.mouse.move(hx, hy);
       await settle(page, 600);
       mkdirSync(dirname(resolve(ROOT, SHOT)), { recursive: true });
       await page.screenshot({ path: resolve(ROOT, SHOT) });

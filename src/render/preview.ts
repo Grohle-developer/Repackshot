@@ -76,6 +76,7 @@ import { GraphBakes } from './graph-preview';
 import type { MaterialGraph } from '../core/material-graph';
 import { wearGraph, wearVariant, wornVariants } from '../core/wear-graph';
 import { PaintOverlays } from './paint-overlay';
+import { BrushCursor, type CursorSpec } from './brush-cursor';
 import { BAKE_SIZE, fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
 import type { MaterialInstance } from '../core/materials';
 import { poseRows, visibleScatters } from '../core/scatter';
@@ -414,6 +415,8 @@ export class PreviewEngine implements RenderEngine {
   private envTexture: THREE.Texture | null = null;
   private envMap: THREE.Texture | null = null;
   /** E7c: the brush's paint over the parts. */
+  /** E7c: the brush's ring on the surface under the pointer. */
+  private readonly brushCursor = new BrushCursor();
   private readonly paintOverlays = new PaintOverlays((m) => void this.section.sided(this.section.clip(m)), () => (this.needsRender = true));
   /** The background image (BACKPLATE) for the viewport, and the canvas of its pixels, by image id. */
   private plateKey = '';
@@ -586,7 +589,7 @@ export class PreviewEngine implements RenderEngine {
       g.visible = false;
     }
     this.focusFill.renderOrder = -2;
-    this.overlayRoot.add(this.focusFill, this.focusLines, this.focusDots, this.glyphLines, this.glyphSelected, this.glyphDots, this.motionLines, this.motionDots, this.gizmo.root);
+    this.overlayRoot.add(this.focusFill, this.focusLines, this.focusDots, this.glyphLines, this.glyphSelected, this.glyphDots, this.motionLines, this.motionDots, this.gizmo.root, this.brushCursor.group);
     this.overlayScene.add(this.overlayRoot);
   }
 
@@ -2656,7 +2659,7 @@ export class PreviewEngine implements RenderEngine {
     if (this.panoramaOf()) return;
     const gizmo = this.gizmo.visible && !this.gizmoPosed();
     // N6: the track of the animation selected in the timeline goes over everything too, also while it plays.
-    const motion = this.motionLines.visible || this.motionDots.visible || this.focusLines.visible;
+    const motion = this.motionLines.visible || this.motionDots.visible || this.focusLines.visible || this.brushCursor.group.visible;
     if (!gizmo && this.glyphs.length === 0 && !motion) return;
     // The glyphs of lights and cameras (L4) go with the gizmo, over everything; while the animation plays, not the gizmo.
     const shown = this.gizmo.root.visible;
@@ -3010,6 +3013,13 @@ export class PreviewEngine implements RenderEngine {
     this.needsRender = true;
   }
 
+  /** E7c: puts the brush's ring on the surface (scene units, Z up), or takes it away. */
+  setBrushCursor(spec: CursorSpec | null): void {
+    // The overlay root is the model's own space (Z up), as the gizmo's is: the picked point goes in as it is.
+    this.brushCursor.place(spec, (v) => new THREE.Vector3(v[0], v[1], v[2]));
+    this.needsRender = true;
+  }
+
   /** How much the overlays have done (the bench and the tests): created, restyled, uploads, rows uploaded. */
   paintStats(): Readonly<{ created: number; restyled: number; uploads: number; rowsUploaded: number }> {
     return this.paintOverlays.stats;
@@ -3021,13 +3031,7 @@ export class PreviewEngine implements RenderEngine {
    * orthographic one by its zoom. Null with no view yet.
    */
   unitsPerPixel(point: Vec3): number | null {
-    if (!this.state || this.height <= 0) return null;
-    const cam = this.camera;
-    cam.updateMatrixWorld();
-    if (cam instanceof THREE.OrthographicCamera) return (cam.top - cam.bottom) / cam.zoom / this.height;
-    const p = toThree(point);
-    const depth = Math.abs(p.clone().applyMatrix4(cam.matrixWorldInverse).z);
-    return (2 * depth * Math.tan((cam.fov * Math.PI) / 360)) / this.height;
+    return this.state && this.height > 0 ? this.worldPerPixel(point) : null;
   }
 
   // ------------------------------------------------------------------ pick
@@ -3483,6 +3487,7 @@ export class PreviewEngine implements RenderEngine {
     for (const m of this.allMaterials()) m.dispose();
     for (const m of this.knotMaterials.values()) m.dispose();
     this.paintOverlays.dispose();
+    this.brushCursor.dispose();
     this.section.dispose();
     this.panorama.dispose();
     for (const m of this.hiddenMaterials.values()) m.dispose();
