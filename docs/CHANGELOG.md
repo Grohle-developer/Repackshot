@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.2.13 — 2026-12-15
+
 ### Brush
 
 - **The brush follows the surface (E7c).** The stamp now lies on the part under the pointer, turned by the surface's normal, as in Nomad Sculpt: the same size on the surface from any angle, no stretching at a grazing angle, and never painting through a thin part to its back. Its cursor is a ring on the surface (a circle where the part faces you, an ellipse where it turns away). *Brush orientation* in the brush panel and in *Settings ▸ Preferences ▸ Viewport and navigation* switches back to *Screen*, the first brush.
