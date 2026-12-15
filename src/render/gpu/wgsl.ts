@@ -234,6 +234,8 @@ override PLATE: bool = false;
 override EMIT: bool = false;
 // L8: some light has diffuse and specular weights or links to parts.
 override LINKS: bool = false;
+// L11: some panel or spot has a profile (a feather, a hot centre, barn doors, a grid) or a gobo.
+override SHAPES: bool = false;
 // G5: some material has images; light goes through some surface without turning (opacity).
 override TEXTURES: bool = false;
 override PASSABLE: bool = false;
@@ -1657,6 +1659,47 @@ fn iesShape(at: u32, local: vec3f) -> f32 {
   let row = own + (next - own) * t;
   return min((row + (second - row) * s) / peak, 1.0);
 }
+// L11 (light.rs shaping.rs): the profile and gobo of a panel or a spot, three vec4 at the place its record names (0: none).
+fn shapeOf(i: u32) -> u32 {
+  if (!SHAPES) { return 0u; }
+  let k = L(i, 0u).x;
+  if (k < 2.0) { return u32(L(i, 7u).x); }
+  if (k == 3.0) { return u32(L(i, 7u).w); }
+  return 0u;
+}
+fn goboShare(at: u32, p: vec2f, t: vec2f) -> f32 {
+  let g = surfaces[at + 1u]; let r = surfaces[at + 2u];
+  let image = u32(g.y);
+  if (image == 0u) { return 1.0; }
+  let u = -(p.x * g.w + t.x) * g.z; let v = (p.y * g.w + t.y) * g.z;
+  let ru = u * r.x + v * r.y; let rv = v * r.x - u * r.y;
+  if (!(abs(ru) <= 1.0 && abs(rv) <= 1.0)) { return 0.0; }
+  return sampleImage(image - 1u, vec2f(0.5 * ru + 0.5, 0.5 * rv + 0.5), r.z, 1u).x;
+}
+fn door(t: f32, barn: f32, soft: f32) -> f32 {
+  let w = barn * soft;
+  if (w > 0.0) { let k = clamp((barn - t) / w, 0.0, 1.0); return k * k * (3.0 - 2.0 * k); }
+  return select(0.0, 1.0, t <= barn);
+}
+/// The factor of area light i's profile and gobo for light leaving the point p (world) in the direction w (unit, away from the panel).
+fn areaShape(i: u32, p: vec3f, w: vec3f) -> f32 {
+  let at = shapeOf(i);
+  if (at == 0u) { return 1.0; }
+  let centre = L(i, 1u); let q = p - centre.xyz;
+  let px = dot(q, L(i, 2u).xyz); let py = dot(q, L(i, 3u).xyz);
+  let wz = dot(w, L(i, 4u).xyz);
+  if (!(wz > 0.0)) { return 0.0; }
+  var m = length(vec2f(px, py)) / centre.w;
+  if (L(i, 0u).x == 0.0) { m = max(abs(px) / centre.w, abs(py) / L(i, 2u).w); }
+  let a = surfaces[at]; let b = surfaces[at + 1u];
+  var f = 1.0;
+  if (a.x > 0.0) { let k = clamp((1.0 - m) / a.x, 0.0, 1.0); f *= k * k * (3.0 - 2.0 * k); }
+  if (a.y > 0.0) { let mm = min(m, 1.0); f *= 1.0 - a.y * mm * mm; }
+  let t = vec2f(dot(w, L(i, 2u).xyz) / wz, dot(w, L(i, 3u).xyz) / wz);
+  if (a.z > 0.0) { f *= door(abs(t.x), a.z, a.w) * door(abs(t.y), a.z, a.w); }
+  if (b.x > 0.0) { f *= max(0.0, 1.0 - abs(t.x) / b.x) * max(0.0, 1.0 - abs(t.y) / b.x); }
+  return f * goboShare(at, vec2f(px, py), t);
+}
 fn spotMask(i: u32, x: vec3f) -> f32 {
   if (IES) {
     // G10 (SphereLight::mask): an IES light's share of its peak towards x, by the direction from its centre in its own frame.
@@ -1674,9 +1717,19 @@ fn spotMask(i: u32, x: vec3f) -> f32 {
   if (!(l2 > 0.0)) { return 0.0; }
   let c = dot(d, L(i, 4u).xyz) / sqrt(l2);
   if (c <= edge.x) { return 0.0; }
-  if (c >= edge.y) { return 1.0; }
-  let t = (c - edge.x) / (edge.y - edge.x);
-  return t * t * (3.0 - 2.0 * t);
+  var m = 1.0;
+  if (c < edge.y) { let t = (c - edge.x) / (edge.y - edge.x); m = t * t * (3.0 - 2.0 * t); }
+  let at = shapeOf(i);
+  if (at > 0u) {
+    // L11: a spot's hot centre and its gobo, projected from its centre in the frame of its axis and its up.
+    let u = d / sqrt(l2); let a = surfaces[at];
+    var f = 1.0;
+    if (a.y > 0.0) { let s = clamp((1.0 - c) / (1.0 - edge.x), 0.0, 1.0); f *= 1.0 - a.y * s * s; }
+    let lx = dot(u, L(i, 2u).xyz); let ly = dot(u, L(i, 3u).xyz);
+    f *= goboShare(at, vec2f(0.0), vec2f(lx / c, ly / c));
+    m *= f;
+  }
+  return m;
 }
 fn facing(v: vec3f, d2: f32, axis: vec3f, bound: f32) -> f32 {
   if (d2 <= bound * bound) { return 1.0; }
@@ -1812,6 +1865,8 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
   r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5; r.photon = r.glossy && flags.x < 3.0;
   // L8: a light with weights or links sends no photons.
   if (LINKS) { r.link = linkOfLight(i); r.photon = r.photon && r.link == 0u; }
+  // L11: a light with a profile or a gobo sends no photons either.
+  if (SHAPES && shapeOf(i) != 0u) { r.photon = false; }
   if (flags.x == 2.0) {
     let sun = L(i, 7u);
     r.delta = sun.w > 0.5; r.radiance = L(i, 5u).xyz;
@@ -1829,6 +1884,7 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
     let cs = -dot(r.wi, L(i, 4u).xyz);
     if (!(cs > 0.0 && d2 > 0.0)) { return r; }
     r.radiance = L(i, 5u).xyz * spread(cs, L(i, 4u).w); r.pdf = pmf * d2 / (L(i, 3u).w * cs);
+    if (SHAPES) { r.radiance *= areaShape(i, c.x + d, -r.wi); }
     return r;
   }
   let mask = spotMask(i, c.x); let d = centre.xyz - c.x; let d2 = dot(d, d);
@@ -1878,7 +1934,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
     let centre = L(i, 1u);
     if (flags.x < 2.0) {
       // G13: the photon map brings the light of the area lights (they all send photons) where the path has been through a surface that focuses it.
-      if (noAreas && !(LINKS && linkOfLight(i) != 0u)) { continue; }
+      if (noAreas && !(LINKS && linkOfLight(i) != 0u) && !(SHAPES && shapeOf(i) != 0u)) { continue; }
       let n = L(i, 4u); let den = dot(d, n.xyz);
       if (den >= 0.0) { continue; }
       let t = dot(centre.xyz - o, n.xyz) / den;
@@ -1888,6 +1944,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       var w = 1.0;
       if (pdf >= 0.0) { let far = offset + t; w = heuristic(pdf, chance(i, c) * far * far / (L(i, 3u).w * -den)); }
       var part = L(i, 5u).xyz * (spread(-den, n.w) * w);
+      if (SHAPES) { part *= areaShape(i, o + d * t, -d); }
       // L1: the camera (pdf < 0) sees the clear field of a light that has one (camera flag 2), its luminance bounded.
       if (pdf < 0.0 && flags.z > 1.5) { part *= clearField(i, o, d, t) * min(1.0, CLEAR_MAX / max(lum(part), 1e-30)); }
       if (LINKS && pdf >= 0.0) { let lk = linkOfLight(i); if (lk != 0u) { part *= linkWeigh(lk); } }

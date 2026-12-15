@@ -126,6 +126,10 @@
 //!             `count`: f32 diffuse specular (0 to 1); u32 lit_mode shadow_mode (0 none, 1 only
 //!             these, 2 all but these); u32 lit_n shadow_n; u32 id[lit_n] then id[shadow_n] (an
 //!             instance's position, or `0xffffffff` for the studio floor)
+//! LMOD 40 B   the per-light profile and gobo (L11, new, at most one, written after LLNK, only when a
+//!             light has either): u32 count (at most the lights); per light of the first `count`:
+//!             f32 edge hot barn_deg barn_soft grid_deg; u32 gobo (an `IMGS` image, or
+//!             `0xffffffff` for none); f32 fov_deg depth rotation_deg blur
 //! MOTN  8 B   the frame's motion (N5, new, at most one, written after LLNK, only when something
 //!             moves): u32 flags (bit 0: the camera moves) count; with bit 0: f32 position[3]
 //!             target[3] up[3] (the camera when the shutter closes); (u32 instance; f32
@@ -149,7 +153,7 @@
 //!             of the 8x8x8 bricks that are stored, the bricks; each voxel is round(255 sqrt(d)))
 //! ```
 //!
-//! `CAMR`, `ENVR`, `ENVP`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK` and `MOTN` may appear at most once (a missing one means
+//! `CAMR`, `ENVR`, `ENVP`, `FLOR`, `RNDR`, `LENS`, `IMGS`, `SECT`, `GLAS`, `WETF`, `WETG`, `NEST`, `LGRP`, `LLNK`, `LMOD` and `MOTN` may appear at most once (a missing one means
 //! "defaults"; a missing `LENS` is the plain thin lens);
 //! `MESH`, `MATL`, `LGHT`, `INST`, `BMAP`, `PATN`, `FXAM`, `IESP`, `PROG`, `WETP` and `WTP2` repeat. A mesh refers to a material by its position
 //! among the `MATL` sections, an instance to a mesh by its position among the `MESH` sections, the
@@ -312,6 +316,16 @@
 //! renders bit for bit as before L8 ([`crate::FEATURE_LIGHT_LINKS`] says which engine reads it); an
 //! update replaces it. A weight outside 0 to 1, more lights than `LGHT` sections, a mode past 2, a
 //! list with a mode of 0, or an id that is neither the floor nor an instance make the file invalid.
+//!
+//! **Light profiles and gobos** (L11). `LMOD` gives each light, in the order of the `LGHT`
+//! sections, the procedural profile of a rect or disk (a `feather` at the edge, a `hot` centre, barn
+//! doors and an egg-crate grid, [`crate::scene::LightShape`]), the hot centre of a spot, and the
+//! gobo either projects (an `IMGS` image, the angle it covers, how far in front of a panel it is,
+//! its turn and its softness). The other kinds ignore it. A light past the end of the list has
+//! none. A file without it renders bit for bit as before L11 ([`crate::FEATURE_LIGHT_SHAPES`] says
+//! which engine reads it); an update replaces it. A value outside its range (`edge`, `hot`,
+//! `barn_soft` and `blur` 0 to 1, the angles 0 to 90, `fov_deg` 1 to 170), more lights than `LGHT`
+//! sections, or a gobo image that is not in the file make it invalid.
 //!
 //! **Section view** (Q1). `SECT` is the plane `normal · p = distance` (millimetres, world
 //! coordinates, Z up) of a section: everything on the side the normal points to is removed, from
@@ -514,10 +528,10 @@
 
 use super::{
     particle_sets, AmbientParams, Bitmap, Camera, EnvKind, EnvPin, Environment, Floor, FloorMode,
-    Geometry, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink, Material,
-    MaterialTextures, Mesh, PartSet, PinShape, PixelFootprint, Projection, RenderSettings, Scene,
-    SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS, MATERIAL_FLAG_EDGE_TINT,
-    MATERIAL_FLAG_FILM, MAX_ENV_PINS, NO_BITMAP,
+    Geometry, Gobo, Instance, Lens, LensParams, Light, LightGroups, LightKind, LightLink,
+    LightShape, Material, MaterialTextures, Mesh, PartSet, PinShape, PixelFootprint, Projection,
+    RenderSettings, Scene, SectionPlane, SkyModel, TextureImage, Transform, LIGHT_GROUPS,
+    MATERIAL_FLAG_EDGE_TINT, MATERIAL_FLAG_FILM, MAX_ENV_PINS, NO_BITMAP, NO_GOBO,
 };
 use crate::color::Rgb;
 use crate::ies::IesProfile;
@@ -584,6 +598,8 @@ pub const TAG_ENVP: [u8; 4] = *b"ENVP";
 pub const TAG_LGRP: [u8; 4] = *b"LGRP";
 /// The weights and links of the lights (L8).
 pub const TAG_LLNK: [u8; 4] = *b"LLNK";
+/// The profile and gobo of the lights (L11).
+pub const TAG_LMOD: [u8; 4] = *b"LMOD";
 /// The frame's motion: the poses at the closing of the shutter (N5).
 pub const TAG_MOTN: [u8; 4] = *b"MOTN";
 /// S1: a scattered mesh, many poses (`SCAT`).
@@ -1521,6 +1537,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     let mut light_groups: Option<LightGroups> = None;
     let mut env_pins: Option<Vec<EnvPin>> = None;
     let mut light_links: Option<Vec<LightLink>> = None;
+    let mut light_shapes: Option<Vec<LightShape>> = None;
     let mut frame_motion: Option<crate::shutter::FrameMotion> = None;
     let mut volumes: Vec<crate::integrator::volume::Volume> = Vec::new();
     let mut smoke: Vec<crate::integrator::smoke::GridVolume> = Vec::new();
@@ -1728,6 +1745,54 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
                     });
                 }
                 set_once(&mut light_links, tag, list)?;
+            }
+            TAG_LMOD => {
+                let count = r.u32()? as usize;
+                if count > (payload.len() - 4) / 40 {
+                    return Err(RsbError::SectionTooShort { tag });
+                }
+                let mut list = Vec::with_capacity(count);
+                for _ in 0..count {
+                    let (edge, hot) = (r.f32()?, r.f32()?);
+                    let (barn_deg, barn_soft, grid_deg) = (r.f32()?, r.f32()?, r.f32()?);
+                    let gobo = r.u32()?;
+                    let (fov_deg, depth, rotation_deg, blur) =
+                        (r.f32()?, r.f32()?, r.f32()?, r.f32()?);
+                    let unit = |v: f32| (0.0..=1.0).contains(&v);
+                    let angle = |v: f32| (0.0..=90.0).contains(&v);
+                    let ok = unit(edge)
+                        && unit(hot)
+                        && unit(barn_soft)
+                        && unit(blur)
+                        && angle(barn_deg)
+                        && angle(grid_deg)
+                        && (gobo == NO_GOBO
+                            || ((1.0..=170.0).contains(&fov_deg)
+                                && depth.is_finite()
+                                && depth >= 0.0
+                                && rotation_deg.is_finite()));
+                    if !ok {
+                        return Err(RsbError::Invalid {
+                            tag,
+                            reason: "a light profile or gobo value out of its range",
+                        });
+                    }
+                    list.push(LightShape {
+                        edge,
+                        hot,
+                        barn_deg,
+                        barn_soft,
+                        grid_deg,
+                        gobo: (gobo != NO_GOBO).then_some(Gobo {
+                            image: gobo,
+                            fov_deg,
+                            depth,
+                            rotation_deg,
+                            blur,
+                        }),
+                    });
+                }
+                set_once(&mut light_shapes, tag, list)?;
             }
             TAG_MOTN => {
                 let flags = r.u32()?;
@@ -2084,6 +2149,26 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
             });
         }
     }
+    // L11: a shape for each light at most, and only gobos of images there are.
+    if let Some(list) = &light_shapes {
+        let reason = if list.len() > scene.lights.len() {
+            Some("more profiles of lights than LGHT sections")
+        } else if list
+            .iter()
+            .filter_map(|l| l.gobo.as_ref())
+            .any(|g| g.image as usize >= image_count)
+        {
+            Some("a gobo image that is not in IMGS")
+        } else {
+            None
+        };
+        if let Some(reason) = reason {
+            return Err(RsbError::Invalid {
+                tag: TAG_LMOD,
+                reason,
+            });
+        }
+    }
     // N5: the frame's motion names instances that are there.
     if frame_motion.as_ref().is_some_and(|m| {
         m.instances
@@ -2182,6 +2267,7 @@ fn read_scene(bytes: &[u8], kept: Option<Kept>) -> Result<Scene, RsbError> {
     scene.priorities = priorities;
     scene.light_groups = light_groups;
     scene.light_links = light_links;
+    scene.light_shapes = light_shapes;
     // S3c: the weather of the instances, and the caps of their drops.
     scene.wet_parts = wet;
     scene.wet_falling = falling;
@@ -2561,6 +2647,37 @@ impl Scene {
                     w.u32(ids[1].len() as u32);
                     for &id in ids.iter().flatten() {
                         w.u32(id);
+                    }
+                }
+            });
+        }
+        // L11: the profiles and gobos, only when a light has any.
+        if let Some(list) = self
+            .light_shapes
+            .as_ref()
+            .filter(|l| l.iter().any(|k| !k.is_plain()))
+        {
+            w.section(TAG_LMOD, |w| {
+                w.u32(list.len() as u32);
+                for shape in list {
+                    for v in [
+                        shape.edge,
+                        shape.hot,
+                        shape.barn_deg,
+                        shape.barn_soft,
+                        shape.grid_deg,
+                    ] {
+                        w.f32(v);
+                    }
+                    let g = shape.gobo.as_ref();
+                    w.u32(g.map_or(NO_GOBO, |g| g.image));
+                    for v in [
+                        g.map_or(0.0, |g| g.fov_deg),
+                        g.map_or(0.0, |g| g.depth),
+                        g.map_or(0.0, |g| g.rotation_deg),
+                        g.map_or(0.0, |g| g.blur),
+                    ] {
+                        w.f32(v);
                     }
                 }
             });

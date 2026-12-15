@@ -2733,6 +2733,8 @@ fn exterior(scene: &Scene, seen: Rgb) -> Rgb {
 }
 
 #[cfg(test)]
+mod l11_tests;
+#[cfg(test)]
 mod l8_tests;
 #[cfg(test)]
 mod nested_tests;

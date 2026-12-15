@@ -268,11 +268,24 @@ export function readsThinFilm(features: number | undefined): boolean {
 }
 
 /**
- * W1: bit 27 of the engine's features (rt_core::FEATURE_ENV_PINS): it reads the pins of the environment (`ENVP`) and adds them, exactly and
+ * L11: bit 27 of the engine's features (rt_core::FEATURE_LIGHT_SHAPES): it reads the profile and the gobo of the lights (`LMOD`):
+ * the feather, the hot centre, the barn doors and the egg-crate grid of a panel, the hot centre of a spot, and a mask a panel or a
+ * spot projects. An engine without it skips the section and the lights are the bare panels and cones: the Fast preview shows them,
+ * and the render says so.
+ */
+export const ENGINE_FEATURE_LIGHT_SHAPES = 134217728;
+
+/** True when an engine of `features` draws the profile and the gobo of the lights (L11). */
+export function readsLightShapes(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_LIGHT_SHAPES) !== 0;
+}
+
+/**
+ * W1: bit 28 of the engine's features (rt_core::FEATURE_ENV_PINS): it reads the pins of the environment (`ENVP`) and adds them, exactly and
  * importance sampled, to the environment's radiance. An engine without it skips the section and lights with the environment alone: the pins
  * show in the Fast preview only, and the render says so.
  */
-export const ENGINE_FEATURE_ENV_PINS = 134217728;
+export const ENGINE_FEATURE_ENV_PINS = 268435456;
 
 /** True when an engine of `features` draws the pins of the environment (W1). */
 export function readsEnvPins(features: number | undefined): boolean {

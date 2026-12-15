@@ -101,8 +101,8 @@ describe('the RSB', () => {
   it('names the section, its bytes and the engine feature', () => {
     expect(TAG_ENVP).toBe('ENVP');
     expect(ENVP_PIN_BYTES).toBe(40);
-    expect(ENGINE_FEATURE_ENV_PINS).toBe(2 ** 27);
-    expect(readsEnvPins(2 ** 27)).toBe(true);
+    expect(ENGINE_FEATURE_ENV_PINS).toBe(2 ** 28);
+    expect(readsEnvPins(2 ** 28)).toBe(true);
     expect(readsEnvPins(2 ** 26 - 1)).toBe(false);
     expect(readsEnvPins(undefined)).toBe(false);
     expect(sceneWith([]).pins).toEqual([]);
