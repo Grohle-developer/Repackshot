@@ -23401,10 +23401,10 @@ into arcs, and nested reflections at several depths read as depth.
 - **In the scene.** One undo step, a group of three groups (*Elements*, *Barrel*, *Iris*), lying on the floor with its axis along Y and the front
   towards -Y (the default camera), named `L1 (front element)`, `L2 (doublet front)`, `L3 (doublet rear)`... in the language of the interface.
   The Add menu, the command palette and the dialog's remembered options.
-- **The sheet.** `docs/ui/o7-lens-generator.png` (`tools/o7-sheet.mjs`): a double Gauss at 50 mm under a tall strip softbox and a small round kicker,
-  front-on and at three-quarters, uncoated and coated (768 samples). The strip reads as a curved band with the arcs of the surfaces behind it and the
-  nine-sided iris shows through the whole stack: it reads as a lens. Seen at f/64 the inside is still soft (it is out of focus); the coated glass tints
-  violet with an amber crescent where the strip meets the front surface steeply.
+- **The sheet.** `docs/ui/o7-lens-generator.png` (`tools/o7-sheet.mjs`): a double Gauss at 50 mm lit as a product is (a small strip softbox, a small round
+  kicker, a thin overhead strip, a dim room), front-on and at three-quarters, uncoated and coated (768 samples, E14's glass depth). The strip reads as bars in
+  the front glass with the arcs of the surfaces behind them and the iris polygon shows through the whole stack: it reads as a lens. The coated glass is
+  deep and dark with lilac and blue highlights (numbers below).
 
 **Tests.** `tests/o7-lens-stack.test.ts` (the sag of every surface of four prescriptions against `R - sqrt(R² - h²)`, the centre thickness, the
 rim, watertight and outward winding of each element of the double Gauss, no element in another for all 14 prescriptions, the shared surface, the
@@ -23422,8 +23422,28 @@ person to turn on in the material). The elements are held by nothing (no cells o
 fisheye's front element is drawn at the default semi-aperture (the prescription states none), not as wide as a real one. Where a prescription gives no
 semi-aperture the radius is a fifth wider than the entrance pupil, then cut back where an element would get thinner than 2 % of its radius at the edge or
 two elements would touch (the plan lists each cut). The iris's blades are flat and tile the plane: they do not overlap or fan as a real one does. The
-lens is geometry: it is not regenerated when its options change (add it again), and the parts are as editable as an imported model's. Nested dielectrics
-are the full engine's (S7): the fast preview and the GPU path draw the cemented pair against air. A render sheet at 2048 spp was not made.
+lens is geometry: it is not regenerated when its options change (add it again), and the parts are as editable as an imported model's. Only the *Fast* view
+draws the cemented pair against air (it has no nested dielectrics); the card does nest them (see below).
+
+**After review (the lead's two points).**
+- **The card nests the pair.** `tests/browser/gpu-scene.ts` has `lensGenerated` (the generated double Gauss, uncoated, 40 bounces, a strip and a soft round
+  light), and `tools/gpu-check.mjs` compares it with the engine at 4096 samples: means -0.10 % -0.10 % -0.10 %, 8 × 8 block RMS 1.71 %, p99 7.32 %: it
+  passes. With the card's `NESTED` off (`--without NESTED`, a new flag of the tool) it is 46 % brighter with block RMS 108 %, so the nesting is what the
+  card is doing. (A first version of the scene with a small 0.45 part-size kicker gave 3.85 % RMS: the same pictures, but the engine against itself
+  with another seed was 3.2 %, the scene's own noise; the lights were made softer.) The *coated* lens on the card is **not** pinned: means within
+  0.6 %, but block RMS 12 % at 4096 where the engine against itself is 5.3 % (the blue ghost sparkles of the film are far rarer paths); I did not find
+  why the card is noisier or biased there, and the case is not in `GPU_CASES`. A coated single element (no cemented face) is at 2.0 %.
+- **The amber was the engine's film on glass-to-glass faces.** The multicoat is a film designed for glass against air; at the interface of two nested
+  glasses the engine put it between the ratio of the two indices and 1 (`Bsdf::clear`), which reflects 4 to 13 % tinted (the first sheet's amber
+  crescent and blue wash) where the interface reflects 0.007 % (1.67 against 1.699). A coating belongs on air-glass surfaces: **`Bsdf::surface_nested`
+  now drops the film when the medium beyond is not air** (`engine/crates/rt-core/src/bsdf.rs`), and the WGSL does the same (`wgsl.ts`, where
+  `nestedOther` is set). A test (`a_film_coats_an_air_glass_surface_and_not_the_interface_of_two_glasses`) pins it, bit for bit, and fails with the
+  change reverted; no existing pin moves (no pinned scene has a film in a nested solid). The generator does not use a per-face material for the
+  cemented faces: a part's face materials are other *instances* to the engine, and a nested solid whose faces are several instances is not one solid
+  (I tried it: the picture lost the nesting). What is left on the coated sheet is physics: on 1.7 glass this film reflects head on 0.3 to 0.8 % in red
+  and green but 2.0 to 2.4 % in blue (against 6 to 7 % bare), and rises to 10 % at 70°: the room reflected in the glass comes back blue-violet.
+- **The sheet is lit as a product is** (a small strip, a small round kicker, a thin overhead strip, a dim room: `--env`), with E14's defaults (the tool
+  no longer sets bounces or clamp; `--bounces` and `--clamp` are for a pre-E14 engine).
 
 **◆ Judgement calls (the lead records them).**
 1. *By focal length by default, the front element's diameter as the alternative.* A lens is named by its focal length, and the prescriptions

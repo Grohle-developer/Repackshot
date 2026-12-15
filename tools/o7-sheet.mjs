@@ -48,8 +48,8 @@ try {
     name: 'O7 strip and kicker',
     world: 'STUDIO',
     lights: [
-      { role: 'KEY', size: 1, sizeY: 7, az: 24, el: 4, dist: 4.5, share: 0.6, spread: 120 },
-      { role: 'FILL', shape: 'DISK', size: 0.45, az: 5, el: 3, dist: 5, share: 0.25, spread: 160 },
+      { role: 'KEY', size: 0.5, sizeY: 4, az: 24, el: 4, dist: 4.5, share: 0.55, spread: 120 },
+      { role: 'FILL', shape: 'DISK', size: 0.4, az: 5, el: 3, dist: 5, share: 0.3, spread: 160 },
       { role: 'RIM', size: 8, sizeY: 1, az: 20, el: 70, dist: 5, share: 0.15, spread: 120 },
     ],
   };
@@ -71,8 +71,10 @@ try {
     store.dispatch({ type: 'camera/set', id: s.camera.active, patch: { azimuth: v.az, elevation: v.el, focalMm: FOCAL, distance: dist, fstop: FSTOP, focusDistance: Math.round(dist - 24) } });
     store.dispatch({ type: 'studio/setPreset', key: opt('studio', 'ELECTRONICS') });
     store.dispatch({ type: 'studio/applySetup', setup });
+    // A product shot is lit by its lights: the room around the camera is dark (a coated lens shows that room in its glass).
+    store.dispatch({ type: 'env/set', patch: { strength: Number(opt('env', '0.2')) } });
     const state = store.get();
-    const bytes = sceneBytes(state, { width: W, height: H, samples: SAMPLES, advanced: { maxBounces: Number(opt('bounces', '40')), clampIndirect: Number(opt('clamp', '10')), seed: 1 } });
+    const bytes = sceneBytes(state, { width: W, height: H, samples: SAMPLES, ...(args.includes('--bounces') ? { advanced: { maxBounces: Number(opt('bounces', '8')), clampIndirect: Number(opt('clamp', '0')), seed: 1 } } : {}) });
     const file = join(WORK, `${v.name.replace(/[^a-z]+/g, '-')}.rsb`);
     const png = file.replace(/\.rsb$/, '.png');
     writeFileSync(file, bytes);
