@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Brush
+
+- **The brush's paint layers are in the scene tree (E7c).** Each effect or material layer you paint is a row under its part, with its name, what it is and an eye like any other row: hide it and its paint goes from the view and from the renders (it is kept; show it and it is back). Click a row to paint on that layer, double click to rename it, and use the menu to move it up or down or delete it; each is one undo step.
+
 ### Rendering
 
 - **Glass and mirror bounces are counted apart, and glass is no longer "indirect" (E14).** The renderer used to end a path after 8 bounces of any kind and to cap the light that had bounced twice, so the inside of a lens (twelve glass surfaces or more between the front and the iris and back) came out black, and anything seen through two panes lost its highlights to the clamp. *Render settings ▸ Quality ▸ Advanced* has a new switch, **Count glass apart**, with **Glass and mirror bounces** (Auto: 24 in Draft, 48 in Preview, 64 in Final) beside **Diffuse bounces** (the old *Max bounces*). A smooth glass or mirror event, or one of a lobe as sharp as roughness 0.15, spends the first budget and everything else the second; the path ends when either is spent. The *Indirect clamp* now leaves alone light that only crossed and reflected off glass and mirrors (camera, glass, glass, light), and keeps cutting light that touched a matte or glossy surface on the way. It is **on in a new project and off in every project saved before this version**, which renders exactly as it did; switching it is one undo step. The graphics card does the same, and the two agree. A project from this version carries the new field, which an older engine ignores.

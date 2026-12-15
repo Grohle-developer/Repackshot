@@ -266,6 +266,8 @@ const backdrop = document.createElement('canvas');
 backdrop.setAttribute('aria-hidden', 'true');
 backdrop.style.visibility = 'hidden';
 let preview: PreviewEngine | null = null;
+// The dev server only (never a build): the browser checks and benches (tools/brush-bench.mjs, tests/*-browser.test.ts) read the project through this.
+if (import.meta.env.DEV) Object.assign(window, { __repackshot: { store, ui, preview: () => preview } });
 // M3a: the workers of the material graphs, for the editor's node previews and the Fast preview's bakes.
 const graphWorkers = typeof Worker === 'function' ? new GraphWorkers(() => new Worker(new URL('./render/graph-worker.ts', import.meta.url), { type: 'module' }), bakeLaneCount()) : null;
 try {
