@@ -23284,7 +23284,7 @@ The owner renders a camera product (aintfilm I) headless with `repackshot-cli`. 
 what it had to work around: the materials became **M7** (done). These are the rest. Some of the rest is engine work;
 some is the CLI. The owner asked for the last one (**Y17**) directly.
 
-### E14 · Glass-aware path depth and clamp — **Opus**
+### E14 · Glass-aware path depth and clamp — **Opus** — done
 The engine has one depth counter (`RNDR.max_depth`, 8 by default) and its clamp scales every contribution that
 bounced twice. A lens of 4–7 elements needs 20–30 specular events to reach its iris and come back, so its inside
 renders black, and everything seen through two glass surfaces is clamped, which kills the internal highlights.
@@ -23296,6 +23296,75 @@ renders black, and everything seen through two glass surfaces is clamped, which 
 - **Pins.** Off by default would keep every pin; on by default changes the look of glass.
 
 ◆ resolved by the lead: on for new projects, off for existing ones, so old projects render as they did.
+
+**Done.** A new `RNDR.glass_depth` (add-only, after `adaptive` and `noise_threshold`; 0 or absent is the old single counter,
+byte for byte and pixel for pixel) and feature bit 29 (`FEATURE_GLASS_DEPTH`, 536870912; `FEATURES` is now 1073741823, pinned in
+`rt-app/tests/server.rs`).
+- **The two budgets (engine).** With `glass_depth > 0` an event is *specular* when it is a straight one (a thin wall) or a sample of a
+  lobe no wider than roughness 0.15 (`bsdf::NARROW_ALPHA`, α 0.0225: a smooth dielectric's reflection and refraction, a mirror, a smooth
+  coat), and *diffuse* otherwise. `max_depth` then counts only the diffuse events and `glass_depth` only the specular ones, and a path
+  ends when either is spent (`Prepared::spent`). Russian roulette is unchanged for diffuse vertices (from the third) and is skipped at
+  specular ones, so a delta chain is never killed early and nothing is biased (the vertices that had it keep their survival
+  probability). Volume and strand vertices are diffuse events. Medium walks still count nothing. `BsdfSample` has a new `narrow` flag
+  that the lobe sets; the sampling dimensions still run on the total count (`bounce`), so nothing else moved.
+- **The clamp.** It counts the vertices since the first one that was not specular, itself included: camera, glass, glass, emitter is not
+  indirect; camera, diffuse, glass, emitter is; a path of only diffuse events counts exactly as before.
+- **The card.** The same in the path loop of `wgsl.ts` (uniform `glass`, the lobe flag set by `scatter()`), with three controls the check
+  breaks one by one: `GLASS_LOBE`, `GLASS_BUDGET`, `GLASS_CLAMP` (shader overrides, on when the scene has a glass depth: a scene without it
+  compiles the shader of before).
+- **The page.** `AdvancedSettings.glassBounces`: `null` the quality tier's (Draft 24, Preview 48, Final 64, custom 48), 0 off, or a number up
+  to 256 (the engine takes 1024). A new project has `null`; `migrateRender` turns a missing field (a project of before, a settings block
+  without Advanced, a job of the queue, a file without a render block) into 0, which writes the 64 or 72 bytes of `RNDR` of before.
+  *Advanced ▸ Count glass apart* (a switch; one undo step) shows *Glass and mirror bounces* and *Diffuse bounces* when on, and *Max
+  bounces* with a note that says it counts every event when off. The viewport and the render use the same scene source.
+- **Pins.** Every pinned hash that existed is unchanged (the full `rt-core` suite, 888 tests, passes with the mode off). New:
+  `PINNED_E14_LENS_4SPP` `0x716f3405` (the lens stack of `example::e14_scene(48)` at 4 samples through an RSB round trip: native scalar,
+  SSE2 and AVX2, WASI scalar and `+simd128`) and `PINNED_E14_LENS_STACK_OFF_4SPP` `0x4c3a6b30` (the same scene with the mode off). The
+  WASI lines are in `engine.yml`'s existing step.
+- **Tests** (`integrator/e14_tests.rs`, `tests/e14-glass-depth.test.ts`): a stack of 8 smooth slabs (16 surfaces) is black at one counter of
+  8 and passes `(1 - R) / (1 + 15 R)` = 0.6 within 1.5 % with the glass depth (and 2, 4 and 6 slabs against their own closed forms); a
+  specular budget of 10 stays black and one of 16 gives the straight product `(1 - R)^16`; a pure delta chain is not clamped (0.5 clamp:
+  the old counter gives under 0.51 of the closed form, the new one the closed form) and a diffuse-then-glass path is, in both modes;
+  the glass sphere in a white furnace stays white (smooth and rough); the lens stack against a counter of 512, in the whole and by quadrant
+  (1.5 % and 3 %); determinism across tile and thread order; every sample of a smooth lobe is narrow however far in its tail, none of a
+  rough or diffuse one; the RSB bytes with and without the field; on the page the setting, the tiers, the migration (an old project is
+  off, a new one on), the project file round trip, the bytes of `RNDR`, and undo in the store.
+- **Breaks, each run on purpose** (the tests above fail, then were restored):
+  1. *The lobe flag read from the density of the sample (`bs.pdf >= SHARP_PDF`)*, my first version: the slab-stack clamp test failed
+     (0.553 against 0.6): a smooth GGX lobe's tail has a low density, 3.5 % of the events of a smooth glass looked diffuse. It is why the
+     flag is the lobe's.
+  2. *`is_delta` always false*: the slab stack goes black again, the lens-stack reference test fails and the pinned hash changes.
+  3. *The budget `spent` ignoring the specular one (one counter again)*: the 16-surface stack is black.
+  4. *The clamp counting every bounce (`clamp_n` as `bounce`)*: the pure-delta-chain test fails (0.5 against 0.6).
+  5. *Roulette at specular vertices too*: no test fails: a lossless chain has a throughput near one, so it is variance, not bias, and it is
+     the one piece the checks cannot tell.
+  6. *The depth counter kept as the total (`diff + spec`)*: the stack at 10 events passes its budget test, but the one at 16 fails.
+- **The card's parity** (`tools/gpu-check.mjs --only lensStack,lensStackClamp --samples 4096 --controls --sheet docs/ui/gpu-lens-stack.png`, the
+  lens stack of `tests/browser/gpu-scene.ts`, 96 × 96): see the table in *Report* of the PR; and the three pieces broken on the card, each of
+  which the check catches: without `GLASS_LOBE` the means fall 17 % (blocks 32 % RMS), without `GLASS_BUDGET` 17 % (32 %), and without
+  `GLASS_CLAMP` on the clamped scene 28 % (105 %).
+- **The sheet.** `node tools/e14-sheet.mjs` (`docs/ui/e14-glass-depth.png`, in *GALERIA*): the lens stack with one counter at 8 and the old
+  clamp (black inside), at 64 with the old clamp (grey: the clamp caps the panel seen through twelve surfaces), with the glass counted apart
+  and the same clamp (as the reference), and the reference (counter 512, no clamp).
+
+What did not fit:
+- **Next-event estimation through glass** is still not there (shadow rays stop at refracting surfaces, as before): a light seen only through
+  a lens is found by the BSDF rays and is noisy; that is E15's and O7's ground, not this phase's.
+- **The Fast preview** has no paths; it is not touched. The caustic photons keep `max_depth - 1` as their budget (the diffuse one).
+- **Rough glass** (roughness above 0.15) is a diffuse event: a frosted stack still needs the diffuse bounces.
+- **No WASM parity example** (`--write-e14-example`): the pin and the tests run in WASI, and the page's own test goes through the RSB only.
+- The tool names the TS lens stack and the Rust one apart (same geometry, written twice); O7's lens generator will replace both.
+
+◆ calls (for the lead to record in *Judgement calls*):
+1. **Which events are specular.** Straight events and the lobes of roughness up to 0.15 (`NARROW_ALPHA`), the same width `SHARP_PDF` already
+   calls mirror-like, decided by the lobe of the sample and not by its density (break 1).
+2. **Defaults.** Glass 24 in Draft (a six-element lens needs about 25 events, fewer for the front half), 48 in Preview and custom, 64 in Final;
+   the diffuse bounces keep 6, 8 and 12. A new project is `null` (the tier's); a project of before is 0.
+3. **The clamp.** Counts from the first non-specular vertex; the lead's two cases hold, and a path of only diffuse events is exactly the old rule.
+4. **Roulette.** Not at specular vertices; from the third diffuse one.
+5. **The UI.** A switch and two fields (the diffuse one is the old *Max bounces* by another name), not a second number beside the old one,
+   so an old project shows what it does and a new one has no number that means two things.
+6. **The bit.** 29, because bit 28 was W1's.
 
 ### E15 · Denoise guides through glass — **Opus**
 The albedo and normal guides stop at the first glass surface, so the denoiser smears what is seen inside a lens.
