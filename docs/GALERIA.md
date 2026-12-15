@@ -29,7 +29,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 #### E7c · The paint layers in the scene tree
 
 <a id="c-paint-layers-tree"></a><img src="ui/paint-layers-tree.png" width="262" alt="The top of the Parts tree. Under the part called Body, indented, two rows: Rust, with a brush icon and the words Paint effect and an open eye, and Dust, dimmed, with a brush icon, the words Paint effect and a crossed-out eye. The other parts, Base and Label, have no rows under them.">
-`paint-layers-tree.png` · `pending` · the paint layers under their part (`node tools/paint-layers-tree-shot.mjs`): the Body with a Rust layer and a Dust layer, the Dust hidden with its eye.
+`paint-layers-tree.png` · `882fb000` · the paint layers under their part (`node tools/paint-layers-tree-shot.mjs`): the Body with a Rust layer and a Dust layer, the Dust hidden with its eye.
 
 The path depth and clamp that count glass apart (E14).
 
