@@ -9,7 +9,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 318.
+320. [ ] **A room lit by its window is less noisy.** In a new project choose *Add ▸ Example room*, set the scene type to *Interior*, delete every light in *Lights* (the sun and the fill panels) and set the environment's *Strength* to 1, then delete the floor lamp: the room is lit by the sky through its window only. In *Render settings* choose *Render with ▸ CPU*, a fixed 64 samples, no denoise, and render a view of the room from inside, away from the window. Then select the room, find the window in the Room section and switch *Lets light in* off, and render the same view again. With the switch **on** the walls and the floor must be clearly smoother, and the two pictures must be equally bright; with it off, grainy. Switch it on again with *Ctrl+Z*. Render the same view with *Render with ▸ GPU*: it must be as bright as the CPU's, with the grain of the switch-off picture (the card does not use the window yet). Open a project saved with an earlier version that has no room: its renders must look as they did. Record: the two CPU renders side by side and the time of each.
 
 ## v0.2.13
 
