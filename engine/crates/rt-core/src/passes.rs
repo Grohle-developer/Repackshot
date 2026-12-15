@@ -67,6 +67,12 @@ pub const PASS_REFLECTION: u32 = 1 << 8;
 pub const PASS_LIGHT1: u32 = 1 << 9;
 /// The eight `light` passes (K8), one per light group.
 pub const PASS_LIGHTS: u32 = ((1 << LIGHT_GROUPS) - 1) * PASS_LIGHT1;
+/// E15: not a pass of the contract (it has no key, no plane and no bit of `RNDR.passes`): a host
+/// that asks a [`PassFilm`] for it also gets the denoiser's guides through glass
+/// ([`PassFilm::guide_albedo`], [`PassFilm::guide_normal`]), apart from the albedo and normal
+/// passes, which stay what the first hit gives. Outside [`PASS_ALL`], so every mask of the
+/// contract keeps meaning what it did.
+pub const PASS_GUIDE_GLASS: u32 = 1 << 30;
 /// Every pass this engine knows.
 pub const PASS_ALL: u32 = (1 << PASS_KEYS.len()) - 1;
 /// The six passes of phase X2, the AI guard's contract (`AI-POST.md` §7.4): `PASS_ALL` before N2
@@ -342,6 +348,12 @@ pub struct PassFilm {
     pub lights: [Vec<f32>; LIGHT_GROUPS],
     /// Image samples summed into each pixel's reflection and light groups.
     pub path_weight: Vec<f32>,
+    /// E15: summed guide albedo, 3 per pixel: the albedo multiplied by the throughput of the
+    /// delta chain the camera ray followed through glass (only with [`PASS_GUIDE_GLASS`]).
+    pub guide_albedo: Vec<f32>,
+    /// E15: the normal of the same hit, 3 per pixel, from the centre ray (only with
+    /// [`PASS_GUIDE_GLASS`]).
+    pub guide_normal: Vec<f32>,
 }
 
 /// `n` values of `v` when `on`, else none.
@@ -362,9 +374,11 @@ impl PassFilm {
     /// An empty film of the passes in `mask` over `width × height` pixels whose top-left pixel
     /// is `(origin_x, origin_y)` in image space. Everything starts as background.
     pub fn region(origin_x: u32, origin_y: u32, width: u32, height: u32, mask: u32) -> PassFilm {
-        let mask = mask & PASS_ALL;
+        let mask = mask & (PASS_ALL | PASS_GUIDE_GLASS);
         let n = width as usize * height as usize;
         let has = |bit: u32| mask & bit != 0;
+        // E15: the guides follow the albedo's samples and the exact normal's ray: both needed.
+        let guides = has(PASS_GUIDE_GLASS) && has(PASS_ALBEDO) && has(PASS_NORMAL);
         PassFilm {
             width,
             height,
@@ -385,6 +399,39 @@ impl PassFilm {
             reflection: plane(has(PASS_REFLECTION), n * 3, 0.0),
             lights: std::array::from_fn(|g| plane(has(PASS_LIGHT1 << g), n * 3, 0.0)),
             path_weight: plane(has(PASS_REFLECTION | PASS_LIGHTS), n, 0.0),
+            guide_albedo: plane(guides, n * 3, 0.0),
+            guide_normal: plane(guides, n * 3, 0.0),
+        }
+    }
+
+    /// True when this film makes the guides through glass (E15).
+    #[inline]
+    pub fn has_guides(&self) -> bool {
+        !self.guide_albedo.is_empty()
+    }
+
+    /// E15: adds one sample's guide albedo `c` to pixel `(x, y)`; [`PassFilm::resolve`] divides
+    /// it by the albedo's own sample count (one ray serves both, [`PassFilm::add_albedo`]).
+    #[inline]
+    pub fn add_guide_albedo(&mut self, x: u32, y: u32, c: Rgb) {
+        if self.guide_albedo.is_empty() {
+            return;
+        }
+        if let Some(i) = self.index(x, y) {
+            self.guide_albedo[i * 3] += c.r;
+            self.guide_albedo[i * 3 + 1] += c.g;
+            self.guide_albedo[i * 3 + 2] += c.b;
+        }
+    }
+
+    /// E15: writes the guide normal of pixel `(x, y)`.
+    #[inline]
+    pub fn set_guide_normal(&mut self, x: u32, y: u32, n: Vec3) {
+        if self.guide_normal.is_empty() {
+            return;
+        }
+        if let Some(i) = self.index(x, y) {
+            self.guide_normal[i * 3..i * 3 + 3].copy_from_slice(&[n.x, n.y, n.z]);
         }
     }
 
@@ -520,6 +567,18 @@ impl PassFilm {
                 }
             }
         }
+        // E15: the guide albedo is divided by the albedo's count, the same way.
+        let mut guide_albedo = vec![0.0; self.guide_albedo.len()];
+        if !guide_albedo.is_empty() {
+            for (i, &w) in self.albedo_weight.iter().enumerate() {
+                if w > 0.0 {
+                    let inv = 1.0 / w;
+                    for c in 0..3 {
+                        guide_albedo[i * 3 + c] = self.guide_albedo[i * 3 + c] * inv;
+                    }
+                }
+            }
+        }
         // The alpha is divided the same way, by its own count of samples.
         let mut alpha = vec![0.0; self.alpha.len()];
         for (i, &w) in self.alpha_weight.iter().enumerate() {
@@ -546,7 +605,7 @@ impl PassFilm {
         Passes {
             width: self.width,
             height: self.height,
-            mask: self.mask,
+            mask: self.mask & PASS_ALL,
             shadow: mean(&self.shadow, &self.shadow_weight, 1),
             reflection: mean(&self.reflection, &self.path_weight, 3),
             lights: std::array::from_fn(|g| match &self.lights[g] {
@@ -554,6 +613,8 @@ impl PassFilm {
                 sum => mean(sum, &self.path_weight, 3),
             }),
             albedo,
+            guide_albedo,
+            guide_normal: self.guide_normal.clone(),
             normal: self.normal.clone(),
             depth: self.depth.clone(),
             part_id: self.part_id.clone(),
@@ -594,6 +655,11 @@ pub struct Passes {
     pub reflection: Vec<f32>,
     /// The light of each light group, 3 per pixel (K8).
     pub lights: [Vec<f32>; LIGHT_GROUPS],
+    /// E15: the denoiser's albedo guide through glass, 3 per pixel (empty without
+    /// [`PASS_GUIDE_GLASS`]). Not a pass of the contract: [`Passes::planes`] never writes it.
+    pub guide_albedo: Vec<f32>,
+    /// E15: the denoiser's normal guide through glass, 3 per pixel (empty without it).
+    pub guide_normal: Vec<f32>,
 }
 
 impl Passes {
@@ -627,6 +693,8 @@ impl Passes {
             }
         };
         copy(&mut self.albedo, &region.albedo, 3);
+        copy(&mut self.guide_albedo, &region.guide_albedo, 3);
+        copy(&mut self.guide_normal, &region.guide_normal, 3);
         copy(&mut self.normal, &region.normal, 3);
         copy(&mut self.depth, &region.depth, 1);
         copy(&mut self.coc, &region.coc, 1);

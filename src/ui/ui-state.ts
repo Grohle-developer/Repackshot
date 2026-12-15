@@ -163,6 +163,8 @@ export interface BrushSettings {
   symmetry: 'none' | 'X' | 'Y' | 'Z';
   pressureSize: boolean;
   pressureStrength: boolean;
+  /** Where the stamp lies: on the surface's tangent plane under the pointer, or as a ball (the screen's circle on the surface). */
+  orientation: 'surface' | 'screen';
 }
 export type BrushTool = ({ part: string; layer: string | null } & BrushSettings) | null;
 

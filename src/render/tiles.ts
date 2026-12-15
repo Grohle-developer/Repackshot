@@ -143,6 +143,9 @@ export interface TileResult {
   alpha?: Float32Array;
   /** With passes, once per tile (the job whose `first` is 0): its exact planes (render/pass-planes.ts). */
   exact?: Uint32Array;
+  /** E15, with the guides through glass: the denoiser's albedo guide of the same samples (as `albedo`), and once per tile its normal guide. */
+  guideAlbedo?: Float32Array;
+  guideNormal?: Float32Array;
   /** E10: the samples are of a block of an adaptive round (`index` is the block's): its pixels. */
   block?: { x: number; y: number; w: number; h: number };
   /** K8: `count` samples of the passes of the image's paths (`PassAccumulator.addPaths`). */

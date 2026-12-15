@@ -4,7 +4,7 @@
 
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { autoCaustics, causticsFields, CAUSTICS_PRESETS, denoiseBits, denoiseIn, lightAngleDeg, toggledViewportDenoise, DENOISE_IMAGE, DENOISE_KEEP_NOISY } from '../src/core/caustics';
+import { autoCaustics, causticsFields, CAUSTICS_PRESETS, denoiseBits, denoiseIn, lightAngleDeg, toggledViewportDenoise, DENOISE_GLASS_GUIDES, DENOISE_IMAGE, DENOISE_KEEP_NOISY } from '../src/core/caustics';
 import { DEFAULT_ADVANCED, defaultRenderSettings, denoiseFraction, engineFieldsOf, migrateRender, patchSettings } from '../src/core/render';
 import { DENOISE_GUIDE_MASK, DENOISE_HALO, DENOISE_PRESETS, denoiseBand, denoiseBands, denoiseImage, hasDenoiseExport, MIN_BAND_ROWS, packBand } from '../src/render/denoise';
 import { Accumulator, luminanceF32 } from '../src/render/tiles';
@@ -16,8 +16,8 @@ describe('denoise and caustics settings', () => {
     expect(defaultRenderSettings().advanced).toEqual(DEFAULT_ADVANCED);
     expect([DEFAULT_ADVANCED.denoise, DEFAULT_ADVANCED.caustics, DEFAULT_ADVANCED.causticsQuality, DEFAULT_ADVANCED.saveNoisy]).toEqual(['BOTH', 'AUTO', 'MEDIUM', false]);
     const old = migrateRender({ advanced: { maxBounces: 4, clampIndirect: 2, seed: 9 } });
-    // E14: and a project of before has its glass counted with the rest (glassBounces 0).
-    expect(old.advanced).toEqual({ ...DEFAULT_ADVANCED, glassBounces: 0, maxBounces: 4, clampIndirect: 2, seed: 9 });
+    // E14, E15: and a project of before has its glass counted with the rest (glassBounces 0) and its denoiser guided by the first hit.
+    expect(old.advanced).toEqual({ ...DEFAULT_ADVANCED, glassBounces: 0, denoiseGlass: false, maxBounces: 4, clampIndirect: 2, seed: 9 });
     const saved = migrateRender({ advanced: { maxBounces: null, clampIndirect: 0, seed: 0, denoise: 'RENDER', saveNoisy: true, caustics: 'OFF', causticsQuality: 'HIGH' } });
     expect(saved.advanced).toMatchObject({ denoise: 'RENDER', saveNoisy: true, caustics: 'OFF', causticsQuality: 'HIGH' });
     // Nonsense becomes the default, through the store's patch too.
@@ -37,7 +37,8 @@ describe('denoise and caustics settings', () => {
     expect(denoiseBits('VIEWPORT', 'RENDER', true)).toBe(0);
     // The Full viewport's switch flips only the viewport's part.
     expect(['OFF', 'VIEWPORT', 'RENDER', 'BOTH'].map((m) => toggledViewportDenoise(m as never))).toEqual(['VIEWPORT', 'OFF', 'BOTH', 'RENDER']);
-    expect(engineFieldsOf({ ...DEFAULT_ADVANCED, saveNoisy: true }, 'RENDER')).toEqual({ denoise: 3, denoiseStrength: 1, caustics: { mode: 'AUTO', quality: 'MEDIUM' } });
+    expect(engineFieldsOf({ ...DEFAULT_ADVANCED, saveNoisy: true }, 'RENDER')).toEqual({ denoise: 3 | DENOISE_GLASS_GUIDES, denoiseStrength: 1, caustics: { mode: 'AUTO', quality: 'MEDIUM' } });
+    expect(engineFieldsOf({ ...DEFAULT_ADVANCED, saveNoisy: true, denoiseGlass: false }, 'RENDER').denoise).toBe(3);
   });
 
   it('U11b: the strength is 100 % by default and for a project of before, a whole percent 0..100, and a fraction for the engine', () => {

@@ -12685,6 +12685,28 @@ string in English and Spanish, the chrome achromatic.
 
 **Browser check.** `tools/uv-brush-check.mjs` opens the example, selects the label, `B`, *Make UVs for painting*, adds *Rust*, drags a stroke over the label (the history says *Paint on Label*, one undo takes it back) and screenshots the mode: `docs/ui/brush.png`; then the editor: `docs/ui/uv-editor.png`.
 
+**Brush fixes: correctness and speed (the owner's report on the tablet, v0.2.12).** *"The UVs don't work: suddenly a stroke paints the whole part with the material, or the ambient effect is not visible, it is very very slow, and painting on top feels odd."* Found and fixed on `Grohle/brush-fixes`:
+
+- **Root cause of the whole-part flash and the invisible effect.** The Fast preview drew paint through `paintedState`: every frame of a stroke made a new mask image (16 MB of RGBA at 2K), a new copy of the part's material with a new graph, and a bake of that graph in the graph workers (the 16 MB image copied to each of 2 to 4 workers, never freed). Until the bake came back the preview showed the **mean of each output over the whole part**, which for a layer is a tint or a material change on *all* of the part, then the effect appeared where it was painted: that is "it paints the whole part" and, with a second stroke already queued behind the bake, "it is not visible". The profile of one 40-event stroke (headless Chromium, 1×): 6.3 s of native time in uploads and message copies, `finishBake`, the workers' replies and `maskImage` on the main thread, 190 ms a pointer event. Nothing of this is brush maths: the rasteriser was 20 ms an event.
+- **The other half of "invisible".** A swipe on the tablet over the dock's *Opacity* slider left the layer at 0.06 (the owner's screenshot): the dock scrolls, and a finger that starts on a range input moves it. The sliders in the dock are now `touch-action: pan-y` (a vertical swipe scrolls, a sideways drag moves the slider) and the dock says *The layer is at 6 % opacity: what you paint will hardly show* under the slider when it is under 25 %.
+- **What changed.** (1) The Fast preview draws a painted layer as an **overlay**: a transparent copy of the part's geometry lit as the part is, with the layer's mask as its alpha map on the second UV set (`render/paint-overlay.ts`). A stroke writes tile rows into that texture (`addUpdateRange`, one `texSubImage2D` of one row each; only the rows the frame wrote) and the store hears of it **once, when the stroke ends** (one undo step, as before). Full, the renders, the GPU and the AR export still read `paintedState` (core/paint-graph.ts), unchanged. (2) The pointer is coalesced per animation frame; picks are bounded (12 a frame) and a quick flick is filled in on the screen; dabs queue and a frame makes as many as fit in 8 ms (the stroke lags a little on a slow device, the view never freezes). (3) The radius in pixels is now converted to the part's units from the camera (`ViewportPort.unitsPerPixel`: depth along the view and the field of view), not by up to three extra picks a radius away, and is never wider than half the part's diagonal. (4) The rasteriser bins triangles in a grid, writes the dab's weights into a 16-bit scratch (no `Map`) and keeps tiles in an array. (5) The mask images are a bounded cache (4 kept, the rest dropped from the registry and made again from their tiles on demand): a session of strokes no longer fills a tablet's memory. (6) A dev-server-only `window.__repackshot` (never in a build) for the browser checks.
+- **What Fast shows.** The colour, roughness, metal and clear coat of the effect (and of another material's own parameters), not the relief, and not the part's own textures under it; the dock says so (*Fast shows the colour and gloss of the layer; its relief, and the textures of the part under it, come out in Full and in the render*). ◆ **Wet** is drawn as a black film as opaque as the darkening it makes (a multiply cannot be a blend of three's materials).
+- ◆ **Defaults** (the lead's call, taken): a new layer stays at **opacity 1**, the effects' numbers are unchanged. The 0.06 of the screenshot was a swipe, not a default; the fix is the slider's `touch-action` and the faint-layer line, not a different default.
+- **Timings** (`node tools/brush-bench.mjs --throttle 1,4,6`, headless Chromium with SwiftShader: one frame of the scene is 60 to 80 ms there, so the GPU's share is not the tablet's; JS and native time are the part that matters). One stroke, 40 pointer events, the main thread's script time (everything but `(program)`/idle/GC) and the number of bakes: before, 1 250 ms at 1× and about 40 bakes (and 40 images of 16 MB); after, 190 to 370 ms at 1×, 900 ms at 4× and 1 600 ms at 6× (the 6× figure is spread over the frames by the 8 ms budget), no bake, no image, one store action, 23 to 64 row uploads of one stroke instead of one 16 MB texture a frame.
+- **Tests.** `tests/brush-fixes.test.ts` (15, no DOM) and `tests/brush-perf-browser.test.ts` (4, Chromium): a stroke shows in the view where it was dragged and costs one store action, no `~p` copy of the material and no mask image; the 27 px stroke paints a patch; the overlay's texture is the mask (flipped as an image is) and follows undo, hide and remove; the grid, the queue and the bounded cache. Each fails without its fix (the browser one fails with `paintedState` back in the preview: `[ 'm2~pn4' ]` where `[]` is expected, and with a store action a frame: 20 where 1 is expected).
+- **Left out.** Rasterising the dab on the GPU (a 2K dab on the bottle is about 100 000 texels and costs 5 ms of script at 1×; time-slicing keeps the view live on a slow device but the stroke lags); the same overlay in the path tracer's Full view (it commits to the store every 350 ms while a stroke goes on there); material layers draw their material's parameters, not its graph, in Fast.
+
+**Brush orientation: the stamp follows the surface (the owner's request, as in Nomad Sculpt).** On `Grohle/brush-surface` (stacked on the fixes above):
+
+- **The stamp.** `dabProjected` (core/paint-brush.ts): a disc of the radius, in millimetres of the part, **on the tangent plane** at the point under the pointer, cast along the normal onto what is under it. A texel is weighted by its surface point's distance from the dab's axis, not from its centre, so the footprint has the same size on the surface at any angle of view and does not stretch at a grazing angle. Points further than 0.6 radii from the plane are out, and so are triangles that face away from the brush, so the far wall of a thin part or the inside of a bottle is never painted through the front (the ball of the first brush did both). The normal turns along the stroke (the blend of the two ends), and the mirrored dab of a symmetry has the mirrored normal.
+- **The normal** is L10's smoothed normal (`smoothedNormal`, core/light-placement.ts) over the triangles inside the brush (`brushNormal`, core/paint-surface.ts), with the picked facet's normal deciding what is one surface and what a crease: on a 24-sided cylinder the cursor's normal is within half a facet's error of the true one and does not jump at an edge (`tests/brush-surface.test.ts`).
+- **The cursor** is a ring lying on the surface (render/brush-cursor.ts), turned by that normal, of the brush's radius on the surface, with a second ring where the soft edge begins and a black halo under the white so it reads on any surface in both themes; always over the model, never picked, placed once a frame from the last pointer position. The screen circle stays for the *Screen* orientation and on touch (a finger hides what is under it).
+- **The option.** *Brush orientation*: *Follow the surface* (the new default) or *Screen* (the first brush: a ball in the part's space, the circle's size). In the dock's second step and in *Settings ▸ Preferences ▸ Viewport and navigation* (`brush.orientation`), saved with the other settings.
+- ◆ **The radius** stays in **pixels** (the owner's control, and it keeps the brush the same size on screen when he zooms), converted at the hit point from the camera (`ViewportPort.unitsPerPixel`) into millimetres of the part once per dab: the stroke is then the same size on the surface whatever the viewing angle, and a surface far from the camera gets a wider stamp in millimetres. A radius in millimetres was the other choice.
+- **Tests.** `tests/brush-surface.test.ts` (16, no DOM): the disc is the radius in surface millimetres on planes tilted 0°, 35° and 70° and the same count at any angle; a stamp tilted against the plane narrows; the back of a thin plate is painted by the ball and not by the projected stamp (it fails with the facing test off); a stroke with normals; the smoothed normal on a faceted cylinder; the cursor's ring is flat in the tangent plane, at the radius, turned by the normal, never picked; the option's default, words and persistence. `tests/brush-surface-browser.test.ts` (2, Chromium): the ring stands on the body under the pointer turned by the surface's normal (radial, and turned by more than 0.25 rad between the middle and the side), follows the pointer, is hidden over another part and off the part; *Screen* shows the circle instead and the choice stays after leaving and entering the mode.
+- **Left out.** The ring is a flat annulus in the tangent plane drawn over the model, not draped on the surface (where the surface curves away its edge floats over it); draping it would take a ray cast per vertex a move. The Android check of the ring's weight under a finger is in the Windows checklist's tablet line.
+
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
@@ -22699,6 +22721,20 @@ it changes mean luminance and saturation by less than 0.1 %).
 - **S3g** (water that reads as water). Accepted: ◆1, Furmidge's k stays 1 (inside the published spread); ◆2–◆4, pearls only past a rear angle of 10°, 0.25 of the runner's radius, exponential spacing of 12 contact diameters (so rain on glass, metal, paint and plastic leaves a continuous streak); ◆5, the outline keeps the contact area by a uniform stretch, within ±10 % (measured 0.01 %); ◆6, the hanging drop's thinning as it is, `HANG_SAG` unchanged; ◆9, the mapping (clear coat ≥ 0.5 wets as Paint, paper by catalogue key). **Not accepted**: ◆7, glass to 65/35, since it makes drops on vertical glass larger (4.2 → 5.4 mm), against the owner's report that they grow too big; the table stays as S3b decided. ◆8, drops held at the rim of a level face and spilling over, and puddles past the capillary length, go to a later phase if they are asked for.
 - **S7** (liquids). Accepted as it stands: ◆1, the eight presets' numbers and looks (red wine's 6 mm absorption reads nearly black in a full glass, as a full glass of red wine does); ◆2, about 4,000 particles automatically, 1–50 mm by hand; ◆3, no slip at the walls; ◆4, `WALL_OVERLAP` 0.1 spacings and the 0.25-spacing gap; ◆5, the automatic priorities (liquid 1, other clear glass 2, only with a liquid in the scene); ◆6, the surface's reach, cell and iso-level; ◆7, the definition of level, honey's margin noted as thin; ◆8, the 20 s limit with a liquid; ◆9, `REST_PACKING` 0.90. Containers that move, two liquids meeting and foam go to a later phase if they are asked for. Its Windows checklist points are 229–232 (S3g took 225–228).
 
+- **E15** (the denoiser's guides through glass; the lead, 2026-12-15). Reviewed; ◆ calls (a), (b), (e) and (f) accepted as
+  built, (c) changed and (d) settled:
+  - **(a) Reflection or refraction by the larger Fresnel term**, a fixed rule (above one half reflects, a tie transmits),
+    no random draw, so every sample of a pixel agrees and the guide has no noise of its own.
+  - **(b) A chain that finds no surface gives the first hit's own guide**, not black: a pane over the environment keeps
+    its glass tint and edges.
+  - **(c) The chain follows up to 32 events**, not 12: a lens of six elements needs about 25 delta events, and at 12 it
+    would fall back to the first hit's guide, the very case the phase is for. A stack of eight slabs (16 surfaces) is
+    tested to reach the paper behind it.
+  - **(d) The narrow lobe is E14's `bsdf::NARROW_ALPHA`** (0.0225, roughness 0.15), one constant for both phases.
+  - **(e) One setting, E14's migration**: on in a new project, off in a saved one, and no feature bit (the page tests
+    for the exports, the launcher ignores the `RNDR.denoise` bit it does not know).
+  - **(f) The albedo guide follows the samples, the normal guide the centre ray**, as X2's two passes do.
+
 **1.9** (double bar in aintfilm's LUT carousel) belongs to another
 repository; the triage notes that Repackshot also draws the plugin's recipe
 carousel, with no vertical bar.
@@ -23367,11 +23403,74 @@ What did not fit:
    so an old project shows what it does and a new one has no number that means two things.
 6. **The bit.** 29, because bit 28 was W1's.
 
-### E15 · Denoise guides through glass — **Opus**
+### E15 · Denoise guides through glass — **Opus** — done
 The albedo and normal guides stop at the first glass surface, so the denoiser smears what is seen inside a lens.
 - **The guides.** Follow the delta chain to the first non-delta hit, and write throughput × albedo and its normal
   there.
 - **The pass contract.** These are separate denoise guides, so X2's pass contract stays as it is.
+
+**Done.** `Advanced ▸ Denoise ▸ Guide through glass` (`RNDR.denoise` bit 2, `DENOISE_GLASS_GUIDES`).
+- **The chain** (`rt-core/src/integrator/guide.rs`). When a camera ray's first hit is a delta surface (smooth clear
+  glass or a thin clear wall, roughness² at most `NARROW_ALPHA` 0.0225, E14's narrow-lobe definition; a polished metal
+  that is not glass), the guide follows the ray: at each interface the exact Fresnel term picks the reflection if it is
+  above one half and the refraction otherwise (a tie transmits), until the first surface that is not one, at most 32
+  events. The albedo there (`surface_albedo`, which `first_hit` now shares: pattern, program, textures and labels,
+  weather) is multiplied by the throughput: `1 − F` (or `2R/(1+R)` for a thin sheet) per refraction, `F` per
+  reflection, the base colour once at the exit of a solid or through a thin wall (Beer–Lambert over the segment inside
+  when it has an absorption distance), Schlick's reflectance for a metal. The normal is that hit's, from the centre
+  ray, as X2's is. A first hit that is not a delta surface casts no ray more and gives X2's own values bit for bit.
+  A chain that does not end on a surface (the environment, absorbed, the floor of a shadow catcher, more than 32
+  events) gives the first hit's guide, so a pane with nothing behind it is guided as before.
+- **Apart from the contract.** `PASS_GUIDE_GLASS` (bit 30, outside `PASS_KEYS` and `PASS_ALL`) asks a `PassFilm` for
+  two more planes (`guide_albedo` summed with the albedo's samples, `guide_normal`); `Passes::planes()` never writes
+  them, the albedo and normal passes of X2 are what they were (byte for byte, tested), and
+  `DenoiseInput::whole` takes the guide planes where a host made them. The hosts (`rt-cli::passes_for`, `rt-app`'s
+  final and live viewport jobs through `rt_post::denoise::guide_passes_of`) ask for it when the scene says so;
+  the kept passes the AI receives are made without it.
+- **On the page.** The workers make the guides, also beside the graphics card's image (G2 says so, and no GPU code
+  changed: `tools/gpu-check.mjs` has nothing new to compare): two new exports of `rt.wasm`,
+  `rt_render_tile_guide_albedo` (every sample) and `rt_render_tile_guide_normal` (once per tile), called when the job's
+  mask carries `GUIDE_GLASS_BIT`. `PassAccumulator.resolveForDenoise()` hands the denoiser the guides in the albedo and
+  normal planes; `resolve()`, which is what a render returns as its passes, is untouched.
+- **Setting.** On in a new project, off in a project saved before E15 (`migrateRender`, like E14), so old projects
+  denoise as they did. The bit is read by an engine that knows it and ignored by one that does not (unknown
+  `denoise` bits are kept and ignored), so it needs no feature bit.
+- **Measured** (`denoise/glass_tests.rs`: a pane of glass 10 mm thick over a label of 10 stripes, ink 0.08 and paper
+  0.8, 64 × 32 px, 4 samples, against a 512-sample render of the same scene, over the pixels behind the pane):
+  mean squared error 0.00857 (noisy) → 0.00111 with the first hit's guides → 0.00016 with the guides through glass
+  (7 times lower); the stripes' edge contrast (mean |Δ| between neighbours) 0.0311 in the reference, 0.0247 kept by the
+  first hit's guides (79 %), 0.0300 by the new ones (96 %). On axis, the guide's albedo is the paper's 0.8 × (1 − 0.04)²
+  to 1e-4 and at 12° to 1e-3, against Fresnel formulas computed in `f64` in the test.
+- **Pins.** `PINNED_GUIDE_ALBEDO` `0x553790ca` and `PINNED_GUIDE_NORMAL` `0x55fc38f5` (the guides of the pane over its
+  label at 4 samples, rt-core) and `PINNED_DENOISED_PANE_4SPP` `0x64faec19` (the denoised image, rt-post): native,
+  and in WASI scalar and `+simd128` (`engine.yml`'s WebAssembly step now names `e15_tests` and `glass_tests`). No other
+  pin moves: with the bit off nothing is rendered differently (the albedo of the first hit is computed by the same
+  code, now a function), and no pinned scene turns the bit on.
+- **Checks.** `tests/e15-glass-guides.test.ts` (the setting and its migration, the bit, the accumulator and, with the
+  real `rt.wasm`, the two exports); `rt-cli`'s `the_guides_through_glass_change_the_denoise_and_nothing_else` (the
+  glass bottle: the image, the passes of X2 and the thread-independence of the denoise, and an old scene's denoise
+  bit for bit).
+
+Breaks tried on purpose, each caught: the albedo not multiplied by the throughput (5 of the 10 `e15_tests`); the
+Fresnel rule always transmitting (the rule's test); the guide normal leaking into X2's normal pass (the contract test
+and rt-cli's); the denoiser ignoring the guide albedo (both `glass_tests`); the guide albedo divided wrongly (the pins);
+no tint at the exit (the tint test); the migration leaving the bit on for an old project, the bit dropped from
+`denoiseBits`, and `resolveForDenoise` returning the passes of the contract (the page tests).
+
+**What did not fit.** (1) A **network render** (Y13's helpers) does not carry the guides: a final that denoises with
+the bit set renders its tiles here, as it does with caustics. (2) The chain follows no dispersion, thin films,
+scattering media, nested solids' priorities or particles (it stops there and gives the first hit's guide), and glass
+with a roughness over 0.15 is not a delta surface. (3) The viewport's *Fast* preview has no denoiser. (4) No
+GPU change, so no `gpu-check` scene: the card's image is untouched and its guides are the workers'.
+
+**◆ Judgement calls** (the lead records them): (a) **reflection or refraction by the larger Fresnel term**, a fixed
+rule (above one half reflects, a tie transmits) and no random choice, so every sample of a pixel agrees and the
+guide has no noise of its own; OIDN's text picks the path that carries more light, as here. (b) **A chain that finds no
+surface gives the first hit's guide** (not black): a pane over the environment keeps its glass tint and edges, as
+before. (c) **32 events** at most (the lead raised it from my 12: a lens of six elements needs about 25)
+(d) **Narrow-lobe threshold** is E14's `bsdf::NARROW_ALPHA` (0.0225, roughness 0.15), shared. (e) **A new setting with the migration of E14**: on for a new project, off
+for a saved one, and no feature bit (the page tests export presence, the launcher ignores the bit it does not know).
+(f) **The albedo guide follows the samples, the normal the centre ray**, as X2's two passes do.
 
 ### O7 · Lens generator from prescriptions — **Opus**
 Real spherical elements give a lens its depth. Flat discs reflect a softbox as a rectangle; curved caps compress it

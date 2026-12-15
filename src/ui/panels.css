@@ -2817,6 +2817,11 @@
   gap: 14px;
   padding: 10px var(--pad) 14px;
 }
+/* A finger that starts on a slider and goes up or down scrolls the dock; only a sideways drag moves the slider (a stray swipe
+   once left a layer at 6 % opacity and the effect looked missing). */
+.brush-dock input[type='range'] {
+  touch-action: pan-y;
+}
 .brush-dock-body > [hidden] {
   display: none;
 }

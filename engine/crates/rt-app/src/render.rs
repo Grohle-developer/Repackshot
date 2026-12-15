@@ -54,14 +54,14 @@ use rt_core::adaptive::{gather, rescale, Adaptive, BlockWork};
 use rt_core::caustics::{Photon, PhotonMap};
 use rt_core::image::Film;
 use rt_core::integrator::Prepared;
-use rt_core::passes::{PassFilm, Passes, PASS_ALL, PASS_PATHS};
+use rt_core::passes::{PassFilm, Passes, PASS_ALL, PASS_GUIDE_GLASS, PASS_PATHS};
 use rt_core::pixel_filter::EdgeMask;
 use rt_core::render::{
     render_block_paths, render_tile_albedo_edges, render_tile_exact, render_tile_paths, tile_grid,
 };
 use rt_core::scene::{Scene, DENOISE_IMAGE, DENOISE_KEEP_NOISY};
 use rt_core::simd::Isa;
-use rt_post::denoise::{denoise_rows_at, DenoiseInput, Preset, GUIDE_PASSES};
+use rt_post::denoise::{denoise_rows_at, guide_passes_of, DenoiseInput, Preset};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -1610,6 +1610,8 @@ fn render(
                 && job.limit_ms.is_none()
                 && !Adaptive::enabled(&scene.render)
                 && !prepared.has_caustics()
+                // E15: the guides through glass are not among what a helper sends back.
+                && guide_passes_of(scene) & PASS_GUIDE_GLASS == 0
         })
         .map(|p| crate::net::fanout::Fanout::new(p.links.clone(), Arc::clone(&p.rsb), tiles.len()));
     let net = fan.as_ref();
@@ -1625,7 +1627,7 @@ fn render(
         job.kind == Kind::Final && job.denoise & DENOISE_IMAGE != 0 && job.denoise_strength > 0.0;
     let mask = job.passes
         | if denoise || live.is_some() {
-            GUIDE_PASSES
+            guide_passes_of(scene)
         } else {
             0
         };
@@ -2583,6 +2585,7 @@ impl Engine {
 mod tests {
     use super::*;
     use rt_core::render::render_tile_albedo;
+    use rt_post::denoise::GUIDE_PASSES;
 
     fn small_example(samples: u32, w: u32, h: u32) -> Scene {
         let mut scene = rt_core::example::scene();

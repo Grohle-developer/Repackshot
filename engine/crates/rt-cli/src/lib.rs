@@ -8,14 +8,14 @@ use rt_core::caustics::PhotonMap;
 use rt_core::color::Tonemap;
 use rt_core::image::Film;
 use rt_core::integrator::Prepared;
-use rt_core::passes::{PassFilm, Passes, PASS_ALL, PASS_PATHS};
+use rt_core::passes::{PassFilm, Passes, PASS_ALL, PASS_GUIDE_GLASS, PASS_PATHS};
 use rt_core::pixel_filter::EdgeMask;
 use rt_core::render::{
     render_block_paths, render_tile_albedo_edges, render_tile_exact, render_tile_paths, tile_grid,
 };
 use rt_core::scene::{Scene, DENOISE_IMAGE};
 use rt_core::simd::Isa;
-use rt_post::denoise::{denoise_rows_at, DenoiseInput, Preset, GUIDE_PASSES};
+use rt_post::denoise::{denoise_rows_at, guide_passes_of, DenoiseInput, Preset};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -78,11 +78,12 @@ pub struct AdaptiveRun {
 /// The passes a render of `scene` needs: its own, and the denoiser's guides when it denoises.
 pub fn passes_for(scene: &Scene) -> u32 {
     let guides = if scene.render.denoise & DENOISE_IMAGE != 0 {
-        GUIDE_PASSES
+        guide_passes_of(scene)
     } else {
         0
     };
-    (scene.render.passes | guides) & PASS_ALL
+    // E15: the guides through glass ride on the film's mask, apart from the contract's passes.
+    ((scene.render.passes | guides) & PASS_ALL) | (guides & PASS_GUIDE_GLASS)
 }
 
 /// Denoises `film` (`samples` samples per pixel) with its `passes` on `threads` threads: bands

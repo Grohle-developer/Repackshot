@@ -75,7 +75,8 @@ import type { EngineLensInfo } from '../core/traced-lens';
 import { GraphBakes } from './graph-preview';
 import type { MaterialGraph } from '../core/material-graph';
 import { wearGraph, wearVariant, wornVariants } from '../core/wear-graph';
-import { paintedState } from '../core/paint-graph';
+import { PaintOverlays } from './paint-overlay';
+import { BrushCursor, type CursorSpec } from './brush-cursor';
 import { BAKE_SIZE, fastFamilyGraph, graphKnotSpec } from '../core/material-preview';
 import type { MaterialInstance } from '../core/materials';
 import { poseRows, visibleScatters } from '../core/scatter';
@@ -413,6 +414,10 @@ export class PreviewEngine implements RenderEngine {
   private envKey = '';
   private envTexture: THREE.Texture | null = null;
   private envMap: THREE.Texture | null = null;
+  /** E7c: the brush's paint over the parts. */
+  /** E7c: the brush's ring on the surface under the pointer. */
+  private readonly brushCursor = new BrushCursor();
+  private readonly paintOverlays = new PaintOverlays((m) => void this.section.sided(this.section.clip(m)), () => (this.needsRender = true));
   /** The background image (BACKPLATE) for the viewport, and the canvas of its pixels, by image id. */
   private plateKey = '';
   private plateTexture: THREE.CanvasTexture | null = null;
@@ -584,7 +589,7 @@ export class PreviewEngine implements RenderEngine {
       g.visible = false;
     }
     this.focusFill.renderOrder = -2;
-    this.overlayRoot.add(this.focusFill, this.focusLines, this.focusDots, this.glyphLines, this.glyphSelected, this.glyphDots, this.motionLines, this.motionDots, this.gizmo.root);
+    this.overlayRoot.add(this.focusFill, this.focusLines, this.focusDots, this.glyphLines, this.glyphSelected, this.glyphDots, this.motionLines, this.motionDots, this.gizmo.root, this.brushCursor.group);
     this.overlayScene.add(this.overlayRoot);
   }
 
@@ -836,9 +841,11 @@ export class PreviewEngine implements RenderEngine {
   // ------------------------------------------------------------------ sync
 
   sync(project: ProjectState, previous: ProjectState | null): void {
-    // E7c: the paint on the parts is laid over their materials as nodes (core/paint-graph.ts); the same objects while it does not change.
-    const state = paintedState(project);
-    const prev = previous ? paintedState(previous) : null;
+    // E7c: the paint on the parts is drawn as overlays lying on them (render/paint-overlay.ts), not laid over their materials as
+    // nodes (core/paint-graph.ts, which Full, the renders and the GPU read): a stroke must show in the frame it is made, and a
+    // material graph is a bake of seconds.
+    const state = project;
+    const prev = previous;
     this.state = state;
     const full = prev === null;
     const nodesChanged = full || state.scene.nodes !== prev.scene.nodes || state.scene.roots !== prev.scene.roots;
@@ -878,6 +885,8 @@ export class PreviewEngine implements RenderEngine {
     this.applyLiquidGeometry(state, pose);
     this.held = !posed && pose ? new Set(Object.keys(pose.nodes)) : null;
     this.poseActive = posed;
+    // E7c: the painted layers, over the geometry the part now draws.
+    this.paintOverlays.sync(state, this.objects, nodesChanged || weatherChanged);
     // Q1: the section plane where the playhead has put it, and the caps of what it cuts (made again when the parts or
     // the materials changed, or the section went on or off).
     const wasCutting = this.section.active;
@@ -886,7 +895,7 @@ export class PreviewEngine implements RenderEngine {
     const planeMoved = this.section.setPlane(cut ? { normal: toThree(cut.normal), distance: cut.distance, cap: cut.cap } : null);
     if (this.section.active !== wasCutting) {
       // Both sides of every material while it cuts (an open mesh shows its inside), the front otherwise.
-      for (const m of [this.fallbackMaterial, ...this.allMaterials(), ...this.knotMaterials.values()]) this.section.sided(m);
+      for (const m of [this.fallbackMaterial, ...this.allMaterials(), ...this.knotMaterials.values(), ...this.paintOverlays.materials()]) this.section.sided(m);
       // The studio's pieces take the material that carries no plane while it cuts, their own again after.
       this.assignMaterials(state);
     }
@@ -2650,7 +2659,7 @@ export class PreviewEngine implements RenderEngine {
     if (this.panoramaOf()) return;
     const gizmo = this.gizmo.visible && !this.gizmoPosed();
     // N6: the track of the animation selected in the timeline goes over everything too, also while it plays.
-    const motion = this.motionLines.visible || this.motionDots.visible || this.focusLines.visible;
+    const motion = this.motionLines.visible || this.motionDots.visible || this.focusLines.visible || this.brushCursor.group.visible;
     if (!gizmo && this.glyphs.length === 0 && !motion) return;
     // The glyphs of lights and cameras (L4) go with the gizmo, over everything; while the animation plays, not the gizmo.
     const shown = this.gizmo.root.visible;
@@ -2994,6 +3003,35 @@ export class PreviewEngine implements RenderEngine {
     }
     // While rt.wasm loads the boxes stand in for the particles and the meter waits.
     this.particleStats = rt === undefined ? null : { shown, total, boxesOnly: rt === null };
+  }
+
+  // ------------------------------------------------------------------ paint (E7c)
+
+  /** A stroke in progress: the mask rows it wrote go to the part's overlay at once (see `PaintOverlays.live`). */
+  paintLive(part: NodeId, layer: string, written: { tiles: Iterable<[number, Uint8Array]>; rows: readonly number[] }): void {
+    this.paintOverlays.live(part, layer, written, this.objects);
+    this.needsRender = true;
+  }
+
+  /** E7c: puts the brush's ring on the surface (scene units, Z up), or takes it away. */
+  setBrushCursor(spec: CursorSpec | null): void {
+    // The overlay root is the model's own space (Z up), as the gizmo's is: the picked point goes in as it is.
+    this.brushCursor.place(spec, (v) => new THREE.Vector3(v[0], v[1], v[2]));
+    this.needsRender = true;
+  }
+
+  /** How much the overlays have done (the bench and the tests): created, restyled, uploads, rows uploaded. */
+  paintStats(): Readonly<{ created: number; restyled: number; uploads: number; rowsUploaded: number }> {
+    return this.paintOverlays.stats;
+  }
+
+  /**
+   * The length (scene units, mm) one pixel of the view is worth at a world point: the brush's radius in pixels becomes a
+   * radius on the surface from this, with no second pick. A perspective view by the point's depth along the view, an
+   * orthographic one by its zoom. Null with no view yet.
+   */
+  unitsPerPixel(point: Vec3): number | null {
+    return this.state && this.height > 0 ? this.worldPerPixel(point) : null;
   }
 
   // ------------------------------------------------------------------ pick
@@ -3448,6 +3486,8 @@ export class PreviewEngine implements RenderEngine {
     for (const g of this.geometries.values()) g.dispose();
     for (const m of this.allMaterials()) m.dispose();
     for (const m of this.knotMaterials.values()) m.dispose();
+    this.paintOverlays.dispose();
+    this.brushCursor.dispose();
     this.section.dispose();
     this.panorama.dispose();
     for (const m of this.hiddenMaterials.values()) m.dispose();
