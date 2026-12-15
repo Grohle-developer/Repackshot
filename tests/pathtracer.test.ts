@@ -13,11 +13,13 @@ import { WATCHDOG } from '../src/render/watchdog';
 import { installDom } from './launcher-mock';
 import { exampleState } from './helpers';
 import { DENOISE_GUIDE_MASK } from '../src/render/denoise';
+/** The guides of a denoise in a new project: E15's guides through glass are on in it. */
+const GUIDES = DENOISE_GUIDE_MASK | GUIDE_GLASS_BIT;
 import { DEFAULT_ADVANCED } from '../src/core/render';
 import type { WorkerReply, WorkerRequest } from '../src/render/pool-protocol';
 import { Accumulator, alphaByte, assignTiles, chooseScale, exactBytes, Generations, gpuPassCap, LIVE_ALBEDO_SAMPLES, LIVE_PASS_MS, livePassCap, MAX_PASS_SAMPLES, nextPass, poolSize, scaledSize, TILE, tileGrid, type TileResult } from '../src/render/tiles';
 import { exactPixel, exposureGain } from '../src/render/tonemap';
-import { ALBEDO_BIT, EXACT_BITS, PassAccumulator, wordsPerPixel } from '../src/render/pass-planes';
+import { ALBEDO_BIT, EXACT_BITS, GUIDE_GLASS_BIT, PassAccumulator, wordsPerPixel } from '../src/render/pass-planes';
 import { passMask } from '../src/core/passes';
 import { GpuLane, type DeviceChoice } from '../src/render/gpu/choice';
 import type { GpuScene } from '../src/render/gpu/scene';
@@ -984,7 +986,7 @@ describe('the viewport of the pool', () => {
     // The viewport's worker rendered no part of the Render, and the viewport asks for no pass but the guides of its
     // denoise (E5b-1: denoise is on in the viewport by default).
     expect(during[3].some(isRender)).toBe(false);
-    for (const jobs of during) for (const m of jobs) expect(m.passes ?? 0).toBe(isRender(m) ? mask : DENOISE_GUIDE_MASK);
+    for (const jobs of during) for (const m of jobs) expect(m.passes ?? 0).toBe(isRender(m) ? mask : GUIDES);
     // Alone (Fast: every worker), the same passes, bit for bit, and what the tiles gave.
     engine.setActive(false);
     const alone = await engine.renderPixels(opts);
@@ -1005,7 +1007,7 @@ describe('the viewport of the pool', () => {
     await settle(engine, 30);
     // The jobs ask for the guides, and the denoiser runs on the viewport's workers with the viewport's preset, whose
     // halo is 24 rows (one band here: 64 rows).
-    expect(workers.flatMap(jobsOf).every((m) => m.passes === DENOISE_GUIDE_MASK)).toBe(true);
+    expect(workers.flatMap(jobsOf).every((m) => m.passes === GUIDES)).toBe(true);
     const asked = workers.flatMap((w) => w.denoised);
     expect(asked.length).toBeGreaterThan(0);
     expect(asked.every((m) => m.y0 === 0 && m.y1 === 64 && m.lo === 0 && m.hi === 64 && m.preset === 'VIEWPORT')).toBe(true);
@@ -1029,7 +1031,7 @@ describe('the viewport of the pool', () => {
     expect(after.flat().length).toBeGreaterThan(0);
     expect(after.flat().every((m) => m.first > 0)).toBe(true);
     expect(engine.status().scale).toBe(1);
-    expect(after.flat().every((m) => (m.first >= LIVE_ALBEDO_SAMPLES ? m.passes === (DENOISE_GUIDE_MASK & ~ALBEDO_BIT) : m.passes === DENOISE_GUIDE_MASK))).toBe(true);
+    expect(after.flat().every((m) => (m.first >= LIVE_ALBEDO_SAMPLES ? m.passes === (GUIDES & ~ALBEDO_BIT) : m.passes === GUIDES))).toBe(true);
     // (A denoise already on its way may still be answered, but none is asked for after.)
     await settle(engine, 10);
     const settled = workers.map((w) => w.denoised.length);
@@ -1183,7 +1185,7 @@ describe('the viewport of the pool', () => {
     expect(Array.from(px.sum!.filter((_, i) => i % 4 === 3))).toEqual(Array.from(noisy.filter((_, i) => i % 4 === 3)));
     expect(px.noisy!.data).not.toEqual(px.data);
     // Every job asked for the guides; no pass came back that was not asked for.
-    expect(workers.flatMap(jobsOf).every((m) => m.passes === DENOISE_GUIDE_MASK)).toBe(true);
+    expect(workers.flatMap(jobsOf).every((m) => m.passes === GUIDES)).toBe(true);
     expect(px.passes).toBeUndefined();
     // Denoise off (or only in the viewport): none, and no noisy copy.
     const plain = await engine.renderPixels({ ...opts, advanced: { ...advanced, denoise: 'VIEWPORT' } });
@@ -1581,7 +1583,7 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
       expect(v.st.gpu).toEqual({ name: 'Card' });
       const guides = jobs(v.workers) as Extract<WorkerRequest, { type: 'job' }>[];
       expect(guides).toHaveLength(2);
-      expect(guides.every((j) => j.first === 0 && j.count === LIVE_ALBEDO_SAMPLES && j.passes === DENOISE_GUIDE_MASK)).toBe(true);
+      expect(guides.every((j) => j.first === 0 && j.count === LIVE_ALBEDO_SAMPLES && j.passes === GUIDES)).toBe(true);
       // And their samples are not in the image: it is the card's, and the denoise was made of it.
       const denoises = v.workers.flatMap((w) => w.denoised);
       expect(denoises.length).toBeGreaterThan(0);

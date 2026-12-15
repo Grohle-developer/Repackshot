@@ -885,6 +885,46 @@ fn denoise_lowers_the_error_against_a_long_reference_on_sheet_scenes() {
     }
 }
 
+#[test]
+fn the_guides_through_glass_change_the_denoise_and_nothing_else() {
+    // E15: with `RNDR.denoise` bit 2 the denoiser is guided through the glass: the image without
+    // denoise, the passes of the contract (what the AI receives) and the thread-independence of the
+    // denoise are what they were; only the denoised image moves.
+    use rt_core::passes::{Plane, PASS_X2};
+    use rt_core::scene::DENOISE_GLASS_GUIDES;
+    let mut scene = rt_cli::scenes::glass_bottle((48, 36));
+    scene.render.passes = PASS_X2;
+    scene.render.denoise = rt_core::scene::DENOISE_IMAGE;
+    let first_hit = rt_cli::render(&scene, 8, 4);
+    scene.render.denoise |= DENOISE_GLASS_GUIDES;
+    let through = rt_cli::render(&scene, 8, 4);
+    assert_eq!(first_hit.film.resolve(), through.film.resolve());
+    let (a, b) = (
+        first_hit.passes.as_ref().expect("passes"),
+        through.passes.as_ref().expect("passes"),
+    );
+    assert!(a.guide_albedo.is_empty() && !b.guide_albedo.is_empty());
+    let planes =
+        |p: &rt_core::passes::Passes| p.planes().iter().map(Plane::fnv1a).collect::<Vec<_>>();
+    assert_eq!(planes(a), planes(b), "the passes of X2 are the first hit's");
+    assert_ne!(
+        first_hit.denoised(4).expect("guides"),
+        through.denoised(4).expect("guides")
+    );
+    assert_eq!(
+        through.denoised(1).expect("guides"),
+        through.denoised(4).expect("guides")
+    );
+    // A scene that denoises without the bit is the one of before, bit for bit.
+    let mut plain = rt_cli::scenes::glass_bottle((48, 36));
+    plain.render.denoise = rt_core::scene::DENOISE_IMAGE;
+    let plain = rt_cli::render(&plain, 8, 4);
+    assert_eq!(
+        plain.denoised(4).expect("guides"),
+        first_hit.denoised(4).expect("guides")
+    );
+}
+
 /// FNV-1a over the little-endian bytes of every float (rt-core's test hash).
 fn fnv1a_f32(values: &[f32]) -> u32 {
     values

@@ -61,7 +61,7 @@ import type { ProjectState } from '../core/store';
 import type { ViewportLimit } from '../core/settings';
 import { programsView, readsCameras, readsDrops, readsGlassLayout, readsIes, readsMotionBlur, readsNested, readsScatter, readsSmoke, readsStrands, readsVolumes, readsWetFine, readsWetFlight, readsWetFloor, readsWetMotes, readsWetParts, readsWetShapes, readsTextures, type EngineStatus, type PickHit, type RenderOptions } from './engine';
 import { adaptiveKey, QUIET_MS, viewAdaptive, type RenderedPixels, type SceneSource, type TracerView } from './pathtracer';
-import { CAUSTICS_PRESETS, DENOISE_IMAGE, denoiseIn } from '../core/caustics';
+import { CAUSTICS_PRESETS, DENOISE_GLASS_GUIDES, DENOISE_IMAGE, denoiseIn } from '../core/caustics';
 import { advancedTouchesView, engineFieldsOf } from '../core/render';
 import { DEFAULT_PIXEL_FILTER, pixelFilterFields, type PixelFilterFields, type PixelFilterSetting } from '../core/antialias';
 import { liveFrameOf } from './live-frame';
@@ -639,7 +639,7 @@ export class NativeEngine {
         // E5b-1: the launcher renders its caustics; U11: a full-resolution view can always be denoised (its live
         // switch is a query of the job, so the scene is the same either way).
         ...engineFieldsOf(state.render.advanced, 'VIEWPORT'),
-        denoise: scale > 1 ? 0 : DENOISE_IMAGE,
+        denoise: scale > 1 ? 0 : DENOISE_IMAGE | (state.render.advanced.denoiseGlass ? DENOISE_GLASS_GUIDES : 0),
         // E11: a gesture's frames keep the filter but not the edge samples.
         pixelFilter: this.filter.pixelFilter,
         edgeSupersample: scale > 1 ? 1 : this.filter.edgeSupersample,

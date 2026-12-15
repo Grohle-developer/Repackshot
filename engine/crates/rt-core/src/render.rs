@@ -20,6 +20,7 @@
 use crate::caustics::PhotonMap;
 use crate::color::Rgb;
 use crate::image::Film;
+use crate::integrator::guide;
 use crate::integrator::{
     first_hit, floor_shadow, radiance_split, BvhTracer, Grouped, Prepared, Reflected, Split, Tracer,
 };
@@ -750,7 +751,7 @@ fn render_tile_exact_traced<T: Tracer>(
     film: &mut PassFilm,
     tracer: &T,
 ) -> u64 {
-    if film.mask & PASS_EXACT == 0 {
+    if film.mask & PASS_EXACT == 0 && !film.has_guides() {
         return 0;
     }
     let x_end = tile.x.saturating_add(tile.w).min(scene.render.width);
@@ -763,8 +764,14 @@ fn render_tile_exact_traced<T: Tracer>(
             let mut ray = centre_ray(scene, x, y);
             let _time = shutter.as_ref().map(|s| s.at(0.5, &mut ray));
             rays += 1;
-            let exact = Exact::of(scene, &ray, first_hit(scene, prepared, tracer, &ray));
+            let hit = first_hit(scene, prepared, tracer, &ray);
+            let exact = Exact::of(scene, &ray, hit);
             film.set_exact(x, y, &exact);
+            // E15: the normal the denoiser is guided by behind glass, from the same ray.
+            if film.has_guides() {
+                let guide = guide::through_glass(scene, prepared, tracer, &ray, hit);
+                film.set_guide_normal(x, y, guide.normal);
+            }
         }
     }
     rays
@@ -845,9 +852,14 @@ fn render_tile_albedo_traced(
                 let hit = first_hit(scene, prepared, &tracer, &ray);
                 film.add_albedo(x, y, albedo_of(scene, hit));
                 film.add_alpha(x, y, coverage_of(hit));
+                if film.has_guides() {
+                    let g = guide::through_glass(scene, prepared, &tracer, &ray, hit);
+                    film.add_guide_albedo(x, y, g.albedo);
+                }
                 continue;
             }
             let mut sum = Rgb::BLACK;
+            let mut guided = Rgb::BLACK;
             let mut covered = 0.0f32;
             for j in 0..k {
                 let index = sub_sample(sample_index, k, j);
@@ -861,10 +873,14 @@ fn render_tile_albedo_traced(
                 let _time = shutter.as_ref().map(|s| s.begin(&sampler, &mut ray));
                 let hit = first_hit(scene, prepared, &tracer, &ray);
                 sum += albedo_of(scene, hit);
+                if film.has_guides() {
+                    guided += guide::through_glass(scene, prepared, &tracer, &ray, hit).albedo;
+                }
                 covered += coverage_of(hit);
             }
             let inv = 1.0 / k as f32;
             film.add_albedo(x, y, sum * inv);
+            film.add_guide_albedo(x, y, guided * inv);
             film.add_alpha(x, y, covered * inv);
         }
     }

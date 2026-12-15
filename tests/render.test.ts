@@ -247,9 +247,10 @@ describe('migration of a U1 project', () => {
   });
 
   it('garbage becomes the defaults; other files are refused', () => {
-    // E14: a file without a render block is one of before the glass depth: the defaults, with the glass counted with the rest.
+    // E14, E15: a file without a render block is one of before them: the defaults, with the glass counted with the rest (E14) and
+    // the denoiser guided by the first hit (E15).
     const fresh = createInitialState().render;
-    expect(migrateRender(null)).toEqual({ ...fresh, advanced: { ...fresh.advanced, glassBounces: 0 } });
+    expect(migrateRender(null)).toEqual({ ...fresh, advanced: { ...fresh.advanced, glassBounces: 0, denoiseGlass: false } });
     expect(migrateRender({ queue: [{ nope: 1 }, 'x', { id: 'j1' }, { id: 'j1' }] }).queue.map((j) => j.id)).toEqual(['j1']);
     expect(() => parseProject('{')).toThrow();
     expect(() => migrateProject({ format: 'other' })).toThrow();

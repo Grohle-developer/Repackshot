@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { connectNative, NativeClient, takeLaunchToken, TOKEN_KEY, type NativeInfo } from '../src/io/native';
 import { exactBytesSliced, FLAG_CAUSTICS, FLAG_DATA, FLAG_DENOISED, FLAG_DONE, FLAG_NOISY, FRAME_HEADER, meshKeyHash, NativeEngine, parseFrame } from '../src/render/native';
 import { DEFAULT_ADVANCED } from '../src/core/render';
+import { DENOISE_GLASS_GUIDES } from '../src/core/caustics';
 import { exactBytes } from '../src/render/tiles';
 import { createInitialState } from '../src/core/store';
 import { FLOOR_ID } from '../src/core/passes';
@@ -188,7 +189,7 @@ describe('native frames', () => {
     const advanced = { ...DEFAULT_ADVANCED, saveNoisy: true };
     const px = await engine.renderPixels({ width, height, maxSamples: 4, maxSeconds: 0, transparent: false, keepLinear: true, advanced });
     // The RSB asked the launcher for both (RNDR.denoise 3) and the automatic caustics.
-    expect(views[0]).toMatchObject({ denoise: 3, caustics: { mode: 'AUTO', quality: 'MEDIUM' } });
+    expect(views[0]).toMatchObject({ denoise: 3 | DENOISE_GLASS_GUIDES, caustics: { mode: 'AUTO', quality: 'MEDIUM' } });
     expect(px.denoised).toBe(true);
     expect(Array.from(px.data)).toEqual(Array.from(exactBytes(sums, 4, 0, 1)));
     expect(Array.from(px.noisy!.data)).toEqual(Array.from(exactBytes(noisy, 4, 0, 1)));
