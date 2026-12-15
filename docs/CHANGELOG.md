@@ -5,6 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+### Brush
+
+- **The brush paints in the frame it is dragged, on a tablet too (E7c).** A stroke used to rebuild the part's material and bake it again for every frame, so the view stalled, showed the whole part tinted for a moment and sometimes never showed the effect. In *Fast* a painted layer is now drawn over the part directly and updated a few rows at a time; the stroke is one undo step, the radius in pixels follows the camera, and a long session no longer fills the tablet's memory. *Full* and the renders are drawn as before.
+- **A layer left nearly transparent says so.** If a layer's opacity is under 25 % the brush panel says what you paint will hardly show, and a swipe up or down over the panel's sliders scrolls the panel instead of moving the slider.
+
 ### Rendering
 
 - **The denoiser sees through glass (E15).** Behind a lens, a window or a bottle, what is seen through the glass (a label, the inner elements of a lens) used to be smeared by the denoiser, which only knew the glass's own colour and shape there. With **Advanced ▸ Denoise ▸ Guide through glass** (on in a new project, off in a saved one, so old renders denoise as they did) the denoiser's guides follow the reflection or refraction a smooth glass or mirror takes, up to 32 events, to the first surface that is not one, with the light the glass lets through: the detail behind the glass stays sharp, in the render and in the Full viewport. On a pane of glass over a striped label the error against a long render drops about sevenfold, and the stripes keep 96 % of their contrast (79 % before). The albedo and normal passes the AI post-processing receives are not changed. Where nothing but the environment lies behind the glass, the guides are what they were.

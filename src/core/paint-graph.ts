@@ -232,7 +232,11 @@ export function paintedState(state: ProjectState): ProjectState {
   const l2 = l1.get(state.materials) ?? l1.set(state.materials, new WeakMap()).get(state.materials)!;
   const l3 = l2.get(state.scene.nodes) ?? l2.set(state.scene.nodes, new WeakMap()).get(state.scene.nodes)!;
   const hit = l3.get(state.scene);
-  if (hit) return hit;
+  if (hit) {
+    // The masks the cached copies read are images of a bounded cache: make sure they are still there.
+    for (const id of parts) for (const l of drawingLayers(state, paint[id].layers)) maskImage(l);
+    return hit;
+  }
   const materials = { ...state.materials };
   const nodes = { ...state.scene.nodes };
   for (const id of parts) {

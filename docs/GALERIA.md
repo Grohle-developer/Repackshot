@@ -41,6 +41,11 @@ The path depth and clamp that count glass apart (E14).
 <a id="c-gpu-lens-stack"></a><img src="ui/gpu-lens-stack.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. Both rows show the lens stack as a bright disc inside a dark ring, the top one unclamped and the bottom one with a clamp. The difference pictures are black with a noisy grain inside the disc and two brighter patches where the softbox is reflected.">
 `gpu-lens-stack.png` · `5c7576ef` · the graphics card against the engine on the lens stack with the glass depth (`tools/gpu-check.mjs --only lensStack,lensStackClamp --samples 4096 --controls --sheet`): means within 0.23 % and blocks within 1.7 % RMS (99th percentile 6.5 %); with `GLASS_LOBE` off the means fall 17 %, with `GLASS_BUDGET` off 17 %, and with `GLASS_CLAMP` off on the clamped scene 28 %.
 
+#### E7c · The brush, painting live
+
+<a id="c-brush-live-paint"></a><img src="ui/brush-live-paint.png" width="480" alt="The Repackshot window with the example bottle in the viewport. A rust-coloured, soft-edged stroke covers the shoulders of the dark blue bottle body above the white label; the rest of the bottle is untouched. To the right, the brush's panel with the Rust layer, opacity 1, and the brush's radius, softness and strength.">
+`brush-live-paint.png` · `c5b2a220` · a stroke of *Rust* over the body's shoulders in *Fast*, as it shows while it is made (`node tools/brush-bench.mjs --throttle 1 --strokes 4 --effect rust --shot docs/ui/brush-live-paint.png`): the layer is drawn over the part, lit as the part is, and only that stroke is on the bottle.
+
 ### v0.2.12 · 2026-12-15
 
 Real fuzz on woven fabrics (M5b); thin-film coatings and optics/electronics materials (M7); Direct and Orbit light placement (L10); the shape of a light: profiles, gobos, flags and reflectors (L11); pins on the environment (W1); the brush's panel (a fix); and the viewport toolbar on the left (a setting).
@@ -1400,6 +1405,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 **Proposal for the README:** [`primitives-pedestal-full.png`](#c-primitives-pedestal-full) (v0.1.4): the whole interface with the viewport in Full: parts tree, pedestal and infinity sweep, and the light-setup catalogue.
 
 - [`toolbar-left.png`](#c-toolbar-left) and [`toolbar-left-touch.png`](#c-toolbar-left-touch) · Unreleased · the toolbar on the left
+- [`brush-live-paint.png`](#c-brush-live-paint) · Unreleased · E7c, the brush painting live
 - [`brush-panel-after-1000.png`](#c-brush-panel-after-1000) (before: [`brush-panel-before-1000.png`](#c-brush-panel-before-1000)) · Unreleased · E7c, the brush's panel
 - [`m5a-woven.png`](#c-m5a-woven) · Unreleased · M5a
 - [`responsive-after-1180.png`](#c-responsive-after-1180) (before: [`responsive-before-1180.png`](#c-responsive-before-1180)) · Unreleased · responsive layout fix
