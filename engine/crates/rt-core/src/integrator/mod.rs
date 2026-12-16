@@ -2795,6 +2795,8 @@ mod e14_tests;
 #[cfg(test)]
 mod e15_tests;
 #[cfg(test)]
+mod k4_tests;
+#[cfg(test)]
 mod l11_tests;
 #[cfg(test)]
 mod l8_tests;

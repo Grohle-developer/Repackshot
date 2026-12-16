@@ -293,6 +293,18 @@ export function readsEnvPins(features: number | undefined): boolean {
 }
 
 /**
+ * K4: bit 30 of the engine's features (rt_core::FEATURE_PORTALS): it reads the portals of the rooms (`PORT`, written by K2 whenever the scene
+ * has one) and draws the environment's samples through them. The page writes the section either way: an engine without the bit skips it and
+ * renders the same picture with more noise. (Bit 30 of a job's pass mask, `GUIDE_GLASS_BIT`, is another set.)
+ */
+export const ENGINE_FEATURE_PORTALS = 1073741824;
+
+/** True when an engine of `features` samples the environment through the portals (K4). */
+export function samplesPortals(features: number | undefined): boolean {
+  return ((features ?? 0) & ENGINE_FEATURE_PORTALS) !== 0;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.

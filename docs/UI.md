@@ -3589,6 +3589,10 @@ shortcut of the editor runs. Achromatic, both themes: the stretch heatmap and th
 
 ---
 
+### 2.16 · The interface never zooms as a page (phase Y18)
+
+The interface behaves like an application, not like a web page: no gesture or shortcut scales it, on any host. Pinch and double-tap are off for the page (`touch-action: pan-x pan-y` on `html`, plus the viewport meta `maximum-scale=1, user-scalable=no`), Ctrl + wheel and a trackpad pinch (a wheel with `ctrlKey`), Ctrl/⌘ + `+` `-` `=` `0`, Safari's `gesture*` events and a scaling two-finger `touchmove` are prevented (`ui/guards.ts`), the Android WebView has no zoom of its own and the desktop window has `IsZoomControlEnabled` and `IsPinchZoomEnabled` off. What zooms itself keeps doing it: the viewport (pinch, wheel, Ctrl + wheel), the UV editor, the node graph and the image viewers.
+
 ## 3 · Command palette and keyboard
 
 `Ctrl/⌘ K` opens the **palette**: a centred field with a list below.

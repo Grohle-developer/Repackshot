@@ -26,6 +26,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+#### K4 · Engine for interiors, minimum set
+
+<a id="c-k4-interior-recipes"></a><img src="ui/k4-interior-recipes.png" width="480" alt="A contact sheet of seven renders of the same living room, three in a row: a dark velvet sofa against the back wall, a grey window above it to the right, a brass floor lamp with a glowing white globe at the right and a wooden floor. Under each, its recipe's name and exposure (Morning window +2.85 EV, Midday window +2.92 EV, Afternoon window +2.98 EV, Overcast +2.28 EV, Night lamps +2.53 EV, Blue hour +2.43 EV, White studio room +2.19 EV) and its mean, blown-out and blocked pixels. The seven look nearly alike; Night lamps has a bright reflection on the floor.">
+`k4-interior-recipes.png` · `8c8dbfd9` · the seven interior recipes on K2's example room in the Interior scene type, its window a portal (`node tools/k4-sheet.mjs`, the engine, 480 × 300, 128 samples, denoised, AgX, each at the exposure the automatic meter gives it): means 124.6 to 127.4 (8-bit luma), 1.29 to 1.32 % blown out (the lamp's globe), 0.03 to 0.07 % blocked. The recipes look alike in this room because its floor lamp gives most of the light (ROADMAP K4, the last ◆).
 #### G15 · Caustics and glass converge faster on the card
 
 <a id="c-g15-equal-time"></a><img src="ui/g15-equal-time.png" width="480" alt="A sheet of five rows of three renders each, every one after 30 seconds of rendering, with a caption under each giving the samples and the noise. Rows: a glass ball on a white floor with the bright focus of light behind it; the same ball beside a white wall that catches its focus; a glass box of water and a ball of milk-coloured glass; a glass box of milk and an orange ball; a camera lens seen front-on, a ring of black tube around dark glass with bright bars. Columns: the CPU engine, the graphics card before this change, the graphics card after it. In the before column the floor around the ball's focus, the wall and the milky ball are visibly grainier than in the other two; the after column is as clean as the CPU's or cleaner, with more samples than the CPU.">
@@ -1716,6 +1720,7 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`scene-type-interior.png`](#c-scene-type-interior) (v0.1.15): the Interior scene type with the seven light recipes for window, lamps and blue hour.
 
+- [`k4-interior-recipes.png`](#c-k4-interior-recipes) · Unreleased · K4, the seven interior recipes with their numbers
 - [`k3-verticals.png`](#c-k3-verticals) · v0.1.17 · K3
 - [`k3-plan.png`](#c-k3-plan) · v0.1.17 · K3
 - [`k3-plan-fast.png`](#c-k3-plan-fast) · v0.1.17 · K3

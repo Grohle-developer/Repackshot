@@ -731,7 +731,11 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   millimetres, the rectangle `corner + s·u + t·v` the sun, the sky and the environment come in by, `u × v`
   pointing into the room (36 bytes each). Written after `LGRP`, only for a scene that has one (a room's window
   that lets light in, or in the Interior type a flat pane of glass on the envelope of an imported room,
-  `core/portals.ts`): every other file keeps its bytes. No feature bit: nothing reads it until K4.
+  `core/portals.ts`): every other file keeps its bytes. Since K4 the engine reads it and draws the environment's
+  samples through the portals (§5.2 ter, *Portals*); `rt_features` and `/api/info` raise bit 30 (value
+  1073741824, `FEATURE_PORTALS`; bit 30 of a job's *pass* mask, `PASS_GUIDE_GLASS`, is another set). An engine of
+  before skips it and renders the same picture with more noise. A second `PORT`, more than 4096 portals or a
+  non-finite number make the file invalid; a portal without an area is kept and never sampled.
 - **`MEDG`** (M4, at most one; an earlier engine skips it and draws the metal as
   Schlick from its colour to white): the edge tints of the metals, `u32 count`
   and `count × (u32 material; f32 edge_tint[3])`. For a material it names,
@@ -1709,6 +1713,37 @@ the light is chosen; it keeps the static choice (its light sample and the MIS of
 its BSDF ray) and keeps its look bit for bit. A shadow catcher that
 accumulates the two sums per pixel and divides on resolve would not depend on the
 choice (E13).
+
+**Portals (K4).** The environment's samples at a point inside a room go
+through its windows (`rt_core::portal`; B. Bitterli, J. Novák and W. Jarosz,
+"Portal-Masked Environment Map Sampling", EGSR 2015, implemented from the
+paper). Each portal of `PORT` (the first 16 with an area) gets, when the scene
+is prepared, an image of the environment's luminance in the **rectified
+parameterisation** of its plane (`α = atan(w_x / w_z)`, `β = atan(w_y / w_z)`
+in its frame, `z` out of the room; 128 × 128 cells over `(-π/2, π/2)²`, each
+weighted by the measure `J = (w_x² + w_z²)(w_y² + w_z²) / w_z`) and its
+summed-area table (129 × 129 `f32`; 130 KiB a portal with the cells). From a
+point `p` the directions through the portal are an axis-aligned rectangle of
+`(α, β)`, four `atan2` away, and the light through it is four bilinear lookups
+of the table (exact for piecewise-constant cells). Next-event estimation of the
+environment at `p` looks every portal up once (`Portals::seen`), chooses one in
+proportion to its light, a column by the marginal (bisection, linear inside the
+cell) and a row by the column's prefix sums: density `g / (ΣT Δ² J)` per
+steradian, summed over the portals that hold the direction. It is a
+**mixture**: through the portals with probability 0.9 where `p` sees one,
+else by the environment's own distribution, and the density is the mixture's,
+which the MIS weight of an escaping BSDF ray evaluates at the vertex it left
+(`Lights::environment_pdf`). A point that sees no portal (outside the room, in
+the window's reveal) keeps the environment's own sampling bit for bit, and so
+does every scene without `PORT`. The selection weight of the environment among
+the lights (`π L̄`), the suns (their own cones) and the photons do not change. A
+parallelogram is sampled by the rectangle that bounds it in its plane; what
+goes through the rectangle and not through the opening meets the wall, and the
+shadow ray stops it. Pinned: `PINNED_K4_PORTAL_4SPP` (`example::k4_window_room`)
+on every SIMD path, in WASI and in the real `rt_wasm.wasm`
+(`rt --write-k4-example`). The graphics card does not sample the portals yet:
+it renders the same picture with the noise of the whole sphere (not a
+`gpuGaps` entry; ROADMAP K4 says why).
 
 ### 5.2 quater · Material graphs: the program, the interpreter and the noise (M3a, M3b contract)
 

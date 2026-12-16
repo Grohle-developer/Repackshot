@@ -953,6 +953,8 @@ mod section_tests;
 
 #[cfg(test)]
 mod k3_tests;
+#[cfg(test)]
+mod k4_tests;
 
 #[cfg(test)]
 mod s3_tests;
