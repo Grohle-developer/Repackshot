@@ -5,6 +5,7 @@ import { buildExample } from '../../src/core/example';
 import { addLensStack, buildLensStack } from '../../src/core/lens-stack';
 import { libraryKey } from '../../src/core/lighting';
 import { exampleGraph, graphOfExample, registerLabelImage } from '../../src/core/material-examples';
+import { instanceFromPreset } from '../../src/core/materials';
 import type { MaterialGraph } from '../../src/core/material-graph';
 import { createInitialState, createStore, reduce, type Action, type ProjectState } from '../../src/core/store';
 import { MATERIAL_GRAPHS, type ExampleGraph } from '../../src/data/material-graphs';
@@ -1539,5 +1540,30 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   causticCatcher: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { floor: { mode: 2, z: 0, color: [0.5, 0.5, 0.5] }, environment: { ...defaultEnvironment(), backgroundMode: 1, backgroundColor: [0.4, 0.45, 0.5] } }),
   /** G13: a larger light (the size of its emission), and two bounces only: a photon that crosses more than the depth allows counts nowhere. */
   causticSoft: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [SMALL(110, 4)] }, { ...PHOTONS, maxDepth: 3 }),
+  /**
+   * G15: a spot (a bulb of 8 mm) whose cone (14 degrees, its last 4 a smoothstep) is about as wide as the ball it lights: its photons take the cone where they meet the
+   * glass, and its bulb's light through the glass is the map's, not the paths'. The ball is a little rough (0.1, still a caster): on perfectly smooth glass a delta
+   * light's highlight is a spike smaller than a pixel, which the card shows dimmer than the engine (20 % in its block at 4096 samples, with or without photons: G15 notes it).
+   */
+  causticSpot: () => caustic([{ ...CLEAR, roughness: 0.1 }], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [light({ kind: 4, position: [-140, -110, 250], direction: [140, 110, -225], up: [0, 0, 1], sizeX: 8, sizeY: 8, power: 6, spreadDeg: 14, angleDeg: 4 })] }),
+  /** G15: a point light (no size) in a dim room: the path tracer finds it through the glass only by next-event estimation at the glass (the ball is a little rough), the photons bring the whole focus. */
+  causticPoint: () => caustic([{ ...CLEAR, roughness: 0.1 }], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [light({ kind: 3, position: [-140, -110, 250], sizeX: 0, sizeY: 0, power: 12 })], environment: { ...defaultEnvironment(), strength: 0.15 } }),
 };
 
+/**
+ * G15: scenes measured at equal time (tools/g15-equal-time.mjs) beside the caustic cases of GPU_CASES: the generated lens with its
+ * multicoat (O7's open case), and the app's example as a person would light a glass product, at the size of a viewport, with
+ * Advanced ▸ Caustics on at Medium (what tools/gpu-project-check.mjs calls causticGlass: a tinted glass body, a crystal cap).
+ */
+export const TIMED_CASES: Record<string, () => RsbScene> = {
+  lensCoated: () => lensScene(true),
+  projectCaustic: () => {
+    let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
+    s = reduce(s, { type: 'camera/frame' });
+    for (const [key, preset] of [['cap', 'CRYSTAL'], ['body', 'GLASS_TINT']] as const) {
+      const part = Object.values(s.scene.nodes).find((n) => (n as { key?: string }).key === key) as { material: string };
+      s = { ...s, materials: { ...s.materials, [part.material]: instanceFromPreset(part.material as never, preset, 121)! } };
+    }
+    return projectScene(s, { width: 640, height: 360, maxSamples: 64, maxSeconds: 0, caustics: { mode: 'ON', quality: 'MEDIUM' } }).scene;
+  },
+};

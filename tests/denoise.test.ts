@@ -64,8 +64,12 @@ describe('denoise and caustics settings', () => {
     expect(autoCaustics([0, 0, 0], [{ ...panel(40, 500), glossy: false }], false)).toBe(false);
     expect(autoCaustics(null, [panel(40, 500)], true)).toBe(false);
     expect(autoCaustics([0, 0, 0], [], true)).toBe(true);
-    // A point light or a spot (L4) sends no photons: it does not turn them on.
-    expect(autoCaustics([0, 0, 0], [{ ...panel(40, 500), kind: 3 }, { ...panel(40, 500), kind: 4 }], false)).toBe(false);
+    // G15: a point light, a spot or an IES light sends photons: a small one turns them on, a large one not; a light of no kind the engine knows not.
+    for (const kind of [3, 4, 5]) {
+      expect(autoCaustics([0, 0, 0], [{ ...panel(40, 500), kind }], false)).toBe(true);
+      expect(autoCaustics([0, 0, 0], [{ ...panel(600, 500), kind }], false)).toBe(false);
+    }
+    expect(autoCaustics([0, 0, 0], [{ ...panel(40, 500), kind: 6 }], false)).toBe(false);
   });
 
   it('the image before denoise is saved as <name>-noisy', () => {

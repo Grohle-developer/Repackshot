@@ -7,7 +7,7 @@
 
 import { EDGE_VEC4 } from './edges';
 import { EXACT_BITS, LIGHT_BIT, PATH_BITS, SAMPLED_BITS, SHADOW_BIT } from './pass-bits';
-import { FIRST_RECORD, LIGHT_VEC4, PERMUTATION_AT, SURFACE_VEC4 } from './scene';
+import { FIRST_RECORD, LIGHT_VEC4, PERMUTATION_AT, SOBOL_AT, SURFACE_VEC4 } from './scene';
 import { IMAGE_HEADER } from './textures';
 import { wgslCamera } from './wgsl-camera';
 import { wgslCaustics } from './wgsl-caustics';
@@ -61,9 +61,10 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
     // Sample k of the dispatch: the pixel's own index of it, and the photon map's.
     ${blocks ? 'var index = first + job.sample + k;' : 'let index = job.sample + k;'}
     rng = mix32(i ^ mix32(index ^ mix32(job.seed)));
+    sobKey = mix32(i ^ mix32(job.seed ^ 0x5851f42du)); sobIndex = index;
     // N5: the time of the sample in the exposure, for its whole path.
     if (MOTION) { shutterT = rnd(); }
-    let uv = (vec2f(at) + vec2f(pixel(rnd()), pixel(rnd()))) / sc.size.zw;
+    let uv = (vec2f(at) + vec2f(pixel(sob(0u)), pixel(sob(1u)))) / sc.size.zw;
     screen = uv;
     let q = vec2f(uv.x - 0.5, 0.5 - uv.y) * vec2f(sc.right.w, sc.up.w);
     var o = sc.eye.xyz; var d = sc.forward.xyz;
@@ -98,7 +99,7 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
     } else {
       d = normalize(sc.forward.xyz * sc.optics.x + sc.right.xyz * q.x + sc.up.xyz * q.y);
       if (sc.eye.w > 0.0) {
-        let focus = o + d * (sc.optics.y / dot(d, sc.forward.xyz)); let l = disk(rnd2()) * sc.eye.w;
+        let focus = o + d * (sc.optics.y / dot(d, sc.forward.xyz)); let l = disk(sob2(2u)) * sc.eye.w;
         o += sc.right.xyz * l.x + sc.up.xyz * l.y; d = normalize(focus - o);
       }
     }
@@ -286,7 +287,7 @@ override PASSES: bool = false;
 override SPLIT: bool = false;
 // G14: sample (the first of the dispatch; in a block's pass the offset inside the pass), count, seed, row (the band of rows); the photon map's iteration;
 // where the list of blocks is in the tables (0: the whole image) and how many they are; the passes asked for and where each of their planes is (in vec4 of the sums).
-struct Step { sample: u32, count: u32, seed: u32, row: u32, iteration: u32, list: u32, blocks: u32, mask: u32, albedoAt: u32, exactAt: u32, pathAt: u32, lightsAt: u32, planes: u32, spare1: u32, spare2: u32, spare3: u32 }
+struct Step { sample: u32, count: u32, seed: u32, row: u32, iteration: u32, list: u32, blocks: u32, mask: u32, albedoAt: u32, exactAt: u32, pathAt: u32, lightsAt: u32, planes: u32, mapBase: u32, maps: u32, room: u32 }
 
 @group(0) @binding(0) var<storage, read> nodes: array<Node>;
 @group(0) @binding(1) var<storage, read> tris: array<Tri>;
@@ -379,6 +380,42 @@ fn rnd() -> f32 {
   return f32(((w >> 22u) ^ w) >> 8u) * 5.9604645e-8;
 }
 fn rnd2() -> vec2f { let a = rnd(); return vec2f(a, rnd()); }
+
+// ---------------------------------------------------------------- G15: the camera path's numbers (sampler.rs)
+// The engine's Owen-scrambled Sobol points in the engine's layout (sobol.ts): the place in the pixel, the lens, and for the first ten vertices the
+// light chosen, the point on it, the lobe's direction and the roulette; a scramble a pixel and a dimension. Every other number (the cut-outs, the
+// media, the dispersion, what is past the tenth vertex) is the PCG stream's, as the engine's are hashed. Stateless: a dimension of a sample is the
+// same number wherever it is asked for, and asking for it moves nothing.
+var<private> sobKey: u32;
+var<private> sobIndex: u32;
+/// The unscrambled point sobIndex of logical dimension dim (its Sobol dimension's direction numbers, by the bits of the index).
+fn sobolBits(dim: u32, index: u32) -> u32 {
+  let at = ${SOBOL_AT}u + dim * 64u;
+  var x = 0u; var bits = index;
+  loop {
+    if (bits == 0u) { break; }
+    let k = firstTrailingBit(bits);
+    x ^= (u32(tables[at + 2u * k]) << 16u) | u32(tables[at + 2u * k + 1u]);
+    bits &= bits - 1u;
+  }
+  return x;
+}
+/// sampler.rs owen_scramble (Burley 2020).
+fn owen(x: u32, seed: u32) -> u32 {
+  var v = reverseBits(x);
+  v += seed;
+  v ^= v * 0x6c50b47cu; v ^= v * 0xb82f1e52u; v ^= v * 0xc7afe638u; v ^= v * 0x8d22f6e6u;
+  return reverseBits(v);
+}
+/// One number of logical dimension dim of this pixel's sample (past the table: the PCG stream).
+fn sob(dim: u32) -> f32 {
+  if (dim >= 64u) { return rnd(); }
+  let seed = mix32(sobKey ^ ((dim + 1u) * 0x9e3779b9u));
+  return f32(owen(sobolBits(dim, sobIndex), seed) >> 8u) * 5.9604645e-8;
+}
+fn sob2(dim: u32) -> vec2f { return vec2f(sob(dim), sob(dim + 1u)); }
+/// The first of the six dimensions of path vertex v (sampler.rs bounce_dim).
+fn vertexDim(v: u32) -> u32 { return 4u + 6u * min(v, 10u); }
 
 // ---------------------------------------------------------------- warps
 fn disk(u: vec2f) -> vec2f {
@@ -1868,7 +1905,8 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
     r.radiance = L(i, 5u).xyz; r.pdf = pmf * d2 / (L(i, 3u).w * cs); r.photon = true;
     return r;
   }
-  r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5; r.photon = r.glossy && flags.x < 3.0;
+  // G15: every glossy light sends photons, the point lights and spots too.
+  r.glossy = flags.y > 0.5; r.shadow = flags.w > 0.5; r.photon = r.glossy;
   // L8: a light with weights or links sends no photons.
   if (LINKS) { r.link = linkOfLight(i); r.photon = r.photon && r.link == 0u; }
   // L11: a light with a profile or a gobo sends no photons either.
@@ -1931,7 +1969,7 @@ fn clearField(i: u32, o: vec3f, d: vec3f, t: f32) -> f32 {
   let x = clamp(toRim / rim, 0.0, 1.0);
   return x * x * x * (x * (6.0 * x - 15.0) + 10.0);
 }
-/// The light of the area, point and spot lights a ray crosses before tmax. pdf < 0: the camera's ray. offset: how far behind o the vertex it left is.
+/// The light of the area, point and spot lights a ray crosses before tmax. pdf < 0: the camera's ray. offset: how far behind o the vertex it left is. noAreas: none of the lights that send photons (G15: the spheres too).
 fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAreas: bool) -> vec3f {
   var sum = vec3f(0.0);
   for (var i = 0u; i < lightCount(); i++) {
@@ -1956,6 +1994,8 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
       if (LINKS && pdf >= 0.0) { let lk = linkOfLight(i); if (lk != 0u) { part *= linkWeigh(lk); } }
       sum += part; tellPart(u32(L(i, 8u).z), part);
     } else if (centre.w > 0.0) {
+      // G15: so does it bring the light of the spheres of the point lights and spots.
+      if (noAreas && !(LINKS && linkOfLight(i) != 0u) && !(SHAPES && shapeOf(i) != 0u)) { continue; }
       let oc = o - centre.xyz; let r2 = centre.w * centre.w;
       if (dot(oc, oc) <= r2) { continue; }
       let b = dot(oc, d); let e = oc - d * b; let disc = r2 - dot(e, e);
@@ -2455,6 +2495,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   var offset = 0.0; var cutouts = 0u; var cone = sc.cone.z;
   // E14: the events spent against the diffuse and the specular budgets, and the bounces the clamp counts (the vertices since the first one that was not specular). With the mode off every event is a diffuse one and all of them are the bounces of before.
   var diff = 0u; var spec = 0u; var clampN = 0u;
+  // G15: the path's vertices so far: which of the Sobol points' dimensions the next one draws (sampler.rs bounce_dim; past the tenth, the PCG stream's).
+  var vtx = 0u;
   // G6: the absorption of the solid the path is in, and the wavelength it carries since its first dispersive glass (0: none yet).
   var inside = vec3f(0.0); var lambda0 = 0.0;
   // G9: the steps of the path's walks in a medium; where a walk left (the albedo of the exit lobe: 0 at any other vertex); the false hits crossed; the light selection and density of the last exit vertex, and the wall its rays are inside (E9b).
@@ -2931,7 +2973,8 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     let w = chances(s, wo);
     let start = lift(x, ng);
     let here = choose(x);
-    let us = rnd(); let ls = lightSample(here, us, rnd2());
+    let vd = vertexDim(vtx);
+    let us = sob(vd); let ls = lightSample(here, us, sob2(vd + 1u));
     if (ls.pdf > 0.0 && ls.pdf < FAR && lum(ls.radiance) > 0.0 && (ls.delta || !mirror) && !(dropNee && ls.photon) && !(LINKS && ls.link != 0u && !linkLights(ls.link, select(id - ${FIRST_RECORD}u, 0xffffffffu, onFloor)))) {
       let wi = ls.wi * f;
       var e: Eval;
@@ -2978,13 +3021,13 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     var l: vec3f;
     lobeNarrow = false;
-    if (ex) { let c = cosine(rnd2()); l = vec3f(c.x, c.y, -c.z); }
+    if (ex) { let c = cosine(sob2(vd + 3u)); l = vec3f(c.x, c.y, -c.z); }
     else if (EFFECTS && fs > 0.0) {
       // The lobe is chosen with probability its share, and inside it the direction; the surface keeps the rest.
-      let u = rnd2();
+      let u = sob2(vd + 3u);
       if (u.x < fs) { l = forwardSample(fg, wo, vec2f(clamp(u.x / fs, 0.0, 0.99999994), u.y)).xyz; }
       else { l = scatter(s, wo, w, vec2f(clamp((u.x - fs) / (1.0 - fs), 0.0, 0.99999994), u.y)); }
-    } else { l = scatter(s, wo, w, rnd2()); }
+    } else { l = scatter(s, wo, w, sob2(vd + 3u)); }
     if (select(l.z <= 0.0, l.z == 0.0, GLASS || (EFFECTS && fs > 0.0))) { break; }
     // Straight through a thin wall: not scattering, the path keeps the density and the distance of its last vertex.
     let passes0 = GLASS && l.z < 0.0 && s.thin > 0.5 && !ex;
@@ -3006,8 +3049,9 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     }
     // E14: a straight event or a sample of a narrow lobe spends the specular budget; the roulette waits for a vertex that is not one.
     let delta = GLASS_LOBE && sc.vol.z > 0.0 && (passes0 || lobeNarrow);
-    if (diff >= 2u && !delta) { let q = clamp(peak(through), 0.05, 1.0); if (rnd() >= q) { break; } through /= q; }
+    if (diff >= 2u && !delta) { let q = clamp(peak(through), 0.05, 1.0); if (sob(vd + 5u) >= q) { break; } through /= q; }
     if (!(peak(through) > 0.0 && finite(through))) { break; }
+    vtx++;
     if (delta) { spec++; if (!GLASS_CLAMP || clampN > 0u) { clampN++; } } else { diff++; clampN++; }
     if (passes0) { let next = lift(from0, -ng); offset += dot(next - o, d); o = next; continue; }
     let travelled = offset + h.t;

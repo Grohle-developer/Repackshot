@@ -142,12 +142,14 @@ describe('the scene’s caustics, packed (G13)', () => {
     const plain = GPU_CASES.plastics();
     plain.render.causticPhotons = 4096;
     expect(hasCaustics(plain)).toBe(false);
-    // A light that sends no photons (a point, a light that is not glossy).
+    // A light that sends no photons (a light that is not glossy). G15: a point light sends them.
     const dull = GPU_CASES.causticBall();
     dull.lights[0].flags = 0;
     expect(hasCaustics(dull)).toBe(false);
     dull.lights[0].flags = 1;
     dull.lights[0].kind = 3;
+    expect(hasCaustics(dull)).toBe(true);
+    dull.lights[0].flags = 0;
     expect(hasCaustics(dull)).toBe(false);
   });
 
@@ -204,7 +206,10 @@ describe('the scene’s caustics, packed (G13)', () => {
     expect(WGSL).toContain('override CAUSTICS: bool = false;');
     expect(WGSL).toContain('fn photonClear(');
     expect(WGSL).toContain('fn photonTrace(');
-    expect(WGSL.match(/if \(!CAUSTICS\) \{ return; \}/g)).toHaveLength(2);
+    // G15: and the counting sort of the grids.
+    expect(WGSL).toContain('fn photonScan(');
+    expect(WGSL).toContain('fn photonSort(');
+    expect(WGSL.match(/if \(!CAUSTICS\) \{ return; \}/g)).toHaveLength(4);
     // The camera path's split (CausticState): the state after a receiver, and after a caster once a receiver has been; light of photon lights is dropped in the last.
     expect(WGSL).toContain('nextState = select(1u, select(0u, 2u, cstate != 0u), caster);');
     expect(WGSL).toContain('let dropped = CAUSTICS && cstate == 2u;');

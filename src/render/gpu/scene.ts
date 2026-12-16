@@ -17,6 +17,7 @@ import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
 import { packPins, type GpuPin, type PinPack } from './pins';
 import { NOISE_PERMUTATION } from '../../core/patterns';
+import { sobolTable } from './sobol';
 import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
 import { PATTERN_WOVEN } from '../../core/pattern-recipe';
 import { programBlock, programsOf, unreadablePrograms, type GpuProgram } from './programs';
@@ -248,13 +249,14 @@ const casts = (s: GpuScene, material: number): boolean => focusesLight(s.materia
 
 /**
  * G13: whether the scene renders caustics (`CausticSetup::new` is not none): photons asked for, a part that focuses light, and a light that sends them (a
- * glossy area light or sun, an emitting part). The exact sources are `packScene`'s; this is the question the gaps ask, which must not cost a scan of the vertices.
+ * glossy area light or sun, an emitting part; G15: a glossy point light, spot or IES light). The exact sources are `packScene`'s; this is the question the gaps ask, which must not cost a scan of the vertices.
  */
 export function hasCaustics(s: GpuScene): boolean {
   if (!(s.render.causticPhotons > 0)) return false;
   const instances = instancesOf(s);
   if (!instances.some((i) => casts(s, i.materialId) && (s.meshes[i.mesh]?.positions.length ?? 0) >= 3)) return false;
-  const sends = s.lights.some((l) => (l.flags & FLAG_GLOSSY) !== 0 && l.power > 0 && (l.kind === LIGHT.SUN || ((l.kind === LIGHT.RECT || l.kind === LIGHT.DISK) && l.sizeX !== 0)));
+  // G15: the point lights, spots and IES lights send photons too.
+  const sends = s.lights.some((l) => (l.flags & FLAG_GLOSSY) !== 0 && l.power > 0 && (l.kind === LIGHT.SUN || l.kind === LIGHT.POINT || l.kind === LIGHT.SPOT || l.kind === LIGHT.IES || ((l.kind === LIGHT.RECT || l.kind === LIGHT.DISK) && l.sizeX !== 0)));
   if (sends) return true;
   const programs = programsFor(s);
   return instances.some((i) => isLight(s.materials[i.materialId], imagesOf(s), programs[i.materialId]));
@@ -657,6 +659,8 @@ function lightsOf(s: GpuScene, lo: V3, hi: V3, map: EnvMap | null | undefined, s
       const shape = spot ? shapeOf(l.shape) : undefined;
       const spotFrame = shape ? lightFrame(l.direction, l.up) : null;
       const axes: number[] = frame ? [...frame[0], 0, ...frame[1], 0, ...frame[2], 0] : spotFrame ? [...spotFrame[0], 0, ...spotFrame[1], 0, ...axis, 0] : [0, 0, 0, 0, 0, 0, 0, 0, ...axis, 0];
+      // G15 (caustics.rs): a point light, spot or IES light sends photons as an area light does, by its intensity and the solid angle of the spheres seen from it.
+      if (spheres && glossy && !link && !shape) photons.push({ kind: 3, light: list.length, weight: lum(intensity) * towards(spheres, l.position, null) });
       list.push({ group, link, shape, shapeIn: 1, weight: flux * toward * reach(l.position, null), ies: profile ? l.ies : undefined, record: [3, glossy, camera, shadow, ...v3(l.position), r, ...axes, ...radiance, lum(intensity), ...intensity, Math.max(rm * rm, 1e-6), outer, inner, 0, 0] });
     }
   }
@@ -1848,6 +1852,8 @@ const FOOTPRINT_SCALE = 0.25;
 const RAD_F32 = Math.fround(Math.PI / 180);
 
 /** What every scene has of the tables; an environment image's distribution goes after it. */
-const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG, ...NOISE_PERMUTATION]);
+const FIXED_TABLES = new Float32Array([...ALBEDO.map((v) => v / 65535), ...SCHLICK.map((v) => v / 65535), ...BLACKMAN_HARRIS_INV_CDF, ...ALBEDO_AVG, ...SCHLICK_AVG, ...NOISE_PERMUTATION, ...sobolTable()]);
 /** G8: where the patterns' noise has its permutation in them (wgsl.ts). */
 export const PERMUTATION_AT = 2368;
+/** G15: where the Sobol points' direction numbers are in them (sobol.ts `sobolTable`, wgsl.ts `sobolBits`). */
+export const SOBOL_AT = PERMUTATION_AT + 512;

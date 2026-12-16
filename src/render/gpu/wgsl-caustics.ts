@@ -1,9 +1,17 @@
 // G13: the caustics on the card (rt-core caustics.rs, and integrator/mod.rs where the camera path gathers the photons). The engine traces one pass of
 // photons for each sample index and gathers them in that sample's paths (stochastic progressive photon mapping, in the probabilistic form of Knaus and
-// Zwicker): so does the card. A sample is three dispatches: `photonClear` empties the grid, `photonTrace` leaves each photon from its light, through
-// the parts that focus light, to the first surface that does not, and puts it in the grid, and `main` (wgsl.ts) gathers them at every such surface its
-// paths reach. The photons are in the sums' buffer after the pixels' (vec4 each: where it landed and the next in its bucket, where it came from and
-// how many parts it crossed, its flux, the surface's normal), the buckets' heads are in the variance's buffer after the pixels' (atomics).
+// Zwicker): so does the card. `photonClear` empties the grids' counts, `photonTrace` leaves each photon from its light, through the parts that focus
+// light, to the first surface that does not, keeps it and counts it in its bucket, `photonScan` turns the counts into where each bucket starts and
+// `photonSort` puts every photon in its bucket's place (a counting sort), and `main` (wgsl.ts) gathers them at every such surface its paths reach.
+// G15: the card holds the maps of several passes at once (`job.maps` slots from the pass `job.mapBase`, of `job.room` it has room for): one dispatch
+// traces the photons of all of them (photon i of slot k is photon i of pass mapBase + k, from the same stream of random numbers as alone) and one
+// gathers several samples of every pixel, each in its own pass's map. G13's grid was a linked list a bucket: a gather chased it one dependent read at a
+// time, and the few pixels at a bright focus (thousands of photons each) kept the card waiting while the rest of it was idle; a bucket's photons are
+// now side by side, the places alone first (a vec4 each: where it landed, how many parts it crossed and whether on the catcher) and the rest only for
+// the photons within the radius.
+// In the sums' buffer after the pixels': the photons as traced (4 vec4 each: where it landed and its bucket, where it came from and its code, its
+// flux and group, the surface's normal), then the sorted places, then the sorted rest (3 vec4: the way it came and its group, its flux, the normal),
+// slot after slot. In the variance's buffer after the pixels', a slot's buckets' starts (one more: the end) and their cursors.
 //
 // Written to be pasted in the shader's template (no backticks, no dollar braces), with the surfaces' record size the one it was made for.
 
@@ -28,8 +36,19 @@ fn radiusOf(it: u32) -> f32 {
 }
 fn cellOf(p: vec3f, inv: f32) -> vec3i { return vec3i(clamp(floor(p * inv), vec3f(-1.0e9), vec3f(1.0e9))); }
 fn bucketOf(c: vec3i, mask: u32) -> u32 { return ((bitcast<u32>(c.x) * 73856093u) ^ (bitcast<u32>(c.y) * 19349663u) ^ (bitcast<u32>(c.z) * 83492791u)) & mask; }
-/// The photons' own place: the pixels' end of the sums' buffer.
+/// The photons as traced: the pixels' end of the sums' buffer (i counts across the slots: photon j of slot k is k * photons + j).
 fn photonAt(i: u32) -> u32 { return pixelCount() + i * 4u; }
+/// G15: the sorted photons' places and the rest of them (i: slot k's j-th is k * photons + j).
+fn sortedAt(i: u32) -> u32 { return pixelCount() + job.room * u32(sc.caus.y) * 4u + i; }
+fn restAt(i: u32) -> u32 { return pixelCount() + job.room * u32(sc.caus.y) * 5u + i * 3u; }
+/// G15: where the counts (then the starts, and the end) of a slot's buckets are, in the variance's buffer after the pixels'; their cursors follow.
+fn startsAt(slot: u32) -> u32 { return pixelCount() + slot * (2u * u32(sc.caus.z) + 1u); }
+fn cursorsAt(slot: u32) -> u32 { return startsAt(slot) + u32(sc.caus.z) + 1u; }
+/// G15: the slot that holds the map of pass it (the dispatch's maps start at job.mapBase).
+fn slotOf(it: u32) -> u32 { return min(it - job.mapBase, max(job.maps, 1u) - 1u); }
+/// G15: the slot and the pass of the photon being traced.
+var<private> photonSlot: u32;
+var<private> photonIter: u32;
 
 fn usphere(u: vec2f) -> vec3f { let z = 1.0 - 2.0 * u.x; let r = sqrt(max(0.0, 1.0 - z * z)); return vec3f(r * cos(TAU * u.y), r * sin(TAU * u.y), z); }
 /// caustics.rs cone_one_minus_cos.
@@ -71,6 +90,8 @@ fn sampleTowards(x: vec3f, oneSided: bool, n: vec3f, uPick: f32, u: vec2f) -> ve
 }
 
 var<private> photonLight: u32;
+/// G15: the point light or spot (its index + 1; 0: none) whose mask the photon takes where it meets its first caster.
+var<private> photonMask: u32;
 struct Emitted { o: vec3f, d: vec3f, power: vec3f, ok: bool }
 /// caustics.rs emit: a light chosen by the flux it sends at the spheres, a point on it, a direction inside the cone of one sphere; the flux (W) divides by the density of all of it.
 fn emitPhoton() -> Emitted {
@@ -84,8 +105,30 @@ fn emitPhoton() -> Emitted {
   if (!(pl > 0.0)) { return e; }
   let uPoint = rnd2(); let uPick = rnd(); let uDir = rnd2();
   let kind = u32(cT(C_SOURCES + j * 4u)); let li = u32(cT(C_SOURCES + j * 4u + 1u));
-  photonLight = li;
+  photonLight = li; photonMask = 0u;
   let count = sc.caus.y;
+  if (kind == 3u) {
+    // G15 (caustics.rs Source::Sphere): a point leaves its centre with its intensity, a sphere its surface with its radiance on the side it faces.
+    let centre = L(li, 1u);
+    photonMask = li + 1u;
+    if (centre.w > 0.0) {
+      let nrm = usphere(uPoint);
+      let x = centre.xyz + nrm * centre.w;
+      let sd = sampleTowards(x, true, nrm, uPick, uDir);
+      if (!(sd.w > 0.0)) { return e; }
+      let cs = dot(sd.xyz, nrm);
+      if (!(cs > 0.0)) { return e; }
+      let area = 4.0 * PI * centre.w * centre.w * 1.0e-6;
+      e.power = L(li, 5u).xyz * (cs * area / (sd.w * pl * count));
+      e.o = lift(x, nrm); e.d = sd.xyz; e.ok = true;
+      return e;
+    }
+    let sd = sampleTowards(centre.xyz, false, vec3f(0.0), uPick, uDir);
+    if (!(sd.w > 0.0)) { return e; }
+    e.power = L(li, 6u).xyz * (1.0 / (sd.w * pl * count));
+    e.o = centre.xyz; e.d = sd.xyz; e.ok = true;
+    return e;
+  }
   if (kind == 0u) {
     let centre = L(li, 1u);
     var p = (2.0 * uPoint - 1.0) * vec2f(centre.w, L(li, 2u).w);
@@ -159,13 +202,13 @@ fn emitPhoton() -> Emitted {
   return e;
 }
 
-/// A photon that reached a surface that does not focus light: put in the grid (the head of its bucket) with the rest of its record.
+/// A photon that reached a surface that does not focus light: kept with its bucket, and counted in it.
 fn storePhoton(index: u32, pos: vec3f, wi: vec3f, power: vec3f, n: vec3f, bounces: u32, onCatcher: bool) {
-  let r = radiusOf(job.iteration);
+  let r = radiusOf(photonIter);
   let bucket = bucketOf(cellOf(pos, 0.5 / r), u32(sc.caus.z) - 1u);
-  let prev = atomicExchange(&lum2[pixelCount() + bucket], index);
+  atomicAdd(&lum2[startsAt(photonSlot) + bucket], 1u);
   let at = photonAt(index);
-  sums[at] = vec4f(pos, select(-1.0, f32(prev), prev != NONE));
+  sums[at] = vec4f(pos, f32(bucket));
   sums[at + 1u] = vec4f(wi, f32(bounces) + select(0.0, 1024.0, onCatcher));
   sums[at + 2u] = vec4f(power, f32(photonGroup));
   sums[at + 3u] = vec4f(n, 0.0);
@@ -222,6 +265,11 @@ fn tracePhoton(index: u32) {
       if (rnd() >= max(m.opacity, 0.0)) { o = lift(hit, -ng); continue; }
     }
     let caster = surfaces[id * ${S}u + 24u].w > 0.5;
+    // G15: a spot's cone (an IES light's profile) where the photon meets its first caster, as next-event estimation from there sees it.
+    if (caster && photonMask > 0u) {
+      power *= spotMask(photonMask - 1u, hit); photonMask = 0u;
+      if (!(peak(power) > 0.0)) { return; }
+    }
     var s = load(id);
     if (GLASS && block > 0u && m.transmission > 0.0) {
       let solid = m.transmission > 0.0 && m.thin < 0.5 && m.ior >= 1.0001 && (m.glass > 0.5 || m.metallic < 1.0);
@@ -291,60 +339,117 @@ fn tracePhoton(index: u32) {
   }
 }
 
-/// The grid of a pass, emptied.
+/// The grids of the dispatch's passes, emptied (their counts).
 @compute @workgroup_size(64)
 fn photonClear(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) groups: vec3u) {
   if (!CAUSTICS) { return; }
   let i = g.y * groups.x * 64u + g.x;
-  if (i >= u32(sc.caus.z)) { return; }
-  atomicStore(&lum2[pixelCount() + i], NONE);
+  if (i >= (2u * u32(sc.caus.z) + 1u) * max(job.maps, 1u)) { return; }
+  atomicStore(&lum2[pixelCount() + i], 0u);
 }
 
-/// A pass of photons: photon i of the pass job.iteration, from its own stream of random numbers.
+/// G15: a slot's counts into where each bucket starts (and its cursor), and the end after the last: a workgroup a slot, each thread a run of buckets.
+var<workgroup> scanPart: array<u32, 256>;
+@compute @workgroup_size(256)
+fn photonScan(@builtin(local_invocation_id) lid: vec3u, @builtin(workgroup_id) wg: vec3u) {
+  if (!CAUSTICS) { return; }
+  let slot = wg.x;
+  let buckets = u32(sc.caus.z);
+  let run = (buckets + 255u) / 256u;
+  let first = min(lid.x * run, buckets); let last = min(first + run, buckets);
+  let at = startsAt(slot);
+  var own = 0u;
+  for (var b = first; b < last; b++) { own += atomicLoad(&lum2[at + b]); }
+  scanPart[lid.x] = own;
+  workgroupBarrier();
+  // Hillis and Steele, inclusive.
+  for (var step = 1u; step < 256u; step *= 2u) {
+    var add = 0u;
+    if (lid.x >= step) { add = scanPart[lid.x - step]; }
+    workgroupBarrier();
+    scanPart[lid.x] += add;
+    workgroupBarrier();
+  }
+  var start = scanPart[lid.x] - own;
+  for (var b = first; b < last; b++) {
+    let c = atomicLoad(&lum2[at + b]);
+    atomicStore(&lum2[at + b], start);
+    atomicStore(&lum2[at + buckets + 1u + b], start);
+    start += c;
+  }
+  if (lid.x == 255u) { atomicStore(&lum2[at + buckets], scanPart[255]); }
+}
+
+/// G15: every kept photon of the dispatch's passes into its bucket's place: its place and code, then the rest.
+@compute @workgroup_size(64)
+fn photonSort(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  if (!CAUSTICS) { return; }
+  let index = g.y * groups.x * 64u + g.x;
+  let n = u32(sc.caus.y);
+  if (index >= n * max(job.maps, 1u)) { return; }
+  let at = photonAt(index);
+  let a = sums[at];
+  if (a.w < 0.0) { return; }
+  let slot = index / n;
+  let place = slot * n + atomicAdd(&lum2[cursorsAt(slot) + u32(a.w)], 1u);
+  let b = sums[at + 1u];
+  sums[sortedAt(place)] = vec4f(a.xyz, b.w);
+  let r = restAt(place);
+  sums[r] = vec4f(b.xyz, sums[at + 2u].w);
+  sums[r + 1u] = vec4f(sums[at + 2u].xyz, 0.0);
+  sums[r + 2u] = sums[at + 3u];
+}
+
+/// The photons of the dispatch's passes: photon i of slot k is photon i of the pass job.mapBase + k, from its own stream of random numbers.
 @compute @workgroup_size(64)
 fn photonTrace(@builtin(global_invocation_id) g: vec3u, @builtin(num_workgroups) groups: vec3u) {
   if (!CAUSTICS) { return; }
   let index = g.y * groups.x * 64u + g.x;
-  if (index >= u32(sc.caus.y)) { return; }
+  let n = u32(sc.caus.y);
+  if (index >= n * max(job.maps, 1u)) { return; }
+  photonSlot = index / n; photonIter = job.mapBase + photonSlot;
+  let own = index - photonSlot * n;
   lightsAt = u32(sc.cone.w);
-  rng = mix32(index ^ mix32(job.iteration ^ mix32(job.seed ^ 0x0e5b0001u)));
+  rng = mix32(own ^ mix32(photonIter ^ mix32(job.seed ^ 0x0e5b0001u)));
+  // Not kept until it lands (the buffer holds the photons of the passes before).
+  sums[photonAt(index)] = vec4f(0.0, 0.0, 0.0, -1.0);
   tracePhoton(index);
 }
 
 /// caustics.rs gather_telling: the radiance the photons around point send along wo: those within the radius of the pass that crossed at most budget parts, on the catcher's plane or off it, on a surface facing as side does (within 60 degrees), each by the surface's f for the way it came and its flux, by the kernel 2 (1 - d2 / r2) / (pi r2). exitAlbedo: a medium's exit vertex, whose lobe is the Lambertian one that transmits.
 fn gatherPhotons(point: vec3f, side: vec3f, budget: u32, onCatcher: bool, s: Surface, wo: vec3f, f: mat3x3f, exitAlbedo: f32) -> vec3f {
   var sum = vec3f(0.0);
-  let pix = pixelCount();
   let r = radiusOf(causIter);
   let invCell = 0.5 / r; let invR2 = 1.0 / (r * r);
   let rm = r * 1.0e-3; let norm = 2.0 / (PI * rm * rm);
   let mask = u32(sc.caus.z) - 1u;
+  let slot = slotOf(causIter);
+  let starts = startsAt(slot); let base = slot * u32(sc.caus.y);
   let lo = cellOf(point - vec3f(r), invCell); let hi = cellOf(point + vec3f(r), invCell);
   for (var cz = lo.z; cz <= min(hi.z, lo.z + 1); cz++) {
     for (var cy = lo.y; cy <= min(hi.y, lo.y + 1); cy++) {
       for (var cx = lo.x; cx <= min(hi.x, lo.x + 1); cx++) {
         let cell = vec3i(cx, cy, cz);
-        var i = atomicLoad(&lum2[pix + bucketOf(cell, mask)]);
-        var guard = 0u;
-        loop {
-          if (i == NONE || guard >= 65536u) { break; }
-          guard++;
-          let at = photonAt(i);
-          let a = sums[at]; let b = sums[at + 1u];
-          i = select(NONE, u32(a.w), a.w >= 0.0);
-          let code = u32(b.w); let crossed = code & 1023u; let onPlane = code >= 1024u;
-          if (crossed > budget || onPlane != onCatcher) { continue; }
-          let nrm = sums[at + 3u].xyz;
-          if (dot(nrm, side) < 0.5) { continue; }
+        let bucket = bucketOf(cell, mask);
+        let end = atomicLoad(&lum2[starts + bucket + 1u]);
+        for (var i = atomicLoad(&lum2[starts + bucket]); i < end; i++) {
+          // The place first: most photons of the cells visited are outside the radius.
+          let a = sums[sortedAt(base + i)];
           let q = a.xyz - point;
           let d2 = dot(q, q) * invR2;
-          if (d2 >= 1.0 || any(cellOf(a.xyz, invCell) != cell)) { continue; }
+          if (d2 >= 1.0) { continue; }
+          let code = u32(a.w); let crossed = code & 1023u; let onPlane = code >= 1024u;
+          if (crossed > budget || onPlane != onCatcher || any(cellOf(a.xyz, invCell) != cell)) { continue; }
+          let rest = restAt(base + i);
+          let nrm = sums[rest + 2u].xyz;
+          if (dot(nrm, side) < 0.5) { continue; }
+          let b = sums[rest];
           let k = norm * (1.0 - d2);
           var fv = vec3f(0.0);
           if (onCatcher) { fv = vec3f(select(0.0, 1.0 / PI, dot(b.xyz, side) > 0.0)); }
           else if (exitAlbedo > 0.0) { fv = vec3f(select(0.0, exitAlbedo / PI, (b.xyz * f).z < 0.0)); }
           else { fv = respond(s, wo, b.xyz * f, vec4f(0.0), false).f; }
-          if (peak(fv) > 0.0) { let part = fv * sums[at + 2u].xyz * k; sum += part; tellPart(u32(sums[at + 2u].w), part); }
+          if (peak(fv) > 0.0) { let part = fv * sums[rest + 1u].xyz * k; sum += part; tellPart(u32(b.w), part); }
         }
       }
     }

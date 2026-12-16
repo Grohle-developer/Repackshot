@@ -239,6 +239,106 @@ fn photons_bring_the_flux_a_glass_sphere_sends_to_the_floor() {
     assert!((ratio - 1.0).abs() < 0.03, "ratio {ratio}");
 }
 
+/// G15: the flux a point light `height` above the floor, on the axis of the glass sphere of
+/// radius `radius` resting under it, sends to the floor through the sphere: its intensity times
+/// what an exact sphere (f64, Fresnel at every interface) sends down along each direction of the
+/// sphere's cone, by `mask` of the angle from straight down.
+fn point_through_sphere(
+    height: f64,
+    radius: f64,
+    intensity: f64,
+    mask: &dyn Fn(f64) -> f64,
+) -> f64 {
+    let c = [0.0, 0.0, radius];
+    let theta_max = (radius / (height - radius)).asin();
+    let steps = 4000;
+    let mut flux = 0.0f64;
+    for i in 0..steps {
+        let theta = (i as f64 + 0.5) / steps as f64 * theta_max;
+        let d = [theta.sin(), 0.0, -theta.cos()];
+        let solid = 2.0 * std::f64::consts::PI * theta.sin() * (theta_max / steps as f64);
+        flux += solid * mask(theta) * to_floor([0.0, 0.0, height], d, c, radius, false, 1.0, 11);
+    }
+    intensity * flux
+}
+
+/// The photons' flux on the floor (green).
+fn floor_flux(map: &PhotonMap) -> f64 {
+    map.photons()
+        .iter()
+        .filter(|p| p.normal.z > 0.5 && p.position.z == 0.0)
+        .map(|p| f64::from(p.power.g))
+        .sum()
+}
+
+#[test]
+fn a_point_light_sends_photons_with_its_flux() {
+    // G15: a point light (L4, radius 0) straight above a glass sphere: the path tracer cannot find
+    // it through the glass at all (a delta light seen through a delta surface), so its caustic is
+    // the photons' alone. Their flux on the floor must be its intensity times what an exact sphere
+    // sends down: none lost, none made up.
+    let (radius, height, power) = (30.0f32, 300.0f32, 50.0f32);
+    let point = Light {
+        kind: LightKind::Point,
+        position: Vec3::new(0.0, 0.0, height),
+        size_x: 0.0,
+        power,
+        flags: LIGHT_FLAG_GLOSSY,
+        ..Light::default()
+    };
+    let scene = sphere_scene(radius, point, 200_000, (8, 8));
+    let prepared = Prepared::new(&scene);
+    assert!(prepared.has_caustics());
+    let map = PhotonMap::trace(&scene, &prepared, 0, Isa::detect());
+    assert!(map.len() > 100_000, "{} photons stored", map.len());
+    let intensity = f64::from(power) / (4.0 * std::f64::consts::PI);
+    let expected = point_through_sphere(f64::from(height), f64::from(radius), intensity, &|_| 1.0);
+    let ratio = floor_flux(&map) / expected;
+    eprintln!("point light: floor flux ratio {ratio:.4}");
+    assert!((ratio - 1.0).abs() < 0.03, "ratio {ratio}");
+}
+
+#[test]
+fn a_spot_s_photons_take_its_cone_where_they_meet_the_glass() {
+    // G15: a spot pointing down whose cone (8 degrees across, its last 2 a smoothstep) is narrower
+    // than the sphere it lights (13 degrees seen from it): the photons are aimed at the whole
+    // sphere and each takes the spot's mask where it meets the glass, as next-event estimation from
+    // there would. A photon not masked brings the light of the whole sphere's cone.
+    let (radius, height, power) = (30.0f32, 300.0f32, 50.0f32);
+    let spot = Light {
+        kind: LightKind::Spot,
+        position: Vec3::new(0.0, 0.0, height),
+        direction: Vec3::new(0.0, 0.0, -1.0),
+        size_x: 0.0,
+        spread_deg: 8.0,
+        angle_deg: 2.0,
+        power,
+        flags: LIGHT_FLAG_GLOSSY,
+        ..Light::default()
+    };
+    let scene = sphere_scene(radius, spot, 200_000, (8, 8));
+    let prepared = Prepared::new(&scene);
+    let map = PhotonMap::trace(&scene, &prepared, 0, Isa::detect());
+    let intensity = f64::from(power) / (4.0 * std::f64::consts::PI);
+    let (outer, inner) = (4.0f64.to_radians().cos(), 2.0f64.to_radians().cos());
+    let mask = |theta: f64| {
+        let t = ((theta.cos() - outer) / (inner - outer)).clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let expected = point_through_sphere(f64::from(height), f64::from(radius), intensity, &mask);
+    let whole = point_through_sphere(f64::from(height), f64::from(radius), intensity, &|_| 1.0);
+    let ratio = floor_flux(&map) / expected;
+    eprintln!(
+        "spot: floor flux ratio {ratio:.4} (unmasked would be {:.4})",
+        whole / expected
+    );
+    assert!(
+        whole > 2.0 * expected,
+        "the cone must cut the light: {whole} vs {expected}"
+    );
+    assert!((ratio - 1.0).abs() < 0.03, "ratio {ratio}");
+}
+
 #[test]
 fn the_kernel_estimates_irradiance() {
     // Photons spread evenly over a square of the floor: a gather anywhere inside gives the
@@ -449,11 +549,13 @@ fn caustics_replace_the_paths_of_the_tracer_without_counting_twice() {
 }
 
 #[test]
-fn a_point_light_s_caustics_stay_with_the_path_tracer() {
-    // Point lights and spots (L4) send no photons: with the photon map of the disc light on, the
-    // light the sphere light sends through the glass must still come by the path tracer's
-    // BSDF-sampled hits, or the shadow loses it. The sphere light sits behind the disc, on the
-    // same line from the glass sphere, so both focus into the same shadow.
+fn a_sphere_light_s_caustics_come_by_its_photons_without_counting_twice() {
+    // G15: point lights and spots (L4) send photons too: with the photon map on, the light the
+    // sphere light sends through the glass comes by its photons, and its BSDF-sampled hits after
+    // a receiver and a caster are left out (and next-event estimation from a caster), or the
+    // shadow would count it twice. The sphere light sits behind the disc, on the same line from
+    // the glass sphere, so both focus into the same shadow. (Before G15 it stayed with the path
+    // tracer: the same light in the mean.)
     let disc = Light {
         kind: LightKind::Disk,
         position: Vec3::new(0.0, -160.0, 200.0),
@@ -476,6 +578,9 @@ fn a_point_light_s_caustics_stay_with_the_path_tracer() {
     scene.lights.push(point);
     let prepared = Prepared::new(&scene);
     assert!(prepared.has_caustics());
+    // The sphere light is a source of photons, after the disc.
+    let setup = CausticSetup::new(&scene, prepared.lights()).expect("caustics");
+    assert_eq!(setup.sources, vec![Source::Area(0), Source::Sphere(0)]);
     let reference = render(&scene, 768, false).resolve();
     let with = render(&scene, 192, true).resolve();
     let centre = scene.lights[0].position;

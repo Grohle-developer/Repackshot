@@ -10,12 +10,15 @@ import { expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScen
 import { GROUP, WGSL, WGSL_PLAIN } from './wgsl';
 import { passFeatures, planPasses, type PassPlan } from './passes';
 import { PATH_BITS } from './pass-bits';
+import { photonSlots } from './caustics';
 import type { BlockWork } from '../adaptive';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
 const TARGET_MS = 60;
 /** G14: the bytes of the uniform that says what a dispatch does (wgsl.ts `Step`). */
 const JOB_BYTES = 64;
+/** G15: the most bytes the photon maps the card holds at once take (their photons and grids). */
+const MAPS_BYTES = 256 * 2 ** 20;
 
 // WebGPU's flags (their values are the standard's; TypeScript's library has the types but not these constants).
 const MAP_READ = 0x1;
@@ -117,6 +120,14 @@ interface HeldImages extends Held {
 
 /** The images of a mesh key (src/io/rsb.ts: the last thing it names); '': not known. */
 const imagesKey = (meshKey: string): string => /\|textures:.+$/.exec(meshKey)?.[0] ?? '';
+
+/** G13: the photon passes' entry points (G15: and the counting sort of their grids). */
+interface PhotonPipelines {
+  clear: GPUComputePipeline;
+  trace: GPUComputePipeline;
+  scan: GPUComputePipeline;
+  sort: GPUComputePipeline;
+}
 
 const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'LINKS', 'SHAPES', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'WOVEN', 'FILM', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS', 'MOTION', 'INSTANCED', 'VOLUMES', 'STRANDS', 'PINS', 'GLASS_LOBE', 'GLASS_BUDGET', 'GLASS_CLAMP', 'PASSES', 'SPLIT'] as const satisfies readonly (keyof GpuFeatures)[];
 
@@ -237,16 +248,16 @@ export class GpuTracer {
   }
 
   /** G13: the photon passes of a scene's shader (empty the grid, trace the photons): the same constants as its own, other entry points. */
-  private readonly photonPipelines = new Map<string, Promise<{ clear: GPUComputePipeline; trace: GPUComputePipeline }>>();
+  private readonly photonPipelines = new Map<string, Promise<PhotonPipelines>>();
 
-  private photons(features: Partial<GpuFeatures>): Promise<{ clear: GPUComputePipeline; trace: GPUComputePipeline }> {
+  private photons(features: Partial<GpuFeatures>): Promise<PhotonPipelines> {
     const on = this.features(features);
     const key = on.join();
     let p = this.photonPipelines.get(key);
     if (!p) {
       const constants = Object.fromEntries(on.map((f) => [f, 1]));
       const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint, constants } });
-      p = Promise.all([make('photonClear'), make('photonTrace')]).then(([clear, trace]) => ({ clear, trace }));
+      p = Promise.all([make('photonClear'), make('photonTrace'), make('photonScan'), make('photonSort')]).then(([clear, trace, scan, sort]) => ({ clear, trace, scan, sort }));
       this.photonPipelines.set(key, p);
     }
     return p;
@@ -475,11 +486,15 @@ export class GpuTracer {
     const none = env && p.plate ? null : texture(1, 1, 'rgba8unorm', null, 4);
     const plate = p.plate ? texture(p.plate.width, p.plate.height, 'rgba8unorm', p.plate.data as Uint8Array<ArrayBuffer>, 4) : none!;
     // G13: the photons of a pass go after the pixels' sums (4 vec4 each), the heads of their grid after the pixels' variances.
+    // G15: the maps of `slots` passes at once, one after the other.
     const caustics = p.caustics;
-    const planesAt = pixels + (caustics?.photons ?? 0) * 4;
+    const { maxStorageBufferBindingSize, maxBufferSize } = d.limits;
+    const slots = caustics ? photonSlots(caustics.photons, caustics.buckets, Math.min(MAPS_BYTES, Math.min(maxStorageBufferBindingSize, maxBufferSize) - (1 + plan.slots) * pixels * 16)) : 1;
+    // G15: the photons as traced (4 vec4 each), sorted (4 more), and a slot's buckets' starts, end and cursors.
+    const planesAt = pixels + (caustics?.photons ?? 0) * 8 * slots;
     this.fits((planesAt + plan.slots * pixels) * 16);
     const sums = buffer((planesAt + plan.slots * pixels) * 16, STORAGE | COPY_SRC);
-    const lum2 = buffer((pixels + (caustics?.buckets ?? 0)) * 4, STORAGE | COPY_SRC);
+    const lum2 = buffer((pixels + (caustics ? (2 * caustics.buckets + 1) * slots : 0)) * 4, STORAGE | COPY_SRC);
     const out = buffer(pixels * 20, MAP_READ | COPY_DST);
     const job = buffer(JOB_BYTES, UNIFORM | COPY_DST);
     // G14: the list of blocks of an adaptive pass is after the tables (3 numbers each: the block, the sample its pixels start at, how many).
@@ -514,7 +529,7 @@ export class GpuTracer {
     // G14: what the passes ask of the shader, beside what the scene does.
     const features = { ...p.features, ...passFeatures(plan.mask) };
     let pipeline: GPUComputePipeline;
-    let photon: { clear: GPUComputePipeline; trace: GPUComputePipeline } | null = null;
+    let photon: PhotonPipelines | null = null;
     try {
       this.lastFeatures = p.features;
       const own = this.pipeline(features);
@@ -534,10 +549,29 @@ export class GpuTracer {
       return [x, Math.ceil(g / x)];
     };
     // What a dispatch is told (wgsl.ts `Step`).
-    const step = (w: { sample: number; count?: number; row?: number; iteration?: number; list?: number; blocks?: number; mask?: number }): Uint32Array => {
+    const step = (w: { sample: number; count?: number; row?: number; iteration?: number; list?: number; blocks?: number; mask?: number; mapBase?: number; maps?: number }): Uint32Array => {
       const out = new Uint32Array(JOB_BYTES / 4);
-      out.set([w.sample, w.count ?? 1, scene.render.seed >>> 0, w.row ?? 0, w.iteration ?? w.sample, w.list ?? 0, w.blocks ?? 0, w.mask ?? plan.mask, plan.albedoAt, plan.exactAt, plan.pathAt, plan.lightsAt, planesAt]);
+      out.set([w.sample, w.count ?? 1, scene.render.seed >>> 0, w.row ?? 0, w.iteration ?? w.sample, w.list ?? 0, w.blocks ?? 0, w.mask ?? plan.mask, plan.albedoAt, plan.exactAt, plan.pathAt, plan.lightsAt, planesAt, w.mapBase ?? 0, w.maps ?? 1, slots]);
       return out;
+    };
+    // G15: the photon maps of the passes base .. base + maps, traced in one dispatch (their counts emptied before), and sorted by bucket.
+    const tracePhotons = (base: number, maps: number): void => {
+      d.queue.writeBuffer(job, 0, step({ sample: base, iteration: base, mapBase: base, maps }));
+      const [cx, cy] = groupsOf((2 * caustics!.buckets + 1) * maps);
+      const [tx, ty] = groupsOf(caustics!.photons * maps);
+      const e = d.createCommandEncoder();
+      const c = e.beginComputePass();
+      c.setBindGroup(0, group);
+      c.setPipeline(photon!.clear);
+      c.dispatchWorkgroups(cx, cy);
+      c.setPipeline(photon!.trace);
+      c.dispatchWorkgroups(tx, ty);
+      c.setPipeline(photon!.scan);
+      c.dispatchWorkgroups(maps);
+      c.setPipeline(photon!.sort);
+      c.dispatchWorkgroups(tx, ty);
+      c.end();
+      d.queue.submit([e.finish()]);
     };
     // The work of a dispatch, in pixel samples: grows or shrinks towards the target.
     let work = 1 << 18;
@@ -549,37 +583,33 @@ export class GpuTracer {
       // Its own shader may be there by now.
       pipeline = this.compiled(features) ?? pipeline;
       if (caustics && photon) {
-        // G13: every sample has its own pass of photons (as in the engine, where each sample index is a pass): the grid is emptied, the photons traced and put in it, and the sample's paths gather them. Samples are put in the queue one after another, in batches, and waited for after each.
-        const [cx, cy] = groupsOf(caustics.buckets);
-        const [tx, ty] = groupsOf(caustics.photons);
+        // G13: every sample has its own pass of photons (as in the engine, where each sample index is a pass): the grid is emptied, the photons traced and put in it, and the sample's paths gather them.
+        // G15: `slots` passes at a time: their photons in one dispatch, then their samples (several a pixel in a dispatch, each gathering its own pass's map). As many samples as `work` says are put in the queue and waited for together.
         while (done < last) {
           const count = Math.min(last - done, Math.max(1, Math.floor(work / pixels)));
-          const rows = count > 1 ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));
           const t = performance.now();
-          for (let k = 0; k < count; k++) {
+          for (let k = 0; k < count; ) {
             if (stopped?.()) return null;
             if (this.lost) throw new Error('the graphics card was lost');
-            const sample = done + k;
-            d.queue.writeBuffer(job, 0, step({ sample, iteration: sample }));
-            const e = d.createCommandEncoder();
-            const c = e.beginComputePass();
-            c.setBindGroup(0, group);
-            c.setPipeline(photon.clear);
-            c.dispatchWorkgroups(cx, cy);
-            c.setPipeline(photon.trace);
-            c.dispatchWorkgroups(tx, ty);
-            c.end();
-            d.queue.submit([e.finish()]);
-            for (let row = 0; row < p.height; row += rows) {
-              d.queue.writeBuffer(job, 0, step({ sample, iteration: sample, row }));
-              const m = d.createCommandEncoder();
-              const mc = m.beginComputePass();
-              mc.setPipeline(pipeline);
-              mc.setBindGroup(0, group);
-              mc.dispatchWorkgroups(Math.ceil(p.width / GROUP), Math.ceil(Math.min(rows, p.height - row) / GROUP));
-              mc.end();
-              d.queue.submit([m.finish()]);
+            const base = done + k;
+            const maps = Math.min(slots, count - k);
+            tracePhotons(base, maps);
+            // The samples of the batch: as many a dispatch as `work` takes, in bands of rows when one sample of the image is more than it.
+            const per = Math.max(1, Math.min(maps, Math.floor(work / pixels)));
+            const rows = work >= pixels ? p.height : Math.min(p.height, Math.max(GROUP, Math.floor(work / p.width / GROUP) * GROUP));
+            for (let j = 0; j < maps; j += per) {
+              for (let row = 0; row < p.height; row += rows) {
+                d.queue.writeBuffer(job, 0, step({ sample: base + j, count: Math.min(per, maps - j), iteration: base + j, row, mapBase: base, maps }));
+                const m = d.createCommandEncoder();
+                const mc = m.beginComputePass();
+                mc.setPipeline(pipeline);
+                mc.setBindGroup(0, group);
+                mc.dispatchWorkgroups(Math.ceil(p.width / GROUP), Math.ceil(Math.min(rows, p.height - row) / GROUP));
+                mc.end();
+                d.queue.submit([m.finish()]);
+              }
             }
+            k += maps;
           }
           await d.queue.onSubmittedWorkDone();
           const ms = Math.max(0.5, performance.now() - t);
@@ -652,9 +682,9 @@ export class GpuTracer {
       d.queue.writeBuffer(tablesBuffer, listAt * 4, list);
       const most = items.reduce((m, b) => Math.max(m, b.count), 0);
       // A dispatch is a run of the list, as many blocks as `work` pixel-samples take at the most samples of the pass.
-      const run = async (start: number, n: number, sample: number, count: number): Promise<void> => {
+      const run = async (start: number, n: number, sample: number, count: number, mapBase = 0, maps = 1): Promise<void> => {
         const x = Math.min(n, 4096);
-        d.queue.writeBuffer(job, 0, step({ sample, count, iteration: iteration + sample, list: listAt + start * 3, blocks: n, mask: plan.mask & PATH_BITS }));
+        d.queue.writeBuffer(job, 0, step({ sample, count, iteration: iteration + sample, list: listAt + start * 3, blocks: n, mask: plan.mask & PATH_BITS, mapBase, maps }));
         const e = d.createCommandEncoder();
         const c = e.beginComputePass();
         c.setPipeline(blockPipeline);
@@ -667,27 +697,22 @@ export class GpuTracer {
       const blockPipeline = await this.pipeline(features, 'blocks');
       const slice = (count: number): number => Math.max(1, Math.floor(work / (GROUP * GROUP * Math.max(1, count))));
       if (caustics && photon) {
-        // Every sample has its own pass of photons: sample j of the pass for every block that has it.
-        const [cx, cy] = groupsOf(caustics.buckets);
-        const [tx, ty] = groupsOf(caustics.photons);
-        for (let j = 0; j < most; j++) {
+        // Every sample has its own pass of photons: sample j of the pass for every block that has it. G15: `slots` passes at a time, their samples gathered in dispatches of the blocks of several samples each.
+        for (let j = 0; j < most; ) {
           if (stopped?.()) return null;
           if (this.lost) throw new Error('the graphics card was lost');
-          d.queue.writeBuffer(job, 0, step({ sample: j, iteration: iteration + j }));
-          const e = d.createCommandEncoder();
-          const c = e.beginComputePass();
-          c.setBindGroup(0, group);
-          c.setPipeline(photon.clear);
-          c.dispatchWorkgroups(cx, cy);
-          c.setPipeline(photon.trace);
-          c.dispatchWorkgroups(tx, ty);
-          c.end();
-          d.queue.submit([e.finish()]);
+          const maps = Math.min(slots, most - j);
           const t = performance.now();
-          for (let start = 0; start < items.length; start += slice(1)) await run(start, Math.min(slice(1), items.length - start), j, 1);
+          tracePhotons(iteration + j, maps);
+          const per = Math.max(1, Math.min(maps, Math.floor(work / (items.length * GROUP * GROUP))));
+          for (let k = 0; k < maps; k += per) {
+            const c = Math.min(per, maps - k);
+            for (let start = 0; start < items.length; start += slice(c)) await run(start, Math.min(slice(c), items.length - start), j + k, c, iteration + j, maps);
+          }
           await d.queue.onSubmittedWorkDone();
           const ms = Math.max(0.5, performance.now() - t);
-          work = Math.min(2 ** 30, Math.max(GROUP * GROUP, items.length * GROUP * GROUP * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
+          work = Math.min(2 ** 30, Math.max(GROUP * GROUP, items.length * GROUP * GROUP * maps * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
+          j += maps;
         }
         return read();
       }

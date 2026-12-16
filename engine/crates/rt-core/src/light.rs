@@ -483,14 +483,14 @@ const POINT_CONE: f32 = 1.0e-7;
 /// A point light or a spot (kinds 3 and 4): a sphere of uniform radiance, a spot's masked by
 /// the direction from its centre.
 #[derive(Clone, Debug, PartialEq)]
-struct SphereLight {
-    centre: Vec3,
+pub(crate) struct SphereLight {
+    pub(crate) centre: Vec3,
     /// Scene units (mm); 0 is a point.
-    radius: f32,
+    pub(crate) radius: f32,
     /// W/sr: `power / 4π`.
-    intensity: Rgb,
+    pub(crate) intensity: Rgb,
     /// Radiance of the sphere's surface: `intensity / (π r²)`, r in metres (0 for a point).
-    radiance: Rgb,
+    pub(crate) radiance: Rgb,
     /// A spot's axis and the cosines of the edge of its cone and of its inner cone; a point
     /// light has `cos_outer` below -1 (no mask).
     axis: Vec3,
@@ -505,7 +505,7 @@ struct SphereLight {
     camera: bool,
     shadow: bool,
     entry: u32,
-    group: u8,
+    pub(crate) group: u8,
     pub(crate) link: u32,
     /// Selection weight before the mask and the distance: `lum(I)`.
     base: f32,
@@ -522,10 +522,16 @@ struct IesShape {
 }
 
 impl SphereLight {
+    /// G15: the light sends caustic photons ([`crate::caustics`]): glossy, without weights or
+    /// links (L8) and without a profile or a gobo (L11), as an area light.
+    pub(crate) fn sends_photons(&self) -> bool {
+        self.glossy && self.link == NO_LINK && self.shaper.is_none()
+    }
+
     /// How much of its light reaches `x`: 1 for a point light; for a spot a smoothstep from 0 at
     /// the edge of its cone to 1 at its inner cone, by the direction from its centre to `x`; for an
     /// IES light the share of its peak intensity the profile gives in that direction.
-    fn mask(&self, x: Vec3) -> f32 {
+    pub(crate) fn mask(&self, x: Vec3) -> f32 {
         if let Some(ies) = &self.ies {
             let d = x - self.centre;
             let len2 = d.length_squared();
@@ -771,7 +777,7 @@ pub(crate) enum Techniques {
 pub struct Lights {
     pub(crate) areas: Vec<AreaLight>,
     pub(crate) suns: Vec<SunLight>,
-    spheres: Vec<SphereLight>,
+    pub(crate) spheres: Vec<SphereLight>,
     pub(crate) meshes: Vec<MeshEmitter>,
     env: EnvLight,
     /// The environment's entry, when it is one.
@@ -1611,7 +1617,7 @@ impl Lights {
                         pdf: pmf,
                         delta: true,
                         glossy: light.glossy,
-                        photon: false,
+                        photon: light.sends_photons(),
                         shadow: light.shadow,
                         group: light.group,
                         link: light.link,
@@ -1630,7 +1636,7 @@ impl Lights {
                         pdf: pmf / (fmath::TAU * omc),
                         delta: false,
                         glossy: light.glossy,
-                        photon: false,
+                        photon: light.sends_photons(),
                         shadow: light.shadow,
                         group: light.group,
                         link: light.link,
@@ -1713,7 +1719,8 @@ impl Lights {
     /// [`Lights::crossed_from`] that also tells `tell` the light group and the light of each one it
     /// adds (K8); without `photons`, only of the lights that send no caustic photons (the spheres of
     /// point lights and spots): what a path adds where the photon map brings the rest
-    /// ([`crate::caustics`]). Every area light a BSDF-sampled ray can see sends photons.
+    /// ([`crate::caustics`]). Every area light a BSDF-sampled ray can see sends photons (G15: and
+    /// every sphere, but for those with weights, links, a profile or a gobo).
     pub(crate) fn crossed_telling(
         &self,
         ray: &Ray,
@@ -1725,7 +1732,7 @@ impl Lights {
     ) -> Rgb {
         // The spheres add to the areas' sum in the same order as ever (the same bits).
         let areas = self.crossed_areas(ray, t_max, bsdf, offset, photons, tell);
-        self.crossed_spheres(areas, ray, t_max, bsdf, offset, tell)
+        self.crossed_spheres(areas, ray, t_max, bsdf, offset, photons, tell)
     }
 
     fn crossed_areas(
@@ -1772,7 +1779,9 @@ impl Lights {
         sum
     }
 
-    /// `sum` plus the light of the spheres `ray` crosses.
+    /// `sum` plus the light of the spheres `ray` crosses; without `photons`, only of the spheres
+    /// that send no caustic photons (G15).
+    #[allow(clippy::too_many_arguments)]
     fn crossed_spheres(
         &self,
         mut sum: Rgb,
@@ -1780,6 +1789,7 @@ impl Lights {
         t_max: f32,
         bsdf: Option<Scattered<'_>>,
         offset: f32,
+        photons: bool,
         tell: &mut impl FnMut(u8, Rgb),
     ) -> Rgb {
         for light in &self.spheres {
@@ -1787,7 +1797,7 @@ impl Lights {
                 None => light.camera,
                 Some(_) => light.glossy,
             };
-            if !visible {
+            if !visible || !(photons || !light.sends_photons()) {
                 continue;
             }
             let Some(_) = light.intersect(ray, t_max) else {
@@ -3034,7 +3044,8 @@ mod tests {
     /// its sample times the squared distance in metres).
     fn ies_intensity(lights: &Lights, x: Vec3) -> Option<f32> {
         let s = lights.sample(x, 0.5, (0.5, 0.5))?;
-        assert!(s.delta && s.pdf == 1.0 && s.shadow && !s.photon);
+        // G15: a glossy IES light sends caustic photons, as a point light does.
+        assert!(s.delta && s.pdf == 1.0 && s.shadow && s.photon);
         Some(s.radiance.g * x.length_squared() * MM2_TO_M2)
     }
 
@@ -3229,7 +3240,7 @@ mod tests {
         let on_axis = lights
             .sample(Vec3::new(0.0, 0.0, -500.0), 0.5, (0.3, 0.6))
             .expect("lit");
-        assert!(!on_axis.delta && !on_axis.photon);
+        assert!(!on_axis.delta && on_axis.photon);
         assert!((on_axis.radiance.g / peak_radiance - 1.0).abs() < 1.0e-5);
         let x = Vec3::new(
             500.0 * 30.0f32.to_radians().sin(),

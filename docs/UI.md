@@ -2623,8 +2623,8 @@ decides what is going to be rendered. Below, three collapsible sections.
 - **Caustics** (E5b-1): segment **Automatic · On · Off**
   (default *Automatic*) with a note on what each does:
   *Automatic* switches them on when the scene has glass or polished metal and
-  a small light (a sun, a small panel or disc, a lit filament; points and spots
-  do not yet send photons);
+  a small light (a sun, a small panel or disc, a point light or spot, a lit
+  filament; G15: points, spots and IES lights send photons too);
   *Off*, the shadow of solid glass stays dark. The *Full* viewport follows the
   same switch.
 - **Advanced** (collapsed): **Count glass apart** (E14; a switch, on in a new project and
