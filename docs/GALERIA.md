@@ -26,7 +26,13 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Nothing yet.
+#### G15 · Caustics and glass converge faster on the card
+
+<a id="c-g15-equal-time"></a><img src="ui/g15-equal-time.png" width="480" alt="A sheet of five rows of three renders each, every one after 30 seconds of rendering, with a caption under each giving the samples and the noise. Rows: a glass ball on a white floor with the bright focus of light behind it; the same ball beside a white wall that catches its focus; a glass box of water and a ball of milk-coloured glass; a glass box of milk and an orange ball; a camera lens seen front-on, a ring of black tube around dark glass with bright bars. Columns: the CPU engine, the graphics card before this change, the graphics card after it. In the before column the floor around the ball's focus, the wall and the milky ball are visibly grainier than in the other two; the after column is as clean as the CPU's or cleaner, with more samples than the CPU.">
+`g15-equal-time.png` · `4efd57e0` · the graphics card against the engine at **equal time** (`node tools/g15-equal-time.mjs --sheet docs/ui/g15-equal-time.png --before before --after after --at 30`, 240 × 180 each): 30 s of rendering of `causticBall`, `causticWall`, `causticLiquid`, `causticMilk` and the generated lens, on `rt` with 20 threads (left), on the card before G15 (middle) and after (right), with the samples each made and its noise (two renders with other seeds). Before, the card made more samples and was still grainier (`causticBall` 0.73 % against `rt`'s 0.63 %, `causticWall` 2.83 % against 0.68 %); after it is the cleaner (0.33 % and 0.46 %).
+
+<a id="c-g15-gpu-spot-point"></a><img src="ui/g15-gpu-spot-point.png" width="480" alt="Two rows of three pictures: GPU, CPU (rt) and their difference times ten. Top row, a glass ball on a grey floor lit by a narrow spot from the upper left, with a small bright focus of light on the floor behind it. Bottom row, the same ball in a darker room lit by a bare point light, with a large dark shadow and a bright focus inside it. The two renders of each row are the same picture; the difference is a fine grain, a little stronger around the ball.">
+`g15-gpu-spot-point.png` · `4efd57e0` · point lights and spots now send caustic photons, in both engines (`tools/gpu-check.mjs --only causticSpot,causticPoint --samples 4096 --sheet`): a spot whose cone is about as wide as the ball (its photons take the cone where they meet the glass) and a point light with no size, whose focus no path could find before; means within 0.01 % and blocks within 0.29 % and 0.15 % RMS.
 
 ### v0.2.13 · 2026-12-15
 
@@ -1595,6 +1601,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`engine-e5b1-bottle-caustics.png`](#c-engine-e5b1-bottle-caustics) (v0.1.5): the glass bottle without and with caustics: what the engine does and a preview does not.
 
+- [`g15-equal-time.png`](#c-g15-equal-time) · Unreleased · G15, the card against the engine at equal time
+- [`g15-gpu-spot-point.png`](#c-g15-gpu-spot-point) · Unreleased · G15, caustics of a spot and a point light
 - [`e15-glass-guides.png`](#c-e15-glass-guides) · Unreleased · E15, the denoiser through glass
 
 - [`e14-glass-depth.png`](#c-e14-glass-depth) · Unreleased · E14

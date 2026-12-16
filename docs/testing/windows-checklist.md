@@ -9,7 +9,7 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
-Nothing yet: the next points start at 318.
+319. [ ] **Glass and caustics: the graphics card is at least as clean as the CPU in the same time.** Open the example, give the *Body* the *Clear glass* (or *Perfume crystal*) material and add a small light: *Add light ▸ Spot* aimed at the bottle (leave its size small). In *Render settings*, set *Caustics* to *On* (and check that *Automatic* also turns them on now with only the spot as a small light: the meter must say *Caustics · 16 384 photons per sample*). Open *Render*, stop it by *Time* at 30 s, and render twice, once with *Render with ▸ GPU* and once with *Render with ▸ CPU*, with *Denoise* off for both. Compare the two pictures at 100 %: the bright focus behind the bottle and its shadow must look the same in both (the same brightness, no missing light), and the GPU one must be **at least as clean** (less or equally grainy on the floor around the focus and inside the glass) as the CPU one; the GPU render's sample count must be higher. Then switch the spot for *Add light ▸ Point* with *Size* 0: the focus of light under the glass must be there on both (before this version a point light threw no caustic at all), and match. Record: the two 30 s pictures side by side with their sample counts, the graphics card's name (*Settings ▸ Engine*), and whether anything looked brighter or darker on one of them.
 
 ## v0.2.13
 

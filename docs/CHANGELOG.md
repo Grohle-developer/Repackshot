@@ -5,7 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Rendering
+
+- **Glass and caustics come out clean sooner on the graphics card (G15).** With *Render with ▸ GPU* the caustics under a glass and the glass itself used to be grainier than the CPU's after the same time, even though the card made more samples. Two things caused it, and both are fixed. The card drew its random numbers from a plain random stream, where the CPU engine spreads each pixel's samples evenly (Sobol points): for the same number of samples the card's picture had 2 to 14 times the noise of the engine's. It now uses the engine's own sample pattern, and at the same samples the two are equally clean. And the light gathered at a bright focus was read one photon at a time, as a chain, so the few pixels at the focus kept the card waiting: the photons are now sorted by place and read side by side, and the card traces many samples' photons at once. On a glass ball under a small light the card used to be twice as grainy as the CPU after 10 seconds; it is now half as grainy after 10 or 30 seconds, and its picture at 30 seconds is cleaner than its picture at a minute was. The pictures are the same as before, on average.
+- **Point lights and spots throw caustics (G15).** A point light, a spot or an IES light now sends caustic photons through glass and off polished metal, as panels, discs and suns did: a point light with no size used to throw no caustic at all under a glass, and a small spot's was grainy. A spot's cone shapes its caustic. *Caustics ▸ Automatic* now also turns on for a small point light or spot. A light with a profile, a gobo, weights or links still leaves its caustics to the path tracer.
 
 ## v0.2.13 — 2026-12-15
 
