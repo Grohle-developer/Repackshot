@@ -3067,8 +3067,8 @@ const TABLE = {
   'rw.causticsOn': ['On', 'Encendidas'],
   'rw.causticsOff': ['Off', 'Apagadas'],
   'rw.causticsAutoNote': [
-    'On when the scene has glass or polished metal and a small light (a sun, a small panel or disc, a lit filament): the light they focus onto the floor and the parts',
-    'Encendidas cuando la escena tiene vidrio o metal pulido y una luz pequeña (un sol, un panel o disco pequeño, un filamento encendido): la luz que concentran en el suelo y en las piezas',
+    'On when the scene has glass or polished metal and a small light (a sun, a small panel or disc, a point light or spot, a lit filament): the light they focus onto the floor and the parts',
+    'Encendidas cuando la escena tiene vidrio o metal pulido y una luz pequeña (un sol, un panel o disco pequeño, un punto o un foco direccional, un filamento encendido): la luz que concentran en el suelo y en las piezas',
   ],
   'rw.causticsOnNote': ['Always traced: light through glass and off polished metal onto matte surfaces, from a photon map', 'Siempre: la luz que atraviesa el vidrio y rebota en el metal pulido hasta las superficies mates, con un mapa de fotones'],
   'rw.causticsOffNote': ['Never traced: the shadow of solid glass stays dark', 'Nunca: la sombra del vidrio macizo queda oscura'],

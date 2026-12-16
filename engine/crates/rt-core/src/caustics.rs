@@ -19,8 +19,9 @@
 //! included. A *straight* event (a cut-out passed, a thin wall's straight transmission) is no
 //! event at all for this split, on both sides. The photon map carries exactly the light of the
 //! segments `L C+ R`: photons leave the lights that send them ([`crate::light::LightSample`]'s
-//! `photon`: glossy area lights and suns, emissive meshes; never the environment, nor the point
-//! lights and spots of L4, whose caustics stay with the path tracer), cross casters
+//! `photon`: glossy area lights and suns, emissive meshes and, G15, the point lights and spots of
+//! L4 and their spheres; never the environment, nor a light with weights, links, a profile or a
+//! gobo, whose caustics stay with the path tracer), cross casters
 //! only, and are stored on the first receiver they reach, which ends them. The camera gathers them
 //! at every receiver its path reaches, the first one (`L C+ R C* E`, the caustic seen directly or
 //! through glass) and any later one (`L C+ R … R E`, a caustic lighting the scene by a diffuse
@@ -126,6 +127,8 @@ enum Source {
     Area(u32),
     Sun(u32),
     Mesh(u32),
+    /// G15: a point light or a spot (a sphere of radius 0 is a point).
+    Sphere(u32),
 }
 
 /// What tracing caustic photons needs from a scene, computed once with [`Prepared`].
@@ -323,6 +326,20 @@ impl CausticSetup {
                 weights.push(w);
             }
         }
+        // G15: the point lights and spots, after every other source (a scene without them has
+        // the same sources, in the same order): their intensity times the solid angle of the
+        // spheres seen from their centre (a spot's cone is left out of the weight, never out of
+        // the photons: a photon is masked where it meets its first caster).
+        for (i, s) in lights.spheres.iter().enumerate() {
+            if !s.sends_photons() {
+                continue;
+            }
+            let w = s.intensity.luminance() * towards(s.centre, None);
+            if w > 0.0 && w.is_finite() {
+                sources.push(Source::Sphere(i as u32));
+                weights.push(w);
+            }
+        }
         let cdf = build_cdf(&weights);
         if cdf.is_empty() {
             return None;
@@ -383,9 +400,10 @@ impl CausticSetup {
         Pcg32::seeded(mix64(key ^ 0x0e5b_0001_c0de_cafe), u64::from(index))
     }
 
-    /// Where photon `index` of pass `iteration` leaves its light, its direction, its flux (W) and
-    /// its light's group (K8). `None` when the sample sends nothing.
-    fn emit(&self, lights: &Lights, rng: &mut Pcg32) -> Option<(Ray, Rgb, u8)> {
+    /// Where photon `index` of pass `iteration` leaves its light, its direction, its flux (W),
+    /// its light's group (K8) and, for a point light or a spot, the sphere whose mask the photon
+    /// takes where it meets its first caster (G15). `None` when the sample sends nothing.
+    fn emit(&self, lights: &Lights, rng: &mut Pcg32) -> Option<(Ray, Rgb, u8, Option<u32>)> {
         let n = self.photons as f32;
         let (j, _) = pick(&self.cdf, rng.next_f32());
         let p_light = self.cdf[j] - if j == 0 { 0.0 } else { self.cdf[j - 1] };
@@ -407,7 +425,7 @@ impl CausticSetup {
                 }
                 let pdf_area = 1.0 / (light.area * MM2_TO_M2);
                 let flux = light.radiance_at(cos) * (cos / (pdf_area * pdf_dir * p_light * n));
-                Some((Ray::new(x, dir), flux, light.group))
+                Some((Ray::new(x, dir), flux, light.group, None))
             }
             Source::Mesh(m) => {
                 let emitter = &lights.meshes[m as usize];
@@ -429,7 +447,7 @@ impl CausticSetup {
                 let pdf_area = 1.0 / (emitter.area * MM2_TO_M2);
                 let flux = emitter.radiance * (cos / (pdf_area * pdf_dir * p_light * n));
                 let origin = offset_origin(x, if facing > 0.0 { normal } else { -normal });
-                Some((Ray::new(origin, dir), flux, emitter.group))
+                Some((Ray::new(origin, dir), flux, emitter.group, None))
             }
             Source::Sun(s) => {
                 let sun = &lights.suns[s as usize];
@@ -482,7 +500,34 @@ impl CausticSetup {
                     return None;
                 }
                 let flux = sun.radiance * (cos / (pdf_area * pdf_dir * p_light * n));
-                Some((Ray::new(x, travel), flux, sun.group))
+                Some((Ray::new(x, travel), flux, sun.group, None))
+            }
+            Source::Sphere(s) => {
+                // G15: a point leaves its centre with its intensity in every direction; a sphere
+                // its surface, uniformly, with its radiance on the side it faces (the flux of
+                // both is 4π I).
+                let light = &lights.spheres[s as usize];
+                if positive(light.radius) {
+                    let normal = warp::uniform_sphere(u_point);
+                    let x = light.centre + normal * light.radius;
+                    let (dir, pdf_dir) = self.sample_towards(x, Some(normal), u_pick, u_dir)?;
+                    let cos = dir.dot(normal);
+                    if !positive(cos) {
+                        return None;
+                    }
+                    let area = 4.0 * fmath::PI * light.radius * light.radius * MM2_TO_M2;
+                    let flux = light.radiance * (cos * area / (pdf_dir * p_light * n));
+                    Some((
+                        Ray::new(offset_origin(x, normal), dir),
+                        flux,
+                        light.group,
+                        Some(s),
+                    ))
+                } else {
+                    let (dir, pdf_dir) = self.sample_towards(light.centre, None, u_pick, u_dir)?;
+                    let flux = light.intensity * (1.0 / (pdf_dir * p_light * n));
+                    Some((Ray::new(light.centre, dir), flux, light.group, Some(s)))
+                }
             }
         }
     }
@@ -593,7 +638,8 @@ fn trace_photon<T: Tracer>(
     out: &mut Vec<Photon>,
 ) -> u64 {
     let mut rng = setup.rng(iteration, index);
-    let Some((mut ray, mut power, group)) = setup.emit(prepared.lights(), &mut rng) else {
+    let Some((mut ray, mut power, group, mut masked)) = setup.emit(prepared.lights(), &mut rng)
+    else {
         return 0;
     };
     if !(peak(power) > 0.0 && peak(power).is_finite()) {
@@ -654,6 +700,15 @@ fn trace_photon<T: Tracer>(
             }
         }
         let caster = setup.is_caster_instance(details.instance);
+        // G15: a spot's cone (or an IES light's profile) where the photon meets its first caster,
+        // as next-event estimation from that vertex sees it.
+        if let (true, Some(s)) = (caster, masked) {
+            masked = None;
+            power = power * prepared.lights().spheres[s as usize].mask(details.point);
+            if !positive(peak(power)) {
+                break;
+            }
+        }
         let bsdf = if crate::integrator::dispersion::is_dispersive(m) {
             let b = match band {
                 Some(b) => b,

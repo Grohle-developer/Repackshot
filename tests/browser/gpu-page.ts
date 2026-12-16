@@ -7,7 +7,8 @@ import { gpuGaps } from '../../src/render/gpu/scene';
 import { GpuTracer, type GpuSession } from '../../src/render/gpu/tracer';
 import type { GpuFeatures } from '../../src/render/gpu/scene';
 import { crossScene, type Crossed } from './gpu-cross';
-import { GPU_CASES, GPU_CONTROLS, withCamera } from './gpu-scene';
+import { GPU_CASES, GPU_CONTROLS, TIMED_CASES, withCamera } from './gpu-scene';
+import { gpuPassCap, nextPass } from '../../src/render/tiles';
 import { withEffectsBlock } from './gpu-effects-scene';
 import { adaptiveRun, type AdaptiveResult } from './gpu-adaptive';
 import { passMask, PASS_KEYS, type PassKey } from '../../src/core/passes';
@@ -25,7 +26,7 @@ declare global {
   interface Window {
     gpuReady?: boolean;
     gpuOpen?: (software: boolean) => Promise<string | null>;
-    gpuRun?: (name: string, samples: number, size: [number, number] | null, without?: (keyof GpuFeatures)[], everything?: boolean) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; begin: number; rsb: string }>;
+    gpuRun?: (name: string, samples: number, size: [number, number] | null, without?: (keyof GpuFeatures)[], everything?: boolean, seed?: number) => Promise<{ gaps: string[]; transparent: boolean; width: number; height: number; sum: string; lum2: string; samples: number; seconds: number; begin: number; rsb: string }>;
     /** G4: the sums of `hdri` begun alone, and begun while another session puts other parts in the place of its own, which were on the card. */
     gpuTogether?: (software: boolean) => Promise<{ alone: string; together: string }>;
     /** G7, G8: the programs and the patterns of a scene, the shader's numbers against the reference's, at `count` points each. */
@@ -34,6 +35,15 @@ declare global {
     gpuAdaptive?: (name: string, size: [number, number], target: number, cap: number, seed?: number) => Promise<Omit<AdaptiveResult, 'image'> & { image: string; rsb: string; width: number; height: number; begin: number }>;
     /** G14: the passes of a scene on the card (`keys`), resolved as the page does, with the image's sums; `grouped`: the light groups of the check (every light, material, the environment and the background in groups of their own). */
     gpuPasses?: (name: string, samples: number, keys: PassKey[], size: [number, number] | null, grouped: boolean, without?: (keyof GpuFeatures)[], seed?: number) => Promise<{ width: number; height: number; sum: string; passes: Partial<Record<PassKey, string>>; rsb: string; seconds: number; gaps: string[] }>;
+    /**
+     * G15: a scene rendered on the card as the app's render window drives it (passes of about `targetMs`, render/tiles.ts `nextPass`, `gpuPassCap`, the
+     * sums read back after each), the sums kept at each of `checkpoints` (seconds of rendering, after the shaders are compiled by a first begin).
+     */
+    gpuTimed?: (name: string, checkpoints: number[], targetMs: number, size: [number, number] | null, render?: Record<string, number>, card?: Record<string, number>, seed?: number) => Promise<{ width: number; height: number; compile: number; begin: number; shots: { seconds: number; samples: number; sum: string }[]; rsb: string; rsbOther: string; gaps: string[] }>;
+    /** G15: the engine's file of a scene with its seed moved by `delta` (the reference's second seed). */
+    gpuSeeded?: (name: string, delta: number) => Promise<string>;
+    /** G15: a scene's picture size. */
+    gpuSize?: (name: string) => Promise<[number, number]>;
     gpuCases?: string[];
     gpuControls?: Record<string, string>;
   }
@@ -49,14 +59,15 @@ window.gpuOpen = async (software) => {
   tracer = await GpuTracer.open({ software, decode: decodeEnvironment });
   return tracer?.name ?? null;
 };
-window.gpuRun = async (name, samples, size, without = [], everything = false) => {
+window.gpuRun = async (name, samples, size, without = [], everything = false, seed = 0) => {
   Object.assign(tracer!, { without, everything });
-  let scene = GPU_CASES[name]();
+  let scene = (GPU_CASES[name] ?? TIMED_CASES[name])();
   if (size) [scene.render.width, scene.render.height] = size;
   // The reference writes linear light with the exposure on: none.
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
   const reference = scene;
-  scene = withEffectsBlock(withCamera(scene, await rtWasm()), await rtWasm(), writeRsb(reference));
+  // G15: `seed`, the card's seed moved (its noise against itself, or several of its renders averaged); the file stays the scene's.
+  scene = withEffectsBlock(withCamera({ ...scene, render: { ...scene.render, seed: scene.render.seed + seed } }, await rtWasm()), await rtWasm(), writeRsb(reference));
   const start = performance.now();
   const session = await tracer!.begin(scene);
   const t0 = performance.now();
@@ -64,6 +75,48 @@ window.gpuRun = async (name, samples, size, without = [], everything = false) =>
   const seconds = (performance.now() - t0) / 1000;
   session.end();
   return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
+};
+window.gpuTimed = async (name, checkpoints, targetMs, size, render = {}, card = {}, seed = 0) => {
+  Object.assign(tracer!, { without: [], everything: false });
+  let scene = (GPU_CASES[name] ?? TIMED_CASES[name])();
+  if (size) [scene.render.width, scene.render.height] = size;
+  scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0, ...render };
+  const reference = scene;
+  // `card`: what the card alone is told (the photons of its passes, to try another number of them against the same reference); `seed`: its seed moved (the noise it has of its own, against itself).
+  scene = withEffectsBlock(withCamera({ ...scene, render: { ...scene.render, ...card, seed: scene.render.seed + seed } }, await rtWasm()), await rtWasm(), writeRsb(reference));
+  // The shaders (and the photon passes') compiled once, apart: the app compiles them once while it is open.
+  const c0 = performance.now();
+  const warm = await tracer!.begin(scene);
+  await warm.pass(1);
+  warm.end();
+  const compile = (performance.now() - c0) / 1000;
+  const t0 = performance.now();
+  const session = await tracer!.begin(scene);
+  const begin = (performance.now() - t0) / 1000;
+  const shots: { seconds: number; samples: number; sum: string }[] = [];
+  let [done, pass, ms, k] = [0, 0, 0, 0];
+  while (k < checkpoints.length) {
+    const next = nextPass(done, pass, 0, gpuPassCap(ms, targetMs))!;
+    const s0 = performance.now();
+    const r = (await session.pass(next.count))!;
+    ms = (performance.now() - s0) / next.count;
+    done += next.count;
+    pass = next.count;
+    const seconds = (performance.now() - t0) / 1000;
+    for (; k < checkpoints.length && seconds >= checkpoints[k]; k++) shots.push({ seconds, samples: done, sum: base64(new Uint8Array(r.sum.slice().buffer)) });
+  }
+  session.end();
+  const other = { ...reference, render: { ...reference.render, seed: reference.render.seed + 7777 } };
+  return { width: scene.render.width, height: scene.render.height, compile, begin, shots, rsb: base64(writeRsb(reference)), rsbOther: base64(writeRsb(other)), gaps: gpuGaps(scene) };
+};
+window.gpuSeeded = async (name, delta) => {
+  const scene = (GPU_CASES[name] ?? TIMED_CASES[name])();
+  scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
+  return base64(writeRsb({ ...scene, render: { ...scene.render, seed: scene.render.seed + delta } }));
+};
+window.gpuSize = async (name) => {
+  const s = (GPU_CASES[name] ?? TIMED_CASES[name])();
+  return [s.render.width, s.render.height];
 };
 window.gpuAdaptive = async (name, size, target, cap, seed) => {
   Object.assign(tracer!, { without: [], everything: false });

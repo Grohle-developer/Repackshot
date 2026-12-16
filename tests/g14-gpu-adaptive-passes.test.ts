@@ -285,7 +285,9 @@ describe('what the shader is told (G14)', () => {
     // M4 appended a vec4 (the metal's edge tint) to the end of the record, and M7 two more (the thin film and its dielectric's index): the places before them did not move.
     expect(SURFACE_VEC4).toBe(29);
     const photons = readFileSync('src/render/gpu/wgsl-caustics.ts', 'utf8');
-    expect(photons).toContain('radiusOf(job.iteration)');
+    // G15: a dispatch of photons traces the maps of the passes from job.mapBase (the round's iteration and on), each with its own pass's radius.
+    expect(photons).toContain('photonSlot = index / n; photonIter = job.mapBase + photonSlot;');
+    expect(photons).toContain('radiusOf(photonIter)');
     expect(photons).not.toContain('radiusOf(job.sample)');
   });
 });

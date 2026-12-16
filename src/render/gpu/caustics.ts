@@ -134,9 +134,9 @@ export function radiusTable(first: number, n = RADII): Float32Array<ArrayBuffer>
   return out;
 }
 
-/** One light that sends photons: 0 a glossy area light, 1 a glossy sun, 2 an emitting part; the light's place in the shader's list; its selection weight. */
+/** One light that sends photons: 0 a glossy area light, 1 a glossy sun, 2 an emitting part, 3 (G15) a glossy point light, spot or IES light; the light's place in the shader's list; its selection weight. */
 export interface PhotonSource {
-  kind: 0 | 1 | 2;
+  kind: 0 | 1 | 2 | 3;
   light: number;
   weight: number;
 }
@@ -167,4 +167,25 @@ export function causticBlock(spheres: readonly Sphere[], sources: readonly Photo
   });
   for (let k = 0; k < radii.length; k++) out[radiiAt + k] = radii[k];
   return out;
+}
+
+/** G15: the photon threads a dispatch of the card aims at: one pass of 16384 (Medium) leaves most of a card idle. */
+export const PHOTON_THREADS = 1 << 18;
+/** G15: the most passes' maps the card holds at once. */
+export const MAX_MAP_SLOTS = 64;
+/** G15: the bytes of a photon on the card (4 vec4 as traced, 4 sorted) and of a bucket's start and cursor. */
+export const PHOTON_BYTES = 128;
+export const HEAD_BYTES = 8;
+
+/**
+ * G15: how many passes' photon maps the card traces and holds at once: enough for a dispatch of about PHOTON_THREADS photons, no more
+ * than MAX_MAP_SLOTS, than `room` bytes hold (the photons and the grids' counts), nor than a photon's index can say exactly in an `f32`
+ * (2^24: the sums' buffer is indexed by them as vec4s). At least one.
+ */
+export function photonSlots(photons: number, buckets: number, room: number): number {
+  if (!(photons > 0)) return 1;
+  const byThreads = Math.ceil(PHOTON_THREADS / photons);
+  const byIndex = Math.floor(2 ** 24 / photons);
+  const byRoom = Math.floor(room / (photons * PHOTON_BYTES + buckets * HEAD_BYTES));
+  return Math.max(1, Math.min(byThreads, MAX_MAP_SLOTS, byIndex, byRoom));
 }
