@@ -724,6 +724,29 @@ impl Bsdf {
         self.thin && self.clear > 0.0
     }
 
+    /// K5: the share of the sampling of `wo` that the broad lobes take (the diffuse and
+    /// multiple-scattering lobes, the sheen, and the specular and coat lobes wider than
+    /// [`NARROW_ALPHA`]), in `[0, 1]`; 0 for a surface that transmits, a medium's exit and a
+    /// particle's forward lobe, which path guiding leaves to the BSDF ([`crate::guiding`]).
+    pub fn broad_share(&self, wo: Vec3) -> f32 {
+        if wo.z <= 0.0 || self.exit > 0.0 || self.clear > 0.0 || self.forward.is_on() {
+            return 0.0;
+        }
+        let w = self.lobe_weights(wo);
+        let mut share = w.diffuse + w.ms;
+        if !self.spec.narrow() {
+            share += w.specular;
+        }
+        if !self.coat_ggx.narrow() {
+            share += w.coat;
+        }
+        if share.is_finite() {
+            share.clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+
     /// What a ray that crosses this surface straight keeps (thin walls: `1 - R'` of the clear
     /// part, tinted; opaque parts block). `cos` is the cosine with the normal. Shadow rays
     /// through thin walls use it.

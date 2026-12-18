@@ -57,6 +57,7 @@
 //!             |||||| u32 pixel_filter (0) edge_supersample (1)                     (64 B)
 //!             ||||||| u32 adaptive (0); f32 noise_threshold (0)    (E10, 72 B; only when set)
 //!             |||||||| u32 glass_depth (0)                         (E14, 76 B; only when set)
+//!             ||||||||| u32 guiding (0) guide_memory_mb (0)         (K5, 84 B; only when set)
 //! INST  60 B  u32 mesh_id; f32 transform[12] (rows of the 3x4 object-to-world matrix);
 //!             u32 material_id; u32 flags (1 one-sided, 2 not cut by the section view,
 //!             4 hidden to the camera: K3)
@@ -484,6 +485,11 @@
 //!   before E14. Above 0, `max_depth` counts the others (diffuse and glossy) and a path that met only
 //!   specular events is not clamped ([`crate::FEATURE_GLASS_DEPTH`] says which engine reads it; at
 //!   most 1024). It follows `adaptive` and `noise_threshold`, which are written then whatever they are.
+//! * `RNDR.guiding` and `RNDR.guide_memory_mb` (K5): bit 0 of `guiding` renders with path guiding (an
+//!   SD-tree trained before the image, [`crate::guiding`]; other bits are kept and ignored), and
+//!   `guide_memory_mb` is its memory budget in MiB (0: 16; at most 1024). 0, and a file without them,
+//!   renders unguided, as before ([`crate::FEATURE_GUIDING`] says which engine reads them). Written only
+//!   when either is set, after `glass_depth`, which is then written whatever it is.
 //! * `RNDR.tonemap`: **0** linear (no curve, clipped), **1** ACES (Narkowicz fit), **2** filmic
 //!   (log2 shaper and S-curve, Blender-like), **3** AgX, **4** standard (sRGB, clipped); unknown
 //!   values mean ACES. `exposure_ev` multiplies by `2^ev` before the curve. `max_depth` is the
@@ -1435,6 +1441,8 @@ fn parse_render(r: &mut Reader) -> Result<RenderSettings, RsbError> {
         adaptive: r.opt_u32(0)?,
         noise_threshold: r.opt_f32(0.0)?,
         glass_depth: r.opt_u32(0)?,
+        guiding: r.opt_u32(0)?,
+        guide_memory_mb: r.opt_u32(0)?,
     };
     if !(0.0..=crate::adaptive::MAX_NOISE_THRESHOLD).contains(&settings.noise_threshold) {
         return Err(r.invalid("noise_threshold must be between 0 and 1"));
@@ -2900,13 +2908,19 @@ impl Scene {
             w.u32(r.edge_supersample);
             // E10: only when adaptive sampling is asked for (or a threshold is set): without
             // it the section is the 64 bytes of E11, byte for byte.
-            if r.adaptive != 0 || r.noise_threshold != 0.0 || r.glass_depth != 0 {
+            let guided = r.guiding != 0 || r.guide_memory_mb != 0;
+            if r.adaptive != 0 || r.noise_threshold != 0.0 || r.glass_depth != 0 || guided {
                 w.u32(r.adaptive);
                 w.f32(r.noise_threshold);
             }
             // E14: only when set: the 72 bytes of E10 (or the 64 of E11) otherwise.
-            if r.glass_depth != 0 {
+            if r.glass_depth != 0 || guided {
                 w.u32(r.glass_depth);
+            }
+            // K5: only when set: the 76 bytes of E14 (or fewer) otherwise.
+            if guided {
+                w.u32(r.guiding);
+                w.u32(r.guide_memory_mb);
             }
         });
         // M3b: the materials' programs, last.
@@ -3144,6 +3158,8 @@ mod tests {
                 adaptive: 1,
                 noise_threshold: 0.02,
                 glass_depth: 0,
+                guiding: 0,
+                guide_memory_mb: 0,
             },
             bitmaps: test_bitmaps(),
             patterns: vec![crate::pattern::Pattern {
@@ -3527,11 +3543,14 @@ mod tests {
         with_header.extend_from_slice(&bytes[8..]);
         assert_eq!(Scene::from_rsb(&with_header), Ok(scene.clone()));
 
-        // A newer writer appended a field to RNDR (after E14's `glass_depth`, which stays 0).
+        // A newer writer appended a field to RNDR (after E14's `glass_depth` and K5's `guiding`
+        // and `guide_memory_mb`, which stay 0).
         let mut extended = bytes[..8].to_vec();
         for (tag, mut payload) in sections(&bytes) {
             if tag == TAG_RNDR {
-                payload.extend_from_slice(&0u32.to_le_bytes());
+                for _ in 0..3 {
+                    payload.extend_from_slice(&0u32.to_le_bytes());
+                }
                 payload.extend_from_slice(&42u32.to_le_bytes());
             }
             extended.extend(unknown_section(&tag, &payload));

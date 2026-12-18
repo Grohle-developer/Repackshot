@@ -1497,6 +1497,42 @@ fn denoise_sums(
     Some(out)
 }
 
+/// K5: the job's threads for the training of the path guide (`rt_cli::Threads` does the same):
+/// the chunks claimed one by one, their records given back in chunk order.
+struct Threads(usize);
+
+impl rt_core::guiding::Parallel for Threads {
+    fn run(
+        &self,
+        count: u32,
+        job: &(dyn Fn(u32) -> rt_core::guiding::Records + Sync),
+    ) -> Vec<rt_core::guiding::Records> {
+        let slots: Vec<Mutex<Option<rt_core::guiding::Records>>> =
+            (0..count).map(|_| Mutex::new(None)).collect();
+        let next = AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..self.0.clamp(1, (count as usize).max(1)) {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(slot) = slots.get(i) else {
+                        break;
+                    };
+                    let records = job(i as u32);
+                    *lock(slot) = Some(records);
+                });
+            }
+        });
+        slots
+            .into_iter()
+            .map(|s| {
+                s.into_inner()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+}
+
 /// The photon maps of samples `first .. first + count` of a scene with caustics (E5b-1), each
 /// traced on `threads` threads in photon ranges put back together in order: the same bits for any
 /// thread count (`rt_cli::photon_maps` does the same). Returns them and their rays.
@@ -1596,7 +1632,10 @@ fn render(
 ) -> Option<Passes> {
     let (width, height) = (job.width, job.height);
     let live_share = (job.kind == Kind::Viewport && job.share > 0).then(|| gate.live(job.share));
-    let prepared = Prepared::new(scene);
+    // K5: the path guide, trained before the image on the job's threads (the same bits for any
+    // count, so the same image as `rt`'s and a helper's).
+    let mut prepared = Prepared::untrained(scene);
+    let guide_rays = prepared.train(scene, isa, &Threads(job.threads.max(1)));
     let tiles = tile_grid(width, height, TILE_SIZE);
     let threads = job.threads.clamp(1, tiles.len().max(1));
     // Y13: shared with helpers only what they render as this computer would: a final of a fixed
@@ -1658,7 +1697,7 @@ fn render(
     let t0 = Instant::now();
     lock(&job.progress).started = Some(t0);
     let ms = |t: Instant| t.duration_since(t0).as_secs_f64() * 1000.0;
-    let (mut done, mut previous, mut passes, mut rays) = (0u32, 0u32, 0u32, 0u64);
+    let (mut done, mut previous, mut passes, mut rays) = (0u32, 0u32, 0u32, guide_rays);
     let mut ms_per_sample: Option<f64> = None;
     // E10: adaptive sampling (`RNDR.adaptive`): rounds decided by the image at their ends, at
     // most `max_samples` per pixel (none for a job by time). The frames carry each pixel's sums

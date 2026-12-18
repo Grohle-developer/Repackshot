@@ -3094,6 +3094,16 @@ const TABLE = {
     'The denoiser follows reflections and refractions to what lies behind glass, so a lens or a bottle keeps the detail inside',
     'El reductor de ruido sigue reflejos y refracciones hasta lo que hay tras el vidrio, así una lente o una botella conserva el detalle interior',
   ],
+  // K5: path guiding.
+  'rw.guiding': ['Path guiding', 'Guiado de caminos'],
+  'rw.guidingAuto': ['Automatic', 'Automático'],
+  'rw.guidingOn': ['On', 'Activado'],
+  'rw.guidingOff': ['Off', 'Desactivado'],
+  'rw.guidingOnNote': [
+    'The render first learns where the light comes from, then sends its rays there: the same picture with other noise. The live viewport is not guided',
+    'El render aprende primero de dónde viene la luz y luego envía allí sus rayos: la misma imagen con otro ruido. La vista en vivo no se guía',
+  ],
+  'rw.guidingOffNote': ['The render samples without guiding. Automatic guides an Interior scene', 'El render muestrea sin guiado. Automático guía una escena de interior'],
   'rw.saveNoisy': ['Also save without denoise', 'Guardar también sin reducción de ruido'],
   'rw.saveNoisyNote': ['A second file, with “-noisy” in its name', 'Un segundo archivo, con «-noisy» en el nombre'],
   // U11b: the strength of the denoise.

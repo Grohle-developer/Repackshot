@@ -36,6 +36,7 @@ pub mod fmath;
 pub mod focus;
 pub mod geometry;
 pub mod gpu_effects;
+pub mod guiding;
 pub mod hdr;
 pub mod ies;
 pub mod image;
@@ -229,6 +230,11 @@ pub const FEATURE_GLASS_DEPTH: u32 = 536870912;
 /// renders the same picture with the noise of the whole sphere's sampling. (Bit 30 of a job's
 /// *pass* mask is another set: [`passes::PASS_GUIDE_GLASS`].)
 pub const FEATURE_PORTALS: u32 = 1_073_741_824;
+/// Bit 31 of [`FEATURES`] (K5): the engine reads `RNDR.guiding` and `RNDR.guide_memory_mb` and
+/// renders with path guiding ([`guiding`]: an SD-tree trained before the image). An engine without
+/// it ignores the two fields and renders the same picture with the noise of the BSDF's sampling.
+/// With it [`FEATURES`] is 4294967295, every bit of a `u32`: a page reads it as unsigned.
+pub const FEATURE_GUIDING: u32 = 2_147_483_648;
 
 /// What this engine reads beyond the RSB every engine reads: a bit set of `FEATURE_*` values. The
 /// hosts report it (`rt_features` of `rt.wasm`, `features` of the launcher's `/api/info`) and the
@@ -263,7 +269,8 @@ pub const FEATURES: u32 = FEATURE_TEXTURES
     | FEATURE_LIGHT_SHAPES
     | FEATURE_ENV_PINS
     | FEATURE_GLASS_DEPTH
-    | FEATURE_PORTALS;
+    | FEATURE_PORTALS
+    | FEATURE_GUIDING;
 
 /// Engine version packed as `major << 16 | minor << 8 | patch`.
 pub const VERSION: u32 = (version_part(env!("CARGO_PKG_VERSION_MAJOR")) << 16)

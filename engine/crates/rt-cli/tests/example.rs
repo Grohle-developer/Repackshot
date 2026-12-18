@@ -146,6 +146,37 @@ fn write_l5_example_produces_a_readable_rsb_file() {
 }
 
 #[test]
+fn the_k5_guided_room_renders_the_same_pixels_on_one_four_and_sixteen_threads() {
+    // K5: the guide is trained on the host's threads (rt_cli::Threads), its chunks claimed in any
+    // order and added up in theirs: the same tree, so the same pixels and the same rays, as the
+    // guide `Prepared::new` trains on one thread (the wasm module's).
+    let scene = rt_core::example::k5_guided_room();
+    let isa = rt_core::simd::Isa::detect();
+    let (one, rays) = rt_cli::prepare(&scene, 1, isa);
+    assert!(one.guide().is_some() && rays > 0);
+    for threads in [4, 16] {
+        let (many, r) = rt_cli::prepare(&scene, threads, isa);
+        assert_eq!(many.guide(), one.guide(), "{threads} threads");
+        assert_eq!(r, rays);
+    }
+    assert_eq!(
+        rt_core::integrator::Prepared::new(&scene).guide(),
+        one.guide()
+    );
+    let first = rt_cli::render(&scene, 2, 1);
+    for threads in [4, 16] {
+        let many = rt_cli::render(&scene, 2, threads);
+        assert_eq!(first.film, many.film, "{threads} threads");
+        assert_eq!(first.rays, many.rays, "{threads} threads");
+    }
+    // The example `rt --write-k5-example` writes reads back as the scene.
+    let path = scratch("k5.rsb");
+    run(Command::WriteK5Example { path: path.clone() }).expect("write succeeds");
+    let bytes = std::fs::read(&path).expect("RSB written");
+    assert_eq!(Scene::from_rsb(&bytes), Ok(scene));
+}
+
+#[test]
 fn the_k3_views_render_the_same_pixels_on_one_four_and_sixteen_threads() {
     // K3: the panoramic projections, the exterior factor and the instance hidden to the camera are
     // the same arithmetic whoever runs them. 160 x 120 is twenty tiles, so sixteen threads all work.

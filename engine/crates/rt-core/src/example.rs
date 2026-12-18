@@ -203,6 +203,8 @@ pub fn scene() -> Scene {
             adaptive: 0,
             noise_threshold: 0.0,
             glass_depth: 0,
+            guiding: 0,
+            guide_memory_mb: 0,
         },
         bitmaps: Vec::new(),
         patterns: Vec::new(),
@@ -2917,6 +2919,14 @@ pub fn k4_glass_table() -> Scene {
     }
     scene.geometry = Geometry::new(kept, instances).unwrap_or_default();
     scene.lights = vec![k4_sun()];
+    scene
+}
+
+/// K5: [`k4_window_room`] with its portal, rendered with path guiding ([`crate::guiding`]):
+/// `render::k5_tests` pins it, `rt --write-k5-example` writes it for `tools/wasm-parity.mjs`.
+pub fn k5_guided_room() -> Scene {
+    let mut scene = k4_window_room(true);
+    scene.render.guiding = crate::guiding::GUIDING_ON;
     scene
 }
 

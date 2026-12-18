@@ -27,6 +27,7 @@ pub mod cli;
 pub mod filter_sheet;
 pub mod finish;
 pub mod k4_numbers;
+pub mod k5_numbers;
 pub mod lens_catalogue;
 pub mod lens_sheet;
 pub mod liquid_sheet;
@@ -238,6 +239,52 @@ pub fn photon_maps(
     (maps, rays)
 }
 
+/// K5: a host's threads for the training of the path guide ([`rt_core::guiding::Parallel`]): the
+/// chunks claimed one by one from a shared counter, their records given back in chunk order.
+#[derive(Clone, Copy, Debug)]
+pub struct Threads(pub usize);
+
+impl rt_core::guiding::Parallel for Threads {
+    fn run(
+        &self,
+        count: u32,
+        job: &(dyn Fn(u32) -> rt_core::guiding::Records + Sync),
+    ) -> Vec<rt_core::guiding::Records> {
+        let slots: Vec<Mutex<Option<rt_core::guiding::Records>>> =
+            (0..count).map(|_| Mutex::new(None)).collect();
+        let next = AtomicUsize::new(0);
+        let threads = self.0.clamp(1, (count as usize).max(1));
+        std::thread::scope(|scope| {
+            for _ in 0..threads {
+                scope.spawn(|| loop {
+                    let i = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(slot) = slots.get(i) else {
+                        break;
+                    };
+                    let records = job(i as u32);
+                    *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(records);
+                });
+            }
+        });
+        slots
+            .into_iter()
+            .map(|s| {
+                s.into_inner()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .unwrap_or_default()
+            })
+            .collect()
+    }
+}
+
+/// `scene` prepared for rendering, its path guide (K5) trained on `threads` threads; and the rays
+/// the training cast (0 without guiding).
+pub fn prepare(scene: &Scene, threads: usize, isa: Isa) -> (Prepared, u64) {
+    let mut prepared = Prepared::untrained(scene);
+    let rays = prepared.train(scene, isa, &Threads(threads));
+    (prepared, rays)
+}
+
 /// Renders `samples` samples per pixel on `threads` threads, with no time limit.
 pub fn render(scene: &Scene, samples: u32, threads: usize) -> RenderOutput {
     render_progressive(scene, samples, threads, None)
@@ -277,8 +324,9 @@ pub fn render_until(
     }
     let start = Instant::now();
     let (width, height) = (scene.render.width, scene.render.height);
-    let prepared = Prepared::new(scene);
     let isa = Isa::detect();
+    // K5: the path guide, trained before the image on every thread (the same bits for any count).
+    let (prepared, guide_rays) = prepare(scene, threads, isa);
     let tiles = tile_grid(width, height, TILE_SIZE);
     let threads = threads.clamp(1, tiles.len().max(1));
     let films: Vec<Mutex<Film>> = tiles
@@ -299,7 +347,7 @@ pub fn render_until(
     let edges = &edges;
 
     let mut done = 0u32;
-    let mut rays = 0u64;
+    let mut rays = guide_rays;
     let mut pass = 1u32;
     while done < samples {
         let count = pass.min(samples - done);
@@ -473,8 +521,9 @@ pub fn render_adaptive_until(
 ) -> RenderOutput {
     let start = Instant::now();
     let (width, height) = (scene.render.width, scene.render.height);
-    let prepared = Prepared::new(scene);
     let isa = Isa::detect();
+    // K5: the path guide, trained before the image on every thread (the same bits for any count).
+    let (prepared, guide_rays) = prepare(scene, threads, isa);
     let tiles = tile_grid(width, height, TILE_SIZE);
     let threads = threads.clamp(1, tiles.len().max(1));
     let films: Vec<Mutex<Film>> = tiles
@@ -495,7 +544,7 @@ pub fn render_adaptive_until(
     let mut adaptive = Adaptive::new(&scene.render, samples);
     let (w, h) = (width as usize, height as usize);
     let (mut sums, mut lum2) = (vec![0.0f32; w * h * 3], vec![0.0f32; w * h]);
-    let mut rays = 0u64;
+    let mut rays = guide_rays;
     let mut pass = 1u32;
     let mut rounds = 0u32;
     loop {

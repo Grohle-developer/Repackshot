@@ -25,6 +25,8 @@ fn settings(width: u32, height: u32, target: f32, ev: f32) -> RenderSettings {
         adaptive: ADAPTIVE_ON,
         noise_threshold: target,
         glass_depth: 0,
+        guiding: 0,
+        guide_memory_mb: 0,
         ..RenderSettings::default()
     }
 }

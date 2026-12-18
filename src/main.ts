@@ -51,7 +51,7 @@ import { opfsAssetCache } from './io/assets-opfs';
 import { DownloadManager, type DownloadMemory } from './io/downloads';
 import { workerModelStore } from './io/model-store';
 import { buildExample } from './core/example';
-import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, isLinearFile, needsLinearSums, settingsOf, videoLabel } from './core/render';
+import { adaptiveOf, DEFAULT_NOISE_THRESHOLD, guidingOf, isLinearFile, needsLinearSums, settingsOf, videoLabel } from './core/render';
 import { encodeDng, encodeExr, encodeExrPlanes, encodeImage, encodePixels, encodePng16, encodeTiff, withPngProfile } from './io/image';
 import { decodeRenderExr, encodeDisplayFile } from './io/display-file';
 import { iccProfile } from './io/icc';
@@ -294,7 +294,7 @@ const sceneSource: SceneSource = {
       ...(solo && (view.viewport || ui.get().soloInRender) ? { solo } : {}),
       // A frame of an animation: the pose of that instant (the camera track's camera unless one is named).
       ...(view.time !== undefined ? { pose: evaluate(state, view.time) } : {}),
-      ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed, glassBounces: view.advanced.glassBounces } : {}),
+      ...(view.advanced ? { maxDepth: view.advanced.maxBounces ?? undefined, clampIndirect: view.advanced.clampIndirect, seed: view.advanced.seed, glassBounces: view.advanced.glassBounces, guiding: guidingOf(view.advanced, state.scene.type) } : {}),
     });
     // G11: a lens or a front glass goes to the card with the camera as the engine prepares it (once for each camera).
     const gpuScene = wantsCameraBlock(scene.camera)

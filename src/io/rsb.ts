@@ -759,7 +759,14 @@ export interface RsbRender {
   noiseThreshold?: number;
   /** E14: the specular budget of a path, the most glass and mirror events (`RNDR.glass_depth`; 0 or absent: the single counter of before, `maxDepth` counts every event). */
   glassDepth?: number;
+  /** K5: bit 0, path guiding (`RNDR.guiding`, `GUIDING_ON`; 0 or absent: unguided, the bytes of before). */
+  guiding?: number;
+  /** K5: the guide's memory budget in MiB (`RNDR.guide_memory_mb`; 0 or absent: the engine's, 16). */
+  guideMemoryMb?: number;
 }
+
+/** K5: `RNDR.guiding` bit 0, the image is rendered with path guiding (rt_core::guiding::GUIDING_ON). */
+export const GUIDING_ON = 1;
 
 /** What the engine renders: `rt_core::scene::Scene`, field for field. */
 // `PATN.kind` and `variant` codes of the patterns (E6), and their recipes: core/pattern-recipe.ts (M3c: the Wood and
@@ -1112,9 +1119,12 @@ const RNDR_BYTES = 64;
 const RNDR_BYTES_ADAPTIVE = 72;
 /** E14: with a glass depth, `glass_depth` after those two (which are then written whatever they are). */
 const RNDR_BYTES_GLASS = 76;
+/** K5: with path guiding (or a budget for it), `guiding` and `guide_memory_mb` after those three (written whatever they are). */
+const RNDR_BYTES_GUIDED = 84;
 
-/** The bytes of a render section: 64 as E11 wrote it, 72 with adaptive sampling (E10), 76 with a glass depth (E14). */
+/** The bytes of a render section: 64 as E11 wrote it, 72 with adaptive sampling (E10), 76 with a glass depth (E14), 84 guided (K5). */
 function renderBytes(r: RsbRender): number {
+  if ((r.guiding ?? 0) !== 0 || (r.guideMemoryMb ?? 0) !== 0) return RNDR_BYTES_GUIDED;
   if ((r.glassDepth ?? 0) !== 0) return RNDR_BYTES_GLASS;
   return (r.adaptive ?? 0) !== 0 || (r.noiseThreshold ?? 0) !== 0 ? RNDR_BYTES_ADAPTIVE : RNDR_BYTES;
 }
@@ -1768,7 +1778,11 @@ export function writeRsb(scene: RsbScene, opts: WriteOptions = {}): Uint8Array {
       w.u32(r.adaptive ?? 0);
       w.f32(r.noiseThreshold ?? 0);
     }
-    if (renderBytes(r) === RNDR_BYTES_GLASS) w.u32(Math.max(0, Math.min(1024, Math.round(r.glassDepth ?? 0))));
+    if (renderBytes(r) >= RNDR_BYTES_GLASS) w.u32(Math.max(0, Math.min(1024, Math.round(r.glassDepth ?? 0))));
+    if (renderBytes(r) === RNDR_BYTES_GUIDED) {
+      w.u32((r.guiding ?? 0) >>> 0);
+      w.u32(Math.max(0, Math.min(1024, Math.round(r.guideMemoryMb ?? 0))));
+    }
   });
   // M3b: the materials' programs, last.
   for (const p of programs) {
@@ -1834,6 +1848,11 @@ export interface SceneView {
    * whole. Default: the project's own setting. Off (0) writes the bytes of before.
    */
   glassBounces?: number | null;
+  /**
+   * K5, `RNDR.guiding`: render with path guiding (core/render.ts `guidingOf`: Advanced's switch, or on in an Interior scene).
+   * Only a Render sets it, never the live viewport. Default off: the bytes of before.
+   */
+  guiding?: boolean;
   /** `RNDR.seed` (default 0). */
   seed?: number;
   /** `RNDR.passes`: the exact passes the engine writes next to the image (AI-POST.md §7.4; default none). */
@@ -3236,6 +3255,7 @@ export function projectScene(project: ProjectState, view: SceneView): ProjectSce
     adaptive: view.adaptive ? 1 : 0,
     noiseThreshold: view.adaptive && Number.isFinite(view.adaptive.noiseThreshold) ? Math.max(0, Math.min(1, view.adaptive.noiseThreshold)) : 0,
     glassDepth: Math.min(1024, glassBouncesOf(view.glassBounces !== undefined ? view.glassBounces : state.render.advanced.glassBounces, quality)),
+    ...(view.guiding ? { guiding: GUIDING_ON } : {}),
   };
   if (view.caustics) {
     const centre: [number, number, number] | null = casterBounds

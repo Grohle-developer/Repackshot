@@ -16,8 +16,8 @@ describe('denoise and caustics settings', () => {
     expect(defaultRenderSettings().advanced).toEqual(DEFAULT_ADVANCED);
     expect([DEFAULT_ADVANCED.denoise, DEFAULT_ADVANCED.caustics, DEFAULT_ADVANCED.causticsQuality, DEFAULT_ADVANCED.saveNoisy]).toEqual(['BOTH', 'AUTO', 'MEDIUM', false]);
     const old = migrateRender({ advanced: { maxBounces: 4, clampIndirect: 2, seed: 9 } });
-    // E14, E15: and a project of before has its glass counted with the rest (glassBounces 0) and its denoiser guided by the first hit.
-    expect(old.advanced).toEqual({ ...DEFAULT_ADVANCED, glassBounces: 0, denoiseGlass: false, maxBounces: 4, clampIndirect: 2, seed: 9 });
+    // E14, E15, K5: and a project of before has its glass counted with the rest (glassBounces 0) and its denoiser guided by the first hit.
+    expect(old.advanced).toEqual({ ...DEFAULT_ADVANCED, glassBounces: 0, denoiseGlass: false, guiding: false, maxBounces: 4, clampIndirect: 2, seed: 9 });
     const saved = migrateRender({ advanced: { maxBounces: null, clampIndirect: 0, seed: 0, denoise: 'RENDER', saveNoisy: true, caustics: 'OFF', causticsQuality: 'HIGH' } });
     expect(saved.advanced).toMatchObject({ denoise: 'RENDER', saveNoisy: true, caustics: 'OFF', causticsQuality: 'HIGH' });
     // Nonsense becomes the default, through the store's patch too.

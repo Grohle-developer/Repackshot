@@ -197,7 +197,10 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
     // K4: and the portals of the rooms (the `PORT` section). Bit 30 of the features; the pass
     // mask's bit 30 (`PASS_GUIDE_GLASS`, E15) is another set.
     assert_eq!(rt_core::FEATURES & rt_core::FEATURE_PORTALS, 1073741824);
-    assert_eq!(info.get("features").unwrap().as_f64(), Some(2147483647.0));
+    // K5: and path guiding (`RNDR.guiding`). Bit 31, the last of a `u32`: every bit is set, and
+    // the JSON says 4294967295 (unsigned), not -1.
+    assert_eq!(rt_core::FEATURES & rt_core::FEATURE_GUIDING, 2147483648);
+    assert_eq!(info.get("features").unwrap().as_f64(), Some(4294967295.0));
     assert_eq!(info.get("portable").unwrap().as_bool(), Some(false));
     assert!(!ok.text().contains(TOKEN), "the token is never echoed");
 }
