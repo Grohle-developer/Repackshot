@@ -15629,7 +15629,8 @@ budget in the three test scenes.
 
 **Done (2026-12-16).** The SD-tree is in the engine (`rt_core::guiding`), trained before the image, deterministic, with
 MIS against every light sample (the portals' included), a memory budget, the `RNDR` fields and feature bit 31, and the
-switch in Advanced; *Automatic* guides an Interior render. **The acceptance's speed-up is not met**: in K4's one-window
+switch in Advanced, where only *On* guides (the lead's call below: *Automatic* guides nothing for now). **The
+acceptance's speed-up is not met**: in K4's one-window
 room the guided render is as good as K4's at the same samples, not 1.5 × better, and is worse at equal time. The numbers
 and the causes are below.
 
@@ -15666,9 +15667,10 @@ and the causes are below.
   times the cosine; and a share learned per quadtree among 0, ¼, ½ and ¾ by the second moments of the training's own
   samples, where the paper mixes half and half everywhere.
 
-*The page.* Advanced ▸ **Path guiding** (*Automatic · On · Off*, en and es, one undo step, its note): *Automatic* guides
-a render of an Interior scene (`guidingOf`); a new project has *Automatic*, a project saved before K5 has *Off* and
-renders as it did. Only a Render is guided (`main.ts` passes `guiding` with the Render's Advanced), never the live
+*The page.* Advanced ▸ **Path guiding** (*Automatic · On · Off*, en and es, one undo step, its note): only *On* guides;
+*Automatic* renders unguided in every scene type for now, its note saying so and pointing at *On* (`guidingOf`; the
+field keeps `null` for *Automatic*, so a later phase can turn it on where it pays); a new project has *Automatic*, a
+project saved before K5 has *Off* and renders as it did. Only a Render is guided (`main.ts` passes `guiding` with the Render's Advanced), never the live
 viewport, which would train again at every change. The writer adds the two fields only for a guided render.
 
 *The card.* The graphics card renders from the page's state and does not read `RNDR.guiding`: an Interior scene renders on
@@ -15745,9 +15747,11 @@ the engine's features 4294967295 in the page, in English and Spanish.
 - ◆ **The choice between the BSDF and the guide is the first of the BSDF's two numbers**, rescaled, so both keep the Sobol
   stratification (a separate random number gave about 4 % more error).
 - ◆ **Only a Render is guided**, never the live viewport; **a project saved before K5 is Off**, a new one *Automatic*.
-- ◆ **For the session lead: *Automatic* guides an Interior render, as the plan says, although in K4's rooms it buys no
-  quality and costs about 13 % more time per sample plus the training.** Flipping *Automatic* to off is one line
-  (`guidingOf` in `core/render.ts`); the switch stays either way.
+- ◆ **The session lead's call (2026-12-18): *Automatic* guides nothing for now; only *On* guides.** The plan asked for it
+  on by default in *Interior*, but in K4's rooms guiding buys no quality and costs about 13 % more time per sample plus
+  the training, so an Interior render would only get slower. The three-way switch and the field stay as built (`null`
+  is *Automatic*): `guidingOf` returns false for `null` in every scene type, and a later phase can turn *Automatic* on
+  in the scenes where guiding pays. *Automatic*'s note says it renders unguided for now and that *On* turns guiding on.
 
 ## K6 · Furniture deliverables — **Sonnet** — done
 

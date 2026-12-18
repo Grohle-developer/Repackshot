@@ -2486,9 +2486,9 @@ glass, outside view on a plane with parallax; since K4 the engine aims the sky's
 samples through the portals, so a room lit by its window converges several times
 faster on the CPU, with the same picture; the graphics card does not yet); **path guiding**
 (K5: the renderer learns where a scene's light comes from before the image and sends its rays
-there; *Advanced ▸ Path guiding*, *Automatic* on in an Interior render, never the live viewport; in
-K4's rooms it gives the same picture with about the same noise per sample, so it does not pay there
-yet); **interiors camera**
+there; *Advanced ▸ Path guiding ▸ On*, a render only, never the live viewport; *Automatic* guides
+nothing for now, because in K4's rooms it gives the same picture with about the same noise per
+sample and costs time); **interiors camera**
 (straight verticals, eye height, panorama, elevations and plan,
 automatic exposure, walkthrough; done in K3 except the walkthrough, §3.5 and
 §3.6); interiors Doctor (seven scene checks, K1; the rest, with the

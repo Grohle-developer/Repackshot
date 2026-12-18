@@ -6,11 +6,12 @@
 // Without --url it serves dist/ with `vite preview --port 4475 --strictPort` and stops it at the end (by the pid it
 // started, never by name).
 //
-//   product   Render ▸ Advanced has Path guiding (Automatic · On · Off), Automatic pressed, and in a product scene its
-//             note says the render samples without guiding;
-//   interior  with the scene type Interior the same Automatic says the render learns where the light comes from first;
-//   off       Off is one undo step ("Undo: Render settings" or the like) and its note says unguided; undo brings
-//             Automatic back;
+//   product   Render ▸ Advanced has Path guiding (Automatic · On · Off), Automatic pressed, and its note says that for
+//             now Automatic renders without guiding and On turns it on;
+//   interior  with the scene type Interior the same: Automatic guides nothing for now (the lead's call, ROADMAP K5);
+//   on        On is one undo step ("Undo: Render settings") and its note says the render learns where the light comes
+//             from first; undo brings Automatic back;
+//   off       Off says the render samples without guiding;
 //   engine    the page's engine (rt.wasm, through the worker) reports every feature bit, bit 31 included, as an unsigned
 //             number;
 //   es        the same labels in Spanish.
@@ -121,39 +122,45 @@ try {
     await page.waitForSelector('#app[data-ready="1"]', { timeout: 120000 });
     await settle(page, 400);
     const L = lang === 'en'
-      ? { row: 'Path guiding', auto: 'Automatic', on: 'On', off: 'Off', interior: 'Interior', product: 'Product', offNote: 'samples without guiding', onNote: 'learns where the light comes from' }
-      : { row: 'Guiado de caminos', auto: 'Automático', on: 'Activado', off: 'Desactivado', interior: 'Interior', product: 'Producto', offNote: 'muestrea sin guiado', onNote: 'aprende primero de dónde viene la luz' };
+      ? { row: 'Path guiding', auto: 'Automatic', on: 'On', off: 'Off', interior: 'Interior', product: 'Product', offNote: 'samples without guiding', autoNote: 'For now Automatic renders without guiding', onNote: 'learns where the light comes from' }
+      : { row: 'Guiado de caminos', auto: 'Automático', on: 'Activado', off: 'Desactivado', interior: 'Interior', product: 'Producto', offNote: 'muestrea sin guiado', autoNote: 'Por ahora Automático renderiza sin guiado', onNote: 'aprende primero de dónde viene la luz' };
 
-    // (product) The row, Automatic pressed, the note of a product scene.
+    // (product) The row, Automatic pressed, its note.
     await openWindow(page);
     const product = await guidingState(page);
-    check(`${lang}.product`, product.aria === L.row && JSON.stringify(product.buttons.map((b) => b.text)) === JSON.stringify([L.auto, L.on, L.off]) && product.buttons[0].pressed === 'true' && product.note.includes(L.offNote), product);
+    check(`${lang}.product`, product.aria === L.row && JSON.stringify(product.buttons.map((b) => b.text)) === JSON.stringify([L.auto, L.on, L.off]) && product.buttons[0].pressed === 'true' && product.note.includes(L.autoNote), product);
     await page.keyboard.press('Escape');
     await settle(page);
 
-    // (interior) The scene type Interior: Automatic guides.
+    // (interior) The scene type Interior: Automatic still guides nothing.
     await page.locator('[data-guide="scene-type"] .seg button', { hasText: new RegExp(`^${L.interior}$`) }).click();
     await settle(page, 400);
     await openWindow(page);
     const interior = await guidingState(page);
-    check(`${lang}.interior`, interior.buttons[0]?.pressed === 'true' && interior.note.includes(L.onNote), interior);
+    check(`${lang}.interior`, interior.buttons[0]?.pressed === 'true' && interior.note.includes(L.autoNote), interior);
     if (lang === 'en') {
       const box = await page.locator(`${ADVANCED}`).boundingBox();
       const win = await page.locator('.rw').boundingBox();
       await page.screenshot({ path: join(SHOTS, 'k5-guiding-switch.png'), clip: win ?? box ?? undefined });
     }
 
-    // (off) Off: one undo step; undo brings Automatic back.
+    // (on) On: one undo step; undo brings Automatic back.
     const tipBefore = await undoTip(page);
-    await page.locator(`${ADVANCED} [data-guiding] .seg button`, { hasText: new RegExp(`^${L.off}$`) }).click();
+    await page.locator(`${ADVANCED} [data-guiding] .seg button`, { hasText: new RegExp(`^${L.on}$`) }).click();
     await settle(page);
-    const off = await guidingState(page);
+    const on = await guidingState(page);
     const tipAfter = await undoTip(page);
-    check(`${lang}.off`, off.buttons[2]?.pressed === 'true' && off.note.includes(L.offNote) && tipAfter !== tipBefore, { ...off, tipBefore, tipAfter });
+    check(`${lang}.on`, on.buttons[1]?.pressed === 'true' && on.note.includes(L.onNote) && tipAfter !== tipBefore, { ...on, tipBefore, tipAfter });
     await page.keyboard.press('Control+z');
     await settle(page);
     const undone = await guidingState(page);
-    check(`${lang}.undo`, undone.buttons[0]?.pressed === 'true' && undone.note.includes(L.onNote), undone);
+    check(`${lang}.undo`, undone.buttons[0]?.pressed === 'true' && undone.note.includes(L.autoNote), undone);
+
+    // (off) Off says unguided.
+    await page.locator(`${ADVANCED} [data-guiding] .seg button`, { hasText: new RegExp(`^${L.off}$`) }).click();
+    await settle(page);
+    const off = await guidingState(page);
+    check(`${lang}.off`, off.buttons[2]?.pressed === 'true' && off.note.includes(L.offNote) && !off.note.includes(L.autoNote), off);
 
     // (engine) Every bit, read unsigned.
     const features = await page.evaluate(() => window.__features);

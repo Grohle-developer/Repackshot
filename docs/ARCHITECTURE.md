@@ -738,7 +738,7 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   non-finite number make the file invalid; a portal without an area is kept and never sampled.
 - **`RNDR.guiding` and `RNDR.guide_memory_mb`** (K5, after `glass_depth`, 84 bytes, only when set): path guiding and its
   memory budget in MiB (§5.2 quinvicies). The page writes them for a Render that is guided (`core/render.ts` `guidingOf`:
-  Advanced ▸ Path guiding, *Automatic* in an Interior scene), never for the viewport; an engine of before reads the bytes
+  Advanced ▸ Path guiding ▸ *On*; *Automatic* guides nothing for now), never for the viewport; an engine of before reads the bytes
   of its own fields and ignores the rest. `rt_features` and `/api/info` raise bit 31 (value 2147483648,
   `FEATURE_GUIDING`), which makes the features 4294967295: the page reads them unsigned (`readsGuiding`).
 - **`MEDG`** (M4, at most one; an earlier engine skips it and draws the metal as

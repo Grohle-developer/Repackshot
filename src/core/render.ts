@@ -137,17 +137,21 @@ export interface AdvancedSettings {
   denoiseGlass: boolean;
   /**
    * K5, Advanced ▸ Path guiding (`RNDR.guiding`): the engine learns where the light of the scene comes from before the image
-   * (an SD-tree, rt_core::guiding) and sends its rays there. null: the scene type decides (on in an Interior scene, off
-   * otherwise: `guidingOf`); true or false: always or never. A render only, never the live viewport (which would learn
-   * again at every change). A new project has null; a project saved before K5 renders as it did (`migrateRender`: false).
+   * (an SD-tree, rt_core::guiding) and sends its rays there. null: *Automatic*, which guides nothing for now (`guidingOf`:
+   * K5's measurements found no scene where it pays; a later phase can turn it on where it does); true or false: always or
+   * never. A render only, never the live viewport (which would learn again at every change). A new project has null; a
+   * project saved before K5 renders as it did (`migrateRender`: false).
    */
   guiding: boolean | null;
 }
 
-/** K5: whether a render of these Advanced settings in a scene of `sceneType` is guided (null: on in an Interior scene). */
-export function guidingOf(a: Pick<AdvancedSettings, 'guiding'> | undefined, sceneType: SceneType): boolean {
-  const g = a?.guiding;
-  return g === null || g === undefined ? sceneType === 'INTERIOR' : g;
+/**
+ * K5: whether a render of these Advanced settings in a scene of `sceneType` is guided. Only *On* guides: *Automatic* (null)
+ * renders unguided in every scene type for now (the lead's call: in K4's rooms guiding cost time and gave no cleaner
+ * picture). The scene type stays an argument so that *Automatic* can turn on where it pays.
+ */
+export function guidingOf(a: Pick<AdvancedSettings, 'guiding'> | undefined, _sceneType: SceneType): boolean {
+  return a?.guiding === true;
 }
 
 /**

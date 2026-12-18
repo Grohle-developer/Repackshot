@@ -818,7 +818,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     { ariaLabel: t('rw.causticsQuality') },
   );
   const causticsQualityNote = h('div', { class: 'note' });
-  // K5: path guiding, for a render (Automatic: on in an Interior scene).
+  // K5: path guiding, for a render (only On guides; Automatic guides nothing for now).
   const guidingMode = (g: boolean | null): 'AUTO' | 'ON' | 'OFF' => (g === null ? 'AUTO' : g ? 'ON' : 'OFF');
   const guiding = segmented(
     (['AUTO', 'ON', 'OFF'] as const).map((m) => ({ value: m, label: t(m === 'AUTO' ? 'rw.guidingAuto' : m === 'ON' ? 'rw.guidingOn' : 'rw.guidingOff') })),
@@ -1194,7 +1194,9 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     const preset = CAUSTICS_PRESETS[s.advanced.causticsQuality];
     causticsQualityNote.textContent = t('rw.causticsQualityNote', { n: formatNumber(preset.photons, getLang(), 0), r: preset.radiusPx });
     guiding.set(guidingMode(s.advanced.guiding));
-    guidingNote.textContent = t(guidingOf(s.advanced, store.get().scene.type) ? 'rw.guidingOnNote' : 'rw.guidingOffNote');
+    // K5: Automatic guides nothing for now (core/render.ts `guidingOf`); its note says so and points at On.
+    const guided = guidingOf(s.advanced, store.get().scene.type);
+    guidingNote.textContent = t(guided ? 'rw.guidingOnNote' : s.advanced.guiding === null ? 'rw.guidingAutoNote' : 'rw.guidingOffNote');
     denoise.set(s.advanced.denoise);
     strength.set(s.advanced.denoiseStrength);
     strengthRow.style.display = s.advanced.denoise === 'OFF' ? 'none' : '';

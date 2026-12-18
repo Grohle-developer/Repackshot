@@ -2636,9 +2636,10 @@ decides what is going to be rendered. Below, three collapsible sections.
   its photons per sample and its first radius, and that more photons are a
   finer caustic and more time per sample, also in *Full*),
   **Path guiding** (K5; *Automatic · On · Off*, *Automatic* in a new project and *Off* in one saved
-  before it, one undo step): *Automatic* guides a render of an Interior scene; the note says what it
-  does (the render learns first where the light comes from; the same picture with other noise; the
-  live viewport is not guided) or that the render samples without guiding,
+  before it, one undo step): only *On* guides a render; *Automatic* renders unguided in every scene
+  type for now (K5's call), and its note says so and that *On* turns guiding on; *On*'s note says what
+  it does (the render learns first where the light comes from; the same picture with other noise;
+  the live viewport is not guided); *Off*'s that the render samples without guiding,
   **Denoise** (*Off · Viewport · Render · Both*, default
   *Both*, with the note that it is the engine's filter guided by
   albedo, normals, depth and part, which never blends two parts; its

@@ -1849,7 +1849,7 @@ export interface SceneView {
    */
   glassBounces?: number | null;
   /**
-   * K5, `RNDR.guiding`: render with path guiding (core/render.ts `guidingOf`: Advanced's switch, or on in an Interior scene).
+   * K5, `RNDR.guiding`: render with path guiding (core/render.ts `guidingOf`: Advanced's switch On; Automatic guides nothing for now).
    * Only a Render sets it, never the live viewport. Default off: the bytes of before.
    */
   guiding?: boolean;

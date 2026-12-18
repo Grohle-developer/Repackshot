@@ -1,5 +1,6 @@
 // K5: path guiding on the page. The feature bit (bit 31: every bit of the features set, read as unsigned), the setting
-// (Automatic in a new project, on in an Interior scene; off in a project saved before K5, which renders as it did), the
+// (Automatic in a new project, which guides nothing for now: only On guides; off in a project saved before K5, which
+// renders as it did), the
 // RNDR fields the writer adds only for a guided render (the bytes of before otherwise, the viewport never), one undo step
 // for the switch, and, with the real rt.wasm (skipped without it, or with an engine of before K5), K2's example room
 // rendered guided from the page's own RSB: the same picture as unguided.
@@ -29,6 +30,10 @@ describe('the guiding feature bit', () => {
   });
 });
 
+/** `bytes` compiled and instantiated without imports. */
+const instantiate = async (bytes: Uint8Array): Promise<WebAssembly.Instance> =>
+  new WebAssembly.Instance(await WebAssembly.compile(bytes as Uint8Array<ArrayBuffer>), {});
+
 /** A module whose only function, `rt_features`, is `i32.const <leb>; end` (the shape rt.wasm's has). */
 function featuresModule(leb: number[]): Uint8Array {
   const name = [...new TextEncoder().encode('rt_features')];
@@ -57,13 +62,13 @@ describe('tools/wasm-features.mjs with bit 31', () => {
     ];
     for (const [leb, value] of cases) {
       const module = featuresModule(leb);
-      const plain = (await WebAssembly.instantiate(module, {})).instance.exports as { rt_features: () => number };
+      const plain = (await instantiate(module)).exports as { rt_features: () => number };
       expect(plain.rt_features() >>> 0).toBe(value);
       for (const mask of [~(1 << 7), ~((1 << 11) | (1 << 13)), ~(1 << 31), 0xffffffff]) {
         const patched = withFeatures(module, mask);
         expect(patched.before).toBe(value);
         expect(patched.after).toBe((value & mask) >>> 0);
-        const ex = (await WebAssembly.instantiate(patched.wasm, {})).instance.exports as { rt_features: () => number };
+        const ex = (await instantiate(patched.wasm)).exports as { rt_features: () => number };
         expect(ex.rt_features() >>> 0).toBe((value & mask) >>> 0);
       }
     }
@@ -71,15 +76,18 @@ describe('tools/wasm-features.mjs with bit 31', () => {
 });
 
 describe('the setting', () => {
-  it('is Automatic in a new project, on in an Interior scene only; off in a project saved before K5', () => {
+  it('is Automatic in a new project, which guides no scene type for now; only On guides; off in a project saved before K5', () => {
     expect(DEFAULT_ADVANCED.guiding).toBe(null);
     expect(defaultRenderSettings().advanced.guiding).toBe(null);
-    expect(guidingOf(DEFAULT_ADVANCED, 'INTERIOR')).toBe(true);
-    expect(guidingOf(DEFAULT_ADVANCED, 'PRODUCT')).toBe(false);
-    expect(guidingOf(DEFAULT_ADVANCED, 'CATALOGUE')).toBe(false);
-    expect(guidingOf({ guiding: true }, 'PRODUCT')).toBe(true);
-    expect(guidingOf({ guiding: false }, 'INTERIOR')).toBe(false);
-    expect(guidingOf(undefined, 'INTERIOR')).toBe(true);
+    // The lead's call (ROADMAP K5): guiding cost time for no cleaner picture in the rooms measured, so Automatic guides
+    // nothing, an Interior scene included; On guides in any scene type.
+    for (const type of ['INTERIOR', 'PRODUCT', 'CATALOGUE'] as const) {
+      expect(guidingOf(DEFAULT_ADVANCED, type)).toBe(false);
+      expect(guidingOf(undefined, type)).toBe(false);
+      expect(guidingOf({ guiding: null }, type)).toBe(false);
+      expect(guidingOf({ guiding: true }, type)).toBe(true);
+      expect(guidingOf({ guiding: false }, type)).toBe(false);
+    }
     const before = { quality: 'FINAL', advanced: { maxBounces: 12, clampIndirect: 4, seed: 7, denoise: 'BOTH' } };
     expect(migrateRender(before).advanced.guiding).toBe(false);
     expect(migrateRender({ finishBy: 'SAMPLES', maxSamples: 64 }).advanced.guiding).toBe(false);

@@ -32,7 +32,7 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 `k5-guiding.png` · `df3e99ff` · K4's window room lit by the sky through its portal (`rt --k5-numbers`, 160 × 120, shown twice as large): the reference of 4096 samples, K4's render of 64 samples (33.92 dB), the guided render of 64 samples with the learned shares (33.82 dB) and with the paper's half-and-half mixture (32.68 dB). The guide does not pay in this room (ROADMAP K5).
 
 <a id="c-k5-guiding-switch"></a><img src="ui/k5-guiding-switch.png" width="480" alt="The Render window's Advanced section in the dark theme: Glass and mirror bounces, Diffuse bounces, Indirect clamp, Seed and Caustic quality above a new row, Path guiding, with three buttons Automatic, On and Off, Automatic pressed, and the note that the render first learns where the light comes from, then sends its rays there, and that the live viewport is not guided; Denoise, Strength and Guide through glass below.">
-`k5-guiding-switch.png` · `df3e99ff` · Render ▸ Advanced ▸ **Path guiding** in an Interior scene, *Automatic* pressed (`node tools/k5-check.mjs`).
+`k5-guiding-switch.png` · `df3e99ff` · Render ▸ Advanced ▸ **Path guiding** in an Interior scene, *Automatic* pressed, with its note that it renders without guiding for now and *On* turns guiding on (`node tools/k5-check.mjs`; re-recorded after the lead's call).
 
 #### K4 · Engine for interiors, minimum set
 
