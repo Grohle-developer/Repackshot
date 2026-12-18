@@ -26,6 +26,10 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+Nothing yet.
+
+### v0.2.14 · 2026-12-18
+
 #### K5 · Path guiding
 
 <a id="c-k5-guiding"></a><img src="ui/k5-guiding.png" width="480" alt="Four renders of the same dim room side by side: a white window high on the left wall, a small brass ball on the floor and a dark blue sofa in the lower right corner. The first is smooth; the other three are equally grainy, the fourth a little grainier than the second and third.">
