@@ -2635,6 +2635,10 @@ decides what is going to be rendered. Below, three collapsible sections.
   seed, **Caustic quality** (*Low · Medium · High*, with the note of
   its photons per sample and its first radius, and that more photons are a
   finer caustic and more time per sample, also in *Full*),
+  **Path guiding** (K5; *Automatic · On · Off*, *Automatic* in a new project and *Off* in one saved
+  before it, one undo step): *Automatic* guides a render of an Interior scene; the note says what it
+  does (the render learns first where the light comes from; the same picture with other noise; the
+  live viewport is not guided) or that the render samples without guiding,
   **Denoise** (*Off · Viewport · Render · Both*, default
   *Both*, with the note that it is the engine's filter guided by
   albedo, normals, depth and part, which never blends two parts; its

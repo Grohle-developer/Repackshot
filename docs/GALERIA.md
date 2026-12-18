@@ -26,6 +26,14 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
+#### K5 · Path guiding
+
+<a id="c-k5-guiding"></a><img src="ui/k5-guiding.png" width="480" alt="Four renders of the same dim room side by side: a white window high on the left wall, a small brass ball on the floor and a dark blue sofa in the lower right corner. The first is smooth; the other three are equally grainy, the fourth a little grainier than the second and third.">
+`k5-guiding.png` · `df3e99ff` · K4's window room lit by the sky through its portal (`rt --k5-numbers`, 160 × 120, shown twice as large): the reference of 4096 samples, K4's render of 64 samples (33.92 dB), the guided render of 64 samples with the learned shares (33.82 dB) and with the paper's half-and-half mixture (32.68 dB). The guide does not pay in this room (ROADMAP K5).
+
+<a id="c-k5-guiding-switch"></a><img src="ui/k5-guiding-switch.png" width="480" alt="The Render window's Advanced section in the dark theme: Glass and mirror bounces, Diffuse bounces, Indirect clamp, Seed and Caustic quality above a new row, Path guiding, with three buttons Automatic, On and Off, Automatic pressed, and the note that the render first learns where the light comes from, then sends its rays there, and that the live viewport is not guided; Denoise, Strength and Guide through glass below.">
+`k5-guiding-switch.png` · `df3e99ff` · Render ▸ Advanced ▸ **Path guiding** in an Interior scene, *Automatic* pressed (`node tools/k5-check.mjs`).
+
 #### K4 · Engine for interiors, minimum set
 
 <a id="c-k4-interior-recipes"></a><img src="ui/k4-interior-recipes.png" width="480" alt="A contact sheet of seven renders of the same living room, three in a row: a dark velvet sofa against the back wall, a grey window above it to the right, a brass floor lamp with a glowing white globe at the right and a wooden floor. Under each, its recipe's name and exposure (Morning window +2.85 EV, Midday window +2.92 EV, Afternoon window +2.98 EV, Overcast +2.28 EV, Night lamps +2.53 EV, Blue hour +2.43 EV, White studio room +2.19 EV) and its mean, blown-out and blocked pixels. The seven look nearly alike; Night lamps has a bright reflection on the floor.">
@@ -1720,6 +1728,8 @@ The index for the `README.md`: the screenshots by area, newest first (the link j
 
 **Proposal for the README:** [`scene-type-interior.png`](#c-scene-type-interior) (v0.1.15): the Interior scene type with the seven light recipes for window, lamps and blue hour.
 
+- [`k5-guiding.png`](#c-k5-guiding) · Unreleased · K5, path guiding against K4 in the window room
+- [`k5-guiding-switch.png`](#c-k5-guiding-switch) · Unreleased · K5, Render ▸ Advanced ▸ Path guiding
 - [`k4-interior-recipes.png`](#c-k4-interior-recipes) · Unreleased · K4, the seven interior recipes with their numbers
 - [`k3-verticals.png`](#c-k3-verticals) · v0.1.17 · K3
 - [`k3-plan.png`](#c-k3-plan) · v0.1.17 · K3
