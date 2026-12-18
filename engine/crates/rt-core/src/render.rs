@@ -955,6 +955,8 @@ mod section_tests;
 mod k3_tests;
 #[cfg(test)]
 mod k4_tests;
+#[cfg(test)]
+mod k5_tests;
 
 #[cfg(test)]
 mod s3_tests;
@@ -1243,7 +1245,7 @@ mod tests {
     }
 
     /// FNV-1a over the little-endian bytes of every float.
-    fn fnv1a(values: &[f32]) -> u32 {
+    pub(crate) fn fnv1a(values: &[f32]) -> u32 {
         values
             .iter()
             .flat_map(|v| v.to_le_bytes())

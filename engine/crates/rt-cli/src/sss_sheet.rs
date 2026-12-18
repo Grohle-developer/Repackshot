@@ -180,6 +180,8 @@ fn render_settings(size: (u32, u32)) -> RenderSettings {
         adaptive: 0,
         noise_threshold: 0.0,
         glass_depth: 0,
+        guiding: 0,
+        guide_memory_mb: 0,
     }
 }
 

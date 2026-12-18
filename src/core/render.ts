@@ -12,7 +12,7 @@
 import { sanitizeEnvBake, type EnvBake } from './env-bake';
 import { QUALITY_PRESETS, RESOLUTION_PRESETS } from '../data/quality';
 import type { OutputSpec } from '../data/output-templates';
-import type { QualityKey, ResolutionKey } from '../data/types';
+import type { QualityKey, ResolutionKey, SceneType } from '../data/types';
 import { AI_STYLES, DEFAULT_AI_PIPELINE, MAX_VARIANTS, type AiPipelineSettings, type AiPostStage, type AiStyle } from './ai';
 import { normaliseUserPrompt } from './ai-prompt';
 import type { ActionBase, ProjectState } from './store';
@@ -135,6 +135,23 @@ export interface AdvancedSettings {
    * project has it on; a project saved before E15 renders as it did (`migrateRender`: off).
    */
   denoiseGlass: boolean;
+  /**
+   * K5, Advanced ▸ Path guiding (`RNDR.guiding`): the engine learns where the light of the scene comes from before the image
+   * (an SD-tree, rt_core::guiding) and sends its rays there. null: *Automatic*, which guides nothing for now (`guidingOf`:
+   * K5's measurements found no scene where it pays; a later phase can turn it on where it does); true or false: always or
+   * never. A render only, never the live viewport (which would learn again at every change). A new project has null; a
+   * project saved before K5 renders as it did (`migrateRender`: false).
+   */
+  guiding: boolean | null;
+}
+
+/**
+ * K5: whether a render of these Advanced settings in a scene of `sceneType` is guided. Only *On* guides: *Automatic* (null)
+ * renders unguided in every scene type for now (the lead's call: in K4's rooms guiding cost time and gave no cleaner
+ * picture). The scene type stays an argument so that *Automatic* can turn on where it pays.
+ */
+export function guidingOf(a: Pick<AdvancedSettings, 'guiding'> | undefined, _sceneType: SceneType): boolean {
+  return a?.guiding === true;
 }
 
 /**
@@ -158,7 +175,8 @@ export function denoiseFraction(percent: number): number {
 export function advancedTouchesView(a: AdvancedSettings, b: AdvancedSettings): boolean {
   if (a === b) return false;
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof AdvancedSettings)[]);
-  for (const k of keys) if (k !== 'denoise' && k !== 'saveNoisy' && a[k] !== b[k]) return true;
+  // K5: nor does path guiding, which only a Render uses.
+  for (const k of keys) if (k !== 'denoise' && k !== 'saveNoisy' && k !== 'guiding' && a[k] !== b[k]) return true;
   return false;
 }
 
@@ -174,6 +192,7 @@ export const DEFAULT_ADVANCED: Readonly<AdvancedSettings> = Object.freeze({
   caustics: 'AUTO',
   causticsQuality: 'MEDIUM',
   denoiseGlass: true,
+  guiding: null,
 });
 
 export type VideoCodec = 'MP4' | 'WEBM';
@@ -740,6 +759,7 @@ export function patchSettings(s: RenderSettings, patch: Partial<RenderSettings>)
       caustics: CAUSTICS_MODES.includes(a.caustics) ? a.caustics : DEFAULT_ADVANCED.caustics,
       causticsQuality: CAUSTICS_QUALITIES.includes(a.causticsQuality) ? a.causticsQuality : DEFAULT_ADVANCED.causticsQuality,
       denoiseGlass: typeof a.denoiseGlass === 'boolean' ? a.denoiseGlass : DEFAULT_ADVANCED.denoiseGlass,
+      guiding: typeof a.guiding === 'boolean' ? a.guiding : null,
     };
   }
   // Animation.
@@ -1368,9 +1388,12 @@ function migrateSettings(raw: Record<string, unknown>, base: RenderSettings): Re
           // E15: a project saved before it has no guides through glass: its denoiser is guided as it was. Explicit: only a new
           // project (DEFAULT_ADVANCED) has them on.
           denoiseGlass: bool(adv.denoiseGlass) ?? false,
+          // K5: a project saved before it has no guiding: it renders as it did, unguided. Explicit (null, the scene type's
+          // choice): only a new project (DEFAULT_ADVANCED) has it.
+          guiding: adv.guiding === null ? null : (bool(adv.guiding) ?? false),
         }
-      : // E14, E15: a settings block of before even Advanced renders as it did.
-        { ...DEFAULT_ADVANCED, glassBounces: 0, denoiseGlass: false },
+      : // E14, E15, K5: a settings block of before even Advanced renders as it did.
+        { ...DEFAULT_ADVANCED, glassBounces: 0, denoiseGlass: false, guiding: false },
     animation: anim
       ? {
           range: oneOf<'ALL' | 'RANGE'>(anim.range, ['ALL', 'RANGE']) ?? 'ALL',
@@ -1440,7 +1463,7 @@ export function migrateRender(raw: unknown): RenderState {
   const base = defaultRenderState();
   // E14, E15: no render block at all is a project of before them (a new project is never loaded this way): one counter for
   // the glass, and the denoiser guided as it was (the first hit).
-  if (!isObj(raw)) return { ...base, advanced: { ...base.advanced, glassBounces: 0, denoiseGlass: false } };
+  if (!isObj(raw)) return { ...base, advanced: { ...base.advanced, glassBounces: 0, denoiseGlass: false, guiding: false } };
   const settings = migrateSettings(raw, defaultRenderSettings());
   const seen = new Set<string>();
   const queue: RenderJob[] = [];

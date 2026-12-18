@@ -305,6 +305,19 @@ export function samplesPortals(features: number | undefined): boolean {
 }
 
 /**
+ * K5: bit 31 of the engine's features (rt_core::FEATURE_GUIDING): it reads `RNDR.guiding` and renders with path guiding (an
+ * SD-tree it trains before the image). The page writes the field for a Render either way: an engine without the bit skips it
+ * and renders the same picture unguided. With it every bit of the features is set (4294967295): the value is read as unsigned
+ * (`>>> 0`), and a JavaScript bit operation on it gives a negative number, so the test below is on the unsigned result.
+ */
+export const ENGINE_FEATURE_GUIDING = 2147483648;
+
+/** True when an engine of `features` renders with path guiding (K5). */
+export function readsGuiding(features: number | undefined): boolean {
+  return (((features ?? 0) & ENGINE_FEATURE_GUIDING) >>> 0) === ENGINE_FEATURE_GUIDING;
+}
+
+/**
  * K8: bit 17 of the engine's features (rt_core::FEATURE_PATH_PASSES): it renders the passes that come with the image's own
  * paths, the shadow and the reflection. An engine without it is not asked for them (its planes would be missing): the
  * render says so.

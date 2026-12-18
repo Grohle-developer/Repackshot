@@ -32,6 +32,10 @@
 // them inside the module: each worker traces the photon map of a sample itself, and the image must
 // still have the native hash (`PINNED_E5B_CAUSTICS_4SPP`).
 //
+// A scene with path guiding (K5, `RNDR.guiding`, `rt --write-k5-example`) trains its guide inside the module when it
+// loads (every worker the same tree, whatever runs it), and the image must have the native hash
+// (`PINNED_K5_GUIDED_4SPP`).
+//
 // A scene with a pixel filter and edge samples (E11, `rt --write-e11-example`) renders them inside the
 // module too: it finds each tile's edges from its centre rays, and the image must have the native hash
 // (`PINNED_E11_EDGES_4SPP`).

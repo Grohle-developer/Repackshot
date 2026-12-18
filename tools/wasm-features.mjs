@@ -3,8 +3,11 @@
 // S3c (tools/s3c-check.mjs) serves it to see what the interface says of an engine without a bit, as an older engine
 // (an older desktop launcher) would report it.
 //
-// `rt_features` compiles to `i32.const FEATURES; end` without locals. The patch rewrites the constant's LEB128 in place
-// with the same number of bytes (a padded encoding, which WebAssembly accepts), so no size or offset changes.
+// `rt_features` compiles to `i32.const FEATURES; end` without locals. The constant is a *signed* LEB128 (i32.const);
+// K5's bit 31 makes FEATURES 4294967295, which is -1 as an i32 and one byte long. The patch writes the new constant as a
+// padded five-byte signed LEB128 (which WebAssembly accepts): in place when the old one had five bytes, otherwise the
+// bytes are spliced in and the function's body size and the code section's size are rewritten with their own lengths
+// (padded too), so nothing else moves but what follows the constant.
 
 /** Reads an unsigned LEB128 at `at`: [value, bytes]. */
 function uleb(b, at) {
@@ -19,7 +22,31 @@ function uleb(b, at) {
   }
 }
 
-/** The value `v` as an LEB128 of exactly `len` bytes (signed, as i32.const takes it; `v` small and positive). */
+/** Reads a signed LEB128 of an i32 at `at`: [value as an unsigned 32-bit number, bytes]. */
+function sleb32(b, at) {
+  let v = 0;
+  let shift = 0;
+  let n = 0;
+  let byte;
+  do {
+    byte = b[at + n++];
+    if (shift < 32) v |= (byte & 0x7f) << shift;
+    shift += 7;
+  } while (byte & 0x80);
+  if (shift < 32 && byte & 0x40) v |= -1 << shift;
+  return [v >>> 0, n];
+}
+
+/** The unsigned 32-bit `v` as the i32 it is, in a signed LEB128 of exactly five bytes. */
+function sleb5(v) {
+  const s = v | 0;
+  const out = [];
+  for (let i = 0; i < 4; i++) out.push(((s >> (7 * i)) & 0x7f) | 0x80);
+  out.push((s >> 28) & 0x7f);
+  return out;
+}
+
+/** The unsigned `v` as an LEB128 of exactly `len` bytes (padded). */
 function lebOf(v, len) {
   const out = [];
   for (let i = 0; i < len; i++) {
@@ -39,6 +66,7 @@ export function withFeatures(wasm, mask) {
   let importedFuncs = 0;
   let exportIndex = -1;
   let code = -1;
+  let codeSize = null;
   while (at < b.length) {
     const id = b[at];
     const [size, n] = uleb(b, at + 1);
@@ -82,7 +110,10 @@ export function withFeatures(wasm, mask) {
         p += x;
         if (kind === 0 && name === 'rt_features') exportIndex = index;
       }
-    } else if (id === 10) code = body;
+    } else if (id === 10) {
+      code = body;
+      codeSize = [at + 1, size, n];
+    }
     at = body + size;
   }
   if (exportIndex < 0 || code < 0) throw new Error('no rt_features in this module');
@@ -95,12 +126,26 @@ export function withFeatures(wasm, mask) {
     const [size, s] = uleb(b, p);
     p += s + size;
   }
-  const [, s] = uleb(b, p);
+  const bodySizeAt = p;
+  const [bodySize, s] = uleb(b, p);
   p += s;
   if (b[p] !== 0 || b[p + 1] !== 0x41) throw new Error('rt_features is not `i32.const; end`');
-  const [value, len] = uleb(b, p + 2);
+  const [value, len] = sleb32(b, p + 2);
   if (b[p + 2 + len] !== 0x0b) throw new Error('rt_features is not `i32.const; end`');
-  const patched = value & mask;
-  b.set(lebOf(patched, len), p + 2);
-  return { wasm: b, before: value, after: patched };
+  const patched = (value & mask) >>> 0;
+  const constant = sleb5(patched);
+  if (len === 5) {
+    b.set(constant, p + 2);
+    return { wasm: b, before: value, after: patched };
+  }
+  // A shorter constant (K5: -1 is one byte): splice in the five-byte one and grow the sizes around it.
+  const grow = 5 - len;
+  const out = new Uint8Array(b.length + grow);
+  out.set(b.subarray(0, p + 2), 0);
+  out.set(constant, p + 2);
+  out.set(b.subarray(p + 2 + len), p + 2 + 5);
+  out.set(lebOf(bodySize + grow, s), bodySizeAt);
+  const [sizeAt, sectionSize, sizeLen] = codeSize;
+  out.set(lebOf(sectionSize + grow, sizeLen), sizeAt);
+  return { wasm: out, before: value, after: patched };
 }

@@ -961,6 +961,13 @@ pub struct RenderSettings {
     /// every bounce. Above 0, `max_depth` counts only the diffuse and glossy events, and a path that
     /// has met no such event is not "indirect" for the clamp ([`crate::integrator`]).
     pub glass_depth: u32,
+    /// K5, `RNDR.guiding`: bit 0 ([`crate::guiding::GUIDING_ON`]) renders with path guiding (an
+    /// SD-tree trained before the image, [`crate::guiding`]); 0, and a file without it, renders as
+    /// before, bit for bit. Unknown bits are kept and ignored.
+    pub guiding: u32,
+    /// K5, `RNDR.guide_memory_mb`: the guide's memory budget in MiB (0: the default,
+    /// [`crate::guiding::DEFAULT_MEMORY_MB`]; at most [`crate::guiding::MAX_MEMORY_MB`]).
+    pub guide_memory_mb: u32,
 }
 
 /// `RNDR.denoise` bit 0: the host denoises the finished image.
@@ -1032,6 +1039,8 @@ impl Default for RenderSettings {
             adaptive: 0,
             noise_threshold: 0.0,
             glass_depth: 0,
+            guiding: 0,
+            guide_memory_mb: 0,
         }
     }
 }

@@ -15610,7 +15610,7 @@ fails (−3.3 %) and so does the pin.
   window shows the background colour, not the sky. Now that the sky through a window is sampled well, the recipes could take
   their light from the sky and the sun through the portal; that is a photographic decision, not K4's.
 
-## K5 · Path guiding — **Opus**, with **Fable**'s approval
+## K5 · Path guiding — **Opus** — done (the engine and the switch; the speed-up of the acceptance, not)
 
 **What.** The SD tree of Müller, Gross and Novák 2017 implemented **from the
 paper** (the reference is GPL and is not looked at): a binary spatial tree
@@ -15626,6 +15626,132 @@ Automatic portals by visibility map as a by-product.
 reference) with at least 1.5× fewer samples than K4; no loss on the
 product bottle (±2 % of time); tree memory below the
 budget in the three test scenes.
+
+**Done (2026-12-16).** The SD-tree is in the engine (`rt_core::guiding`), trained before the image, deterministic, with
+MIS against every light sample (the portals' included), a memory budget, the `RNDR` fields and feature bit 31, and the
+switch in Advanced, where only *On* guides (the lead's call below: *Automatic* guides nothing for now). **The
+acceptance's speed-up is not met**: in K4's one-window
+room the guided render is as good as K4's at the same samples, not 1.5 × better, and is worse at equal time. The numbers
+and the causes are below.
+
+*The engine* (`rt_core::guiding`, from the paper; the details and the contract in `ARCHITECTURE.md` §5.2 quinvicies):
+
+- **The tree.** A binary spatial tree over the scene's bounds, split in the middle along x, y, z in turn; per leaf,
+  directional quadtrees over the cylindrical map of the sphere (`u = (cos θ + 1)/2`, `v = φ/2π`, area-preserving), each
+  node the energy of its four quadrants. A direction is drawn down the quadrants by energy (the column by the first
+  number, the row by the second, both rescaled) and its density is the product of `4 · share` per level over `4π`.
+- **Training** (`guiding::Training`). Before the image, paths from the camera through a grid of at most 8192 cells of the
+  frame, in five iterations of 1, 2, 4, 8 and 16 samples per cell (254 000 paths for any image size). Each iteration samples
+  with the previous one's tree, frozen, and records at every vertex with a broad lobe the radiance its path found along the
+  direction it took (what it gathered after the vertex over the throughput, channel by channel) over the density of that
+  direction. Then every quadtree is rebuilt (a quadrant above ρ = 1 % of its tree's energy split, the rest merged, down to
+  depth 20) and a spatial leaf with more than `1000 · √2^k` records is split in two, recursively, while the memory budget
+  allows.
+- **Determinism.** The training is a function of the scene: a chunk is a row of the training grid, its paths draw from
+  (seed, cell, sample) only, and the chunks' records are added up in chunk order (`guiding::Parallel`: `rt` and the
+  launcher trace them on their threads, `Prepared::new` on one; the wasm module trains on load, every worker the same
+  tree). No tile of the image takes part. The image renders with the frozen tree.
+- **MIS.** At a vertex the guide takes a share `s` of the sampling of the broad lobes (diffuse, multiple scattering, sheen,
+  specular and coat lobes wider than E14's narrow lobe; nothing that transmits, no medium exit, no particle lobe); the
+  density of the sample, wherever it came from, is the mixture's, and it is the density every light sample (the portals,
+  the sun, the panels) and every light found is weighed against.
+- **Memory** (`RNDR.guide_memory_mb`, 0: 16 MiB): no spatial split past it, quadtrees rebuilt coarser if they would not
+  fit.
+- **The file.** `RNDR.guiding` (bit 0) and `RNDR.guide_memory_mb`, 84 bytes, written only when set: every file of before
+  keeps its bytes and its pixels. **Bit 31** of the features (`FEATURE_GUIDING`), which makes `FEATURES` 4294967295; the
+  page reads it unsigned (`readsGuiding`, `>>> 0`, the worker already did), `rt-app/tests/server.rs` pins 4294967295, and
+  `tools/wasm-features.mjs` (the browser checks' patched engines) now reads the constant as a signed LEB128 and splices in
+  a longer one (with all bits set it compiles to `i32.const -1`, one byte; the tool read it as 127).
+- **Beyond the paper** (◆ below): a quadtree per class of the surface's normal in each leaf; the light next-event
+  estimation brings (found straight by the vertex's own ray) left out of what the guide learns, which is the radiance
+  times the cosine; and a share learned per quadtree among 0, ¼, ½ and ¾ by the second moments of the training's own
+  samples, where the paper mixes half and half everywhere.
+
+*The page.* Advanced ▸ **Path guiding** (*Automatic · On · Off*, en and es, one undo step, its note): only *On* guides;
+*Automatic* renders unguided in every scene type for now, its note saying so and pointing at *On* (`guidingOf`; the
+field keeps `null` for *Automatic*, so a later phase can turn it on where it pays); a new project has *Automatic*, a
+project saved before K5 has *Off* and renders as it did. Only a Render is guided (`main.ts` passes `guiding` with the Render's Advanced), never the live
+viewport, which would train again at every change. The writer adds the two fields only for a guided render.
+
+*The card.* The graphics card renders from the page's state and does not read `RNDR.guiding`: an Interior scene renders on
+it exactly as before, unguided, with the same mean. No `gpuGaps` entry (guiding is a sampling strategy, as the portals
+were).
+
+*The acceptance numbers* (`rt --k5-numbers <dir>`, K4's window room with its portal at 160 × 120, against K4's reference
+of 4096 samples of another seed, 8 threads; PSNR of the 8-bit image, squared error of the linear one):
+
+| Samples | K4 (unguided) | Guided, learned shares (default) | Guided, half and half (the paper's mixture) |
+| --- | --- | --- | --- |
+| 24 | 29.95 dB, 1.172e-4 | 29.84 dB, 1.183e-4 | 28.66 dB, 1.478e-4 |
+| 32 | 31.15 dB, 7.302e-5 | 30.96 dB, 7.475e-5 | 29.88 dB, 9.395e-5 |
+| 40 | 32.01 dB, 5.878e-5 | 31.81 dB, 6.015e-5 | 30.77 dB, 7.422e-5 |
+| 48 | 32.77 dB, 4.397e-5 | 32.60 dB, 4.477e-5 | 31.47 dB, 5.660e-5 |
+| 56 | 33.40 dB, 3.641e-5 | 33.27 dB, 3.716e-5 | 32.13 dB, 4.756e-5 |
+| 64 | 33.92 dB, 2.892e-5 | 33.82 dB, 2.926e-5 | 32.68 dB, 3.824e-5 |
+
+| Criterion | Measured | Met? |
+| --- | --- | --- |
+| K4's quality (64 spp) with at least 1.5 × fewer samples | not reached below 64 samples by either mixture; at 64 the learned shares give 1.01 × K4's squared error (33.82 against 33.92 dB), the paper's half and half 1.32 ×. Means 0.07539 (guided), 0.07530 (K4), 0.07535 (reference) | **no** |
+| Equal time, the training counted | K4's 64 samples take 0.86–0.90 s; the training 0.13 s (1.27 M rays; 92 leaves, 519 KiB, the 188 quadtrees with energy took the shares 0: 112, ¼: 62, ½: 13, ¾: 1), and a guided sample costs about 13 % more (the leaf lookup at every vertex): in the same time 48 guided samples, 32.60 dB, 1.55 × K4's error | **no** |
+| No loss on the product bottle (±2 % of time), unguided | the same PNG bit for bit and the same 19 783 559 rays; 480 × 360, 128 samples, 8 threads, 16 runs each interleaved with an engine of before K5: medians 2.66 s against 2.69 s (−0.9 %), with a spread of ±10 % between runs (other agents shared the machine) | yes |
+| Tree memory below the budget in the three test scenes | window room 519 KiB, twelve lamps 523 KiB, glass table 533 KiB, of 16 MiB (at 64 × 48, the unit test: 387 KiB in 59 leaves; with a budget of 64 KiB, 58 KiB in 4) | yes |
+| Determinism, native and wasm | `PINNED_K5_GUIDED_4SPP` = `0x67fe5c3d`, the guide trained and the image rendered on scalar, SSE2 and AVX2, in WASI (scalar and `simd128`) and in the real `rt.wasm` and `rt-simd.wasm` (`tools/wasm-parity.mjs`, alone and with the passes); the same tree on 1, 4 and 16 threads, backwards and interleaved; every hash pinned before K5 unchanged (the whole `rt-core` suite) | yes |
+
+*Why it does not pay here* (measured while tuning, the same room): the portals already bring the window's light by
+next-event estimation, which leaves the guide the indirect light, and in this white room that light is nearly even; the
+error is in the long diffuse chains (squared error at 64 samples 4.3e-6 with direct light alone, 6.3e-6 with one bounce,
+2.9e-5 with all), whose Russian roulette alone accounts for a third of it. With twenty times the training (every pixel,
+seven iterations, 20 M rays, 2 s) the learned guide gives 0.98 × K4's error; in the same room made matte and lit by the
+sun's patch, 0.93 ×. The guide itself works: on a cone of light it cuts the variance 28 ×, and where the window can only be
+found by the BSDF (next-event estimation off) single pixels have 2–3 × less variance. The paper's guides are trained on
+millions of samples of the image itself; ours on 254 000 paths before it, and its 92 leaves are boxes of half a metre that
+hold a floor and a wall each (hence the normal classes, which brought the half-and-half mixture from 1.9 × to 1.3 ×).
+
+*Tests.* `guiding::tests` (the map, the cone, the mixture's weights and densities, the training's bits whatever runs its
+chunks, the guided room's mean within 1 % of the unguided one for both mixtures, each technique alone guided, the memory
+budget); `render::k5_tests` (the pin, the RSB fields and their absence); `rt-cli/tests/example.rs` (1, 4 and 16 threads,
+the example file); `tests/k5-guiding.test.ts` (the bit read unsigned, the setting and its migration, one undo step, the
+writer's bytes, the patched features of a one-byte `-1` and a five-byte constant, and the real `rt.wasm` guided: the same
+mean). Mutation checked: with the feature tool's fix taken out its test fails (it read 127); with the light samples' weights taken
+against the BSDF's density instead of the mixture's the pin fails (a bias of about 1 % in the crop's mean, under the
+mean tests' tolerance). `tools/k5-check.mjs`: the switch, its notes in both scene types, one undo step,
+the engine's features 4294967295 in the page, in English and Spanish.
+
+*What did not fit the plan.*
+
+- **The 1.5 × of the acceptance**: not met, as above. The numbers and the code are there for whoever takes guiding
+  further: the training on the image's own samples (the paper's), a finer spatial tree with more samples, guiding the
+  roulette (Vorba and Křivánek 2016) are the next steps, each its own decision.
+- **The training is a pass before the image, not the image's first iterations.** The paper renders its training
+  iterations into the image; the hosts here (browser workers each with their tiles, helpers on the network, adaptive
+  rounds) would have to stop at every iteration and merge every worker's records. A pass of its own is a function of the
+  scene alone, so every worker trains the same tree by itself. Its cost is counted in the equal-time numbers.
+- **The live viewport is not guided**, and every worker of the browser trains the same tree again (0.5 s or so in wasm
+  for the small room).
+- **Automatic portals by visibility map** (the by-product the plan mentions): not done.
+- **The graphics card does not guide.**
+- **The paper's spatial and directional box filter** of the records is not done; nor guiding the glass (transmissive
+  surfaces and narrow lobes are left to the BSDF).
+
+◆ **Calls taken** (by the session lead's delegation; the defaults):
+
+- ◆ **A quadtree per class of the surface's normal** in every spatial leaf (six: the nearest axis and its sign). Beyond the
+  paper; in a room a leaf holds the floor and a wall, and a shared distribution is half below each.
+- ◆ **The guide learns the indirect light times the cosine.** The light a vertex's own ray finds straight from a light that
+  next-event estimation samples is left out (the portals bring it better); what comes by later vertices, and what no light
+  sample finds, is kept. `Plan::direct` and `Plan::cosine` turn either back.
+- ◆ **The share is learned per quadtree among 0, ¼, ½ and ¾** by the second moments of the training's samples (the default);
+  the paper's ½ everywhere is `Plan::learn = false` and is measured beside it (worse here).
+- ◆ **The training's budget**: at most 8192 cells, five iterations (1 to 16 samples per cell), `SPLIT` 1000, ρ 1 %, a uniform
+  start of depth 3, quadtrees to depth 20; **16 MiB** of memory by default (the three rooms take about half a MiB).
+- ◆ **The choice between the BSDF and the guide is the first of the BSDF's two numbers**, rescaled, so both keep the Sobol
+  stratification (a separate random number gave about 4 % more error).
+- ◆ **Only a Render is guided**, never the live viewport; **a project saved before K5 is Off**, a new one *Automatic*.
+- ◆ **The session lead's call (2026-12-18): *Automatic* guides nothing for now; only *On* guides.** The plan asked for it
+  on by default in *Interior*, but in K4's rooms guiding buys no quality and costs about 13 % more time per sample plus
+  the training, so an Interior render would only get slower. The three-way switch and the field stay as built (`null`
+  is *Automatic*): `guidingOf` returns false for `null` in every scene type, and a later phase can turn *Automatic* on
+  in the scenes where guiding pays. *Automatic*'s note says it renders unguided for now and that *On* turns guiding on.
 
 ## K6 · Furniture deliverables — **Sonnet** — done
 

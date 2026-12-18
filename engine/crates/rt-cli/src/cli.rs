@@ -62,6 +62,8 @@ USAGE:
     rt --write-k3-fisheye-example <scene.rsb>
     rt --write-k4-example <scene.rsb>
     rt --k4-numbers <dir> [--threads N]
+    rt --k5-numbers <dir> [--threads N]
+    rt --write-k5-example <scene.rsb>
     rt --write-s3-drops-example <scene.rsb>
     rt --write-s3-glass-example <scene.rsb>
     rt --write-s3b-wet-example <scene.rsb>
@@ -247,6 +249,11 @@ OPTIONS:
         --k4-numbers <dir>  measure K4's acceptance numbers on its interior scenes (the
                             portal's error, the clamp's change of the mean, the denoiser's
                             PSNR against 4096 samples) into <dir>/numbers.json
+        --k5-numbers <dir>  measure K5's acceptance numbers (path guiding) on K4's interior
+                            scenes and write numbers.json and the product bottle (bottle.rsb)
+        --write-k5-example <f>
+                            K5: write the parity scene of path guiding (K4's window room with
+                            its portal, guided) as an RSB file
         --write-k4-example <f>
                             write the K4 parity scene (the K3 room lit only by the sky through
                             its window, which is a portal: the PORT section) as an RSB file
@@ -719,6 +726,18 @@ pub enum Command {
         /// Overrides (threads).
         options: Options,
     },
+    /// Measure K5's acceptance numbers ([`crate::k5_numbers`]).
+    K5Numbers {
+        /// Output directory (`numbers.json`, `bottle.rsb`).
+        dir: PathBuf,
+        /// Overrides (threads).
+        options: Options,
+    },
+    /// Write the K5 parity scene (`rt_core::example::k5_guided_room`) as an RSB file.
+    WriteK5Example {
+        /// RSB file to write.
+        path: PathBuf,
+    },
     /// Write the K4 parity scene (`rt_core::example::k4_window_room`, with its portal) as an RSB
     /// file.
     WriteK4Example {
@@ -887,6 +906,8 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut write_l5 = None;
     let mut write_k4 = None;
     let mut k4_numbers_dir = None;
+    let mut k5_numbers_dir = None;
+    let mut write_k5 = None;
     let mut write_k3 = None;
     let mut write_s3 = None;
     let mut write_strip = None;
@@ -1040,6 +1061,8 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             "--write-l5-example" => write_l5 = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-k4-example" => write_k4 = Some(PathBuf::from(value(&mut it, arg)?)),
             "--k4-numbers" => k4_numbers_dir = Some(PathBuf::from(value(&mut it, arg)?)),
+            "--k5-numbers" => k5_numbers_dir = Some(PathBuf::from(value(&mut it, arg)?)),
+            "--write-k5-example" => write_k5 = Some(PathBuf::from(value(&mut it, arg)?)),
             "--write-k3-plan-example" => {
                 write_k3 = Some((K3View::Plan, PathBuf::from(value(&mut it, arg)?)))
             }
@@ -1287,6 +1310,12 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
         }
         return Ok(Command::WriteL5Example { path });
     }
+    if let Some(path) = write_k5 {
+        if args.len() != 2 {
+            return Err("--write-k5-example takes no other option".into());
+        }
+        return Ok(Command::WriteK5Example { path });
+    }
     if let Some(path) = write_k4 {
         if args.len() != 2 {
             return Err("--write-k4-example takes no other option".into());
@@ -1343,6 +1372,12 @@ pub fn parse_args(args: &[String]) -> Result<Command, String> {
             return Err("--write-e10-example takes no other option".into());
         }
         return Ok(Command::WriteE10Example { path });
+    }
+    if let Some(dir) = k5_numbers_dir {
+        if input.is_some() || output.is_some() {
+            return Err("--k5-numbers renders its own scenes: no scene or -o".into());
+        }
+        return Ok(Command::K5Numbers { dir, options });
     }
     if let Some(dir) = k4_numbers_dir {
         if input.is_some() || output.is_some() {
@@ -1622,6 +1657,27 @@ pub fn run(command: Command) -> Result<(), String> {
             let table = crate::k4_numbers::run(&dir, threads)?;
             print!("{table}");
             println!("wrote {}", dir.join("numbers.json").display());
+            Ok(())
+        }
+        Command::K5Numbers { dir, options } => {
+            let threads = options
+                .threads
+                .unwrap_or_else(|| std::thread::available_parallelism().map_or(1, |n| n.get()));
+            println!(
+                "K5 numbers: {}x{}, reference of {} spp, {threads} threads",
+                crate::k5_numbers::SIZE.0,
+                crate::k5_numbers::SIZE.1,
+                crate::k5_numbers::REFERENCE
+            );
+            let table = crate::k5_numbers::run(&dir, threads)?;
+            print!("{table}");
+            println!("wrote {}", dir.join("numbers.json").display());
+            Ok(())
+        }
+        Command::WriteK5Example { path } => {
+            let bytes = rt_core::example::k5_guided_room().to_rsb();
+            std::fs::write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+            println!("wrote {} ({} bytes)", path.display(), bytes.len());
             Ok(())
         }
         Command::WriteK4Example { path } => {

@@ -33,6 +33,7 @@ import {
   isLinearFile,
   effectiveBounces,
   effectiveGlassBounces,
+  guidingOf,
   MAX_GLASS_BOUNCES,
   expandJobs,
   estimateSamples,
@@ -817,6 +818,15 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     { ariaLabel: t('rw.causticsQuality') },
   );
   const causticsQualityNote = h('div', { class: 'note' });
+  // K5: path guiding, for a render (only On guides; Automatic guides nothing for now).
+  const guidingMode = (g: boolean | null): 'AUTO' | 'ON' | 'OFF' => (g === null ? 'AUTO' : g ? 'ON' : 'OFF');
+  const guiding = segmented(
+    (['AUTO', 'ON', 'OFF'] as const).map((m) => ({ value: m, label: t(m === 'AUTO' ? 'rw.guidingAuto' : m === 'ON' ? 'rw.guidingOn' : 'rw.guidingOff') })),
+    guidingMode(s0.advanced.guiding),
+    (v) => setAdvanced({ guiding: v === 'AUTO' ? null : v === 'ON' }),
+    { ariaLabel: t('rw.guiding') },
+  );
+  const guidingNote = h('div', { class: 'note' });
   const denoise = segmented(
     DENOISE_MODES.map((m) => ({ value: m, label: t(`rw.denoise${m === 'OFF' ? 'Off' : m === 'VIEWPORT' ? 'Viewport' : m === 'RENDER' ? 'Render' : 'Both'}`) })),
     s0.advanced.denoise,
@@ -853,6 +863,7 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     row(t('rw.clamp'), clamp.el),
     row(t('rw.seed'), seed.el),
     row(t('rw.causticsQuality'), h('div', { class: 'rw-stack' }, causticsQuality.el, causticsQualityNote)),
+    row(t('rw.guiding'), h('div', { class: 'rw-stack', 'data-guiding': '' }, guiding.el, guidingNote)),
     row(t('rw.denoise'), h('div', { class: 'rw-stack' }, denoise.el, h('div', { class: 'note' }, t('rw.denoiseNote')))),
     strengthRow,
     glassGuidesRow,
@@ -1182,6 +1193,10 @@ export function renderWindow(ctx: Ctx, scope: Scope): HTMLElement {
     causticsQuality.set(s.advanced.causticsQuality);
     const preset = CAUSTICS_PRESETS[s.advanced.causticsQuality];
     causticsQualityNote.textContent = t('rw.causticsQualityNote', { n: formatNumber(preset.photons, getLang(), 0), r: preset.radiusPx });
+    guiding.set(guidingMode(s.advanced.guiding));
+    // K5: Automatic guides nothing for now (core/render.ts `guidingOf`); its note says so and points at On.
+    const guided = guidingOf(s.advanced, store.get().scene.type);
+    guidingNote.textContent = t(guided ? 'rw.guidingOnNote' : s.advanced.guiding === null ? 'rw.guidingAutoNote' : 'rw.guidingOffNote');
     denoise.set(s.advanced.denoise);
     strength.set(s.advanced.denoiseStrength);
     strengthRow.style.display = s.advanced.denoise === 'OFF' ? 'none' : '';

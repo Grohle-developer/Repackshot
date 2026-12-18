@@ -107,6 +107,7 @@ use crate::caustics::{gather_at, gather_catcher, CausticSetup, PhotonMap};
 use crate::color::Rgb;
 use crate::fmath;
 use crate::geometry::{Geometry, Hit, RayClass, RayHit};
+use crate::guiding::{GuideTree, PathRecord};
 use crate::light::{Lights, Receiver, Scattered, NO_LINK};
 use crate::math::{offset_origin, Frame, Ray, Vec3};
 use crate::pattern::{PatternSetup, Tint};
@@ -254,7 +255,7 @@ impl Backplate {
 /// selection distribution, background and floor settings).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Prepared {
-    lights: Lights,
+    pub(crate) lights: Lights,
     background: Background,
     background_color: Rgb,
     backplate: Option<Backplate>,
@@ -310,6 +311,8 @@ pub struct Prepared {
     /// S5: the ambient volumes ([`volume`]); `None` for a scene without any, which no path looks
     /// at.
     pub(crate) volumes: Option<volume::VolumeSet>,
+    /// K5: the path guide ([`crate::guiding`]), trained before the image; `None` without guiding.
+    guide: Option<Arc<GuideTree>>,
 }
 
 /// True when a shadow ray from a medium's exit vertex may cross a solid of `m` (E9b): smooth,
@@ -337,8 +340,18 @@ fn medium_of(m: &Material) -> Option<Rgb> {
 }
 
 impl Prepared {
-    /// Prepares `scene` for rendering.
+    /// Prepares `scene` for rendering. A scene that asks for path guiding (K5,
+    /// [`crate::guiding`]) has its guide trained here, on this thread; a host with threads calls
+    /// [`Prepared::untrained`] and [`Prepared::train`] instead (the same bits).
     pub fn new(scene: &Scene) -> Prepared {
+        let mut prepared = Prepared::untrained(scene);
+        prepared.train(scene, Isa::detect(), &crate::guiding::Serial);
+        prepared
+    }
+
+    /// [`Prepared::new`] without training the path guide (the image renders unguided until
+    /// [`Prepared::train`]).
+    pub fn untrained(scene: &Scene) -> Prepared {
         let env = &scene.environment;
         let backplate = (env.backplate_map != NO_BITMAP)
             .then(|| scene.bitmaps.get(env.backplate_map as usize))
@@ -467,7 +480,41 @@ impl Prepared {
                 Vec::new()
             },
             volumes: volume::VolumeSet::build(&scene.volumes, &scene.smoke),
+            guide: None,
         }
+    }
+
+    /// K5: trains the path guide of a scene that asks for one ([`crate::guiding::wanted`]) and is
+    /// not trained yet, on `parallel`'s threads; returns the rays the training cast (0: nothing to
+    /// do). The guide is the same bits for any thread count.
+    pub fn train(
+        &mut self,
+        scene: &Scene,
+        isa: Isa,
+        parallel: &dyn crate::guiding::Parallel,
+    ) -> u64 {
+        if self.guide.is_some() || !crate::guiding::wanted(scene) {
+            return 0;
+        }
+        let (tree, rays) = crate::guiding::train(scene, self, isa, parallel);
+        self.guide = Some(Arc::new(tree));
+        rays
+    }
+
+    /// K5: sets the path guide (a training of its own, [`crate::guiding::train_by`]; `None`
+    /// renders without guiding).
+    pub fn set_guide(&mut self, guide: Option<GuideTree>) {
+        self.guide = guide.map(Arc::new);
+    }
+
+    /// K5: the path guide, when the scene is guided and trained.
+    pub fn guide(&self) -> Option<&GuideTree> {
+        self.guide.as_deref()
+    }
+
+    /// K5: true when the scene asks for path guiding and its guide is not trained yet.
+    pub fn needs_training(&self, scene: &Scene) -> bool {
+        self.guide.is_none() && crate::guiding::wanted(scene)
     }
 
     /// S7: whether the scene's clear solids nest by priority ([`nested`]).
@@ -1445,6 +1492,83 @@ pub fn radiance_split<T: Tracer, S: Split>(
     split: &mut S,
     rays: &mut u64,
 ) -> (Rgb, f32) {
+    radiance_core(
+        scene,
+        prepared,
+        tracer,
+        sampler,
+        camera_ray,
+        screen,
+        photons,
+        camera_lights,
+        split,
+        Guiding {
+            tree: prepared.guide(),
+            record: None,
+        },
+        rays,
+    )
+}
+
+/// K5: the path guide a path samples with and, for the training, where it records its vertices.
+pub(crate) struct Guiding<'a> {
+    /// The guide (`None`: the BSDF alone, as without guiding).
+    pub(crate) tree: Option<&'a GuideTree>,
+    /// The training's record of the path's vertices (`None`: the image).
+    pub(crate) record: Option<&'a mut PathRecord>,
+}
+
+/// K5: one training path of [`crate::guiding::Training`]: the path of [`radiance_with`] without
+/// photons, sampled with `tree` and recorded into `record`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn radiance_training<T: Tracer>(
+    scene: &Scene,
+    prepared: &Prepared,
+    tracer: &T,
+    sampler: &PixelSampler,
+    camera_ray: Ray,
+    screen: (f32, f32),
+    tree: &GuideTree,
+    record: &mut PathRecord,
+    rays: &mut u64,
+) {
+    radiance_core(
+        scene,
+        prepared,
+        tracer,
+        sampler,
+        camera_ray,
+        screen,
+        None,
+        None,
+        &mut (),
+        Guiding {
+            tree: Some(tree),
+            record: Some(record),
+        },
+        rays,
+    );
+}
+
+/// The body of [`radiance_split`], with the path guide of K5.
+#[allow(clippy::too_many_arguments)]
+fn radiance_core<T: Tracer, S: Split>(
+    scene: &Scene,
+    prepared: &Prepared,
+    tracer: &T,
+    sampler: &PixelSampler,
+    camera_ray: Ray,
+    screen: (f32, f32),
+    photons: Option<&PhotonMap>,
+    camera_lights: Option<&dyn Fn(usize) -> f32>,
+    split: &mut S,
+    guiding: Guiding<'_>,
+    rays: &mut u64,
+) -> (Rgb, f32) {
+    let Guiding {
+        tree: guide,
+        record: mut guide_record,
+    } = guiding;
     let lights = &prepared.lights;
     // K8: the share of the path's light its first surface reflected by a specular lobe (none
     // before there is one).
@@ -1543,6 +1667,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
                         primary = false;
                         sharp = false;
                         offset = 0.0;
+                        if let Some(record) = guide_record.as_deref_mut() {
+                            record.arm(false);
+                        }
                         Some(hit)
                     }
                 }
@@ -1605,6 +1732,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
         let whole = throughput * crossed;
         let added = prepared.add(&mut sum, whole, clamp_n >= 2);
         parts.give(split, throughput, whole, added, reflected);
+        if let Some(record) = guide_record.as_deref_mut() {
+            record.exclude(added);
+        }
 
         // S5: a real collision in the air: a scattering vertex (see [`volume`]).
         if let (Some(event), Some(air)) = (volume_event, &prepared.volumes) {
@@ -1675,6 +1805,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
             }
             cone_width += prepared.textures.camera().spread() * (offset + event.t);
             bsdf_pdf = Some(pdf);
+            if let Some(record) = guide_record.as_deref_mut() {
+                record.arm(false);
+            }
             sampled_at = selection;
             receiver = Receiver::UNKNOWN;
             primary = false;
@@ -1721,6 +1854,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     let whole = throughput * sky;
                     let added = prepared.add(&mut sum, whole, clamp_n >= 2);
                     parts.give(split, throughput, whole, added, reflected);
+                    if let Some(record) = guide_record.as_deref_mut() {
+                        record.exclude(added);
+                    }
                 }
             }
             break;
@@ -1774,7 +1910,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     };
                     let shown = throughput * c;
                     behind.give(split, shown, reflected);
-                    return (sum + shown, a * alpha_weight);
+                    sum += shown;
+                    alpha = a;
+                    break;
                 }
             } else if let Some((l, porosity)) = layers {
                 floor_material = crate::weather::floor_material(scene.floor.color, l, porosity);
@@ -1960,6 +2098,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
                 let (origin, gone) = beyond(wi);
                 cone_width += prepared.textures.camera().spread() * (offset + t_nearest);
                 bsdf_pdf = Some(bs.pdf);
+                if let Some(record) = guide_record.as_deref_mut() {
+                    record.arm(false);
+                }
                 sampled_at = selection;
                 receiver = Receiver::UNKNOWN;
                 primary = false;
@@ -2121,6 +2262,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     };
                     let c = throughput * radiance * weight;
                     let added = prepared.add(&mut sum, c, clamp_n >= 2);
+                    if let Some(record) = guide_record.as_deref_mut() {
+                        record.exclude(added);
+                    }
                     if S::ON {
                         split.light(added, reflected, emission_group(scene, instance));
                     }
@@ -2280,6 +2424,16 @@ pub fn radiance_split<T: Tracer, S: Split>(
             })
             && material.is_some_and(is_mirror);
 
+        // K5: where the path guide samples this vertex (the quadtree of its leaf and the BSDF's
+        // share of the mixture); never at a medium's exit, a mirror particle or a particle's
+        // forward lobe, nor where the BSDF has no broad lobe.
+        let site = match guide {
+            Some(g) if exit.is_none() && !mirror && forward.is_none() => {
+                g.site(surface.point, surface.geometric, &bsdf, wo)
+            }
+            _ => None,
+        };
+
         // Next-event estimation: one light, chosen by what each one can send to this point.
         let selection = lights.select(surface.point);
         let light_sample = lights.sample_selected(
@@ -2357,7 +2511,13 @@ pub fn radiance_split<T: Tracer, S: Split>(
                     let weight = if ls.delta || !ls.glossy {
                         1.0
                     } else {
-                        lights.sampled_weight(ls.pdf, bsdf.pdf(wo, wi))
+                        // K5: against the mixture's density where the guide samples.
+                        let p = bsdf.pdf(wo, wi);
+                        let p = match &site {
+                            Some(s) => s.mix(p, ls.wi),
+                            None => p,
+                        };
+                        lights.sampled_weight(ls.pdf, p)
                     };
                     let mut c = throughput * f * ls.radiance * (wi.z.abs() * weight / ls.pdf);
                     if pass != Rgb::WHITE {
@@ -2384,9 +2544,22 @@ pub fn radiance_split<T: Tracer, S: Split>(
             }
         }
 
-        // The next direction.
-        let Some(bs) = bsdf.sample(wo, sampler.get2(dims + OFFSET_BSDF)) else {
-            break;
+        // The next direction (K5: from the BSDF or the guide, with the mixture's density; the
+        // BSDF's own density decides how sharp the path still is).
+        let (bs, lobe_pdf) = match &site {
+            None => {
+                let Some(bs) = bsdf.sample(wo, sampler.get2(dims + OFFSET_BSDF)) else {
+                    break;
+                };
+                (bs, bs.pdf)
+            }
+            Some(s) => {
+                let Some(sampled) = s.sample(&bsdf, &frame, wo, sampler.get2(dims + OFFSET_BSDF))
+                else {
+                    break;
+                };
+                sampled
+            }
         };
         let transmitted = bs.wi.z < 0.0;
         let wi = if bs.straight {
@@ -2402,6 +2575,29 @@ pub fn radiance_split<T: Tracer, S: Split>(
             break; // the shading normal sent it below the actual surface
         }
         throughput = throughput * bs.weight;
+        // K5: the training records this vertex (its radiance is known when the path ends).
+        let mut recorded = false;
+        if let (Some(record), Some(g)) = (guide_record.as_deref_mut(), guide) {
+            if !bs.straight
+                && exit.is_none()
+                && !mirror
+                && forward.is_none()
+                && bsdf.broad_share(wo) > 0.0
+            {
+                let pg = g.pdf_at(surface.point, surface.geometric, wi);
+                let fcos = (bs.weight * bs.pdf).luminance();
+                record.push(
+                    g,
+                    surface.point,
+                    surface.geometric,
+                    wi,
+                    throughput,
+                    sum,
+                    (bs.pdf, lobe_pdf, pg, fcos),
+                );
+                recorded = true;
+            }
+        }
         // E14: a specular event spends the specular budget; Russian roulette waits for a vertex
         // that is not one.
         let delta = prepared.is_delta(bs.straight, bs.narrow);
@@ -2444,9 +2640,12 @@ pub fn radiance_split<T: Tracer, S: Split>(
             let distance = offset + t_geometry;
             cone_width += prepared.textures.camera().spread() * (offset + t_nearest);
             bsdf_pdf = Some(if mirror { f32::INFINITY } else { bs.pdf });
+            if let Some(record) = guide_record.as_deref_mut() {
+                record.arm(recorded);
+            }
             sampled_at = selection;
             primary = false;
-            sharp = sharp && bs.pdf >= SHARP_PDF;
+            sharp = sharp && lobe_pdf >= SHARP_PDF;
             crossings = 0;
             // A ray that leaves from beyond a particle is that far from its vertex already.
             offset = beyond.map_or(0.0, |o| (o - surface.point).dot(wi).max(0.0));
@@ -2525,6 +2724,9 @@ pub fn radiance_split<T: Tracer, S: Split>(
             diff += 1;
             clamp_n += 1;
         }
+    }
+    if let Some(record) = guide_record {
+        record.close(sum);
     }
     (sum, alpha * alpha_weight)
 }

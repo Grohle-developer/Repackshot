@@ -736,6 +736,11 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   1073741824, `FEATURE_PORTALS`; bit 30 of a job's *pass* mask, `PASS_GUIDE_GLASS`, is another set). An engine of
   before skips it and renders the same picture with more noise. A second `PORT`, more than 4096 portals or a
   non-finite number make the file invalid; a portal without an area is kept and never sampled.
+- **`RNDR.guiding` and `RNDR.guide_memory_mb`** (K5, after `glass_depth`, 84 bytes, only when set): path guiding and its
+  memory budget in MiB (§5.2 quinvicies). The page writes them for a Render that is guided (`core/render.ts` `guidingOf`:
+  Advanced ▸ Path guiding ▸ *On*; *Automatic* guides nothing for now), never for the viewport; an engine of before reads the bytes
+  of its own fields and ignores the rest. `rt_features` and `/api/info` raise bit 31 (value 2147483648,
+  `FEATURE_GUIDING`), which makes the features 4294967295: the page reads them unsigned (`readsGuiding`).
 - **`MEDG`** (M4, at most one; an earlier engine skips it and draws the metal as
   Schlick from its colour to white): the edge tints of the metals, `u32 count`
   and `count × (u32 material; f32 edge_tint[3])`. For a material it names,
@@ -3977,6 +3982,58 @@ Each part says how the weather of the scene treats it (the node's `physics.getsW
   project, the writer, the port, the sentences, the plan, and a dry roof through
   the page's writer and the real `rt.wasm`); `tests/u16-physics-browser.test.ts`
   (the inspector and the drawer in Chromium); `tools/u16-check.mjs` (captures).
+
+### 5.2 quinvicies · Path guiding (K5, `rt_core::guiding`)
+
+The SD-tree of T. Müller, M. Gross and J. Novák, "Practical Path Guiding for Efficient Light-Transport Simulation"
+(EGSR 2017), written from the paper (its reference code is GPL and was not looked at). Off unless `RNDR.guiding` bit 0 is
+set; without it no path looks at any of this, and every pixel is what it was (every pin of before holds).
+
+- **Structure.** `GuideTree`: a binary tree over the scene's bounds (1 % larger), nodes split in the middle along
+  `depth % 3`; per leaf six `DTree`s, one per class of the surface's normal facing the ray (`normal_class`: the nearest
+  axis and its sign), and per quadtree its share of the sampling. A `DTree` covers `[0, 1)²`, the cylindrical map of the
+  sphere (`u = (cos θ + 1)/2`, `v = φ/2π`, `to_direction`, `to_square`), area-preserving; a node holds the energy of its
+  four quadrants (`i = qx + 2 qy`) and the node splitting each (0: a leaf). Density on the square:
+  `∏ 4 E_i / E_node` down to the leaf, over `4π` per steradian. Sampling: per level the column by `u.0`, the row by `u.1`,
+  each rescaled; uniform in the last quadrant. Bytes: 32 per directional node, 12 per spatial node.
+- **Training** (`Training`, `train`, `train_by`, `Plan`). A grid of at most `TRAINING_PIXELS` (8192) cells of
+  `stride²` pixels; `ITERATIONS` (5) iterations of `2^k` samples per cell, sample indices `2^k − 1 …` of the cell's
+  `PixelSampler` under a seed apart from the image's; the camera ray of the cell's point (`Camera::sample_ray`; no front
+  glass, no lens filters, no motion). The chunks of an iteration are the rows of the grid; `trace` (any thread, `&self`)
+  runs a row's paths through the path tracer (`integrator::radiance_training`) with the frozen tree, `add` (in chunk order)
+  sums their records into per-quadtree slots and per-leaf counts, and `end_iteration` rebuilds every quadtree
+  (`DTree::rebuild`: a quadrant above `rho` of the total is split, its children the old tree's energies or a quarter each,
+  down to `MAX_DEPTH` 20; the rest merged), chooses each quadtree's share (below) and, but after the last iteration,
+  splits every spatial leaf with more than `split · √2^k` records (halving the count, recursively) while the budget allows.
+  `Parallel` is the host's threads: `Serial` in `rt-core` (`Prepared::new`, the wasm module), `rt_cli::Threads` and the
+  launcher's own; any number gives the same tree.
+- **What a vertex records** (`PathRecord`). At every surface vertex with a broad lobe (`Bsdf::broad_share` > 0; not a
+  medium's exit, a mirror particle or a particle's forward lobe) after its sample: its quadtree, the slot of its direction,
+  the throughput after the BSDF's weight (before the roulette), the path's light so far and the sample's density. When the
+  path ends, the radiance that came along the direction is `(sum − before − excluded) / throughput` per channel, in
+  luminance, times `|n · ω|` over the density (`Plan::cosine`); `excluded` is the light the vertex's own ray found
+  straight (crossed panels, an emitter hit, the escaped environment, through straight events only) of lights next-event
+  estimation samples (`Plan::direct` keeps it). Each record also carries, per share `s` of `SHARES` (0, ¼, ½, ¾), the
+  second moment `g² / (p_s p)` of its integrand `g = L · lum(f cos)` under that share's mixture `p_s = (1 − s) p_bsdf +
+  s p_guide`, from the density `p` it was drawn with; the quadtree takes the share with the least sum (`Plan::learn`; off,
+  `Plan::share` everywhere, the paper's ½).
+- **Sampling** (`GuideTree::site`, `Site`). At a vertex whose quadtree has energy and a share, and whose BSDF has broad
+  lobes, `α = 1 − share · broad_share(wo)`: if `u.0 < α` the BSDF samples with `(u.0 / α, u.1)`, else the quadtree with
+  `((u.0 − α)/(1 − α), u.1)` and the BSDF evaluates it. The weight is `f |cos| / p` with `p = α p_bsdf + (1 − α) p_guide`,
+  and `p` is the density the path keeps for multiple importance sampling (`Scattered::pdf`: panels, emitters and the
+  environment the ray finds), and the one next-event estimation weighs its light sample against (`Site::mix` at the light's
+  direction). A straight sample (only the BSDF draws one) keeps its weight over `α`. The BSDF's own density still decides
+  how sharp the path is (`SHARP_PDF`).
+- **Memory.** `RNDR.guide_memory_mb` (0: `DEFAULT_MEMORY_MB` 16; at most 1024): spatial splits stop at the budget, and
+  quadtrees that would pass it are rebuilt with twice the `rho` until they fit.
+- **Hosts.** `Prepared::new` trains on its thread when the scene asks; `Prepared::untrained` and `Prepared::train(scene,
+  isa, parallel)` let a host use its threads (`rt_cli::prepare`, the launcher's `render`); the rays of the training count
+  in the render's. The wasm module trains when it loads or updates a scene, every worker the same tree. A network helper
+  trains its own, the same.
+- **Contract.** `RNDR.guiding` (u32, bit 0) and `RNDR.guide_memory_mb` (u32) after `glass_depth`, 84 bytes, written only
+  when either is set (then `adaptive`, `noise_threshold` and `glass_depth` are written whatever they are). Feature bit 31,
+  `FEATURE_GUIDING` (2147483648): `FEATURES` is 4294967295, every bit of a `u32`, and `rt_features` compiles to
+  `i32.const -1`.
 
 ### 5.3 · In the browser: workers
 
