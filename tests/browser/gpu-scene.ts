@@ -820,11 +820,11 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const b = scattered(a, cube, 1, spread(50, 12, true));
     return scattered(b, leaf(), 3, leafPoses(300, 11, 14));
   },
-  /** G19: scattered copies in a worn material (its program reads the part's sharp edges and how it bends), and in steps coloured by their edges and inner corners. */
+  /** G19: scattered copies in a worn material (its program reads the part's sharp edges and how it bends), and in steps coloured by their edges and inner corners, without a bevel (it is the program that asks for them). */
   scatterWorn: () => {
     const s = staged([
       { kind: 'BOX', params: { width: 34, depth: 34, height: 34 }, at: [-60, 0, 17], material: 'ABS_GLOSS', wear: WORN },
-      { kind: 'STEPS', params: { width: 34, depth: 34, height: 30, steps: 3 }, at: [60, 0, 15], turn: [0, 0, 215], material: 'ABS_MATTE', graph: output('edged') },
+      { kind: 'STEPS', params: { width: 34, depth: 34, height: 30, steps: 3 }, at: [60, 0, 15], turn: [0, 0, 215], material: 'ABS_MATTE', graph: output('edged'), bevelMm: 0 },
       { kind: 'BOX', params: { width: 230, depth: 150, height: 4 }, at: [0, 0, 2], material: 'ABS_MATTE' },
     ]);
     const r = stream(5);

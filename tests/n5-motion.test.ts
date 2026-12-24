@@ -676,6 +676,16 @@ describe('motion blur on the card', () => {
     expect(geometryJob(bevel).bevel).toEqual([true, true, true, false]);
   });
 
+  it('is the card’s in the application: the example turning, with its catalogue materials', () => {
+    const scene = projectScene(spinning(180).store.get(), view({ motionBlur: true, textures: true, programs: true })).scene as unknown as GpuScene;
+    const moving = [...movingOf(scene).keys()];
+    expect(moving.length).toBeGreaterThan(0);
+    // They have rounded edges, as every material the application gives a part.
+    const job = geometryJob(scene);
+    expect(moving.some((k) => job.bevel[k])).toBe(true);
+    expect(gpuGaps(scene)).toEqual([]);
+  });
+
   it('is a gap where the card does not pose what moves: the cut, the particles and the weather', () => {
     const s = GPU_CASES.motionSpin();
     expect(gpuGaps(s)).toEqual([]);

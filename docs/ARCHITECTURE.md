@@ -796,7 +796,8 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   normalised blend of the rotations' quaternions, the stretch and the translation
   linearly) and the camera carried rigidly; lights, environment and particles are posed
   once, in the middle of the exposure, by the page. The card poses the moving parts in
-  BVHs of their own (`render/gpu/motion.ts`). `rt_features` and `/api/info` raise bit 20
+  BVHs of their own (`render/gpu/motion.ts`), and reads what is in a part's own space
+  (edges, images, labels, programs) through its pose at the path's time (`placeOf`, G19). `rt_features` and `/api/info` raise bit 20
   (value 1048576, `FEATURE_MOTION_BLUR`).
 - **`SCAT`** (S1, any number, after the `INST` sections; an earlier engine skips it and
   draws none of the copies, and the page then writes the same copies as `INST`
@@ -814,7 +815,8 @@ Semantics fixed in E3 (the source of truth is the `rsb` module of
   `FEATURE_SCATTER`). The card keeps each mesh's BVH once, in the mesh's own space, and a
   BVH over the copies whose leaves are records (box, the copy's own surface record, the
   mesh's root and the world-to-mesh rows): a ray is taken to the mesh's space by them and
-  walks the mesh's BVH (`walkInstances`, `Hit.inst`, `render/gpu/scene.ts`).
+  walks the mesh's BVH (`walkInstances`, `Hit.inst`, `render/gpu/scene.ts`). The mesh's
+  edges are kept once too; each copy's record has its own bevel radius (G19).
 - **`STRN`** (S8, new, any number, at most eight used; an earlier engine skips it and draws no
   strands): hair, fur, grass or fuzz as curves, variable: a 44-byte head, `u32 material_id`, `u32 flags`
   (bit 0: `color` is melanin), `f32 color[3]` (the fibre's colour, or eumelanin, pheomelanin and 0), `eta`
