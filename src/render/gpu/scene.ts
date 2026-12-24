@@ -147,7 +147,7 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export const GPU_GAPS = ['PROGRAMS', 'EFFECTS', 'SECTION', 'WEATHER', 'CAUSTICS', 'LENS', 'ENVIRONMENT', 'BACKPLATE', 'IES', 'INSTANCE_FLAGS', 'MOTION', 'INSTANCED', 'STRANDS', 'EMPTY'] as const;
+export const GPU_GAPS = ['PROGRAMS', 'EFFECTS', 'SECTION', 'WEATHER', 'CAUSTICS', 'LENS', 'ENVIRONMENT', 'BACKPLATE', 'IES', 'INSTANCE_FLAGS', 'MOTION', 'STRANDS', 'EMPTY'] as const;
 export type GpuGap = (typeof GPU_GAPS)[number];
 
 /** The widest and tallest background image every card with WebGPU takes. */
@@ -295,18 +295,8 @@ export function gpuGaps(s: GpuScene): GpuGap[] {
   // S8: the card traces the strands (wgsl-strands.ts), up to what its buffers take; more fall back to the engine's CPU. The section view cuts the card's whole BVH, strands too, which the engine's does not.
   if (strandSegments(s.strands) > MAX_GPU_SEGMENTS || (strandSegments(s.strands) > 0 && !!s.section)) out.add('STRANDS');
   if (instancesOf(s).length === 0) out.add('EMPTY');
-  // S1: a scattered part's bevel and the programs that read the part's edges look at them in the mesh's own space, which the instances share: the CPU's.
-  if (s.scatter?.some((g) => g.poses.length > 0 && edgedBy(s, g.materialId))) out.add('INSTANCED');
-  // N5: what moves is the card's, but for what it does not do with it: the cut, the particles and the weather are posed once (the engine's own), and a bevel or a program that reads the part's edges looks at them where the part is at the opening.
-  const moving = movingOf(s);
-  if (moving.size > 0 || s.motion?.cameraClose) {
-    const programs2 = programsFor(s);
-    const edged = [...moving.keys()].some((k) => {
-      const inst = instancesOf(s)[k];
-      return bevelRadius(s.materials[inst.materialId], inst.transform) * (programs2[inst.materialId]?.bevel ?? 1) > 0 || !!programs2[inst.materialId]?.curvature || !!programs2[inst.materialId]?.rounded;
-    });
-    if (moving.size > 0 && (some(s.effects) || !!s.section || some(s.wetParts) || some(s.wetFalling) || !!s.wetFloor || hasCaustics(s) || edged)) out.add('MOTION');
-  }
+  // N5: what moves is the card's, but for what it does not do with it: the cut, the particles and the weather are posed once (the engine's own).
+  if (movingOf(s).size > 0 && (some(s.effects) || !!s.section || some(s.wetParts) || some(s.wetFalling) || !!s.wetFloor || hasCaustics(s))) out.add('MOTION');
   return [...out];
 }
 
@@ -943,18 +933,19 @@ function allRecords(s: GpuScene): Float32Array<ArrayBuffer> {
 export function geometryJob(s: GpuScene): GeometryJob {
   const instances = instancesOf(s);
   const programs = programsFor(s);
+  const moving = movingOf(s);
   // G7: a program's shading point has the mesh's own coordinates, and its tangent runs along them.
   const uvs = s.meshes.map((m, k) => !!m.uvs && m.uvs.length > 0 && instances.some((i) => i.mesh === k && (!!programs[i.materialId] || readsUvs(s.materials[i.materialId].textures, imagesOf(s)))));
   return {
     meshes: s.meshes.map(({ positions, normals, indices, materialId, uvs: first, uvs2 }, k) => ({ positions, normals, indices, materialId, ...(uvs[k] ? { uvs: first, uvs2 } : {}) })),
     instances,
-    bevel: instances.map((i) => (i.flags & INSTANCE_INSTANCED) === 0 && bevelRadius(s.materials[i.materialId], i.transform) * (programs[i.materialId]?.bevel ?? 1) > 0),
+    bevel: instances.map((i) => bevelRadius(s.materials[i.materialId], i.transform) * (programs[i.materialId]?.bevel ?? 1) > 0),
     uvs,
-    curvature: instances.map((i) => (i.flags & INSTANCE_INSTANCED) === 0 && !!programs[i.materialId]?.curvature),
+    curvature: instances.map((i) => !!programs[i.materialId]?.curvature),
     bends: s.meshes.map((_, k) => instances.some((i) => i.mesh === k && !!programs[i.materialId]?.rounded)),
     prims: allRecords(s),
-    moving: instances.map((_, k) => movingOf(s).get(k) ?? null),
-    instanced: instances.map((i, k) => (i.flags & INSTANCE_INSTANCED) !== 0 && !movingOf(s).has(k)),
+    moving: instances.map((_, k) => moving.get(k) ?? null),
+    instanced: instances.map((i, k) => (i.flags & INSTANCE_INSTANCED) !== 0 && !moving.has(k)),
   };
 }
 
@@ -1088,13 +1079,6 @@ export function instancesOf(s: GpuScene): NonNullable<GpuScene['instances']> {
   return all;
 }
 
-/** S1: the material of a scattered set has a bevel or a program that reads the part's edges. */
-function edgedBy(s: GpuScene, materialId: number): boolean {
-  const programs = programsFor(s);
-  const m = s.materials[materialId];
-  return !!m && (bevelRadius(m, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]) * (programs[materialId]?.bevel ?? 1) > 0 || !!programs[materialId]?.curvature || !!programs[materialId]?.rounded);
-}
-
 const rowsOf = (t: readonly number[]): V3[] => [[t[0], t[1], t[2]], [t[4], t[5], t[6]], [t[8], t[9], t[10]]];
 
 /** Floats of a triangle. */
@@ -1154,13 +1138,27 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     return e;
   };
   // Parts with the same transform are faces of one part: a boundary edge of one may go on in another (bevel.rs `across_table`).
-  const groups = new Map<string, number[]>();
-  instances.forEach((i) => {
-    const k = i.transform.map(Math.fround).join();
-    const g = groups.get(k);
-    if (!g) groups.set(k, [i.mesh]);
-    else if (!g.includes(i.mesh)) g.push(i.mesh);
-  });
+  // Looked at only where a mesh has such an edge: a scatter has a hundred thousand copies.
+  let groups: number[][] | null = null;
+  const together = (k: number): number[] => {
+    if (!groups) {
+      const by = new Map<string, number[]>();
+      groups = instances.map((i) => {
+        const at = i.transform.map(Math.fround).join();
+        let g = by.get(at);
+        if (!g) by.set(at, (g = [i.mesh]));
+        else if (!g.includes(i.mesh)) g.push(i.mesh);
+        return g;
+      });
+    }
+    return groups[k].filter((m) => m !== instances[k].mesh).sort((a, b) => a - b);
+  };
+  const open = new Map<number, boolean>();
+  const isOpen = (mesh: number, e: MeshEdges): boolean => {
+    let v = open.get(mesh);
+    if (v === undefined) open.set(mesh, (v = e.edges.some((x) => !x.faces[1])));
+    return v;
+  };
   const laid: (MeshEdges | null)[] = meshes.map(() => null);
   const records: Float32Array[] = [];
   const trees: ArrayBuffer[] = [];
@@ -1174,7 +1172,7 @@ export function packGeometry(s: GeometryJob, kept = new Map<number, MeshEdges>()
     const mine = edgesOfMesh(inst.mesh);
     laid[inst.mesh] = mine;
     if (mine.edges.length === 0) return;
-    const others = mine.edges.some((e) => !e.faces[1]) ? groups.get(inst.transform.map(Math.fround).join())!.filter((m) => m !== inst.mesh).sort((a, b) => a - b) : [];
+    const others = isOpen(inst.mesh, mine) ? together(k) : [];
     const key = `${inst.mesh}|${others.join()}`;
     let place = made.get(key);
     if (!place) {
@@ -1485,20 +1483,32 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   const sectionBoxes: SectionBox[] = [];
   const patches: { record: number; rel: number }[] = [];
   let weather = false;
-  instancesOf(s).forEach((inst, k) => {
-    const m = s.materials[inst.materialId];
-    let axes: Axes | null = null;
-    if (m.anisotropy > 0) {
-      // The brushing turns about the part's own axis, through the middle of its mesh.
-      const { positions } = s.meshes[inst.mesh];
-      const rows = rowsOf(inst.transform);
+  const middles = new Map<number, V3>();
+  const middleOf = (mesh: number): V3 => {
+    let mid = middles.get(mesh);
+    if (!mid) {
+      const { positions } = s.meshes[mesh];
       const a: V3 = [Infinity, Infinity, Infinity];
       const b: V3 = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < positions.length; i++) {
         a[i % 3] = Math.min(a[i % 3], positions[i]);
         b[i % 3] = Math.max(b[i % 3], positions[i]);
       }
-      const mid = add(a, b).map((v) => v / 2);
+      middles.set(mesh, (mid = add(a, b).map((v) => v / 2) as V3));
+    }
+    return mid;
+  };
+  // N5: the place of each part among those that move, plus 1 (the shader finds its poses by it).
+  const closing = movingOf(s);
+  const movers = geometry.moving.filter((m) => closing.has(m.instance));
+  const moverOf = new Map(movers.map((m, i) => [m.instance, i + 1]));
+  instancesOf(s).forEach((inst, k) => {
+    const m = s.materials[inst.materialId];
+    let axes: Axes | null = null;
+    if (m.anisotropy > 0) {
+      // The brushing turns about the part's own axis, through the middle of its mesh.
+      const rows = rowsOf(inst.transform);
+      const mid = middleOf(inst.mesh);
       axes = { centre: rows.map((r, k) => dot(r, mid) + inst.transform[k * 4 + 3]), axis: unit(rows.map((r) => r[2])), x: unit(rows.map((r) => r[0])) };
     }
     const record = surfaceRecord(m, axes);
@@ -1522,6 +1532,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     }
     // G14 (K8): what the material emits is the light of its group, an emitter's or an image's or a program's.
     record[100] = s.lightGroups?.materials[inst.materialId] ?? 0;
+    record[101] = moverOf.get(k) ?? 0;
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
       // G12 (integrator `passable`): the drops' caps are crossed straight by shadow rays, so are small clear particles that cast shadows; a set with a disc is a thin wall.
@@ -1615,14 +1626,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (sectionPlaneOf) packSection(tail, sectionPlaneOf, !!(s.section as { cap?: boolean }).cap, sectionBoxes);
   const floorRel = s.wetFloor ? packFloor(tail, s.wetFloor as unknown as WetFloor) : -1;
   // N5: the poses of the parts that move, after the floor's weather: per part its BVH and triangles, then the two ends of its motion (motion.ts).
-  const closing = movingOf(s);
   const motionRel = tail.at;
-  for (const m of geometry.moving) {
-    const close = closing.get(m.instance);
-    if (!close) continue;
-    tail.floats(m.root, m.first, m.end, 0, ...moveRecord(splitMotion(instancesOf(s)[m.instance].transform, close)));
-  }
-  const movers = geometry.moving.filter((m) => closing.has(m.instance));
+  for (const m of movers) tail.floats(m.root, m.first, m.end, 0, ...moveRecord(splitMotion(instancesOf(s)[m.instance].transform, closing.get(m.instance)!)));
 
   // Camera (scene/mod.rs `generate_ray`).
   const c = s.camera;

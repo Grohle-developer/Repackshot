@@ -26,6 +26,12 @@ From newest to oldest: Unreleased and 51 versions, 41 of them with new screensho
 
 ### Unreleased
 
+#### G19 · Rounded edges on scattered copies and moving parts, on the graphics card
+
+<a id="c-g19-copies-and-movers"></a><img src="ui/g19-copies-and-movers.png" width="480" alt="Four rows of three pictures: the graphics card's, the CPU's and their difference times ten. A heap of small red and brass boxes with rounded edges by a ball covered in white leaves; worn blocks and yellow steps scattered on a dark tray; a red box, a brass cylinder and a white tile with rounded edges, blurred as they turn; a worn box, wood, a labelled can and a cloth block, blurred too. The first two of each row are the same; the third is an even grain.">
+
+Scattered copies and moving parts with rounded edges, wear, wood, cloth and a label: the card, the CPU and their difference × 10 (1024 samples, `tools/gpu-check.mjs --sheet`).
+
 #### G18 · The graphics card is not given up, and it is said who renders
 
 <a id="c-g18-who-rendered"></a><img src="ui/g18-who-rendered.png" width="480" alt="The application window in light theme with a result open: the example bottle cut by a plane, on a grey set. Under the file's name, the data of the image end in CPU, and a line below says: The CPU rendered it. Not on the GPU yet: caustics together with the section view, particles or drops.">

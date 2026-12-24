@@ -22,7 +22,7 @@ import type { AppServices } from '../src/ui/ports';
 import type { Ctx } from '../src/ui/reactive';
 import type { GpuScene } from '../src/render/gpu/scene';
 import { poseAt, splitMotion, sweptBox } from '../src/render/gpu/motion';
-import { geometryJob, gpuGaps, movingOf, packGeometry, packScene as packRest, TRI_FLOATS } from '../src/render/gpu/scene';
+import { FIRST_RECORD, geometryJob, gpuGaps, movingOf, packGeometry, packScene as packRest, SURFACE_VEC4, TRI_FLOATS } from '../src/render/gpu/scene';
 import { glassTables } from '../src/render/gpu/glass-tables';
 import { GPU_CASES } from './browser/gpu-scene';
 import { exampleStore } from './helpers';
@@ -649,6 +649,41 @@ describe('motion blur on the card', () => {
     expect(movingOf(same).size).toBe(0);
     expect(movingOf(s).size).toBe(1);
     expect(movingOf({ ...s, motion: { instances: [{ instance: 99, transform: s.instances![0].transform }] } }).size).toBe(0);
+  });
+
+  // G19: until it, a moving part with a bevel (every catalogue material has one) was the CPU's.
+  it('is the card’s with rounded edges, images, labels and programs on what moves, and each part’s record says which pose is its own', () => {
+    for (const name of ['motionBevel', 'motionImages', 'motionLabels', 'motionCutouts', 'motionPrograms'] as const) {
+      const s = GPU_CASES[name]() as unknown as GpuScene;
+      expect([name, gpuGaps(s)]).toEqual([name, []]);
+      const g = packGeometry(geometryJob(s));
+      const packed = packRest(s, g, undefined, glassTables());
+      const mover = s.instances!.map((_, k) => packed.surfaces[(FIRST_RECORD + k) * SURFACE_VEC4 * 4 + 101]);
+      const moving = movingOf(s);
+      expect(moving.size).toBeGreaterThan(1);
+      s.instances!.forEach((_, k) => {
+        if (!moving.has(k)) { expect([name, k, mover[k]]).toEqual([name, k, 0]); return; }
+        // The place plus 1, and there, the part's own triangles.
+        const own = g.moving[mover[k] - 1];
+        expect([name, own.instance]).toEqual([name, k]);
+        expect(g.tris[own.first * TRI_FLOATS + 3]).toBe(FIRST_RECORD + k);
+        const at = packed.uniforms[packed.uniforms.length - 40 + 1] + (mover[k] - 1) * 11;
+        expect(Array.from(packed.surfaces.subarray(at * 4, at * 4 + 3))).toEqual([own.root, own.first, own.end]);
+      });
+    }
+    // The floor and what lies on none.
+    const bevel = GPU_CASES.motionBevel() as unknown as GpuScene;
+    expect(geometryJob(bevel).bevel).toEqual([true, true, true, false]);
+  });
+
+  it('is the card’s in the application: the example turning, with its catalogue materials', () => {
+    const scene = projectScene(spinning(180).store.get(), view({ motionBlur: true, textures: true, programs: true })).scene as unknown as GpuScene;
+    const moving = [...movingOf(scene).keys()];
+    expect(moving.length).toBeGreaterThan(0);
+    // They have rounded edges, as every material the application gives a part.
+    const job = geometryJob(scene);
+    expect(moving.some((k) => job.bevel[k])).toBe(true);
+    expect(gpuGaps(scene)).toEqual([]);
   });
 
   it('is a gap where the card does not pose what moves: the cut, the particles and the weather', () => {

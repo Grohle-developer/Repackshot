@@ -14,7 +14,7 @@ import { loadProject, serializeProject } from '../src/io/project';
 import { projectScene, SCAT_HEADER_BYTES, SCAT_POSE_BYTES, TAG_SCAT, writeRsb } from '../src/io/rsb';
 import { sections as readSections } from './rsb-reader';
 import { ENGINE_FEATURE_SCATTER, readsScatter } from '../src/render/engine';
-import { geometryJob, gpuGaps, instancesOf, packGeometry, packScene, TRI_FLOATS, type GpuScene } from '../src/render/gpu/scene';
+import { FIRST_RECORD, geometryJob, gpuGaps, instancesOf, packGeometry, packScene, SURFACE_VEC4, TRI_FLOATS, type GpuScene } from '../src/render/gpu/scene';
 import { setLang, STRINGS, t, type StringKey } from '../src/ui/strings';
 import { GPU_CASES } from './browser/gpu-scene';
 import { exampleState } from './helpers';
@@ -416,10 +416,62 @@ describe('on the card', () => {
     expect(packScene({ ...s, scatter: undefined }, bare).features.INSTANCED).toBe(false);
   });
 
-  it('is the CPU’s when a copy has a bevel, which looks at the mesh’s own edges', () => {
-    const s = pebbles();
-    const withBevel = { ...s, materials: s.materials.map((m, i) => (i === 3 ? { ...m, bevelMm: 0.5 } : m)) };
-    expect(gpuGaps(withBevel)).toContain('INSTANCED');
+  // G19: until it, a bevel (every catalogue material has one) or a program that reads the part's edges sent the scene to the CPU.
+  it('is the card’s when the copies have rounded edges: the edges once a mesh, a radius each', () => {
+    const s = GPU_CASES.scatterBevel() as unknown as GpuScene;
+    expect(gpuGaps(s)).toEqual([]);
+    const job = geometryJob(s);
+    const own = s.instances!.length;
+    const all = instancesOf(s);
+    expect(job.bevel.slice(own).every(Boolean)).toBe(true);
+    const g = packGeometry(job);
+    const packed = packScene(s, g);
+    const record = (k: number) => Array.from(packed.surfaces.subarray((FIRST_RECORD + k) * SURFACE_VEC4 * 4, (FIRST_RECORD + k + 1) * SURFACE_VEC4 * 4));
+    const places = new Map<number, string>();
+    all.forEach((inst, k) => {
+      if (k < own) return;
+      const r = record(k);
+      // The radius is in the world's millimetres: over the cube root of the copy's own scale.
+      const [a, b, c] = [0, 4, 8].map((o) => inst.transform.slice(o, o + 3));
+      const det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+      expect(r[48]).toBeCloseTo(s.materials[inst.materialId].bevelMm / Math.cbrt(Math.abs(det)), 4);
+      expect(r[51]).toBe(det < 0 ? -1 : 1);
+      inst.transform.forEach((v, i) => expect(r[52 + i]).toBeCloseTo(v, 3));
+      const place = `${r[49]} ${r[50]}`;
+      expect(r[49]).toBeGreaterThan(0);
+      expect(places.get(inst.mesh) ?? place).toBe(place);
+      places.set(inst.mesh, place);
+    });
+    // Two boxes and a leaf: three meshes, three places. The box's triangles know how far their nearest edge is, so that the flat of a face is not searched.
+    expect(new Set(places.values()).size).toBe(3);
+    const far = Array.from({ length: g.tris.length / TRI_FLOATS }, (_, i) => g.tris[i * TRI_FLOATS + 11]);
+    expect(far.filter((v) => v === 0).length).toBeGreaterThan(0);
+  });
+
+  it('is the card’s when a program reads the edges and the bends of the copies’ mesh', () => {
+    const s = GPU_CASES.scatterWorn() as unknown as GpuScene;
+    expect(gpuGaps(s)).toEqual([]);
+    const job = geometryJob(s);
+    expect(job.curvature.slice(s.instances!.length).every(Boolean)).toBe(true);
+    // The box is modelled with its edges round: what is read there is how the surface bends; the steps have sharp ones, and each copy the way to them.
+    const [worn, steps] = s.scatter!;
+    expect(job.bends[worn.mesh]).toBe(true);
+    const packed = packScene(s, packGeometry(job));
+    const roots = instancesOf(s).flatMap((i, k) => (k >= s.instances!.length && i.mesh === steps.mesh ? [packed.surfaces[(FIRST_RECORD + k) * SURFACE_VEC4 * 4 + 49]] : []));
+    expect(roots).toHaveLength(24);
+    expect(roots.every((r) => r > 0 && r === roots[0])).toBe(true);
+  });
+
+  it('a hundred thousand copies with rounded edges are packed in a moment', () => {
+    const s = GPU_CASES.scatterBevel() as unknown as GpuScene;
+    const leaves = s.scatter![2];
+    const many: GpuScene = { ...s, scatter: [{ ...leaves, poses: Array.from({ length: 100000 }, (_, i) => ({ ...leaves.poses[i % leaves.poses.length], position: [i % 400, Math.floor(i / 400), 0] as [number, number, number] })) }] };
+    const job = geometryJob(many);
+    const t0 = performance.now();
+    const g = packGeometry(job);
+    const ms = performance.now() - t0;
+    expect(g.tlas).toBeGreaterThan(0);
+    expect(ms).toBeLessThan(6000);
   });
 });
 

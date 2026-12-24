@@ -12901,6 +12901,42 @@ Tests: `tests/g16-gpu-portals.test.ts` (the constants, the frame, the table agai
 
 Tests: `tests/g18-gpu-kept.test.ts` (the keeper, the waits of a card that failed, the tracer's shaders, room and clean-up, the words in both languages, the log), `tests/g2-gpu-dual.test.ts` and `tests/pathtracer.test.ts` (who makes a render and why, the page's own errors, a card lost on the way), `rt-app`: `what_the_page_says_is_one_line` and the route in `tests/server.rs`. Broken on purpose, 30 ways, each caught. Capture: `docs/ui/g18-who-rendered.png`.
 
+## G19 · Rounded edges on scattered copies and moving parts, on the graphics card — **Opus** — done
+
+**Why.** The audit made for G18 asked which scenes with a graphics card still go to the CPU. The first answer was the plainest: every catalogue material has a bevel, and the card left to the CPU any scattered copy (S1) and any part in motion blur (N5) that had one. So in practice a scatter, or an animation frame with a part that moves, was never the card's, though both phases had put them there.
+
+**Done.**
+
+- **Scattered copies have their rounded edges, and their programs read the part's edges.** Each copy already had a record of its own with the way into the mesh's space and back; it now also has its radius (the material's, in the world's millimetres, over the copy's own scale) and where its mesh's edges are, which all the copies of a mesh share. `GpuGap` `INSTANCED` is gone.
+- **What is read in the part's own space follows a part that moves** (`placeOf`, `wgsl.ts`). The record of a moving part says which pose is its own, and the edges, the images, the labels, the wood, the cloth and the node materials are read where the part is at the path's time, as the engine does (`geometry/mod.rs`, `instance_parts`). The bevel's radius stays the opening's, as in the engine. `GpuGap` `MOTION` no longer counts the bevel.
+- **A picture that was wrong is right.** With motion blur on the card, a part without a bevel but with an image, a label or a node material was read at the pose of the opening: the pattern slid over the part instead of turning with it. The checks of N5 had only plain colours, so none saw it. The new scenes have all of them.
+- **A hundred thousand copies are packed once.** The search for parts that share a transform (the faces of one part) was made for every copy, and now only when a mesh has an open edge; the middle of a mesh, for a brushed material, once a mesh; the moving parts, once a scene.
+
+**Numbers** (GeForce RTX 5070 Ti, 1024 samples, against `rt`, on a computer busy with other work: the seconds are a guide). The differences are the noise of both.
+
+| Scene | Means, at most | Blocks (RMS) | Card | CPU |
+| --- | --- | --- | --- | --- |
+| `scatterBevel`: 140 boxes, some mirrored, and 300 leaves with open edges | 0.02 % | 0.66 % | 2.3 s | 14.5 s |
+| `scatterWorn`: copies in a worn material, and steps coloured by their edges | 0.01 % | 0.29 % | 3.9 s | 21.3 s |
+| `motionBevel`: a box that turns and grows, a cylinder, a thin wall | 0.03 % | 0.41 % | 0.4 s | 5.8 s |
+| `motionImages`: images by coordinates, box, cylinder and sphere, with normal maps | 0.01 % | 0.26 % | 0.6 s | 7.8 s |
+| `motionLabels` | 0.01 % | 0.38 % | 0.5 s | 6.6 s |
+| `motionCutouts`: light through what an image cuts | 0.00 % | 0.22 % | 1.4 s | 6.1 s |
+| `motionPrograms`: wear, wood, cloth and a label by nodes | 0.02 % | 0.41 % | 1.5 s | 25.0 s |
+
+The scenes of before (`scatterMix`, `worn`, `images`, `bevels`, `motionBoth`) give the same figures with the shader of G18 and with this one. Broken on purpose, five ways in the picture: the poses of the opening (the five scenes that move fail, blocks at 5 to 16 %), the copies without a bevel, without the edges their program reads, with the radius of an unscaled part, and the mirrored ones as if they were not. Each fails.
+
+**In the application** (native engine, *Render with ▸ GPU*): 2,700 cylinders of 8 mm in the default material, scattered over a plane with the *Pebbles* preset. *Full* is the card's and reaches 256 samples in 5 s; the render, 1920 × 1080 with 128 samples, is the card's too (32 s with a shader compiled the first time). An animation frame of the example turning has nothing left for the CPU (a test projects it as the application does).
+
+
+**What did not fit the plan.**
+
+- The first `scatterWorn` did not notice when the copies' edges were taken from the program: the bevel of the same material had put them there. Its steps have no bevel now.
+- The step of the local CI that runs the engine's tests as WebAssembly (647 s in G18's run) runs its two builds, scalar and simd128, side by side: the same 23 commands each, with a folder of compiled code for each.
+- Still the CPU's: a part that moves together with the section view, particles, weather or caustics (G22).
+
+Tests: `tests/s1-scatter.test.ts` and `tests/n5-motion.test.ts` (the gaps, each copy's radius and side, one set of edges a mesh, a hundred thousand copies, each moving part's record and its pose). Capture: `docs/ui/g19-copies-and-movers.png`.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of
@@ -14013,7 +14049,8 @@ into a camera clip. It includes the motion blur S4 deferred to it.
   more `override` (`MOTION`): a scene without it compiles the shader it always
   did. A scene whose moving parts meet what the card poses once (a section,
   particles, weather, caustics, a bevel or an edge-reading program on a moving
-  part) is the CPU's (`GpuGap` `MOTION`); a moving camera alone never is.
+  part) is the CPU's (`GpuGap` `MOTION`); a moving camera alone never is. (Since
+  G19 the bevel and those programs are the card's too.)
 - **Target lock** (`core/camera-lock.ts`). A camera has a `lock`: a part, a group
   or the model (its posed centre) or a point. `evaluate` poses the parts first
   and then **turns the camera where it stands** to keep the target centred
@@ -17607,7 +17644,7 @@ page are mine too.
 - **The card pays a surface record (432 bytes) for each copy** (a record shared by the set would
   make them 4 MB less for 10,000), and a copy with a bevel, or a program that reads the part's
   edges, is the CPU's (`gpuGaps` says `INSTANCED`): their edges are in the mesh's own space and
-  the card has one tree of them for each instance. Copies do not move (N5) nor take the weather's
+  the card has one tree of them for each instance (since G19 they are the card's). Copies do not move (N5) nor take the weather's
   records one by one.
 - **`Scene::to_rsb` writes the copies as `INST`** (the engine does not keep the compact form):
   a scene read from a file with `SCAT` and written again is larger, and the same pixels.
