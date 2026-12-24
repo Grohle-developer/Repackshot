@@ -338,7 +338,6 @@ const openGpuCard = async (): Promise<GpuTracer | null> => {
   if (!held || held.lost) {
     // The card's shader sources and tracer are a chunk of their own: nothing needs them before the first render on the card.
     gpuCard = (await import('./render/gpu/tracer')).GpuTracer.open({
-      warm: true,
       spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
       decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
     });

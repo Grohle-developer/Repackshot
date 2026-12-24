@@ -65,7 +65,7 @@ import { expandEffects } from './gpu/scene';
 import { abortError, adaptiveProgress, budgetLimits, budgetOf, budgetProgress, runAdaptive, runPasses, type PassBudget } from './schedule';
 import type { GpuLane, GpuReason } from './gpu/choice';
 import type { GpuScene } from './gpu/scene';
-import type { GpuSession } from './gpu/tracer';
+import type { GpuSession, ShaderPending } from './gpu/tracer';
 import { Accumulator, assignTiles, chooseScale, Generations, gpuPassCap, LIVE_ALBEDO_SAMPLES, livePassCap, MAX_PASS_SAMPLES, nextPass, scaledSize, TILE, type Tile, type TileResult } from './tiles';
 import { AdaptiveState, BLOCK, rescaledPlane, rescaledSums, rescaledSumsTiles, type BlockWork } from './adaptive';
 import type { ViewportLimit } from '../core/settings';
@@ -582,6 +582,8 @@ function sameBytes(a: Uint8Array | null, b: Uint8Array): boolean {
 /** G2: how long a pass of the GPU is aimed to last: a view that keeps moving, a Render that keeps reporting. */
 const GPU_VIEW_MS = 120;
 const GPU_RENDER_MS = 250;
+/** G17: whether the card said that the shader is still compiling (by its shape: the tracer is a file of its own, loaded when there is a card). */
+const isPending = (err: unknown): err is ShaderPending => err instanceof Error && 'ready' in err;
 
 /** Longest time `frame()` spends tone mapping tiles, so the interface stays responsive. */
 const PRESENT_BUDGET_MS = 8;
@@ -630,6 +632,8 @@ export class PathTracerEngine implements RenderEngine {
   /** G2: the guides of a GPU view's denoise are whole. */
   private guidesReady = false;
   private accGpu: { name: string } | null = null;
+  /** G17: what the card compiles for the view (null: nothing it waits for). */
+  private compiling: Promise<unknown> | null = null;
   private accWhy: GpuReason[] = [];
   /** U11: the viewport's last pass, as the lane denoises it: its samples, sums and squared luminance (E10: rescaled to its samples, with each pixel's count). */
   private lastPass: { acc: Accumulator; samples: number; sum: Float32Array; lum2: Float32Array; counts?: Float32Array } | null = null;
@@ -1074,6 +1078,7 @@ export class PathTracerEngine implements RenderEngine {
   setGpu(lane: GpuLane | null): void {
     if (lane === this.gpu) return;
     this.gpu = lane;
+    this.compiling = null;
     // The same scene is now someone else's.
     this.lastUpdate = null;
     this.restartWanted = true;
@@ -1098,9 +1103,59 @@ export class PathTracerEngine implements RenderEngine {
     return this.gpu.reasons(this.source.build(state, this.renderView(opts)).scene);
   }
 
-  /** G2: the scene on the card, or null when the card fails (it is said, and the CPU renders from then on). */
-  private openGpu(card: GpuLane, built: BuiltScene, passes = 0): Promise<GpuSession | null> {
-    return card.tracer.begin(built.scene!, built.meshKey, { passes }).catch((err) => {
+  /** G17: the card is compiling the shader of the view: someone else shows it meanwhile (gpu/dual.ts), or the workers do. */
+  get gpuCompiling(): boolean {
+    return this.compiling !== null;
+  }
+
+  /**
+   * G17: the view of `state` has another engine showing it while the card compiles; if the scene changed since, its shader may be another: it
+   * starts compiling now, and `gpuCompiling` follows it.
+   */
+  prepareView(state: ProjectState): void {
+    const card = this.gpu;
+    if (!card || this.viewW <= 0) return;
+    const view = this.viewOf(state, 1, null);
+    const built = this.source.build(state, view);
+    if (card.reasons(built.scene).length > 0) return;
+    const asked = ++this.prepareSeq;
+    card.tracer.begin(built.scene!, built.meshKey, { blocks: view.adaptive !== undefined, wait: false }).then(
+      (session) => {
+        session.end();
+        if (asked === this.prepareSeq && this.gpu === card) this.compiling = null;
+      },
+      (err: unknown) => {
+        if (asked !== this.prepareSeq || this.gpu !== card) return;
+        if (isPending(err)) this.awaitShader(card, err);
+        else card.fail(err);
+      },
+    );
+  }
+
+  private prepareSeq = 0;
+
+  /** G17: the view goes to the card when `pending` is ready (or stays where it is, when the card refuses the shader). */
+  private awaitShader(card: GpuLane, pending: ShaderPending): void {
+    const { ready } = pending;
+    this.compiling = ready;
+    const over = (err?: unknown) => {
+      if (this.compiling !== ready) return;
+      this.compiling = null;
+      if (err !== undefined) card.fail(err);
+      this.lastUpdate = null;
+      this.restartWanted = true;
+    };
+    ready.then(() => over(), over);
+  }
+
+  /** G2: the scene on the card, or null when the card fails (it is said, and the CPU renders from then on). G17: a view does not wait for a shader: null too, and `awaitShader`. */
+  private openGpu(card: GpuLane, built: BuiltScene, opts: { passes?: number; blocks?: boolean; wait?: boolean }): Promise<GpuSession | null> {
+    return card.tracer.begin(built.scene!, built.meshKey, opts).catch((err) => {
+      if (isPending(err)) {
+        this.prepareSeq++;
+        this.awaitShader(card, err);
+        return null;
+      }
       card.fail(err);
       return null;
     });
@@ -1131,10 +1186,17 @@ export class PathTracerEngine implements RenderEngine {
     // if it fails, the CPU renders this very view.
     const why = this.gpu ? this.gpu.reasons(built.scene) : [];
     const card = why.length === 0 ? this.gpu : null;
-    const session = card ? await this.openGpu(card, built) : null;
-    if (card && !session) why.push('FAILED');
+    if (card) this.compiling = null;
+    const session = card ? await this.openGpu(card, built, { blocks: view.adaptive !== undefined, wait: false }) : null;
+    if (card && !session) why.push(this.gpuCompiling ? 'COMPILING' : 'FAILED');
     if (gen !== this.viewGen) {
       session?.end();
+      return;
+    }
+    if (this.gpuOnly && why.includes('COMPILING')) {
+      // G17: the other engine shows this view until the shader is there.
+      this.viewDone = true;
+      this.frameInFlight = false;
       return;
     }
     try {
@@ -1701,7 +1763,7 @@ export class PathTracerEngine implements RenderEngine {
       const lanePick = this.gpu;
       if (lanePick && lanePick.reasons(built.scene).length === 0) {
         // G14: the passes asked for are the card's too (render/gpu/passes.ts).
-        session = await this.openGpu(lanePick, built, asked);
+        session = await this.openGpu(lanePick, built, { passes: asked, blocks: view.adaptive !== undefined });
         if (!session && this.gpuOnly) throw new Error(lanePick.failed ?? 'the graphics card failed');
       }
       // On the card, the workers only make the denoiser's guides; the passes of the render are the card's.

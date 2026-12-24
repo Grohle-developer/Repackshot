@@ -85,6 +85,13 @@ export function gpuSumsProblem(sum: Float32Array, samples: number): string | nul
   return null;
 }
 
+/** G17: what `begin` throws, asked not to wait, when a shader the scene needs is still compiling: `ready` resolves when it can be begun (and rejects when the card refuses the shader). */
+export class ShaderPending extends Error {
+  constructor(readonly ready: Promise<unknown>) {
+    super('the shader of the scene is compiling');
+  }
+}
+
 function release(h: Held): void {
   if (--h.users <= 0 && h.old) h.free();
 }
@@ -151,7 +158,8 @@ export class GpuTracer {
   private readonly pipelines = new Map<string, Promise<GPUComputePipeline>>();
   /** G6: those that are compiled. */
   private readonly ready = new Map<string, { on: readonly (keyof GpuFeatures)[]; pipeline: GPUComputePipeline }>();
-  private warmed = false;
+  /** G17: the pipelines that are there, by their key (the photons' and the blocks' too). */
+  private readonly settled = new Set<string>();
   /** G14: the features of the last scene begun: what a pass's shader is compiled ahead of time on (the passes are the one thing a Render adds). */
   private lastFeatures: Partial<GpuFeatures> = {};
   /** G14: renders and warm-ups waiting for a shader of passes to compile (the person is told while there are any). */
@@ -195,13 +203,12 @@ export class GpuTracer {
     /** Starts render/gpu/bvh-worker.ts; null: the BVH is made in this thread. */
     private readonly spawn: (() => Worker) | null,
     private readonly decode: DecodeHdri | null,
-    private readonly warms: boolean,
   ) {
     void device.lost.then(() => (this.lost = true));
   }
 
   /** A tracer on this computer's graphics card, or null: no WebGPU, no card (a software adapter is the CPU's work, slower), or a shader it refuses. */
-  static async open(opts: { software?: boolean; spawn?: () => Worker; decode?: DecodeHdri; warm?: boolean } = {}): Promise<GpuTracer | null> {
+  static async open(opts: { software?: boolean; spawn?: () => Worker; decode?: DecodeHdri } = {}): Promise<GpuTracer | null> {
     const gpu = typeof navigator === 'undefined' ? undefined : navigator.gpu;
     if (!gpu) return null;
     try {
@@ -216,7 +223,7 @@ export class GpuTracer {
         entries: [...[0, 1, 2, 3, 4, 9].map((b) => buffer(b, 'read-only-storage')), buffer(5, 'storage'), buffer(8, 'storage'), buffer(6, 'uniform'), buffer(7, 'uniform'), image(10), image(11)],
       });
       const i = adapter.info;
-      return new GpuTracer(device, layout, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null, opts.warm ?? false);
+      return new GpuTracer(device, layout, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null);
     } catch (err) {
       console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
       return null;
@@ -241,6 +248,7 @@ export class GpuTracer {
     if (!p) {
       p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint: entry } });
       this.pipelines.set(key, p);
+      p.then(() => this.settled.add(key)).catch(() => {});
       if (entry === 'main') p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
     }
     return p;
@@ -257,6 +265,7 @@ export class GpuTracer {
       const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint } });
       p = Promise.all([make('photonClear'), make('photonTrace'), make('photonScan'), make('photonSort')]).then(([clear, trace, scan, sort]) => ({ clear, trace, scan, sort }));
       this.photonPipelines.set(key, p);
+      p.then(() => this.settled.add(`photons:${key}`)).catch(() => {});
     }
     return p;
   }
@@ -275,20 +284,6 @@ export class GpuTracer {
     if (own || this.without.length > 0) return own?.pipeline ?? null;
     for (const r of this.ready.values()) if (on.every((f) => r.on.includes(f)) && r.on.includes('ENV_MAP') === on.includes('ENV_MAP') && r.on.includes('CAUSTICS') === on.includes('CAUSTICS') && r.on.includes('PASSES') === on.includes('PASSES') && r.on.includes('SPLIT') === on.includes('SPLIT')) return r.pipeline;
     return null;
-  }
-
-  /** G6: the shaders with everything, compiled meanwhile once the first scene is on the card, so that a glass or an image put on a part does not wait for its own. */
-  private async warm(): Promise<void> {
-    if (this.warmed || !this.warms) return;
-    this.warmed = true;
-    // G7: but for a program's opacity that varies, which few scenes have: with it the shader takes twice as long to compile.
-    const all = { PLATE: true, EMIT: true, TEXTURES: true, PASSABLE: true, GLASS: true, PROGRAMS: true, PATTERNS: true, WOVEN: true };
-    try {
-      await this.pipeline(all);
-      await this.pipeline({ ...all, ENV_MAP: true });
-    } catch {
-      // A scene that asks for them will say so.
-    }
   }
 
   private texture(width: number, height: number, format: GPUTextureFormat, data: ArrayBufferView<ArrayBuffer> | null, bytesPerPixel: number): GPUTexture {
@@ -401,8 +396,12 @@ export class GpuTracer {
     return e;
   }
 
-  /** Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit. */
-  async begin(page: GpuScene, pageKey = '', opts: { passes?: number } = {}): Promise<GpuSession> {
+  /**
+   * Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit.
+   * `blocks`: it will be asked for blocks (Finish by Noise), whose shader is then compiled with the others. `wait: false` (G17): throws `ShaderPending`
+   * at once when a shader is still compiling, for who has another engine to show the picture meanwhile.
+   */
+  async begin(page: GpuScene, pageKey = '', opts: { passes?: number; blocks?: boolean; wait?: boolean } = {}): Promise<GpuSession> {
     const d = this.device;
     // G12: what the engine prepared of the effects is among the parts (the weather's meshes, the particles), and in their key.
     const scene = expandEffects(page);
@@ -532,10 +531,21 @@ export class GpuTracer {
       this.lastFeatures = p.features;
       const own = this.pipeline(features);
       own.catch(() => {});
-      // A render of passes that waits for its shader says so (and the one compiled ahead of it is waited for, not compiled again).
-      pipeline = this.compiled(features) ?? (await (plan.mask !== 0 ? this.announced(own) : own));
-      if (caustics) photon = await this.photons(features);
-      void this.warm();
+      // G17: every shader of the session starts compiling now, side by side.
+      const key = this.features(features).join();
+      const byBlocks = opts.blocks ? this.pipeline(features, 'blocks') : null;
+      byBlocks?.catch(() => {});
+      const photons = caustics ? this.photons(features) : null;
+      photons?.catch(() => {});
+      const there = this.compiled(features);
+      const all = Promise.all([there ?? own, photons, byBlocks]);
+      const ready = there !== null && (!photons || this.settled.has(`photons:${key}`)) && (!byBlocks || this.settled.has(`blocks:${key}`));
+      if (!ready && opts.wait === false) {
+        all.catch(() => {});
+        throw new ShaderPending(all);
+      }
+      // A render that waits for its shader says so (and the one compiled ahead of it is waited for, not compiled again).
+      [pipeline, photon] = await (ready ? all : this.announced(all));
     } catch (err) {
       end();
       throw err;

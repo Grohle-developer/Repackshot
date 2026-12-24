@@ -19,6 +19,8 @@ function fake(name: string) {
     reasons: [] as GpuReason[],
     gpuOnly: false,
     gpuDown: false,
+    gpuCompiling: false,
+    prepareView: () => void log.push('prepare'),
     fails: null as Error | null,
     setActive(on: boolean) {
       if (on !== e.active) log.push(on ? 'on' : 'off');
@@ -82,6 +84,28 @@ describe('the native engine and the GPU', () => {
     expect(dual.status().gpuWhy).toEqual(['FAILED']);
   });
 
+  it('G17: shows the view on the native engine while the card compiles its shader, and on the card as soon as it is there', () => {
+    const { native, gpu, dual, state } = make();
+    dual.setActive(true);
+    expect([native.active, gpu.active]).toEqual([false, true]);
+    // The card says so when it is asked for the view.
+    gpu.gpuCompiling = true;
+    dual.frame();
+    expect([native.active, gpu.active]).toEqual([true, false]);
+    expect(dual.status()).toMatchObject({ device: 'native', gpuWhy: ['COMPILING'] });
+    // Nothing changed: nothing more is asked; another scene, whose shader may be another, is.
+    dual.frame();
+    expect(gpu.log).not.toContain('prepare');
+    dual.sync({ ...state }, state);
+    dual.frame();
+    expect(gpu.log.filter((x) => x === 'prepare')).toHaveLength(1);
+    expect([native.active, gpu.active]).toEqual([true, false]);
+    gpu.gpuCompiling = false;
+    dual.frame();
+    expect([native.active, gpu.active]).toEqual([false, true]);
+    expect(dual.status().gpuWhy).toBeUndefined();
+  });
+
   it('makes a Render where it can be made, and again natively when the card fails', async () => {
     const { native, gpu, dual } = make();
     expect(gpu.gpuOnly).toBe(true);
@@ -113,6 +137,8 @@ describe('what the meter says of the GPU', () => {
     expect(gpuNote({ gpu: { name: card } }, 'GPU', card)).toBe('');
     expect(gpuNote({ gpuWhy: ['EFFECTS', 'SECTION'] }, 'GPU', card)).toMatch(/ambient effects.*, the section view/);
     expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'AUTO', card)).toBe('');
+    // G17: the wait for the shader is said to both.
+    for (const choice of ['AUTO', 'GPU'] as const) expect(gpuNote({ gpuWhy: ['COMPILING'] }, choice, card)).toMatch(/getting ready.*CPU renders meanwhile/);
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'AUTO', card)).toMatch(/failed/);
     expect(gpuNote({ gpuWhy: ['FAILED'] }, 'CPU', card)).toBe('');
     // Why it failed, when it is known: the person can read it and pass it on (an Android tablet's card gave a grey image).

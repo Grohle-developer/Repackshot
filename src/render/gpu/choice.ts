@@ -9,8 +9,8 @@ import { gpuGaps, type GpuGap, type GpuScene } from './scene';
 
 export type DeviceChoice = 'AUTO' | 'CPU' | 'GPU';
 
-/** Why a scene went to the CPU with the GPU asked for: what the scene has, or no card (G14: Finish by Noise and the passes are the card's). */
-export type GpuReason = GpuGap | 'FAILED' | 'NO_GPU';
+/** Why a scene went to the CPU with the GPU asked for: what the scene has, no card, or (G17) the card still compiling the scene's shader, for as long as it does (G14: Finish by Noise and the passes are the card's). */
+export type GpuReason = GpuGap | 'FAILED' | 'NO_GPU' | 'COMPILING';
 
 /** The reasons the CPU renders `scene` (empty: the GPU does). What the image asks for, Finish by Noise and every pass, is the card's (G14): it is no reason. */
 export function gpuReasons(choice: DeviceChoice, scene: GpuScene | undefined): GpuReason[] {

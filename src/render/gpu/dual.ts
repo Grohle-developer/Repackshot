@@ -18,6 +18,8 @@ export class DualEngine implements RenderEngine {
   /** The view has to be given to one of the two again. */
   private undecided = true;
   private why: GpuReason[] = [];
+  /** G17: what the last decision knew of the card's shader. */
+  private compiling = false;
 
   constructor(
     readonly native: NativeEngine,
@@ -37,6 +39,12 @@ export class DualEngine implements RenderEngine {
     if (!this.state) return;
     this.undecided = false;
     this.why = this.gpu.viewReasons(this.state);
+    // G17: while the card compiles the scene's shader the native engine shows it (for a scene changed meanwhile, its own shader is asked for).
+    this.compiling = this.why.length === 0 && this.gpu.gpuCompiling;
+    if (this.compiling) {
+      this.why = ['COMPILING'];
+      if (this.front === this.native) this.gpu.prepareView(this.state);
+    }
     const next = this.why.length === 0 ? this.gpu : this.native;
     if (next === this.front) return;
     this.front.setActive(false);
@@ -123,8 +131,8 @@ export class DualEngine implements RenderEngine {
   }
 
   frame(): void {
-    // A card that failed leaves the view to the native engine.
-    if (this.active && (this.undecided || (this.front === this.gpu && this.gpu.gpuDown))) this.decide();
+    // A card that failed leaves the view to the native engine, and one that compiles, until it has.
+    if (this.active && (this.undecided || (this.front === this.gpu && this.gpu.gpuDown) || this.gpu.gpuCompiling !== this.compiling)) this.decide();
     this.front.frame();
   }
 
