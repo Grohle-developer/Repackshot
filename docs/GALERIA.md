@@ -26,7 +26,11 @@ From newest to oldest: Unreleased and 43 versions, 34 of the versions with new s
 
 ### Unreleased
 
-Nothing yet.
+#### G17 · Full on the graphics card
+
+<a id="c-g17-gpu-full"></a><img src="ui/g17-gpu-full.png" width="480" alt="The application window in light theme with the example bottle in Full: a blue metallic body, a gold cap and a blank label on a grey set. The meter at the lower left reads Full, 256 samples, 5 seconds, GPU, denoised.">
+
+The desktop program with the native engine and *Render with ▸ GPU*: the example in *Full*, drawn by the graphics card (256 samples in five seconds, with other programs using the card).
 
 ### v0.2.14 · 2026-12-18
 

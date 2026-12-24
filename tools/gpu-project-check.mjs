@@ -62,7 +62,7 @@ mkdirSync(SHOTS, { recursive: true });
 mkdirSync(OUT, { recursive: true });
 if (!process.env.REPACKSHOT_CHROMIUM) throw new Error('set REPACKSHOT_CHROMIUM to a Chromium with WebGPU');
 
-const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false } });
+const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, watch: null } });
 const load = (path) => server.ssrLoadModule(path);
 const { buildExample } = await load('/src/core/example.ts');
 const { createInitialState, reduce } = await load('/src/core/store.ts');

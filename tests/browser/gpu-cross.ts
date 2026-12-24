@@ -8,6 +8,7 @@
 
 import { decodeProgram, OUTPUT_KEYS, type Program } from '../../src/core/material-program';
 import { contractPoints, ProgramRunner, type ImagePixels } from '../../src/core/material-interp';
+import { PATTERN_WOVEN } from '../../src/core/pattern-recipe';
 import { f32Knot, recipeOf, sampleAt, type Placement, type V } from '../../src/core/patterns';
 import type { RsbScene } from '../../src/io/rsb';
 import { glassTables } from '../../src/render/gpu/glass-tables';
@@ -192,6 +193,8 @@ export async function crossScene(device: GPUDevice, scene: RsbScene, count: numb
     if (r[89] > 0) {
       // The material's own pattern, at points of the part's box, each with a normal of its own and another for its projections.
       const pattern = scene.patterns!.find((x) => x.material === inst.materialId)!;
+      // A fabric woven thread by thread (M5a) has no reference in the page, only the engine's: its pictures are compared (`woven`, `wovenClose`).
+      if (pattern.kind === PATTERN_WOVEN) return;
       const numbers = patternNumbers(pattern).map(Math.fround);
       const recipe = recipeOf(pattern.kind, numbers, 0)!;
       const at = placement(placePattern(mesh, inst.transform, pattern.kind, patternNumbers(pattern))!);

@@ -25,7 +25,7 @@ const names = opt('only', 'plastics,glass').split(',');
 const speed = Number(opt('speed', '0'));
 const nonce = args.includes('--keep-cache') ? null : `0x${(Math.floor(Math.random() * 0xffffff) + 0x1000000).toString(16)}u`;
 
-const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } });
+const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
 await server.listen();
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', ...opt('flags', '').split(' ').filter(Boolean)] });
 const out = { flags: opt('flags', ''), cases: {} };
