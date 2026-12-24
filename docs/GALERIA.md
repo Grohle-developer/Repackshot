@@ -26,7 +26,10 @@ From newest to oldest: Unreleased and 51 versions, 41 of them with new screensho
 
 ### Unreleased
 
-Nothing yet.
+#### G16 · Portals on the graphics card
+
+<a id="c-g16-gpu-portals"></a><img src="ui/g16-gpu-portals.png" width="480" alt="Three pictures of the same dim room side by side: a wide window on the left, a small one on the right wall, a small brass ball, a dark table and a blue sofa. The first two are equally smooth; the third, their difference times ten, is a faint even grain.">
+`g16-gpu-portals.png` · a room lit by the sky through two windows, 64 samples (`node tools/gpu-check.mjs --only portalRoom --samples 64 --sheet`): the graphics card, the CPU engine and their difference × 10. The noise of each against itself: 1.13 % and 0.99 %.
 
 ### v0.2.15 · 2026-12-24
 

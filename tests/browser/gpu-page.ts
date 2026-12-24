@@ -39,7 +39,7 @@ declare global {
      * G15: a scene rendered on the card as the app's render window drives it (passes of about `targetMs`, render/tiles.ts `nextPass`, `gpuPassCap`, the
      * sums read back after each), the sums kept at each of `checkpoints` (seconds of rendering, after the shaders are compiled by a first begin).
      */
-    gpuTimed?: (name: string, checkpoints: number[], targetMs: number, size: [number, number] | null, render?: Record<string, number>, card?: Record<string, number>, seed?: number) => Promise<{ width: number; height: number; compile: number; begin: number; shots: { seconds: number; samples: number; sum: string }[]; rsb: string; rsbOther: string; gaps: string[] }>;
+    gpuTimed?: (name: string, checkpoints: number[], targetMs: number, size: [number, number] | null, render?: Record<string, number>, card?: Record<string, number>, seed?: number, without?: string[]) => Promise<{ width: number; height: number; compile: number; begin: number; shots: { seconds: number; samples: number; sum: string }[]; rsb: string; rsbOther: string; gaps: string[] }>;
     /** G15: the engine's file of a scene with its seed moved by `delta` (the reference's second seed). */
     gpuSeeded?: (name: string, delta: number) => Promise<string>;
     /** G15: a scene's picture size. */
@@ -76,8 +76,9 @@ window.gpuRun = async (name, samples, size, without = [], everything = false, se
   session.end();
   return { gaps: gpuGaps(scene), transparent: scene.environment.backgroundMode === 2, width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), lum2: base64(new Uint8Array(r.lum2.slice().buffer)), samples, seconds, begin: (t0 - start) / 1000, rsb: base64(writeRsb(reference)) };
 };
-window.gpuTimed = async (name, checkpoints, targetMs, size, render = {}, card = {}, seed = 0) => {
-  Object.assign(tracer!, { without: [], everything: false });
+window.gpuTimed = async (name, checkpoints, targetMs, size, render = {}, card = {}, seed = 0, without = []) => {
+  // G16: `without`, features of the shader switched off (the card without the portals, against the same reference).
+  Object.assign(tracer!, { without, everything: false });
   let scene = (GPU_CASES[name] ?? TIMED_CASES[name])();
   if (size) [scene.render.width, scene.render.height] = size;
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0, ...render };

@@ -628,8 +628,8 @@ describe('motion blur on the card', () => {
     const plain = pack(GPU_CASES.plastics());
     expect(plain.features.MOTION).toBe(false);
     // The uniforms: where the poses are, how many, the camera's close; absent in the scene without motion.
-    // (The last three vec4 are S5's, the volumes', S8's, the strands', and W1's, the pins'.)
-    const tail = (u: Float32Array) => Array.from(u.subarray(u.length - 36, u.length - 12));
+    // (The last four vec4 are S5's, the volumes', S8's, the strands', W1's, the pins', and G16's, the portals'.)
+    const tail = (u: Float32Array) => Array.from(u.subarray(u.length - 40, u.length - 16));
     const [cam, at, n, first, ...rest] = tail(spin.uniforms);
     expect([cam, n]).toEqual([0, 1]);
     expect(at).toBeGreaterThan(0);

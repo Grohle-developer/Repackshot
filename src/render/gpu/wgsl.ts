@@ -228,6 +228,7 @@ struct Scene {
   vol: vec4f,       // S5, the ambient volumes: where their numbers start in the tables (0: none), how many; E14 (z): the specular budget of a path (0: the single counter of before)
   strand: vec4f,    // S8, the strands: where the sets' numbers start in the tables and where the segments' do (both in units of 16 floats; 0: none), the sets and the segments
   pins: vec4f,      // W1, the environment's pins: where their numbers start in the tables, how many, their share of the samples, the mass of the environment without them
+  port: vec4f,      // G16, the portals (K4): where they start in the tables (0: none), how many, the share of the environment's samples drawn through them
 }
 // G4: the environment is an image (an HDRI, the sky); the background is one; some part emits light.
 override ENV_MAP: bool = false;
@@ -276,6 +277,8 @@ override VOLUMES: bool = false;
 override STRANDS: bool = false;
 // W1: the environment has pins.
 override PINS: bool = false;
+// G16: the environment's next-event samples are drawn through the portals of a room (K4).
+override PORTALS: bool = false;
 // E14: the render has a specular budget (RNDR.glass_depth). Three pieces, each of which the check breaks on its own: the lobe says which events are specular (and the roulette waits for the others), the budget is apart from the diffuse one, and the clamp counts only the bounces after a diffuse or glossy one.
 override GLASS_LOBE: bool = false;
 override GLASS_BUDGET: bool = false;
@@ -1655,6 +1658,130 @@ fn skyBaseSample(u: vec2f) -> vec3f {
   return vec3f(sqrt(max(0.0, (1.0 - z) * (1.0 + z))) * vec2f(cos(TAU * u.y), sin(TAU * u.y)), z);
 }
 
+// ---------------------------------------------------------------- portals (portal.rs, K4; G16)
+// Per portal (portals.ts \`packPortals\`): 16 floats (the corner, x0; ex, x1; ey, y0; ez out of the room, y1), the 128 x 128 cells of the
+// environment's luminance times J over the rectified angles, then their summed-area table (129 x 129).
+const PORT_R = 128u;
+const PORT_ROW = 129u;
+const PORT_FLOATS = 33041u;
+const PORT_CELL = PI / 128.0;
+fn portAt(k: u32) -> u32 { return u32(sc.port.x) + k * PORT_FLOATS; }
+fn portV(k: u32, i: u32) -> vec3f { let a = portAt(k) + i; return vec3f(tables[a], tables[a + 1u], tables[a + 2u]); }
+fn portSat(k: u32, b: u32, a: u32) -> f32 { return tables[portAt(k) + 16u + PORT_R * PORT_R + b * PORT_ROW + a]; }
+fn portCellOf(angle: f32) -> f32 { return clamp((angle + 0.5 * PI) / PORT_CELL, 0.0, 128.0); }
+fn portAngle(c: f32) -> f32 { return c * PORT_CELL - 0.5 * PI; }
+/// \`integral\`: the table at the cell coordinates (a, b), bilinear inside a cell (exact for cells of constant value).
+fn portIntegral(k: u32, a: f32, b: f32) -> f32 {
+  let ia = min(floor(a), 127.0); let ib = min(floor(b), 127.0);
+  let fa = a - ia; let fb = b - ib; let ua = u32(ia); let ub = u32(ib);
+  let s00 = portSat(k, ub, ua); let s01 = portSat(k, ub, ua + 1u); let s10 = portSat(k, ub + 1u, ua); let s11 = portSat(k, ub + 1u, ua + 1u);
+  let lo = s00 + fa * (s01 - s00); let hi = s10 + fa * (s11 - s10);
+  return lo + fb * (hi - lo);
+}
+/// \`marginal\`: the sum over [a0, a] x [b0, b1] of the window w = (a0, a1, b0, b1).
+fn portMarginal(k: u32, w: vec4f, a: f32) -> f32 {
+  return portIntegral(k, a, w.w) - portIntegral(k, a, w.z) - portIntegral(k, w.x, w.w) + portIntegral(k, w.x, w.z);
+}
+/// \`window\` and \`through\`: the rectangle of cells through which p sees portal k (xyz w), and the light through it (w: 0 when it sees none).
+struct PortSeen { w: vec4f, t: f32 }
+fn portSeen(k: u32, p: vec3f) -> PortSeen {
+  let none = PortSeen(vec4f(0.0), 0.0);
+  let q = p - portV(k, 0u);
+  let ex = portV(k, 4u); let ey = portV(k, 8u); let ez = portV(k, 12u);
+  let d = -dot(q, ez);
+  if (!(d > 1e-3)) { return none; }
+  let px = dot(q, ex); let py = dot(q, ey);
+  let at = portAt(k);
+  let w = vec4f(portCellOf(atan2(tables[at + 3u] - px, d)), portCellOf(atan2(tables[at + 7u] - px, d)), portCellOf(atan2(tables[at + 11u] - py, d)), portCellOf(atan2(tables[at + 15u] - py, d)));
+  if (!(w.y > w.x && w.w > w.z)) { return none; }
+  let t = portMarginal(k, w, w.y);
+  if (!(t > 0.0 && t < FAR)) { return none; }
+  return PortSeen(w, t);
+}
+/// \`cell_at\` over \`J\`: the cell's value of the world direction dir over its J if dir is inside the window w, else 0.
+fn portCellAt(k: u32, w: vec4f, dir: vec3f) -> f32 {
+  let x = dot(dir, portV(k, 4u)); let y = dot(dir, portV(k, 8u)); let z = dot(dir, portV(k, 12u));
+  if (!(z > 0.0)) { return 0.0; }
+  let a = portCellOf(atan2(x, z)); let b = portCellOf(atan2(y, z));
+  if (!(a >= w.x && a <= w.y && b >= w.z && b <= w.w)) { return 0.0; }
+  let ia = min(u32(a), PORT_R - 1u); let ib = min(u32(b), PORT_R - 1u);
+  let j = (x * x + z * z) * (y * y + z * z) / z;
+  return select(0.0, tables[portAt(k) + 16u + ib * PORT_R + ia] / j, j > 0.0);
+}
+/// \`PortalMap::sample\`: a direction through portal k from its window w (whose sum is t), distributed as the cells; (0, 0, 0) when none.
+fn portSample(k: u32, w: vec4f, t: f32, u: vec2f) -> vec3f {
+  // The column: the marginal is piecewise linear in a, with its breaks at whole cells; the last edge at most the aim, by halving.
+  let aim = u.x * t;
+  var lo = u32(floor(w.x)); var hi = u32(ceil(w.y));
+  while (hi - lo > 1u) { let mid = (lo + hi) / 2u; if (portMarginal(k, w, clamp(f32(mid), w.x, w.y)) <= aim) { lo = mid; } else { hi = mid; } }
+  let left = max(f32(lo), w.x); let right = min(f32(hi), w.y);
+  let ml = portMarginal(k, w, left); let mr = portMarginal(k, w, right);
+  var a = left;
+  if (mr > ml) { a = left + (right - left) * clamp((aim - ml) / (mr - ml), 0.0, 1.0); }
+  let column = min(u32(floor(a)), PORT_R - 1u);
+  // The row: that column's own prefix sums, between b0 and b1.
+  let ca = f32(column); let cb = ca + 1.0;
+  let p0 = portIntegral(k, cb, w.z) - portIntegral(k, ca, w.z); let p1 = portIntegral(k, cb, w.w) - portIntegral(k, ca, w.w);
+  if (!(p1 > p0)) { return vec3f(0.0); }
+  let goal = p0 + u.y * (p1 - p0);
+  var lo2 = u32(floor(w.z)); var hi2 = u32(ceil(w.w));
+  while (hi2 - lo2 > 1u) {
+    let mid = (lo2 + hi2) / 2u; let m = clamp(f32(mid), w.z, w.w);
+    if (portIntegral(k, cb, m) - portIntegral(k, ca, m) <= goal) { lo2 = mid; } else { hi2 = mid; }
+  }
+  let low = max(f32(lo2), w.z); let high = min(f32(hi2), w.w);
+  let ql = portIntegral(k, cb, low) - portIntegral(k, ca, low); let qh = portIntegral(k, cb, high) - portIntegral(k, ca, high);
+  var b = low;
+  if (qh > ql) { b = low + (high - low) * clamp((goal - ql) / (qh - ql), 0.0, 1.0); }
+  let al = portAngle(a); let be = portAngle(b);
+  let l = normalize(vec3f(sin(al) * cos(be), cos(al) * sin(be), cos(al) * cos(be)));
+  return normalize(portV(k, 4u) * l.x + portV(k, 8u) * l.y + portV(k, 12u) * l.z);
+}
+/// light.rs \`environment_pdf\`: the density per steradian with which next-event estimation at x draws the environment's direction d: the environment's
+/// own, or, where x sees a portal, the mixture of the portals' (\`Seen::pdf\`) and the environment's.
+fn envPdf(x: vec3f, d: vec3f) -> f32 {
+  let own = skyPdf(d);
+  if (!PORTALS) { return own; }
+  var total = 0.0; var sum = 0.0;
+  for (var k = 0u; k < u32(sc.port.y); k++) {
+    let s = portSeen(k, x);
+    if (s.t <= 0.0) { continue; }
+    total += s.t; sum += portCellAt(k, s.w, d);
+  }
+  if (!(total > 0.0)) { return own; }
+  let through = select(0.0, sum / (total * PORT_CELL * PORT_CELL), sum > 0.0);
+  return sc.port.z * through + (1.0 - sc.port.z) * own;
+}
+/// light.rs \`environment_sample\`: a direction of the environment for next-event estimation at x and its density (w; 0: none). Without portals, or
+/// where x sees none, the environment's own sample; else one number chooses the way (the portals' share) and, rescaled, the direction.
+fn envSample(x: vec3f, u: vec2f) -> vec4f {
+  if (!PORTALS) { let d = skySample(u); return vec4f(d, skyPdf(d)); }
+  var total = 0.0;
+  for (var k = 0u; k < u32(sc.port.y); k++) { total += portSeen(k, x).t; }
+  if (!(total > 0.0)) { let d = skySample(u); return vec4f(d, skyPdf(d)); }
+  let share = sc.port.z;
+  var d = vec3f(0.0);
+  if (u.x < share) {
+    // The portal, by the light through it (\`Seen::sample\`), u.x rescaled inside its share.
+    let aim = min(u.x / share, 0.99999994) * total;
+    var acc = 0.0; var chosen = 0u; var cw = vec4f(0.0); var ct = 0.0; var before = 0.0;
+    for (var k = 0u; k < u32(sc.port.y); k++) {
+      let s = portSeen(k, x);
+      if (s.t <= 0.0) { continue; }
+      chosen = k; cw = s.w; ct = s.t; before = acc;
+      if (acc + s.t > aim) { break; }
+      acc += s.t;
+    }
+    if (!(ct > 0.0)) { return vec4f(0.0); }
+    d = portSample(chosen, cw, ct, vec2f(clamp((aim - before) / ct, 0.0, 0.99999994), u.y));
+    if (dot(d, d) == 0.0) { return vec4f(0.0); }
+  } else {
+    d = skySample(vec2f(clamp((u.x - share) / (1.0 - share), 0.0, 0.99999994), u.y));
+  }
+  let pdf = envPdf(x, d);
+  return select(vec4f(0.0), vec4f(d, pdf), pdf > 0.0 && pdf < FAR);
+}
+
 // ---------------------------------------------------------------- lights (light.rs)
 /// Where the lights start, read once.
 var<private> lightsAt: u32;
@@ -1881,10 +2008,10 @@ fn lightSample(c: Chosen, us: f32, u: vec2f) -> LightRay {
   }
   if (!(pmf > 0.0)) { return r; }
 //#passes
-  if (i == lightCount()) { r.wi = skySample(u); r.radiance = sky(r.wi); r.pdf = pmf * skyPdf(r.wi); r.group = u32(sc.fx2.w); return r; }
+  if (i == lightCount()) { let e = envSample(c.x, u); r.wi = e.xyz; r.radiance = sky(r.wi); r.pdf = pmf * e.w; r.group = u32(sc.fx2.w); return r; }
 //#end
 //#plain
-  if (i == lightCount()) { r.wi = skySample(u); r.radiance = sky(r.wi); r.pdf = pmf * skyPdf(r.wi); return r; }
+  if (i == lightCount()) { let e = envSample(c.x, u); r.wi = e.xyz; r.radiance = sky(r.wi); r.pdf = pmf * e.w; return r; }
 //#end
   let flags = L(i, 0u);
 //#passes
@@ -2017,7 +2144,7 @@ fn crossed(o: vec3f, d: vec3f, tmax: f32, pdf: f32, c: Chosen, offset: f32, noAr
 /// The environment and the suns in a direction.
 fn escaped(d: vec3f, pdf: f32, c: Chosen, noSuns: bool) -> vec3f {
   var sum = sky(d);
-  if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * skyPdf(d)); }
+  if (pdf >= 0.0 && sc.env.w > 0.0) { sum *= heuristic(pdf, chance(lightCount(), c) * envPdf(c.x, d)); }
   tellPart(u32(sc.fx2.w), sum);
   for (var i = 0u; i < lightCount(); i++) {
     let flags = L(i, 0u); let sun = L(i, 7u);

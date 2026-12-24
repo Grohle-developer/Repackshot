@@ -1746,9 +1746,17 @@ parallelogram is sampled by the rectangle that bounds it in its plane; what
 goes through the rectangle and not through the opening meets the wall, and the
 shadow ray stops it. Pinned: `PINNED_K4_PORTAL_4SPP` (`example::k4_window_room`)
 on every SIMD path, in WASI and in the real `rt_wasm.wasm`
-(`rt --write-k4-example`). The graphics card does not sample the portals yet:
-it renders the same picture with the noise of the whole sphere (not a
-`gpuGaps` entry; ROADMAP K4 says why).
+(`rt --write-k4-example`). Since G16 the graphics card samples them too
+(`render/gpu/portals.ts`, `override PORTALS`, `sc.port` in the uniforms): the
+page makes each portal's frame, cells and summed-area table (`packPortals`,
+33 041 floats a portal at the end of the tables) from the environment as the
+shader lights with it (`skyLuminance`: the ramp, or the image's luminance by
+the cells of its sampling distribution, which the tracer keeps when the pixels
+go to the card, and the pins), and the shader's `envSample` and `envPdf` are
+`Lights::environment_sample` and `environment_pdf` line for line: the same
+lookups, the same mixture, the same MIS weight of an escaping ray at the vertex
+it left (`Chosen.x`). The tables are the page's, not `rt.wasm`'s: the card
+renders without the module, and the image it samples is the page's own.
 
 ### 5.2 quater · Material graphs: the program, the interpreter and the noise (M3a, M3b contract)
 

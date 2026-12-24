@@ -12,6 +12,8 @@
 //   sees) and the 8 x 8 blocks' (gpu-check's: the blotches). The shaders' compilation is apart (the app compiles them once while it is open).
 //   The machine's load is sampled before each `rt` run (other work on the computer slows it, not the card).
 //
+//   --without KEYS (G16): the card's shader with those features switched off (the portals: what the card did before G16), the engine as it is.
+//
 //   Results: out/g15-equal-time/<label>.json, the pictures in out/g15-equal-time/<label>/. --sheet: the pictures of two labels at one time,
 //   CPU and card side by side, before and after.
 
@@ -297,9 +299,10 @@ try {
     }
     // --card-photons N: the card's passes with N photons (the engine's reference keeps the scene's).
     const card = photons > 0 ? { causticPhotons: photons } : {};
-    const g = await page.evaluate(([n, t, ms, c]) => window.gpuTimed(n, t, ms, null, {}, c), [name, times, args.includes('--view') ? 120 : 250, card]);
+    const without = opt('without', '') ? opt('without', '').split(',') : [];
+    const g = await page.evaluate(([n, t, ms, c, w]) => window.gpuTimed(n, t, ms, null, {}, c, 0, w), [name, times, args.includes('--view') ? 120 : 250, card, without]);
     // Again with another seed: the noise of each side against itself (no reference needed, and none of its noise).
-    const g2 = await page.evaluate(([n, t, ms, c]) => window.gpuTimed(n, t, ms, null, {}, c, 7777), [name, times, args.includes('--view') ? 120 : 250, card]);
+    const g2 = await page.evaluate(([n, t, ms, c, w]) => window.gpuTimed(n, t, ms, null, {}, c, 7777, w), [name, times, args.includes('--view') ? 120 : 250, card, without]);
     const { width: w, height: h } = g;
     if (g.gaps.length) console.log(`  ${name}: gaps ${g.gaps} (the card would not render it)`);
     const samples = Number(opt('ref', String(REF[name] ?? 8192)));

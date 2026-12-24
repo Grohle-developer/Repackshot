@@ -5,7 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Rendering
+
+- **The graphics card aims the sky's light through a room's windows too (G16).** With *Render with ▸ GPU*, a room lit by the sky through its windows (the windows whose *Lets light in* is on) kept the noise of the whole sky while the CPU's picture was already smooth. The card now draws the sky's light samples through the windows as the CPU does, with the same weights, so the two pictures are equally bright and, at the same samples, equally grainy: in a test room with two windows the card's noise went from 1.7 times the CPU's to the same. A scene without a room renders exactly as before.
+- **A point light's highlight on very smooth glass is right on the card.** The notes of 0.2.14 and 0.2.15 said it was a little dimmer than the CPU's. It was the noise of one render: measured over sixteen, the two agree (G16).
 
 ## v0.2.15 — 2026-12-24
 

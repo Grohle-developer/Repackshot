@@ -34,6 +34,8 @@ export interface EnvMap {
   table: Float32Array<ArrayBuffer>;
   /** Mean luminance over the sphere of directions, before the scene's strength. */
   mean: number;
+  /** G16: the mean luminance of every cell of the distribution (rows from the top), kept when the pixels go to the card: the portals' tables are made from it (portals.ts `skyLuminance`). */
+  luminance: Float32Array<ArrayBuffer>;
 }
 
 /** The file of the HDRI that lights the scene, or null (then it is the dome, as in the engine). */
@@ -79,6 +81,7 @@ export function envMap({ width: w, height: h, rgb }: LinearPixels): EnvMap | nul
   const rows = Math.ceil(h / fy);
   const cells = columns * rows;
   const table = new Float32Array(2 * cells + rows);
+  const luminance = new Float32Array(cells);
   let total = 0;
   for (let gy = 0; gy < rows; gy++) {
     const sin = Math.sin((Math.PI * (gy + 0.5)) / rows);
@@ -88,7 +91,8 @@ export function envMap({ width: w, height: h, rgb }: LinearPixels): EnvMap | nul
       const [x0, x1] = [gx * fx, Math.min((gx + 1) * fx, w)];
       let lum = 0;
       for (let y = y0; y < y1; y++) for (let x = x0, i = 3 * (y * w + x0); x < x1; x++, i += 3) lum += 0.2126 * rgb[i] + 0.7152 * rgb[i + 1] + 0.0722 * rgb[i + 2];
-      const weight = (lum / ((y1 - y0) * (x1 - x0))) * sin;
+      luminance[gy * columns + gx] = lum / ((y1 - y0) * (x1 - x0));
+      const weight = luminance[gy * columns + gx] * sin;
       row += weight;
       table[gy * columns + gx] = weight;
       table[cells + gy * columns + gx] = row;
@@ -111,5 +115,5 @@ export function envMap({ width: w, height: h, rgb }: LinearPixels): EnvMap | nul
     rgba[o + 2] = rgb[i + 2];
   }
   // ∫ L dω / 4π: the mean over the cells of L sin θ, times 2π² / 4π.
-  return { width: w, height: h, rgba, columns, rows, table, mean: (total / cells) * 0.5 * Math.PI };
+  return { width: w, height: h, rgba, columns, rows, table, mean: (total / cells) * 0.5 * Math.PI, luminance };
 }

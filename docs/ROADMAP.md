@@ -12796,7 +12796,7 @@ Not caught in the engine's tests: next-event estimation to a sphere not dropped 
 
 - **Fewer photons a pass on the card is not done** (◆1). The sweep (`--card-photons`, `causticBall`, 240 × 180, the card alone, its own noise at 10 s): 1024 photons a pass, 26 110 samples and 0.33 %; 4096, 15 126 and 0.32 %; 16 384 (the engine's Medium), 3562 and 0.85 %; 65 536, 13.9 ms a sample and the noisiest. At equal time the card converges fastest with fewer photons and more passes (the mean is the same at every sample count: the radius goes by the pass, and a pass's estimate is unbiased for any number of photons). It is not the default because a render stopped by *Samples* would then be noisier on the card than on the CPU at the same samples, where now the two are equally clean; and at larger pictures the gather costs less (its radius covers fewer photons), so the best number grows with the picture.
 - **Unrolling the gather** (four places read before any is used) gained 12 % on `causticBall` and once crashed the card's shader compiler (*A valid external Instance reference no longer exists*); it was taken out.
-- **A delta light's highlight on perfectly smooth glass is 20 % dim on the card**, before G15 and after, with or without photons: the 8 × 8 block of the highlight of a point light in a glass ball of roughness 0 is 0.74 to 0.77 on the card against 0.91 to 0.97 on the engine at 4096 samples; with a roughness of 0.1 the scene agrees to 0.06 % in blocks. A spike smaller than a pixel (α = 10⁻³); not found. `causticSpot` and `causticPoint` use a ball of roughness 0.1 (still a caster) so that their comparison is of the caustics.
+- **A delta light's highlight on perfectly smooth glass is 20 % dim on the card** (it is not: G16 measured it over sixteen seeds; what follows is one render's noise), before G15 and after, with or without photons: the 8 × 8 block of the highlight of a point light in a glass ball of roughness 0 is 0.74 to 0.77 on the card against 0.91 to 0.97 on the engine at 4096 samples; with a roughness of 0.1 the scene agrees to 0.06 % in blocks. A spike smaller than a pixel (α = 10⁻³); not found. `causticSpot` and `causticPoint` use a ball of roughness 0.1 (still a caster) so that their comparison is of the caustics.
 - **The coated lens's variance per sample** is 2.4 times the engine's on the card (above); not found, and not in `GPU_CASES`.
 - **Still with the path tracer**: the caustics of a light with a profile, a gobo, weights or links, and of the environment; photons through particles, the weather's drops and the section view (the `CAUSTICS` gap of G13).
 - **The viewport during a gesture** renders at ½ or ¼ of its size, where a gather's radius covers four or sixteen times the photons: the card is slower per pixel there than at full size; not changed.
@@ -12842,10 +12842,33 @@ Tests: `tests/g15-gpu-converge.test.ts` (the Sobol table and layout pinned to `s
 
 - **`tracedFisheye` is over the check's limit, and not by this phase**: 2.25 % of noise in its blocks at 4096 samples, for 2 % (1.70 % in G11), with the means right (0.11 % at most). The pruned and the whole shader give the same bits there, so it was so before; it is left written down.
 - **`--cross` stopped at the woven fabrics** (M5a), which have no reference in the page: it goes past them now, and their pictures are what is compared (`woven`, `wovenClose`). And the check's Vite server no longer watches `out/`, where another program's browser profile could stop it.
-- **G16** (portals on the card, a point light's highlight on smooth glass) is still where it was: its work is in its own worktree, uncommitted, and goes on top of this.
+- **G16** (portals on the card, a point light's highlight on smooth glass) was done after this, on top of it (below).
 - The native engine itself still has no code for the card: *native with GPU* is the page's tracer beside it. A tracer inside the Rust program would be another engine, against rule 8b (no system interfaces in `rt-core`); not needed for this.
 
 Tests: `tests/g17-gpu-specialise.test.ts` (the source written for a set: the branches, the conditions, the chains, what an arm that leaves makes unreachable, no line lost with everything on), `tests/g2-gpu-dual.test.ts` (the view on the native engine while the card compiles, a card that failed on a scene), `tests/g14-gpu-warm.test.ts` (opening the card compiles nothing). Capture: `docs/ui/g17-gpu-full.png`.
+
+## G16 · Portals on the graphics card — **Opus** — done
+
+**What.** K4 taught the engine to draw the sky's next-event samples through the windows of a room; the card kept drawing them over the whole sphere, where in a closed room nearly all meet a wall. And G15 left written that a point light's highlight on perfectly smooth glass was 20 % dimmer on the card.
+
+**Done.**
+
+- **The card samples the portals** (`render/gpu/portals.ts`, the feature `PORTALS`, `sc.port`). The page makes each portal's frame, its 128 × 128 cells of the sky's luminance over the rectified angles and their summed-area table (`packPortals`), from the environment as the shader lights with it: the ramp or the image, with its turn, and the pins. The shader's `envSample` and `envPdf` are the engine's `environment_sample` and `environment_pdf`: nine samples in ten through the portals where the point sees one, the mixture's density, and the same MIS weight for a ray that escapes. The tables are the page's and not `rt.wasm`'s, so that the card renders without the module.
+- **The highlight was never dimmer.** `tools/gpu-seeds.mjs` (new) renders a scene with sixteen seeds on each side, 4096 samples each, and compares the means with their errors. The brightest block of `highlightGlass`: 1.344 ± 0.013 on the card, 1.326 ± 0.017 on the engine; `highlightSpot`, the scene of G15's note: 2.234 ± 0.058 against 2.267 ± 0.048. One render of either side is 10 to 20 % off in that block, because the spike is smaller than a pixel and every render of the scene's own seed gives the same value.
+- **The noise is checked**, not only the mean: `gpu-check --noise` renders each side twice and fails when the card's noise is over 1.25 times the engine's. A sampling the card does not do changes no mean, which is how K4's gap went unseen by the check.
+
+**Numbers** (`gpu-check --only portalRoom --noise --controls`, 160 × 120, 1024 samples):
+
+| | Card's noise against the engine's |
+| --- | --- |
+| with the portals | 1.05 |
+| without them (the card before) | 1.68 |
+
+Means within 0.01 % of the engine's.
+
+**What did not fit the plan.** The work was begun before G17 and finished on top of it: the portals are a feature of the shader (`if (!PORTALS) { return … }`), so a scene without a room does not compile them.
+
+Tests: `tests/g16-gpu-portals.test.ts` (the constants, the frame, the table against the solid angle of the half sphere, what is left out, `E[f / pdf]` from three points of a room, the density's integral, the layout, the turned image and the pins, the mixture in the shader). Broken on purpose, each caught: the escaping ray weighed without the portals, the frame facing in, the cells without their Jacobian, the density without the environment's share. Capture: `docs/ui/g16-gpu-portals.png`.
 
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
@@ -15606,7 +15629,7 @@ fails (−3.3 %) and so does the pin.
 
 *What did not fit the plan.*
 
-- **The graphics card does not sample the portals.** It renders the same picture (portals change where the samples go, not
+- **The graphics card does not sample the portals** (done since, in G16). It renders the same picture (portals change where the samples go, not
   what the picture converges to) with the noise of the whole sphere, as every scene did before K4. It is **not** a `gpuGaps`
   entry: a gap would send every room with a window to the CPU, which is slower on the card's machines than the card's noisier
   picture. The WGSL port (the tables packed like W1's pins, the sampling and the mixture's density in `skySample` /
