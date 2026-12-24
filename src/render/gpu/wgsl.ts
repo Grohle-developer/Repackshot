@@ -610,25 +610,40 @@ fn walkMoving(o: vec3f, d: vec3f, lo: f32, any: bool, kind: u32, start: Hit) -> 
   }
   return h;
 }
+/// Where the poses of the part of the record id are (it moves: its record holds its place among the moving parts, plus 1).
+fn moverOf(id: u32) -> u32 { return u32(sc.mot.y) + (u32(surfaces[id * ${SURFACE_VEC4}u + 25u].y) - 1u) * MOVE_VEC4; }
+/// The way from a part's mesh to the world (the rows m0 to m2, the translation in w) and back (i0 to i2): its record's, or, of a part that moves, where it is at the path's time (geometry/mod.rs \`instance_parts\`, \`world_of\`).
+struct Place { m0: vec4f, m1: vec4f, m2: vec4f, i0: vec4f, i1: vec4f, i2: vec4f }
+fn placeOf(id: u32) -> Place {
+  if (MOTION) {
+    if (surfaces[id * ${SURFACE_VEC4}u + 25u].y > 0.5) {
+      let p = poseAt(moverOf(id), shutterT);
+      let k = 1.0 / dot(p.r0, cross(p.r1, p.r2));
+      let c0 = cross(p.r1, p.r2) * k; let c1 = cross(p.r2, p.r0) * k; let c2 = cross(p.r0, p.r1) * k;
+      let back = -(c0 * p.t.x + c1 * p.t.y + c2 * p.t.z);
+      return Place(vec4f(p.r0, p.t.x), vec4f(p.r1, p.t.y), vec4f(p.r2, p.t.z), vec4f(c0.x, c1.x, c2.x, back.x), vec4f(c0.y, c1.y, c2.y, back.y), vec4f(c0.z, c1.z, c2.z, back.z));
+    }
+  }
+  let s = id * ${SURFACE_VEC4}u + 12u;
+  return Place(surfaces[s + 1u], surfaces[s + 2u], surfaces[s + 3u], surfaces[s + 4u], surfaces[s + 5u], surfaces[s + 6u]);
+}
+/// A normal of the world in the part's mesh, and one of the mesh in the world (neither made unit); and a displacement of the mesh in the world.
+fn intoMesh(at: Place, n: vec3f) -> vec3f { return at.m0.xyz * n.x + at.m1.xyz * n.y + at.m2.xyz * n.z; }
+fn outOfMesh(at: Place, n: vec3f) -> vec3f { return at.i0.xyz * n.x + at.i1.xyz * n.y + at.i2.xyz * n.z; }
+fn carried(at: Place, v: vec3f) -> vec3f { return vec3f(dot(at.m0.xyz, v), dot(at.m1.xyz, v), dot(at.m2.xyz, v)); }
 /// A triangle of a moving part in the world, at the path's time: its corners by the pose, its normals by the inverse transpose (geometry/mod.rs \`hit_details\`).
 fn movedTri(k: u32) -> Tri {
   var t = tris[k];
-  for (var i = 0u; i < u32(sc.mot.z); i++) {
-    let at = u32(sc.mot.y) + i * MOVE_VEC4;
-    let head = surfaces[at];
-    if (k < u32(head.y) || k >= u32(head.z)) { continue; }
-    let p = poseAt(at, shutterT);
-    t.p0 = vec4f(vec3f(dot(p.r0, t.p0.xyz), dot(p.r1, t.p0.xyz), dot(p.r2, t.p0.xyz)) + p.t, t.p0.w);
-    t.p1 = vec4f(vec3f(dot(p.r0, t.p1.xyz), dot(p.r1, t.p1.xyz), dot(p.r2, t.p1.xyz)) + p.t, t.p1.w);
-    t.p2 = vec4f(vec3f(dot(p.r0, t.p2.xyz), dot(p.r1, t.p2.xyz), dot(p.r2, t.p2.xyz)) + p.t, t.p2.w);
-    if (t.n0.w > 0.5) {
-      let kd = 1.0 / dot(p.r0, cross(p.r1, p.r2));
-      let m0 = cross(p.r1, p.r2); let m1 = cross(p.r2, p.r0); let m2 = cross(p.r0, p.r1);
-      t.n0 = vec4f(normalize(vec3f(dot(m0, t.n0.xyz), dot(m1, t.n0.xyz), dot(m2, t.n0.xyz)) * kd), 1.0);
-      t.n1 = vec4f(normalize(vec3f(dot(m0, t.n1.xyz), dot(m1, t.n1.xyz), dot(m2, t.n1.xyz)) * kd), 1.0);
-      t.n2 = vec4f(normalize(vec3f(dot(m0, t.n2.xyz), dot(m1, t.n2.xyz), dot(m2, t.n2.xyz)) * kd), 1.0);
-    }
-    break;
+  let p = poseAt(moverOf(u32(t.p0.w)), shutterT);
+  t.p0 = vec4f(vec3f(dot(p.r0, t.p0.xyz), dot(p.r1, t.p0.xyz), dot(p.r2, t.p0.xyz)) + p.t, t.p0.w);
+  t.p1 = vec4f(vec3f(dot(p.r0, t.p1.xyz), dot(p.r1, t.p1.xyz), dot(p.r2, t.p1.xyz)) + p.t, t.p1.w);
+  t.p2 = vec4f(vec3f(dot(p.r0, t.p2.xyz), dot(p.r1, t.p2.xyz), dot(p.r2, t.p2.xyz)) + p.t, t.p2.w);
+  if (t.n0.w > 0.5) {
+    let kd = 1.0 / dot(p.r0, cross(p.r1, p.r2));
+    let m0 = cross(p.r1, p.r2); let m1 = cross(p.r2, p.r0); let m2 = cross(p.r0, p.r1);
+    t.n0 = vec4f(normalize(vec3f(dot(m0, t.n0.xyz), dot(m1, t.n0.xyz), dot(m2, t.n0.xyz)) * kd), 1.0);
+    t.n1 = vec4f(normalize(vec3f(dot(m0, t.n1.xyz), dot(m1, t.n1.xyz), dot(m2, t.n1.xyz)) * kd), 1.0);
+    t.n2 = vec4f(normalize(vec3f(dot(m0, t.n2.xyz), dot(m1, t.n2.xyz), dot(m2, t.n2.xyz)) * kd), 1.0);
   }
   return t;
 }
@@ -1284,8 +1299,9 @@ fn evaluate(block: u32, m0: Mat, l: ptr<function, Local>, dx: vec3f, dy: vec3f, 
 /// The hit of the triangle t (of the record id) in the part's own space.
 fn localOf(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f) -> Local {
   let s = id * ${SURFACE_VEC4}u + 12u;
-  let m0 = surfaces[s + 1u].xyz; let m1 = surfaces[s + 2u].xyz; let m2 = surfaces[s + 3u].xyz;
-  let i0 = surfaces[s + 4u]; let i1 = surfaces[s + 5u]; let i2 = surfaces[s + 6u];
+  let at0 = placeOf(id);
+  let m0 = at0.m0.xyz; let m1 = at0.m1.xyz; let m2 = at0.m2.xyz;
+  let i0 = at0.i0; let i1 = at0.i1; let i2 = at0.i2;
   let h = vec4f(hit, 1.0);
   var l: Local;
   l.p = vec3f(dot(i0, h), dot(i1, h), dot(i2, h));
@@ -1327,17 +1343,16 @@ fn footprintOf(d: vec3f, t: f32, n: vec3f, width: f32) -> Footprint {
 }
 /// TextureSetup::apply: the material at the hit, over where it starts (its own numbers, or what its program made of them); the normal of the result is the shading normal, in the world.
 fn textured(id: u32, block: u32, start: Mat, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, ns: vec3f, d: vec3f, f: Footprint) -> Look {
-  let s = id * ${SURFACE_VEC4}u + 12u;
-  let m0 = surfaces[s + 1u].xyz; let m1 = surfaces[s + 2u].xyz; let m2 = surfaces[s + 3u].xyz;
-  let i0 = surfaces[s + 4u].xyz; let i1 = surfaces[s + 5u].xyz; let i2 = surfaces[s + 6u].xyz;
+  let at = placeOf(id);
+  let i0 = at.i0.xyz; let i1 = at.i1.xyz; let i2 = at.i2.xyz;
   var l = localOf(id, t, b, hit, wound);
-  var n = normalize(m0 * ns.x + m1 * ns.y + m2 * ns.z);
+  var n = normalize(intoMesh(at, ns));
   let side = select(1.0, -1.0, dot(n, l.n) < 0.0);
   var out = evaluate(block, start, &l, vec3f(dot(i0, f.dx), dot(i1, f.dx), dot(i2, f.dx)), vec3f(dot(i0, f.dy), dot(i1, f.dy), dot(i2, f.dy)), n * side, true);
   var w = ns;
   if (out.bent) {
     n = out.normal * side;
-    w = facingViewer(safeUnit(i0 * n.x + i1 * n.y + i2 * n.z), d);
+    w = facingViewer(safeUnit(outOfMesh(at, n)), d);
     if (!(finite(w) && dot(w, w) > 0.0)) { w = ns; }
   }
   out.normal = w;
@@ -1450,17 +1465,16 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent, scale: 
   let b = surfaces[s];
   let r = b.x * scale;
   if (r <= 0.0 || t.p2.w > 2.0 * r) { return base; }
-  let m0 = surfaces[s + 1u]; let m1 = surfaces[s + 2u]; let m2 = surfaces[s + 3u];
-  let i0 = surfaces[s + 4u]; let i1 = surfaces[s + 5u]; let i2 = surfaces[s + 6u];
+  let at = placeOf(id);
   let h = vec4f(hit, 1.0);
-  let p = vec3f(dot(i0, h), dot(i1, h), dot(i2, h));
+  let p = vec3f(dot(at.i0, h), dot(at.i1, h), dot(at.i2, h));
   let found = edgesWithin(p, 2.0 * r, u32(b.y), u32(b.z));
   if (found == 0u) { return base; }
   // The plane's normal in the mesh's space, on the side the ray came from, and whether that is the side it is wound to.
-  let w0 = m0.xyz * wound.x + m1.xyz * wound.y + m2.xyz * wound.z;
+  let w0 = intoMesh(at, wound);
   let sgn = select(-1.0, 1.0, dot(wound, d) * b.w < 0.0);
   let ng = normalize(w0) * (b.w * sgn);
-  var ns = normalize(m0.xyz * base.normal.x + m1.xyz * base.normal.y + m2.xyz * base.normal.z);
+  var ns = normalize(intoMesh(at, base.normal));
   if (dot(ns, ng) < 0.0) { ns = ng; }
   let f = basis(ns);
   pullCount = 0u;
@@ -1486,9 +1500,9 @@ fn bend(id: u32, t: Tri, hit: vec3f, wound: vec3f, d: vec3f, base: Bent, scale: 
   }
   let off = normalize(fillet) * up;
   let out = Bent(
-    base.point + vec3f(dot(m0.xyz, off), dot(m1.xyz, off), dot(m2.xyz, off)),
-    facingViewer(normalize(i0.xyz * shading.x + i1.xyz * shading.y + i2.xyz * shading.z), d),
-    facingViewer(normalize(i0.xyz * fillet.x + i1.xyz * fillet.y + i2.xyz * fillet.z), d));
+    base.point + carried(at, off),
+    facingViewer(normalize(outOfMesh(at, shading)), d),
+    facingViewer(normalize(outOfMesh(at, fillet)), d));
   if (!(finite(out.point) && finite(out.normal) && finite(out.geometric))) { return base; }
   return out;
 }
@@ -2950,10 +2964,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         let kind = u32(own.y);
         let placed = placementOf(-1.0, kind);
         if (placed > 0u) {
-          let s = id * ${SURFACE_VEC4}u + 12u;
-          var even = toMesh(host.normal);
-          if (!(dot(even, even) > 0.0)) { even = toMesh(host.wound) * (surfaces[s].w * host.sgn); }
-          var nm = toMesh(ns);
+          let at = placeOf(id);
+          var even = safeUnit(intoMesh(at, host.normal));
+          if (!(dot(even, even) > 0.0)) { even = safeUnit(intoMesh(at, host.wound)) * (surfaces[id * ${SURFACE_VEC4}u + 12u].w * host.sgn); }
+          var nm = safeUnit(intoMesh(at, ns));
           if (!(dot(nm, nm) > 0.0)) { nm = even; }
           let tint = patterned(kind, u32(own.x), 0u, placed, host.p, nm, even);
           m.base = tint.color;
@@ -2961,11 +2975,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           if (WOVEN) { m.sheen = tint.sheen; }
           if (tint.anisotropy > 0.0) {
             m.anisotropy = tint.anisotropy;
-            if (tint.grained) { grain = safeUnit(vec3f(dot(surfaces[s + 1u].xyz, tint.grain), dot(surfaces[s + 2u].xyz, tint.grain), dot(surfaces[s + 3u].xyz, tint.grain))); }
+            if (tint.grained) { grain = safeUnit(carried(at, tint.grain)); }
           }
           if (tint.sloped) {
-            let q = bumped(nm, tint.slope);
-            let n = facingViewer(safeUnit(surfaces[s + 4u].xyz * q.x + surfaces[s + 5u].xyz * q.y + surfaces[s + 6u].xyz * q.z), d);
+            let n = facingViewer(safeUnit(outOfMesh(at, bumped(nm, tint.slope))), d);
             if (finite(n) && dot(n, n) > 0.0) { ns = n; }
           }
           tinted = true;
@@ -2974,16 +2987,13 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (PROGRAMS && prog > 0u) {
         if ((u32(surfaces[prog].w) & 1u) != 0u) {
           // The program's normal, back to the world and to the side the ray came from.
-          let s = id * ${SURFACE_VEC4}u + 12u;
-          let q = programOutput(12u) * side;
-          let n = facingViewer(safeUnit(surfaces[s + 4u].xyz * q.x + surfaces[s + 5u].xyz * q.y + surfaces[s + 6u].xyz * q.z), d);
+          let n = facingViewer(safeUnit(outOfMesh(placeOf(id), programOutput(12u) * side)), d);
           if (finite(n) && dot(n, n) > 0.0) { ns = n; }
         }
         m = resolved(m);
         // G8: a pattern's grain, where the program's anisotropy is above 0.
         if (PATTERNS && host.grained && m.anisotropy > 0.0) {
-          let s = id * ${SURFACE_VEC4}u + 12u;
-          grain = safeUnit(vec3f(dot(surfaces[s + 1u].xyz, host.grain), dot(surfaces[s + 2u].xyz, host.grain), dot(surfaces[s + 3u].xyz, host.grain)));
+          grain = safeUnit(carried(placeOf(id), host.grain));
         }
       }
       if (TEXTURES && block > 0u && m.images > 0.5) {

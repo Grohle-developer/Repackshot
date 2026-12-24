@@ -438,6 +438,28 @@ const turned = (a: number, x: number, y: number, z: number, dx = 0, dy = 0): num
 /** N5: the scene with some of its parts' poses when the shutter closes (`MOTN`), and the camera's. */
 const moving = (scene: RsbScene, close: (s: RsbScene) => NonNullable<RsbScene['motion']>): RsbScene => ({ ...scene, motion: close(scene) });
 
+/** G19: the scene with its parts turning about the vertical through their middles while the shutter is open, each by its angle (0: it stays) and sliding a little, so that where a pattern is read in a part's own space shows. */
+const stirred = (scene: RsbScene, angles: number[], slide: [number, number, number] = [6, -4, 3]): RsbScene =>
+  moving(scene, (s) => ({
+    instances: s.instances!.flatMap((inst, k) => {
+      if (!angles[k]) return [];
+      const { positions } = s.meshes[inst.mesh];
+      const lo = [Infinity, Infinity, Infinity];
+      const hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < positions.length; i++) {
+        lo[i % 3] = Math.min(lo[i % 3], positions[i]);
+        hi[i % 3] = Math.max(hi[i % 3], positions[i]);
+      }
+      const mid = lo.map((v, a) => (v + hi[a]) / 2);
+      const m = inst.transform;
+      const [x, y] = [0, 1].map((r) => m[r * 4] * mid[0] + m[r * 4 + 1] * mid[1] + m[r * 4 + 2] * mid[2] + m[r * 4 + 3]);
+      const [c, n] = [Math.cos(angles[k]), Math.sin(angles[k])];
+      const turn = [c, -n, 0, x - c * x + n * y + slide[0], n, c, 0, y - n * x - c * y + slide[1], 0, 0, 1, slide[2]];
+      // turn * m: where the part is when the shutter closes.
+      return [{ instance: k, transform: [0, 1, 2].flatMap((r) => [0, 1, 2, 3].map((q) => turn[r * 4] * m[q] + turn[r * 4 + 1] * m[4 + q] + turn[r * 4 + 2] * m[8 + q] + (q === 3 ? turn[r * 4 + 3] : 0))) }];
+    }),
+  }));
+
 /** S1: a small generator of numbers in [0, 1) (SplitMix32): the same scatter on every run. */
 const stream = (seed: number): (() => number) => {
   let x = seed >>> 0;
@@ -786,6 +808,59 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
     const b = scattered(a, blob(8, 5), 1, pebblePoses(1500, 5, [150, 100], 2));
     return scattered(b, leaf(), 0, leafPoses(1200, 9, 9));
   },
+  /** G19: scattered copies with rounded edges, from close: boxes and cut tubes, each stretched and turned its own way (the radius is in the world's millimetres), a box mirrored, and leaves (a mesh whose edges are open) in a bevelled material. */
+  scatterBevel: () => {
+    const s = base([{ ...RED, bevelMm: 1.6, roughness: 0.25 }, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3, bevelMm: 1.2 }, WHITE, { ...WHITE, bevelMm: 0.8 }]);
+    const near = { ...s, camera: { ...s.camera, position: [30, -290, 150] as [number, number, number], target: [22, -80, 14] as [number, number, number] } };
+    const r = stream(21);
+    const spread = (n: number, size: number, flip = false): RsbScatter['poses'] =>
+      Array.from({ length: n }, () => ({ position: [(2 * r() - 1) * 85, -85 + (2 * r() - 1) * 45, 4 + 5 * r()], rotation: randomTurn(r), scale: [size * (0.8 + 0.6 * r()) * (flip ? -1 : 1), size * (0.6 + 0.5 * r()), size * (0.5 + 0.5 * r())] }));
+    const cube = moved(box([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]));
+    const a = scattered(near, cube, 0, spread(90, 13));
+    const b = scattered(a, cube, 1, spread(50, 12, true));
+    return scattered(b, leaf(), 3, leafPoses(300, 11, 14));
+  },
+  /** G19: scattered copies in a worn material (its program reads the part's sharp edges and how it bends), and in steps coloured by their edges and inner corners. */
+  scatterWorn: () => {
+    const s = staged([
+      { kind: 'BOX', params: { width: 34, depth: 34, height: 34 }, at: [-60, 0, 17], material: 'ABS_GLOSS', wear: WORN },
+      { kind: 'STEPS', params: { width: 34, depth: 34, height: 30, steps: 3 }, at: [60, 0, 15], turn: [0, 0, 215], material: 'ABS_MATTE', graph: output('edged') },
+      { kind: 'BOX', params: { width: 230, depth: 150, height: 4 }, at: [0, 0, 2], material: 'ABS_MATTE' },
+    ]);
+    const r = stream(5);
+    const spread = (n: number): RsbScatter['poses'] => Array.from({ length: n }, () => ({ position: [(2 * r() - 1) * 100, (2 * r() - 1) * 65, 12 + 10 * r()], rotation: randomTurn(r), scale: [0.5 + 0.4 * r(), 0.5 + 0.3 * r(), 0.5 + 0.3 * r()] }));
+    const own = (k: number) => ({ mesh: s.instances![k].mesh, materialId: s.instances![k].materialId, flags: 0, poses: spread(24) });
+    return { ...s, scatter: [own(0), own(1)] };
+  },
+  /** G19: rounded edges on parts that move: the box and the cylinder of `bevel` turn and the thin wall slides, one of them growing as it goes (the radius is the opening's). */
+  motionBevel: () => {
+    const s = base([{ ...RED, bevelMm: 6, roughness: 0.25 }, { baseColor: [0.9, 0.62, 0.25], metallic: 1, roughness: 0.3, bevelMm: 5 }, { ...WHITE, bevelMm: 6 }, WHITE]);
+    const wall = moved(box([-30, -2, 0], [30, 2, 60]));
+    s.meshes[2] = { ...s.meshes[2], positions: wall.positions, normals: wall.normals, indices: wall.indices };
+    s.instances![2].transform = at(96, -60, 0.2);
+    const out = stirred(s, [0.35, 0.2, 0.3]);
+    const grown = out.motion!.instances[0].transform;
+    [0, 4, 8].forEach((r) => (grown[r + 2] *= 1.25));
+    return out;
+  },
+  /** G19: images on parts that move: by coordinates, a box, a cylinder and a sphere projection, with their normal maps; each is read where the part is at the path's time. */
+  motionImages: () => stirred(GPU_CASES.images(), [0.5, 0.6, 0.7, 0.9]),
+  /** G19: labels on parts that move, one over a bevel, one on a part stretched and turned. */
+  motionLabels: () => stirred(GPU_CASES.labels(), [0.3, 0.5, 0.4]),
+  /** G19: parts that move and light passes through where an image or a program cuts them: the shadow rays read them at the path's time too. */
+  motionCutouts: () => stirred(GPU_CASES.cutouts(), [0.5, 0.6, 0.7]),
+  /** G19: node materials on parts that move: wear (sharp edges, dirt where another part is near, dust on what faces up), wood, cloth, an image through a mapping. */
+  motionPrograms: () =>
+    stirred(
+      staged([
+        { kind: 'BOX', params: { width: 80, depth: 70, height: 60 }, at: [-100, 20, 30], turn: [0, 0, 20], material: 'ALU_ANOD', wear: WORN },
+        { kind: 'CYLINDER', params: { radius: 34, height: 80 }, at: [0, 30, 40], material: 'OAK', wear: WORN },
+        { kind: 'CYLINDER', params: { radius: 31, height: 93 }, at: [90, 30, 46.5], material: 'ABS_GLOSS', graph: example('PLASTIC_LABEL') },
+        { kind: 'BOX', params: { width: 90, depth: 60, height: 36 }, at: [-50, -80, 18], turn: [0, 0, -15], material: 'PINE' },
+        { kind: 'BOX', params: { width: 70, depth: 60, height: 40 }, at: [60, -80, 20], turn: [0, 0, 10], material: 'DENIM' },
+      ]),
+      [0.4, 0.6, 0.6, 0.35, 0.45],
+    ),
   /** N5: both at once: the box turns while the camera moves (the clocks of the parts and of the camera must agree: a camera whose time ran the other way would give another picture). */
   motionBoth: () => moving(base(MIXED), (s) => ({ cameraClose: { position: [s.camera.position[0] + 110, s.camera.position[1] + 20, s.camera.position[2]], target: [s.camera.target[0] + 30, s.camera.target[1], s.camera.target[2]], up: [0, 0, 1] }, instances: [{ instance: 0, transform: turned(0.9, 0, 0, 0.2) }, { instance: 2, transform: s.instances![2].transform.map((v, k) => (k === 3 ? v + 60 : v)) }] })),
   /** N5: the same scene with nothing moving: the picture the blurred ones are shown against (tools/n5-sheet.mjs). */

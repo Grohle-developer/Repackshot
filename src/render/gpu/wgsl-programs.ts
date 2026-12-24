@@ -250,10 +250,7 @@ fn normalMapOp(space: u32, color: vec3f, s: f32, n0: vec3f, t: vec3f) -> vec3f {
 
 // What a program asks of the part (shade.rs \`HitHost\`).
 /// A normal of the world in the hit's mesh.
-fn toMesh(n: vec3f) -> vec3f {
-  let s = host.id * ${SV}u + 12u;
-  return safeUnit(surfaces[s + 1u].xyz * n.x + surfaces[s + 2u].xyz * n.y + surfaces[s + 3u].xyz * n.z);
-}
+fn toMesh(n: vec3f) -> vec3f { return safeUnit(intoMesh(placeOf(host.id), n)); }
 /// BevelSetup::curvature: the convexity and the concavity of the part at the hit within a radius, from its sharp edges.
 fn measure(radius: f32) -> vec2f {
   if (hostless) { return vec2f(0.0); }
@@ -264,8 +261,9 @@ fn measure(radius: f32) -> vec2f {
   if (!(r > 0.0 && r < FAR) || b.y == 0.0 || host.clearance > r) { return vec2f(0.0); }
   let found = edgesWithin(host.p, r, u32(b.y), u32(b.z));
   if (found == 0u) { return vec2f(0.0); }
-  let ng = toMesh(host.wound) * (b.w * host.sgn);
-  var ns = toMesh(host.normal);
+  let at = placeOf(host.id);
+  let ng = safeUnit(intoMesh(at, host.wound)) * (b.w * host.sgn);
+  var ns = safeUnit(intoMesh(at, host.normal));
   if (!(dot(ns, ns) > 0.0) || dot(ns, ng) < 0.0) { ns = ng; }
   let f = basis(ns);
   // The edges found, before another search writes over them.
@@ -343,17 +341,15 @@ const RING = array<vec2f, 8>(vec2f(1.0, 0.0), vec2f(0.70710678, 0.70710678), vec
 /// surroundings.rs \`near\`: how close something is to the surface at the hit, within a radius: thirteen fixed directions.
 fn nearAt(radius: f32) -> f32 {
   if (hostless || !(radius > 0.0 && radius < FAR)) { return 0.0; }
-  let own = toMesh(host.normal);
+  let at = placeOf(host.id);
+  let own = safeUnit(intoMesh(at, host.normal));
   if (!(dot(own, own) > 0.0)) { return 0.0; }
-  let s = host.id * ${SV}u + 12u;
-  let m0 = surfaces[s + 1u].xyz; let m1 = surfaces[s + 2u].xyz; let m2 = surfaces[s + 3u].xyz;
   let f = basis(own); let origin = lift(host.point, host.ng);
   var sum = 0.0;
   for (var i = 0u; i < 13u; i++) {
     var l = vec3f(0.0, 0.0, 1.0);
     if (i < 8u) { l = vec3f(RING[i] * 0.9396926, 0.34202015); } else if (i < 12u) { l = vec3f(RING[2u * (i - 8u) + 1u] * 0.57357645, 0.81915206); }
-    let o = f * l;
-    let dir = safeUnit(vec3f(dot(m0, o), dot(m1, o), dot(m2, o)));
+    let dir = safeUnit(carried(at, f * l));
     if (!(dot(dir, host.ng) >= 0.05)) { continue; }
     let h = trace(origin, dir, radius, false);
     if (h.tri != 0xffffffffu) { let w = clamp01(1.0 - h.t / radius); sum += w * w * (3.0 - 2.0 * w); }
@@ -536,15 +532,15 @@ fn resolved(m0: Mat) -> Mat {
 /// shade.rs \`context\`: the registers of the shading point of the hit, with the shading normal \`normal\` (world); the side
 /// (1 or -1) that turns it to the outside of the part.
 fn shadingPoint(l: ptr<function, Local>, normal: vec3f, toViewer: vec3f) -> f32 {
-  let s = host.id * ${SV}u + 12u;
-  let ns = toMesh(normal);
+  let at = placeOf(host.id);
+  let ns = safeUnit(intoMesh(at, normal));
   let side = select(1.0, -1.0, dot(ns, (*l).n) < 0.0);
   var n = (*l).n; if (dot(ns, ns) > 0.0) { n = ns * side; }
   let sets = u32(surfaces[host.id * ${SV}u + 20u].w);
   var uv0 = vec3f(0.0); var gu = vec3f(0.0); var gv = vec3f(0.0);
   if (sets >= 1u) { uv0 = vec3f((*l).uv[0], 0.0); gu = (*l).gu[0]; gv = (*l).gv[0]; }
   var uv1 = uv0; if (sets >= 2u) { uv1 = vec3f((*l).uv[1], 0.0); }
-  var i = safeUnit(vec3f(dot(surfaces[s + 4u].xyz, toViewer), dot(surfaces[s + 5u].xyz, toViewer), dot(surfaces[s + 6u].xyz, toViewer)));
+  var i = safeUnit(vec3f(dot(at.i0.xyz, toViewer), dot(at.i1.xyz, toViewer), dot(at.i2.xyz, toViewer)));
   if (!(dot(i, i) > 0.0)) { i = n; }
   let along = gu - n * dot(n, gu);
   var t = basis(n)[0]; if (sets >= 1u && dot(along, along) > 1e-20) { t = normalize(along); }
@@ -570,8 +566,8 @@ fn hostAt(id: u32, t: Tri, b: vec3f, hit: vec3f, wound: vec3f, d: vec3f, l: ptr<
 /// shade.rs \`lod_footprint\`: the ray's footprint in the part's space.
 fn hostFootprint(f: Footprint, l: ptr<function, Local>) {
   if (!(any(f.dx != vec3f(0.0)) || any(f.dy != vec3f(0.0)))) { return; }
-  let s = host.id * ${SV}u + 12u;
-  let i0 = surfaces[s + 4u].xyz; let i1 = surfaces[s + 5u].xyz; let i2 = surfaces[s + 6u].xyz;
+  let at = placeOf(host.id);
+  let i0 = at.i0.xyz; let i1 = at.i1.xyz; let i2 = at.i2.xyz;
   host.foot = true;
   host.dx = vec3f(dot(i0, f.dx), dot(i1, f.dx), dot(i2, f.dx)); host.dy = vec3f(dot(i0, f.dy), dot(i1, f.dy), dot(i2, f.dy));
   for (var k = 0u; k < 2u; k++) {
