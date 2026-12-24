@@ -7,7 +7,8 @@ import { t } from './strings';
 /** What of the scene (or of the image) is not the card's, in words: '' when that is not the reason. */
 export function gpuWhyText(why: readonly string[]): string {
   const named = why.filter((w) => w !== 'NO_GPU' && w !== 'FAILED' && w !== 'COMPILING').map((w) => t(dyn(`viewport.gpuWhy.${w}`)));
-  return [...new Set(named)].join(', ');
+  // (Several of them have commas of their own.)
+  return [...new Set(named)].join('; ');
 }
 
 /** "GPU · its name", or "CPU". */

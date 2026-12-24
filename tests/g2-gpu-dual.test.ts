@@ -145,7 +145,7 @@ describe('what the meter says of the GPU', () => {
     setLang('en');
     const card = 'Card';
     expect(gpuNote({ gpu: { name: card } }, 'GPU', card)).toBe('');
-    expect(gpuNote({ gpuWhy: ['EFFECTS', 'SECTION'] }, 'GPU', card)).toMatch(/ambient effects.*, the section view/);
+    expect(gpuNote({ gpuWhy: ['EFFECTS', 'SECTION'] }, 'GPU', card)).toMatch(/ambient effects; the section view/);
     // G18: on Automatic too (it said nothing, and the person did not know why a scene was slow).
     expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'AUTO', card)).toMatch(/ambient effects/);
     expect(gpuNote({ gpuWhy: ['EFFECTS'] }, 'CPU', card)).toBe('');

@@ -183,6 +183,20 @@ describe('G18: the keeper of the card', () => {
     await settle();
     expect([k.keeper.current, first.disposed, second.disposed]).toEqual([second, true, false]);
   });
+
+  it('takes a card that comes after its time when there is no other, and asks for no more', async () => {
+    let answer: (c: FakeCard | null) => void = () => undefined;
+    const k = kept(() => new Promise<FakeCard | null>((done) => (answer = done)));
+    void k.keeper.card();
+    await k.pass(OPEN_MOST_MS + 500);
+    expect(k.log.changed).toEqual([null]);
+    const late = new FakeCard('late');
+    answer(late);
+    await settle();
+    expect([k.keeper.current, late.disposed, k.log.changed]).toEqual([late, false, [null, 'late']]);
+    await k.pass(NONE_AGAIN_MS[0]);
+    expect(k.log.opened).toBe(1);
+  });
 });
 
 describe('G18: a card that failed', () => {
@@ -359,7 +373,7 @@ describe('G18: who rendered, in words', () => {
     expect(resultData({ ...meta, madeBy: { gpu: 'GeForce' } })).toMatch(/Camera 1 · GPU · GeForce$/);
     expect(resultData({ ...meta, madeBy: { why: ['CAUSTICS'] } })).toMatch(/Camera 1 · CPU$/);
     expect(madeByName({})).toBe('CPU');
-    expect(madeByWhy({ why: ['CAUSTICS', 'MOTION'] })).toMatch(/^The CPU rendered it\. Not on the GPU yet: caustics, motion blur/);
+    expect(madeByWhy({ why: ['CAUSTICS', 'MOTION'] })).toMatch(/^The CPU rendered it\. Not on the GPU yet: caustics together with [^;]+; motion blur/);
     expect(madeByWhy({ why: ['FAILED'], failure: 'out of memory' })).toBe('The CPU rendered it: the graphics card failed (out of memory)');
     expect([madeByWhy({ gpu: 'GeForce' }), madeByWhy({}), madeByWhy({ why: ['NO_GPU'] })]).toEqual(['', '', '']);
   });

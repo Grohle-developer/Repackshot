@@ -4218,13 +4218,22 @@ adjustments and files.
   shader rounds the normal, in the mesh's own space.
 - **Who renders** (G2): `choice.ts` (`GpuLane`, `gpuReasons`) over *Render
   with*. `PathTracerEngine` takes its samples from a `GpuSession` instead of
-  the pool and leaves the rest of the pipeline as it is. A card that fails
-  is dropped until the engine restarts; if what failed was putting a scene on
-  it (no room), only for that scene's parts, up to three scenes (G17); if it
-  was lost (a driver reset, the computer slept), it is opened again, at most
-  three times in ten minutes. On the desktop `DualEngine`
-  (`dual.ts`) gives each view and each Render to the native engine or to
-  a `PathTracerEngine` of a few workers with the card.
+  the pool and leaves the rest of the pipeline as it is. On the desktop
+  `DualEngine` (`dual.ts`) gives each view and each Render to the native
+  engine or to a `PathTracerEngine` of a few workers with the card.
+- **The card is kept** (G18). `CardKeeper` (`keeper.ts`, one for the page, in
+  `main.ts`) opens it, opens it again when it is lost and asks again when
+  there was none; no failure ends that, only longer waits. `GpuLane` keeps
+  what failed *on* it: tried again after 15 s, doubling up to 10 min, and at
+  once for other parts or a Render (up to three failures in a row).
+  `errors.ts` says whose an error is: `CardError` (its commands, its driver),
+  `ImageTooLarge` (that image is the CPU's, nothing failed), anything else is
+  the page's own and says nothing of the card. The shader never leaves a
+  pixel's `lum2` at zero, which is how `gpuSumsProblem` tells an empty picture
+  from pixels that were not computed. What a render was made by goes in
+  `RenderedPixels.gpu`, or `gpuWhy` and `gpuFailure`, and from there to
+  `ResultMeta.madeBy`. `log.ts` writes to the console and, on the desktop,
+  through `POST /api/log` to the launcher's log.
 - **The parts** (`packGeometry`) stay on the card by mesh key and
   transforms; the BVH is made in `bvh-worker.ts`.
 - **Not deterministic across cards**: rule 8b is the engine's. The random
@@ -4826,7 +4835,7 @@ comment on why it is correct, the rest of the *crate* keeps
    cache/thumbs/        the material spheres (cache)
    cache/ai/            the image and passes of the large final renders that the launcher keeps (X2)
    models/              the AI models, by sha256
-   logs/                the launcher's log
+   logs/                the launcher's log (and, through `POST /api/log`, what the page says of the graphics card: G18)
    browser-profile/     the Edge or Chromium window's profile
    webview2/            the own window's profile (P3c); window.json, its position
    launcher.json        the port; instance.json, the running instance

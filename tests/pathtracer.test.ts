@@ -1623,24 +1623,28 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
 
   describe('in the viewport', () => {
     /** The viewport once `until` says what is awaited has come (never after a fixed time: the machine may be busy). */
-    async function viewport(c: ReturnType<typeof card>, choice: DeviceChoice, until: (st: EngineStatus, workers: FakeWorker[]) => boolean, make: () => GpuScene = () => scene()) {
+    async function viewport(c: ReturnType<typeof card>, choice: DeviceChoice, until: (st: EngineStatus, workers: FakeWorker[]) => boolean, make: () => GpuScene = () => scene(), before: (engine: PathTracerEngine) => void = () => undefined) {
       const dom = installDom();
       const { pool, workers } = await fakePool(2, 64);
       workers.forEach((w) => (w.delay = 1));
       const engine = new PathTracerEngine(pool, source(make), true);
       engine.setViewportLimit({ by: 'SAMPLES', samples: 100000, seconds: 120 });
       engine.setGpu(c.lane(choice));
+      before(engine);
       engine.mount(dom.canvas as unknown as HTMLCanvasElement);
       engine.sync(exampleState(), null);
       engine.resize(64, 32, 1);
       engine.setActive(true);
-      for (const end = Date.now() + 20000; Date.now() < end && !until(engine.status(), workers); ) {
-        engine.frame();
-        await new Promise((r) => setTimeout(r, 4));
-      }
-      const st = engine.status();
+      const wait = async (for_: typeof until) => {
+        for (const end = Date.now() + 20000; Date.now() < end && !for_(engine.status(), workers); ) {
+          engine.frame();
+          await new Promise((r) => setTimeout(r, 4));
+        }
+        return engine.status();
+      };
+      const st = await wait(until);
       const live = engine;
-      return { st, workers, stop: () => (live.setActive(false), dom.restore()) };
+      return { st, engine, wait, workers, stop: () => (live.setActive(false), dom.restore()) };
     }
 
     it('accumulates on the card and says so; the workers only make the denoise’s guides, once', async () => {
@@ -1667,6 +1671,34 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
         expect(jobs(v.workers).length).toBeGreaterThan(0);
         v.stop();
       }
+    });
+
+    it('G18: an error of the page is the view’s, and the next view is the card’s again', async () => {
+      const c = card({ pixels: 64 * 32 });
+      const v = await viewport(c, 'GPU', (st) => st.issue?.kind === 'FAILED', undefined, (engine) => {
+        const it = engine as unknown as { pumpDenoise: () => void };
+        const real = it.pumpDenoise.bind(engine);
+        it.pumpDenoise = () => {
+          it.pumpDenoise = real;
+          throw new RangeError('Array buffer allocation failed');
+        };
+      });
+      expect(v.st.issue).toEqual({ kind: 'FAILED', detail: 'Array buffer allocation failed' });
+      expect([v.engine.gpuFailure, v.engine.gpuDown, c.log.ended]).toEqual([null, false, c.log.begun]);
+      // Another view: the card makes it.
+      v.engine.resize(64, 31, 1);
+      v.engine.resize(64, 32, 1);
+      const st = await v.wait((s) => s.issue === undefined && s.samples > 1);
+      expect([st.gpu, st.gpuWhy, jobs(v.workers).filter((j) => (j as { count: number }).count !== LIVE_ALBEDO_SAMPLES)]).toEqual([{ name: 'Card' }, undefined, []]);
+      v.stop();
+    });
+
+    it('G18: a view the card has no room for is the workers’, and says that, not that the card failed', async () => {
+      const c = card({ pixels: 64 * 32, room: 'NOT_WITH_THE_SCENE' });
+      const v = await viewport(c, 'GPU', (st) => st.samples > 1);
+      expect([v.st.gpu, v.st.gpuWhy, v.engine.gpuFailure]).toEqual([undefined, ['TOO_LARGE'], null]);
+      expect(jobs(v.workers).length).toBeGreaterThan(0);
+      v.stop();
     });
 
     it('a scene that is not the card’s is the workers’, with its reason', async () => {

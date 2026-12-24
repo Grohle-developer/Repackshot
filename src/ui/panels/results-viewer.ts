@@ -93,7 +93,7 @@ export function resultsViewer(ctx: Ctx, scope: Scope): HTMLElement {
     : null;
   // G18: why the CPU rendered it, when there was a card for it.
   const why = meta?.madeBy ? madeByWhy(meta.madeBy) : '';
-  const made = why ? h('div', { class: 'aux rv-made', 'data-why': meta!.madeBy!.why!.join(' ') }, why) : null;
+  const made = why ? h('div', { class: 'rv-made', title: why, 'data-why': meta!.madeBy!.why!.join(' ') }, why) : null;
   // R1: what the image does not meet of the output template it was rendered for.
   const output = meta?.output
     ? h(

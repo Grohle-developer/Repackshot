@@ -89,7 +89,9 @@ every test passes on its own. The same crash, a SIGSEGV in V8's garbage collecto
 stack of a WASI `fd_write`, can take the release binary too, wherever the heap happens to reach its
 limit at a write; the runner switches V8's fast API calls off (`--no-turbo-fast-api-calls`) for that
 reason. The module has no preopened directories: a test that reads a file at run time fails here, so
-fixtures are compiled in with `include_str!`.)
+fixtures are compiled in with `include_str!`. Such a module has one thread, so the runner lists its tests and
+hands them out to worker threads, `WASI_RUN_JOBS` at a time (12 at most by default; 1 runs the binary whole):
+each test once, and the run fails if the count is not the list's.)
 
 The simulator's native/wasm parity (S2): `cargo test -p rt-phys` pins the pose hash of the drop
 scene at four steps (`PINNED_DROP` in `crates/rt-phys/tests/rigid.rs`) and writes the scene's
