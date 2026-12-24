@@ -73,6 +73,7 @@ fn foreign_hosts_origins_and_missing_tokens_are_refused() {
         .status,
         401
     );
+    assert_eq!(t.raw("POST", "/api/log", &[], b"gpu: x").status, 401);
     // A foreign Origin is refused even with the token; the app's own is fine.
     assert_eq!(
         t.raw(
@@ -907,6 +908,16 @@ fn inside_the_android_app_the_launcher_offers_what_it_can_there() {
     assert!(id > 0);
     assert_eq!(t.api("POST", "/api/alive", b"").status, 204);
     assert_eq!(t.api("GET", "/api/hardware", b"").status, 200);
+    // G18: what the page says of the graphics card reaches the log from this host too, up to a size.
+    let longest = vec![b'x'; rt_app::log::PAGE_LINE];
+    assert_eq!(
+        t.api("POST", "/api/log", b"gpu: the card is back").status,
+        204
+    );
+    assert_eq!(t.api("POST", "/api/log", &longest).status, 204);
+    let longer = vec![b'x'; rt_app::log::PAGE_LINE + 1];
+    assert_eq!(t.api("POST", "/api/log", &longer).status, 413);
+    assert_eq!(t.api("GET", "/api/log", b"").status, 404);
 
     // The app's page stays at its own origin (its storage with it) and calls this launcher across
     // origins: its preflight is granted, and so are its calls, which still need the token.
