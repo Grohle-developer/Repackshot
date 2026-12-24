@@ -22,9 +22,13 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 43 versions, 34 of the versions with new screenshots; the screenshots are spread over 105 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 104 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed; the screenshots are spread over 107 ROADMAP phases and three groups with no phase. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 51 versions, 41 of them with new screenshots. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet.
+
+### v0.2.15 · 2026-12-24
 
 #### G17 · Full on the graphics card
 
