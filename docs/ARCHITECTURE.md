@@ -4127,11 +4127,26 @@ adjustments and files.
   (G12), the caustics (G13), and what an image asks for: Finish by Noise and
   every pass (G14). What is left to the CPU is the scenes of `gpuGaps`.
 - **Features** (G4): the parts of the shader only some scenes need are
-  behind `override` constants (`GpuFeatures`); `packScene` says which a
+  declared as `override` constants (`GpuFeatures`); `packScene` says which a
   scene needs and the tracer keeps a pipeline for each set asked for. One that
-  does more draws the same (only `ENV_MAP` has to match): a scene whose own
-  is being compiled gets one that is there (G6), and the app compiles the
-  ones with everything in the background after its first scene.
+  does more draws the same (only `ENV_MAP`, `CAUSTICS` and the passes have to
+  match): a scene whose own is being compiled gets one that is there (G6).
+- **The source is written for the set** (G17, `specialise.ts`): an `override`
+  left for the pipeline to set gives Direct3D's compiler the code of every
+  feature, on or off, and it took minutes. `specialise(source, on)` makes each
+  feature a `const` and takes out the branches that are off; what is left is
+  the same code, so the same picture. A new feature is written as before
+  (`override X: bool = false;`, `if (X) {`), with nothing else in the
+  condition that has an effect (no random number drawn there).
+- **A view never waits for a shader** (G17): `begin(…, { wait: false })` throws
+  `ShaderPending` at once, the CPU shows the view (on the desktop the native
+  engine, `DualEngine`; elsewhere the workers) with `COMPILING` as the reason in
+  the meter, and the view goes to the card when the shader is there. A Render
+  waits, and says so. The browser keeps compiled shaders on disk (by the page's
+  origin: the launcher keeps its port in `launcher.json`), so a scene's shader
+  is compiled once per version. The desktop window turns off Direct3D's own
+  optimiser for them (`browser::WEBGPU_SWITCHES` in `rt-app`): the driver
+  optimises again anyway.
 - **The environment image** (G4): `environment.ts` makes the engine's
   distribution over the HDRI (read in `io/hdri-worker.ts`, given to the
   tracer by the host, since `render` does not depend on `io`) or over the
@@ -4195,8 +4210,11 @@ adjustments and files.
   shader rounds the normal, in the mesh's own space.
 - **Who renders** (G2): `choice.ts` (`GpuLane`, `gpuReasons`) over *Render
   with*. `PathTracerEngine` takes its samples from a `GpuSession` instead of
-  the pool and leaves the rest of the pipeline as it is; a card that fails
-  is dropped until the engine restarts. On the desktop `DualEngine`
+  the pool and leaves the rest of the pipeline as it is. A card that fails
+  is dropped until the engine restarts; if what failed was putting a scene on
+  it (no room), only for that scene's parts, up to three scenes (G17); if it
+  was lost (a driver reset, the computer slept), it is opened again, at most
+  three times in ten minutes. On the desktop `DualEngine`
   (`dual.ts`) gives each view and each Render to the native engine or to
   a `PathTracerEngine` of a few workers with the card.
 - **The parts** (`packGeometry`) stay on the card by mesh key and

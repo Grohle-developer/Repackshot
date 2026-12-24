@@ -412,7 +412,7 @@ try {
     const cpu = await cells(page);
     await choose(page, 'GPU');
     const t0 = Date.now();
-    await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.gpu || document.querySelector('.ov-bl')?.dataset.gpuWhy, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const d = document.querySelector('.ov-bl')?.dataset; return d?.gpu || (d?.gpuWhy && d.gpuWhy !== 'COMPILING'); }, null, { timeout: 240000 });
     const first = (Date.now() - t0) / 1000;
     await samples(page, 200);
     await page.waitForTimeout(2500);

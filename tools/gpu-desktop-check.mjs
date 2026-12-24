@@ -48,6 +48,18 @@ try {
   page.on('pageerror', (e) => console.log(`page error: ${e.message}`));
   for (let k = 0; k < 60 && !page.url().startsWith('http'); k++) await wait(300);
   const home = new URL(page.url()).origin;
+  // The size of a working window, whatever the screen gives it; the guided tour is over.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
+  // Each picture the card begins makes a bind group: how many a second while the camera turns.
+  await page.addInitScript(() => {
+    window.begun = 0;
+    const make = GPUDevice.prototype.createBindGroup;
+    GPUDevice.prototype.createBindGroup = function (d) {
+      window.begun++;
+      return make.call(this, d);
+    };
+  });
   await page.goto(`${home}/?example=1&mode=full`);
   const t0 = Date.now();
   await page.waitForSelector('#app[data-ready="1"]', { timeout: 30000 });
@@ -73,6 +85,25 @@ try {
     await wait(200);
   }
   if (!onCard) failed = 'the card never drew the view';
+  if (onCard) {
+    // The camera turned by hand for three seconds.
+    await page.keyboard.press('Escape');
+    const box = await page.locator('.vp-canvas-host').first().boundingBox();
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.evaluate(() => (window.begun = 0));
+    await page.mouse.down();
+    const from = Date.now();
+    for (let k = 0; Date.now() - from < 3000; k++) await page.mouse.move(x + 150 * Math.sin(k / 25), y + 20 * Math.sin(k / 40));
+    const frames = await page.evaluate(() => window.begun);
+    const seconds = (Date.now() - from) / 1000;
+    await page.mouse.up();
+    console.log(`turning the camera: ${(frames / seconds).toFixed(1)} pictures a second on the card`);
+    const again = Date.now();
+    await page.waitForFunction(() => { const d = document.querySelector('.ov-bl')?.dataset; return d?.gpu && Number(d.scale) === 1 && Number(d.samples) >= 256; }, null, { timeout: 60000 });
+    const px = await page.evaluate(() => { const c = [...document.querySelectorAll('.vp-canvas-host canvas')].find((q) => q.getAttribute('aria-hidden') === 'true'); return `${c.width} x ${c.height}`; });
+    console.log(`256 samples at ${px} in ${((Date.now() - again) / 1000).toFixed(1)} s after letting go`);
+  }
   if (opt('shot', '')) await page.screenshot({ path: resolve(ROOT, opt('shot', '')) });
 } catch (err) {
   failed = err.message;

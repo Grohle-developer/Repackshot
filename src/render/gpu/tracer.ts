@@ -137,7 +137,7 @@ interface PhotonPipelines {
   sort: GPUComputePipeline;
 }
 
-const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'LINKS', 'SHAPES', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'WOVEN', 'FILM', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'EFFECTS', 'CAUSTICS', 'MOTION', 'INSTANCED', 'VOLUMES', 'STRANDS', 'PINS', 'GLASS_LOBE', 'GLASS_BUDGET', 'GLASS_CLAMP', 'PASSES', 'SPLIT'] as const satisfies readonly (keyof GpuFeatures)[];
+const FEATURES = ['ENV_MAP', 'PLATE', 'EMIT', 'LINKS', 'SHAPES', 'TEXTURES', 'PASSABLE', 'GLASS', 'PROGRAMS', 'SEE_PROGRAMS', 'PATTERNS', 'WOVEN', 'FILM', 'MEDIA', 'NESTED', 'IES', 'HIDDEN', 'PANORAMA', 'LENS', 'PANE', 'SECTION', 'WEATHER', 'FLOORWET', 'CATCHER', 'EFFECTS', 'CAUSTICS', 'MOTION', 'INSTANCED', 'VOLUMES', 'STRANDS', 'PINS', 'GLASS_LOBE', 'GLASS_BUDGET', 'GLASS_CLAMP', 'PASSES', 'SPLIT'] as const satisfies readonly (keyof GpuFeatures)[];
 
 export class GpuTracer {
   /** The card was lost (a driver reset, the computer slept): nothing renders on it any more. */

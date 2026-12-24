@@ -64,6 +64,8 @@ const meter = (page) =>
     return { gpu: d.gpu, why: d.gpuWhy, samples: Number(d.samples), seconds: Number(d.seconds), scale: Number(d.scale), text: el.innerText.replace(/\s+/g, ' '), status: document.querySelector('.status')?.innerText.replace(/\s+/g, ' ') ?? '' };
   });
 const samples = (page, n) => page.waitForFunction((k) => Number(document.querySelector('.ov-bl')?.dataset.scale) === 1 && Number(document.querySelector('.ov-bl')?.dataset.samples) >= k, n, { timeout: 240000 });
+/** G17: the card draws the view (while it compiles the scene's shader, the CPU does). */
+const onCard = (page) => page.waitForFunction(() => !!document.querySelector('.ov-bl')?.dataset.gpu, null, { timeout: 240000 });
 async function choose(page, value) {
   const list = page.locator(`${ROW} select`);
   // The window opens on the section it was left on; the engine's is one click away.
@@ -138,6 +140,7 @@ async function desktop() {
     await page.locator('.sw .sw-chooser button', { hasText: 'Done' }).click({ timeout: 5000 }).catch(() => undefined);
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.mode === 'full', null, { timeout: 90000 });
+    await onCard(page);
     await samples(page, 16);
     const first = await meter(page);
     check('desktop_auto', first.gpu !== '' && first.why === '', first);
@@ -149,6 +152,7 @@ async function desktop() {
     const cpu = await cells(page);
     await choose(page, 'GPU');
     await page.keyboard.press('Escape');
+    await onCard(page);
     await samples(page, 100);
     await page.waitForTimeout(2000);
     const onGpu = await meter(page);
@@ -187,6 +191,7 @@ try {
   }
   {
     const { page, errors } = await open(withGpu, 'lang=en');
+    await onCard(page);
     await samples(page, 24);
     const auto = await meter(page);
     check('auto', auto.gpu !== '' && auto.why === '' && !/Not on the GPU/.test(auto.text), auto);
@@ -200,6 +205,7 @@ try {
     const row = (await page.locator(ROW).innerText()).replace(/\s+/g, ' ');
     await page.screenshot({ path: join(SHOTS, 'gpu-setting.png') });
     await page.keyboard.press('Escape');
+    await onCard(page);
     await samples(page, 100);
     await page.waitForTimeout(2500);
     const gpuMeter = await meter(page);
@@ -223,6 +229,7 @@ try {
     await choose(page, 'GPU');
     const row = (await page.locator(ROW).innerText()).replace(/\s+/g, ' ');
     await page.keyboard.press('Escape');
+    await onCard(page);
     await samples(page, 2);
     const es = await meter(page);
     check('es', /Renderizar con/.test(row) && /Tarjeta gráfica/.test(row) && /GPU/.test(es.text) && errors.length === 0, { row, meter: es.text, errors });

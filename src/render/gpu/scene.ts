@@ -1020,6 +1020,8 @@ export interface GpuFeatures {
   WEATHER: boolean;
   /** G12: the rain, dust or snow lies on the studio floor. */
   FLOORWET: boolean;
+  /** G17: the floor is a shadow catcher. */
+  CATCHER: boolean;
   /** G12: the scene has ambient effects: particles of analytic shapes. */
   EFFECTS: boolean;
   /** G13: the scene renders caustics: a pass of photons for each sample, and a map of them to gather. */
@@ -1726,7 +1728,7 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   if (laidStrands) tables.set(laidStrands.block, strandAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, GLASS_LOBE: glassDepth > 0, GLASS_BUDGET: glassDepth > 0, GLASS_CLAMP: glassDepth > 0, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, CATCHER: s.floor.mode === 2, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, GLASS_LOBE: glassDepth > 0, GLASS_BUDGET: glassDepth > 0, GLASS_CLAMP: glassDepth > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

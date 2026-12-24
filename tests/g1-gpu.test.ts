@@ -195,7 +195,7 @@ describe('what is the GPU’s', () => {
     Object.assign(s.environment, { kind: 3, backgroundMode: 3 });
     expect(gpuGaps(s)).toEqual([]);
     const p = packScene(s);
-    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, FILM: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, SHAPES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, STRANDS: false, PINS: false, GLASS_LOBE: false, GLASS_BUDGET: false, GLASS_CLAMP: false, PASSES: false, SPLIT: false });
+    expect(p.features).toEqual({ ENV_MAP: false, PLATE: false, EMIT: false, TEXTURES: false, PASSABLE: false, GLASS: false, PROGRAMS: false, SEE_PROGRAMS: false, PATTERNS: false, WOVEN: false, FILM: false, MEDIA: false, NESTED: false, IES: false, LINKS: false, SHAPES: false, HIDDEN: false, PANORAMA: false, LENS: false, PANE: false, SECTION: false, WEATHER: false, FLOORWET: false, CATCHER: false, EFFECTS: false, CAUSTICS: false, MOTION: false, INSTANCED: false, VOLUMES: false, STRANDS: false, PINS: false, GLASS_LOBE: false, GLASS_BUDGET: false, GLASS_CLAMP: false, PASSES: false, SPLIT: false });
     expect(p.uniforms[6 * 4 + 3]).toBe(1);
     expect([...p.uniforms.slice(20, 23)]).toEqual([0.1, 0.3, 0.6].map(Math.fround));
   });

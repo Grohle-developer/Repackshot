@@ -5,7 +5,11 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
-Nothing yet.
+### Rendering
+
+- **Full on the graphics card works again, and starts in seconds (G17).** With *Render with ▸ GPU* (and *Automatic*) the card had to compile a program of several thousand lines before the first image, and since the last versions that took minutes: with the native engine nothing was drawn in *Full* meanwhile, and in most sessions the card never got to render. The program is now written for what the scene has, and compiles in seconds the first time; from then on it is kept on disk and the card draws about two seconds after the application opens.
+- **Nothing waits for the card (G17).** While it gets ready for a scene, the first time only, the CPU shows the view and the meter says so; the view goes over to the card by itself. A Render waits for it and says so.
+- **A card that fails is not given up for the whole session (G17).** A scene that does not fit in the card's memory is the CPU's, and the next one is tried on the card again; after a driver reset or the computer's sleep the card is opened again.
 
 ## v0.2.14 — 2026-12-18
 
