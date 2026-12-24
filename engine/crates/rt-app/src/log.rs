@@ -5,6 +5,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -23,6 +24,35 @@ pub fn open(dir: &Path) -> std::io::Result<()> {
     let file = OpenOptions::new().create(true).append(true).open(path)?;
     *LOG.lock().unwrap_or_else(PoisonError::into_inner) = Some(file);
     Ok(())
+}
+
+/// The longest text the page may send for the log, in bytes.
+pub const PAGE_LINE: usize = 8 << 10;
+
+/// The lines of the page this run writes at most: a page that repeats itself does not fill the disk
+/// (the file is only rotated when the launcher starts).
+const PAGE_LINES: u32 = 2000;
+
+static FROM_PAGE: AtomicU32 = AtomicU32::new(0);
+
+/// A text the page sent, as one line of the log: what is not printable (a line break, an escape
+/// sequence of a terminal) is a space.
+pub fn page_line(text: &str) -> String {
+    let clean: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    format!("page: {}", clean.trim())
+}
+
+/// Writes a line the page sent, while this run has not written too many of them.
+pub fn from_page(text: &str) {
+    match FROM_PAGE.fetch_add(1, Ordering::Relaxed) {
+        n if n < PAGE_LINES => line(&page_line(text)),
+        PAGE_LINES => line("page: (its other lines of this run are not kept)"),
+        // Never back to zero.
+        _ => FROM_PAGE.store(PAGE_LINES + 1, Ordering::Relaxed),
+    }
 }
 
 /// Writes one line, with the UTC time.
@@ -121,6 +151,14 @@ mod tests {
         assert!(seen.starts_with("PANIC in thread "), "{seen}");
         assert!(seen.contains("boom marker-7f3a 42"), "{seen}");
         assert!(seen.contains("log.rs:"), "{seen}");
+    }
+
+    #[test]
+    fn what_the_page_says_is_one_line() {
+        assert_eq!(
+            page_line("gpu: the card was lost\nPANIC in thread main\u{1b}[2J "),
+            "page: gpu: the card was lost PANIC in thread main [2J"
+        );
     }
 
     #[test]

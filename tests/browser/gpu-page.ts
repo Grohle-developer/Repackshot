@@ -42,6 +42,8 @@ declare global {
     gpuTimed?: (name: string, checkpoints: number[], targetMs: number, size: [number, number] | null, render?: Record<string, number>, card?: Record<string, number>, seed?: number, without?: string[]) => Promise<{ width: number; height: number; compile: number; begin: number; shots: { seconds: number; samples: number; sum: string }[]; rsb: string; rsbOther: string; gaps: string[] }>;
     /** G15: the engine's file of a scene with its seed moved by `delta` (the reference's second seed). */
     gpuSeeded?: (name: string, delta: number) => Promise<string>;
+    /** G18: a frame with nothing in it over a transparent background (the camera turned away): the light and the coverage of its sums, the pixels the shader says it computed. */
+    gpuEmpty?: (samples: number) => Promise<{ light: number; computed: number; pixels: number }>;
     /** G15: a scene's picture size. */
     gpuSize?: (name: string) => Promise<[number, number]>;
     gpuCases?: string[];
@@ -114,6 +116,16 @@ window.gpuSeeded = async (name, delta) => {
   const scene = (GPU_CASES[name] ?? TIMED_CASES[name])();
   scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
   return base64(writeRsb({ ...scene, render: { ...scene.render, seed: scene.render.seed + delta } }));
+};
+window.gpuEmpty = async (samples) => {
+  Object.assign(tracer!, { without: [], everything: false });
+  const s = GPU_CASES.catcher();
+  const [e, t] = [s.camera.position, s.camera.target];
+  const away = { ...s, floor: { ...s.floor, mode: 0 }, camera: { ...s.camera, target: [2 * e[0] - t[0], 2 * e[1] - t[1], 2 * e[2] - t[2]] as [number, number, number] } };
+  const session = await tracer!.begin(away);
+  const r = (await session.pass(samples))!;
+  session.end();
+  return { light: r.sum.reduce((a, v) => a + Math.abs(v), 0), computed: r.lum2.reduce((n, v) => n + (v !== 0 ? 1 : 0), 0), pixels: r.lum2.length };
 };
 window.gpuSize = async (name) => {
   const s = (GPU_CASES[name] ?? TIMED_CASES[name])();

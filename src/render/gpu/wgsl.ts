@@ -193,7 +193,8 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
   }
 //#end
   sums[i] += total;
-  atomicStore(&lum2[i], bitcast<u32>(bitcast<f32>(atomicLoad(&lum2[i])) + squares));
+  // G18: never a zero, even where every sample was black: the least number above it says that the pixel's samples were computed (tracer.ts gpuSumsProblem).
+  atomicStore(&lum2[i], max(1u, bitcast<u32>(bitcast<f32>(atomicLoad(&lum2[i])) + squares)));
 }
 `;
 

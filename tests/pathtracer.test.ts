@@ -24,6 +24,7 @@ import { passMask } from '../src/core/passes';
 import { GpuLane, type DeviceChoice } from '../src/render/gpu/choice';
 import type { GpuScene } from '../src/render/gpu/scene';
 import type { GpuTracer } from '../src/render/gpu/tracer';
+import { ImageTooLarge } from '../src/render/gpu/errors';
 import { GPU_CASES } from './browser/gpu-scene';
 import { AdaptiveState, rescaledSums, rescaledSumsTiles, type BlockWork } from '../src/render/adaptive';
 import { planPasses } from '../src/render/gpu/passes';
@@ -1324,15 +1325,17 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     tone: () => ({ exposureEv: 0.5, tonemap: 2 }),
   });
   /** A card whose every sample is `value`, that may fail as it begins or at its nth pass. */
-  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number; noisy?: boolean }) {
+  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number; noisy?: boolean; /** G18: as it fails it is lost. */ loses?: boolean; /** G18: it has no room for the image, known before it is begun or as it is. */ room?: 'NONE' | 'NOT_WITH_THE_SCENE' }) {
     const log = { begun: 0, ended: 0, counts: [] as number[], blocks: [] as { work: BlockWork[]; iteration: number }[], asked: [] as number[] };
     const tracer = {
       name: 'Card',
       lost: false,
+      takes: () => opts.room !== 'NONE',
       begin: async (_scene: unknown, _key: string, o: { passes?: number } = {}) => {
         log.begun++;
         log.asked.push(o.passes ?? 0);
         if (opts.begin === false) throw new Error('no memory');
+        if (opts.room === 'NOT_WITH_THE_SCENE') throw new ImageTooLarge(2 ** 32);
         let done = 0;
         let passes = 0;
         // G14: the samples of each block of 8 x 8 pixels of the 64 x 32 image (a noisy card: the left quarter is noisy, the rest is clean).
@@ -1353,7 +1356,11 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
           pass: async (count: number, stopped?: () => boolean) => {
             await new Promise((r) => setTimeout(r, 1));
             if (stopped?.()) return null;
-            if (++passes === opts.failAt) throw new Error('card lost');
+            if (++passes === opts.failAt) {
+              tracer.lost = opts.loses === true;
+              // What a browser says of a buffer that was being read when the card was lost.
+              throw opts.loses ? new DOMException('the device was lost', 'AbortError') : new Error('card lost');
+            }
             log.counts.push(count);
             done += count;
             counts.fill(done);
@@ -1479,9 +1486,69 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     expect(warn).toHaveBeenCalled();
     expect(jobs(workers).length).toBeGreaterThan(0);
     expect(c.log.ended).toBe(c.log.begun - ('begin' in how ? 1 : 0));
-    // And nothing more is asked of it.
-    await engine.renderPixels({ ...size, maxSamples: 1 });
-    expect(c.log.begun).toBe(1);
+    // G18: the image says why.
+    expect(px).toMatchObject({ gpuWhy: ['FAILED'], gpuFailure: lane.failure });
+    // G18: the next Render is the card's to try (it was given up for the session); three failures in a row, and it is left alone for a while.
+    for (const begun of [2, 3, 3]) {
+      await engine.renderPixels({ ...size, maxSamples: 7 });
+      expect(c.log.begun).toBe(begun);
+    }
+  });
+
+  it('G18: a card that is lost on the way is waited for, and makes the render when it is back', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const [first, second] = [card({ pixels: 64 * 32, failAt: 2, loses: true }), card({ pixels: 64 * 32 })];
+    engine.setGpu(first.lane('GPU'));
+    engine.sync(exampleState(), null);
+    engine.cardAgain = async () => (engine.setGpu(second.lane('GPU')), true);
+    const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true });
+    expect(px.gpu).toEqual({ name: 'Card' });
+    expect(px.gpuWhy).toBeUndefined();
+    expect(px.sum![0]).toBeCloseTo(0.25 * 7, 6);
+    expect([first.log.ended, second.log.begun, second.log.ended]).toEqual([1, 1, 1]);
+    expect(jobs(workers)).toEqual([]);
+    // One that does not come back, or is lost again, leaves the render to the workers.
+    for (const again of [false, true]) {
+      engine.setGpu(card({ pixels: 64 * 32, failAt: 1, loses: true }).lane('GPU'));
+      engine.cardAgain = async () => (again && engine.setGpu(card({ pixels: 64 * 32, failAt: 1, loses: true }).lane('GPU')), again);
+      const cpu = await engine.renderPixels({ ...size, maxSamples: 7 });
+      expect([again, cpu.gpu, cpu.gpuWhy, cpu.samples]).toEqual([again, undefined, ['FAILED'], 7]);
+    }
+    // A stop while it waits is a stop.
+    const abort = new AbortController();
+    engine.setGpu(card({ pixels: 64 * 32, failAt: 1, loses: true }).lane('GPU'));
+    engine.cardAgain = async () => (abort.abort(), true);
+    await expect(engine.renderPixels({ ...size, maxSamples: 7, signal: abort.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('G18: an error of the page beside the card is not the card’s', async () => {
+    const { pool } = await fakePool(1, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    const lane = c.lane('GPU');
+    engine.setGpu(lane);
+    engine.sync(exampleState(), null);
+    pool.tonemap = async () => Promise.reject(new RangeError('Array buffer allocation failed'));
+    await expect(engine.renderPixels({ ...size, maxSamples: 2 })).rejects.toThrow('allocation failed');
+    expect([lane.failed, engine.gpuDown, c.log.ended]).toEqual([null, false, 1]);
+  });
+
+  it.each(['NONE', 'NOT_WITH_THE_SCENE'] as const)('G18: an image the card has no room for (%s) is the CPU’s, and the next one the card’s', async (room) => {
+    const { pool, workers } = await fakePool(1, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32, room });
+    const lane = c.lane('GPU');
+    engine.setGpu(lane);
+    engine.sync(exampleState(), null);
+    const px = await engine.renderPixels({ ...size, maxSamples: 3 });
+    expect([px.gpu, px.gpuWhy, px.gpuFailure, lane.failed]).toEqual([undefined, ['TOO_LARGE'], undefined, null]);
+    expect(jobs(workers).length).toBeGreaterThan(0);
+    // It is known from then on, without trying again; and with another engine to fall back on, it is that one's.
+    expect(engine.renderReasons({ ...size, maxSamples: 3 })).toEqual(['TOO_LARGE']);
+    expect(c.log.begun).toBe(room === 'NONE' ? 0 : 1);
+    // A smaller one is the card's to make (nothing failed).
+    if (room === 'NOT_WITH_THE_SCENE') expect(engine.renderReasons({ ...size, width: 32, maxSamples: 3 })).toEqual([]);
   });
 
   it('with another engine to fall back on, a card that fails throws', async () => {

@@ -13,11 +13,15 @@ import { passFeatures, planPasses, type PassPlan } from './passes';
 import { PATH_BITS } from './pass-bits';
 import { photonSlots } from './caustics';
 import type { BlockWork } from '../adaptive';
+import { ImageTooLarge } from './errors';
+import { gpuLog } from './log';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
 const TARGET_MS = 60;
 /** G14: the bytes of the uniform that says what a dispatch does (wgsl.ts `Step`). */
 const JOB_BYTES = 64;
+/** G18: a shader that takes this long to compile, ms, is told in the log. */
+const SLOW_SHADER_MS = 1000;
 /** G15: the most bytes the photon maps the card holds at once take (their photons and grids). */
 const MAPS_BYTES = 256 * 2 ** 20;
 
@@ -65,24 +69,21 @@ interface Held {
   free(): void;
 }
 
-/** One user less. */
 /**
  * What is wrong with the sums a card gave back after `samples` samples, or null when they can be an image: a value that
  * is not a number (the shader drops a sample that is not finite, so one can only come from a driver that computes it
- * wrongly), or nothing at all where every pixel had samples (not even the coverage every opaque sample adds to; the one
- * real image of zeros, an empty set over a transparent background, then renders on the CPU, which costs nothing there).
+ * wrongly), or pixels whose samples were not computed. G18: the shader says that in `lum2`, which it never leaves at zero:
+ * an image of zeros is one (an animation's frame with nothing in it over a transparent background), if every pixel was.
  */
-export function gpuSumsProblem(sum: Float32Array, samples: number): string | null {
+export function gpuSumsProblem({ sum, lum2 }: GpuSums, samples: number): string | null {
   let notFinite = 0;
-  let any = false;
-  for (let i = 0; i < sum.length; i++) {
-    const v = sum[i]!;
-    if (!Number.isFinite(v)) notFinite++;
-    else if (v !== 0) any = true;
-  }
+  for (let i = 0; i < sum.length; i++) if (!Number.isFinite(sum[i]!)) notFinite++;
   if (notFinite > 0) return `the graphics card computed ${notFinite} values that are not numbers (its driver gets the shader wrong)`;
-  if (samples > 0 && sum.length > 0 && !any) return 'the graphics card returned an empty image (its driver did not run the shader)';
-  return null;
+  if (samples <= 0) return null;
+  let left = 0;
+  for (let i = 0; i < lum2.length; i++) if (lum2[i] === 0) left++;
+  if (left === 0) return null;
+  return left === lum2.length ? 'the graphics card returned an empty image (its driver did not run the shader)' : `the graphics card left ${left} pixels without samples (its driver did not run the shader for them)`;
 }
 
 /** G17: what `begin` throws, asked not to wait, when a shader the scene needs is still compiling: `ready` resolves when it can be begun (and rejects when the card refuses the shader). */
@@ -92,6 +93,7 @@ export class ShaderPending extends Error {
   }
 }
 
+/** One user less. */
 function release(h: Held): void {
   if (--h.users <= 0 && h.old) h.free();
 }
@@ -212,13 +214,15 @@ export class GpuTracer {
     });
   }
 
-  /** A tracer on this computer's graphics card, or null: no WebGPU, no card (a software adapter is the CPU's work, slower), or a shader it refuses. */
+  /** A tracer on this computer's graphics card, or null (and the log says why): no WebGPU, no card (a software adapter is the CPU's work, slower), or one that gives no device. */
   static async open(opts: { software?: boolean; spawn?: () => Worker; decode?: DecodeHdri } = {}): Promise<GpuTracer | null> {
     const gpu = typeof navigator === 'undefined' ? undefined : navigator.gpu;
-    if (!gpu) return null;
+    const none = (why: string): null => (gpuLog(`no graphics card to render on: ${why}`, true), null);
+    if (!gpu) return none('this browser has no WebGPU');
     try {
       const adapter = await gpu.requestAdapter({ powerPreference: 'high-performance' });
-      if (!adapter || (adapter.info.isFallbackAdapter && !opts.software)) return null;
+      if (!adapter) return none('WebGPU offers none');
+      if (adapter.info.isFallbackAdapter && !opts.software) return none(`WebGPU offers only its software one (${adapter.info.description || adapter.info.vendor})`);
       // Big models and big images: as much as the card binds.
       const { maxStorageBufferBindingSize, maxBufferSize } = adapter.limits;
       const device = await adapter.requestDevice({ requiredLimits: { maxStorageBufferBindingSize, maxBufferSize } });
@@ -228,10 +232,11 @@ export class GpuTracer {
         entries: [...[0, 1, 2, 3, 4, 9].map((b) => buffer(b, 'read-only-storage')), buffer(5, 'storage'), buffer(8, 'storage'), buffer(6, 'uniform'), buffer(7, 'uniform'), image(10), image(11)],
       });
       const i = adapter.info;
-      return new GpuTracer(device, layout, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null);
+      const name = i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU';
+      gpuLog(`the card is ${name} (buffers of ${Math.floor(Math.min(maxStorageBufferBindingSize, maxBufferSize) / 2 ** 20)} MB)`);
+      return new GpuTracer(device, layout, name, opts.spawn ?? null, opts.decode ?? null);
     } catch (err) {
-      console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
-      return null;
+      return none(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -245,6 +250,21 @@ export class GpuTracer {
     return m;
   }
 
+  /** G17: a shader that compiles, `made` of `all`: known to be there when it is. G18: one that is refused is not kept, so that the next who needs it asks again. */
+  private watch<T>(made: Promise<T>, all: Map<string, Promise<T>>, key: string, settled: string): void {
+    const t = performance.now();
+    made.then(
+      () => {
+        this.settled.add(settled);
+        const ms = performance.now() - t;
+        if (ms >= SLOW_SHADER_MS) gpuLog(`a shader took ${(ms / 1000).toFixed(1)} s to compile (${settled || 'plain'})`);
+      },
+      () => {
+        if (all.get(key) === made) all.delete(key);
+      },
+    );
+  }
+
   /** The shader for a scene with `features`, compiled the first time one asks for it. */
   private pipeline(features: Partial<GpuFeatures>, entry: 'main' | 'blocks' = 'main'): Promise<GPUComputePipeline> {
     const on = this.features(features);
@@ -253,7 +273,7 @@ export class GpuTracer {
     if (!p) {
       p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint: entry } });
       this.pipelines.set(key, p);
-      p.then(() => this.settled.add(key)).catch(() => {});
+      this.watch(p, this.pipelines, key, key);
       if (entry === 'main') p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
     }
     return p;
@@ -270,7 +290,7 @@ export class GpuTracer {
       const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint } });
       p = Promise.all([make('photonClear'), make('photonTrace'), make('photonScan'), make('photonSort')]).then(([clear, trace, scan, sort]) => ({ clear, trace, scan, sort }));
       this.photonPipelines.set(key, p);
-      p.then(() => this.settled.add(`photons:${key}`)).catch(() => {});
+      this.watch(p, this.photonPipelines, key, `photons:${key}`);
     }
     return p;
   }
@@ -297,12 +317,21 @@ export class GpuTracer {
     return t;
   }
 
-  /** Throws when the card has no buffer of `bytes`. */
-  private fits(bytes: number): void {
+  /** The largest buffer the card binds. */
+  private get most(): number {
     const { maxStorageBufferBindingSize, maxBufferSize } = this.device.limits;
-    if (bytes > Math.min(maxStorageBufferBindingSize, maxBufferSize)) throw new Error(`the scene needs a buffer of ${Math.ceil(bytes / 2 ** 20)} MB`);
+    return Math.min(maxStorageBufferBindingSize, maxBufferSize);
   }
 
+  /** Throws when the card has no buffer of `bytes` for a scene's parts or images. */
+  private fits(bytes: number): void {
+    if (bytes > this.most) throw new Error(`the scene needs a buffer of ${Math.ceil(bytes / 2 ** 20)} MB`);
+  }
+
+  /** G18: whether the card has room for an image of `pixels` with the passes of the mask `passes`. */
+  takes(pixels: number, passes: number): boolean {
+    return pixels * (1 + planPasses(passes).slots) * 16 <= this.most;
+  }
 
   /** The parts of a scene with their BVH, made in the worker when there is one. */
   private async pack(job: GeometryJob, meshKey: string): Promise<PackedGeometry> {
@@ -414,7 +443,7 @@ export class GpuTracer {
     const pixels = scene.render.width * scene.render.height;
     // G14: the passes asked for, in planes after the sums (and the photons).
     const plan = planPasses(opts.passes ?? 0);
-    this.fits((pixels * (1 + plan.slots)) * 16);
+    if (!this.takes(pixels, plan.mask)) throw new ImageTooLarge(pixels * (1 + plan.slots) * 16);
     const geometryOf = geometryJob(scene);
     const key = `${meshKey}|${JSON.stringify([geometryOf.uvs.indexOf(true) < 0 ? 0 : geometryOf.uvs, geometryOf.bends.indexOf(true) < 0 ? 0 : geometryOf.bends, geometryOf.instances.map((i, k) => [i.mesh, geometryOf.bevel[k] || geometryOf.curvature[k], geometryOf.instanced[k], ...i.transform, ...(geometryOf.moving[k] ?? [])])])}`;
     const same = () => meshKey !== '' && this.held?.key === key;
@@ -479,38 +508,53 @@ export class GpuTracer {
       made.splice(0).forEach((b) => b.destroy());
       letGo();
     };
-    const p = packScene(scene, geo.bounds, env?.map, clear);
-    const texture = (...of: Parameters<GpuTracer['texture']>) => {
-      const t = this.texture(...of);
-      made.push(t);
-      return t;
+    const [parts, sky, pics] = [geo, env, held];
+    // The scene's records and the render's own buffers.
+    const lay = () => {
+      const p = packScene(scene, parts.bounds, sky?.map, clear);
+      const texture = (...of: Parameters<GpuTracer['texture']>) => {
+        const t = this.texture(...of);
+        made.push(t);
+        return t;
+      };
+      const none = sky && p.plate ? null : texture(1, 1, 'rgba8unorm', null, 4);
+      const plate = p.plate ? texture(p.plate.width, p.plate.height, 'rgba8unorm', p.plate.data as Uint8Array<ArrayBuffer>, 4) : none!;
+      // G13: the photons of a pass go after the pixels' sums (4 vec4 each), the heads of their grid after the pixels' variances.
+      // G15: the maps of `slots` passes at once, one after the other.
+      const caustics = p.caustics;
+      const slots = caustics ? photonSlots(caustics.photons, caustics.buckets, Math.min(MAPS_BYTES, this.most - (1 + plan.slots) * pixels * 16)) : 1;
+      // G15: the photons as traced (4 vec4 each), sorted (4 more), and a slot's buckets' starts, end and cursors.
+      const planesAt = pixels + (caustics?.photons ?? 0) * 8 * slots;
+      if ((planesAt + plan.slots * pixels) * 16 > this.most) throw new ImageTooLarge((planesAt + plan.slots * pixels) * 16);
+      const sums = buffer((planesAt + plan.slots * pixels) * 16, STORAGE | COPY_SRC);
+      const lum2 = buffer((pixels + (caustics ? (2 * caustics.buckets + 1) * slots : 0)) * 4, STORAGE | COPY_SRC);
+      const out = buffer(pixels * 20, MAP_READ | COPY_DST);
+      const job = buffer(JOB_BYTES, UNIFORM | COPY_DST);
+      // G14: the list of blocks of an adaptive pass is after the tables (3 numbers each: the block, the sample its pixels start at, how many).
+      const blockCount = Math.ceil(p.width / GROUP) * Math.ceil(p.height / GROUP);
+      const tablesBuffer = buffer(p.tables.byteLength + blockCount * 12, STORAGE | COPY_DST);
+      d.queue.writeBuffer(tablesBuffer, 0, p.tables);
+      const listAt = p.tables.length;
+      const group = d.createBindGroup({
+        layout: this.layout,
+        entries: [
+          ...[parts.nodes, parts.tris, filled(p.surfaces, STORAGE), pics?.texels ?? buffer(4, STORAGE), tablesBuffer, sums, filled(p.uniforms, UNIFORM), job, lum2, parts.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
+          ...[sky?.texture ?? none!, plate].map((t, k) => ({ binding: 10 + k, resource: t.createView() })),
+        ],
+      });
+      return { p, caustics, slots, planesAt, sums, lum2, out, job, tablesBuffer, listAt, group };
     };
-    const none = env && p.plate ? null : texture(1, 1, 'rgba8unorm', null, 4);
-    const plate = p.plate ? texture(p.plate.width, p.plate.height, 'rgba8unorm', p.plate.data as Uint8Array<ArrayBuffer>, 4) : none!;
-    // G13: the photons of a pass go after the pixels' sums (4 vec4 each), the heads of their grid after the pixels' variances.
-    // G15: the maps of `slots` passes at once, one after the other.
-    const caustics = p.caustics;
-    const { maxStorageBufferBindingSize, maxBufferSize } = d.limits;
-    const slots = caustics ? photonSlots(caustics.photons, caustics.buckets, Math.min(MAPS_BYTES, Math.min(maxStorageBufferBindingSize, maxBufferSize) - (1 + plan.slots) * pixels * 16)) : 1;
-    // G15: the photons as traced (4 vec4 each), sorted (4 more), and a slot's buckets' starts, end and cursors.
-    const planesAt = pixels + (caustics?.photons ?? 0) * 8 * slots;
-    this.fits((planesAt + plan.slots * pixels) * 16);
-    const sums = buffer((planesAt + plan.slots * pixels) * 16, STORAGE | COPY_SRC);
-    const lum2 = buffer((pixels + (caustics ? (2 * caustics.buckets + 1) * slots : 0)) * 4, STORAGE | COPY_SRC);
-    const out = buffer(pixels * 20, MAP_READ | COPY_DST);
-    const job = buffer(JOB_BYTES, UNIFORM | COPY_DST);
-    // G14: the list of blocks of an adaptive pass is after the tables (3 numbers each: the block, the sample its pixels start at, how many).
-    const blockCount = Math.ceil(p.width / GROUP) * Math.ceil(p.height / GROUP);
-    const tablesBuffer = buffer(p.tables.byteLength + blockCount * 12, STORAGE | COPY_DST);
-    d.queue.writeBuffer(tablesBuffer, 0, p.tables);
-    const listAt = p.tables.length;
-    const group = d.createBindGroup({
-      layout: this.layout,
-      entries: [
-        ...[geo.nodes, geo.tris, filled(p.surfaces, STORAGE), held?.texels ?? buffer(4, STORAGE), tablesBuffer, sums, filled(p.uniforms, UNIFORM), job, lum2, geo.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
-        ...[env?.texture ?? none!, plate].map((t, k) => ({ binding: 10 + k, resource: t.createView() })),
-      ],
-    });
+    let laid: ReturnType<typeof lay>;
+    try {
+      laid = lay();
+    } catch (err) {
+      // G18: what was put on the card by then is freed, and the scopes closed: the next session's errors are its own.
+      void d.popErrorScope();
+      void d.popErrorScope();
+      end();
+      throw err;
+    }
+    const { p, caustics, slots, planesAt, sums, lum2, out, job, tablesBuffer, listAt, group } = laid;
     const [memory, validation] = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
     const fault = memory ?? validation;
     if (fault) {
@@ -665,12 +709,12 @@ export class GpuTracer {
       const all = out.getMappedRange().slice(0);
       out.unmap();
       if (this.lost) throw new Error('the graphics card was lost');
-      const sum = new Float32Array(all, 0, pixels * 4);
+      const got: GpuSums = { sum: new Float32Array(all, 0, pixels * 4), lum2: new Float32Array(all, pixels * 16, pixels) };
       // A card whose driver computes the shader wrongly (an Android tablet's showed a grey image) must not pass for a
-      // render: its image is refused, and the CPU renders from then on, saying why.
-      const wrong = gpuSumsProblem(sum, done);
+      // render: its image is refused, and the CPU renders it, saying why.
+      const wrong = gpuSumsProblem(got, done);
       if (wrong) throw new Error(wrong);
-      return { sum, lum2: new Float32Array(all, pixels * 16, pixels) };
+      return got;
     };
     // G14: the planes of the passes, on the page (the albedo and the exact passes are the first round's; the paths' go on).
     const planes = async (): Promise<Float32Array | null> => {

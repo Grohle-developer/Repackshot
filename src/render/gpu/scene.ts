@@ -147,7 +147,8 @@ const MATERIAL_FLAG_THIN = 2;
 const DEFAULT_DEPTH = 8;
 
 /** Why a scene is not the GPU's (yet). */
-export type GpuGap = 'PROGRAMS' | 'EFFECTS' | 'SECTION' | 'WEATHER' | 'CAUSTICS' | 'LENS' | 'ENVIRONMENT' | 'BACKPLATE' | 'IES' | 'INSTANCE_FLAGS' | 'MOTION' | 'INSTANCED' | 'STRANDS' | 'EMPTY';
+export const GPU_GAPS = ['PROGRAMS', 'EFFECTS', 'SECTION', 'WEATHER', 'CAUSTICS', 'LENS', 'ENVIRONMENT', 'BACKPLATE', 'IES', 'INSTANCE_FLAGS', 'MOTION', 'INSTANCED', 'STRANDS', 'EMPTY'] as const;
+export type GpuGap = (typeof GPU_GAPS)[number];
 
 /** The widest and tallest background image every card with WebGPU takes. */
 const MAX_PLATE = 8192;
