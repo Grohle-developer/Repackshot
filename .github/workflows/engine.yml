@@ -428,85 +428,75 @@ jobs:
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: node ${{ github.workspace }}/engine/tools/wasi-run.mjs
         run: |
-          cargo test -p rt-core --release --target wasm32-wasip1
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1
-          # M7: the pinned image of the thin films (the glass balls under a multicoat and the sensor under a film) and the
-          # film model's own checks (the closed forms, the energy), named, in WebAssembly too.
-          cargo test -p rt-core --release --target wasm32-wasip1 the_m7_film_scene_has_a_pinned_hash_on_every_platform
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 the_m7_film_scene_has_a_pinned_hash_on_every_platform
-          cargo test -p rt-core --release --target wasm32-wasip1 bsdf::film
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 bsdf::film
-          # L11: the pinned image of the light profile and gobo scene (a feathered, hot, barn-doored panel, a spot projecting a
-          # gobo, a flag hidden to the camera), the profile's power against its closed forms (sampled and integrated), and the
-          # gobo's transmitted fraction against its mask's mean, named, in WebAssembly too.
-          cargo test -p rt-core --release --target wasm32-wasip1 the_l11_light_scene_has_a_pinned_hash_on_every_platform
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 the_l11_light_scene_has_a_pinned_hash_on_every_platform
-          cargo test -p rt-core --release --target wasm32-wasip1 shaping_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 shaping_tests
-          cargo test -p rt-core --release --target wasm32-wasip1 l11_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 l11_tests
-          # W1: the pinned image of the pins of the environment, and the pins' own checks (power, unbiased sampling,
-          # MIS through the integrator, determinism), named, in WebAssembly too.
-          cargo test -p rt-core --release --target wasm32-wasip1 the_w1_pins_scene_has_a_pinned_hash_on_every_platform
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 the_w1_pins_scene_has_a_pinned_hash_on_every_platform
-          cargo test -p rt-core --release --target wasm32-wasip1 environment::pins
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 environment::pins
-          cargo test -p rt-core --release --target wasm32-wasip1 w1_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 w1_tests
-          # E14: the pinned image of the lens stack with the glass depth (six elements, an iris, a panel behind), and the
-          # budgets' own checks (a stack of slabs against its closed form, the clamp of a delta chain, the furnace, the
-          # reference at a very high single depth, determinism), named, in WebAssembly too.
-          cargo test -p rt-core --release --target wasm32-wasip1 the_e14_lens_stack_has_a_pinned_hash_on_every_platform
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 the_e14_lens_stack_has_a_pinned_hash_on_every_platform
-          cargo test -p rt-core --release --target wasm32-wasip1 e14_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 e14_tests
-          # S8: the strands (the curve test along a curve, the BVH against the loop over every segment, the fibre's
-          # furnace and reciprocity, the pinned image of a lit fur): already in the two runs above, named here so that
-          # the pin's two builds are read in the log.
-          cargo test -p rt-core --release --target wasm32-wasip1 s8_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 s8_tests
-          # M5b: the fuzzy fabric (woven threads, their sheen and S8's fibres standing off them): its furnace, the
-          # blend's continuity and the pinned image, named, in WebAssembly too.
-          cargo test -p rt-core --release --target wasm32-wasip1 m5b_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 m5b_tests
-          # E15: the denoiser's guides through glass (the pinned guides of a pane over a label, the Fresnel closed forms,
-          # the pass contract of X2 untouched) and the pinned denoised image of a pane over stripes, in WebAssembly too.
-          cargo test -p rt-core --release --target wasm32-wasip1 e15_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-core --release --target wasm32-wasip1 e15_tests
-          cargo test -p rt-post --release --target wasm32-wasip1 glass_tests
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-post --release --target wasm32-wasip1 glass_tests
-          # S3b: the rain and the dust on the front glass, and the image through the pane they leave, give the
-          # native pins in WebAssembly too.
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test wet
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test wet
-          # S3c: the rain, dust and snow on the parts, and the image of the parts they leave, too. S3d: and the drops in
-          # the air, their image and the passes that name them by their part. S3f: and the organic drops, their pins and the
-          # image of their shapes.
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts
-          # S3e: moving parts, the studio floor, the set's fine samples, the motes, the wind and the edge runs, and
-          # their pinned parts and images.
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_s3e
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_s3e
-          # U16: the parts that keep dry, and the critical radius of every family the inspector states (the fixture
-          # the page's port matches bit for bit).
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_u16
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_u16
-          # S3g: runners that leave their trail and no beads, pearls past the transition, outlines of the contact area,
-          # and the pinned run of the pearls.
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_s3g
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_s3g
-          # S7: the liquids (the litre that keeps its volume, honey against water, the glass that holds, the pinned pour
-          # and the image of the water in its glass, nested by priority).
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid
-          # S7b: a source of liquid (the flow's volume, the jet, a faster jet's reach, the tap into its glass and the
-          # pinned tap).
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
-          # S10: the smooth surface (anisotropic kernels): its pinned mesh, and the style in the frames and the scene.
-          cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_smooth
-          RUSTFLAGS="-C target-feature=+simd128" cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_smooth
+          # The two builds, scalar and simd128, side by side: the same commands, each with its own folder of compiled code
+          # and its own log, shown when both are done. The first command that fails ends its build's run and the step.
+          suite() {
+            cargo test -p rt-core --release --target wasm32-wasip1
+            # M7: the pinned image of the thin films (the glass balls under a multicoat and the sensor under a film) and the
+            # film model's own checks (the closed forms, the energy), named, in WebAssembly too.
+            cargo test -p rt-core --release --target wasm32-wasip1 the_m7_film_scene_has_a_pinned_hash_on_every_platform
+            cargo test -p rt-core --release --target wasm32-wasip1 bsdf::film
+            # L11: the pinned image of the light profile and gobo scene (a feathered, hot, barn-doored panel, a spot projecting a
+            # gobo, a flag hidden to the camera), the profile's power against its closed forms (sampled and integrated), and the
+            # gobo's transmitted fraction against its mask's mean, named, in WebAssembly too.
+            cargo test -p rt-core --release --target wasm32-wasip1 the_l11_light_scene_has_a_pinned_hash_on_every_platform
+            cargo test -p rt-core --release --target wasm32-wasip1 shaping_tests
+            cargo test -p rt-core --release --target wasm32-wasip1 l11_tests
+            # W1: the pinned image of the pins of the environment, and the pins' own checks (power, unbiased sampling,
+            # MIS through the integrator, determinism), named, in WebAssembly too.
+            cargo test -p rt-core --release --target wasm32-wasip1 the_w1_pins_scene_has_a_pinned_hash_on_every_platform
+            cargo test -p rt-core --release --target wasm32-wasip1 environment::pins
+            cargo test -p rt-core --release --target wasm32-wasip1 w1_tests
+            # E14: the pinned image of the lens stack with the glass depth (six elements, an iris, a panel behind), and the
+            # budgets' own checks (a stack of slabs against its closed form, the clamp of a delta chain, the furnace, the
+            # reference at a very high single depth, determinism), named, in WebAssembly too.
+            cargo test -p rt-core --release --target wasm32-wasip1 the_e14_lens_stack_has_a_pinned_hash_on_every_platform
+            cargo test -p rt-core --release --target wasm32-wasip1 e14_tests
+            # S8: the strands (the curve test along a curve, the BVH against the loop over every segment, the fibre's
+            # furnace and reciprocity, the pinned image of a lit fur): already in the two runs above, named here so that
+            # the pin's two builds are read in the log.
+            cargo test -p rt-core --release --target wasm32-wasip1 s8_tests
+            # M5b: the fuzzy fabric (woven threads, their sheen and S8's fibres standing off them): its furnace, the
+            # blend's continuity and the pinned image, named, in WebAssembly too.
+            cargo test -p rt-core --release --target wasm32-wasip1 m5b_tests
+            # E15: the denoiser's guides through glass (the pinned guides of a pane over a label, the Fresnel closed forms,
+            # the pass contract of X2 untouched) and the pinned denoised image of a pane over stripes, in WebAssembly too.
+            cargo test -p rt-core --release --target wasm32-wasip1 e15_tests
+            cargo test -p rt-post --release --target wasm32-wasip1 glass_tests
+            # S3b: the rain and the dust on the front glass, and the image through the pane they leave, give the
+            # native pins in WebAssembly too.
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test wet
+            # S3c: the rain, dust and snow on the parts, and the image of the parts they leave, too. S3d: and the drops in
+            # the air, their image and the passes that name them by their part. S3f: and the organic drops, their pins and the
+            # image of their shapes.
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts
+            # S3e: moving parts, the studio floor, the set's fine samples, the motes, the wind and the edge runs, and
+            # their pinned parts and images.
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_s3e
+            # U16: the parts that keep dry, and the critical radius of every family the inspector states (the fixture
+            # the page's port matches bit for bit).
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_u16
+            # S3g: runners that leave their trail and no beads, pearls past the transition, outlines of the contact area,
+            # and the pinned run of the pearls.
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test wet_parts_s3g
+            # S7: the liquids (the litre that keeps its volume, honey against water, the glass that holds, the pinned pour
+            # and the image of the water in its glass, nested by priority).
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid
+            # S7b: a source of liquid (the flow's volume, the jet, a faster jet's reach, the tap into its glass and the
+            # pinned tap).
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_source
+            # S10: the smooth surface (anisotropic kernels): its pinned mesh, and the style in the frames and the scene.
+            cargo test -p rt-phys --release --target wasm32-wasip1 --test liquid_smooth
+          }
+          logs="$(mktemp -d)"
+          suite > "$logs/scalar" 2>&1 & scalar=$!
+          RUSTFLAGS="-C target-feature=+simd128" CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target}/simd128" suite > "$logs/simd128" 2>&1 & simd=$!
+          failed=0
+          wait "$scalar" || failed=1
+          wait "$simd" || failed=1
+          for build in scalar simd128; do echo "== $build"; cat "$logs/$build"; done
+          rm -rf "$logs"
+          exit "$failed"
 
       - name: Ray throughput (smoke run of rt-bench)
         run: cargo run --release -p rt-cli --bin rt-bench -- --rays 200000 --triangles 200000
