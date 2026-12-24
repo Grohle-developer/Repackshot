@@ -6,11 +6,13 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 ## Unreleased
 
+Nothing yet: the next points start at 325.
+
+## v0.2.15
+
 323. [ ] **Full on the graphics card, with the native engine.** In *Settings ▸ Render engine* choose *Engine ▸ Native* and *Render with ▸ GPU*, close Repackshot and open it again. Open the example and press *Full*: a picture must appear within a few seconds, from the CPU, with the note *The graphics card is getting ready for this scene (first time only)* in the meter; then, without touching anything, the meter must name your card and the samples must climb quickly. Give the *Body* a glass, then a wood: each may show that note again for some seconds, and never an empty view. Close and open again with the same project: the card must draw almost at once. Record: the seconds until the card's name appears the first time and the second, and your card's model.
 
 324. [ ] **The card comes back.** With the example in *Full* on the card, put the computer to sleep and wake it: the view must go on (from the CPU at most for a moment) and the meter must name the card again within a few seconds. Record: what the meter says if it does not.
-
-The next points start at 325.
 
 ## v0.2.14
 

@@ -5,6 +5,10 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+Nothing yet.
+
+## v0.2.15 — 2026-12-24
+
 ### Rendering
 
 - **Full on the graphics card works again, and starts in seconds (G17).** With *Render with ▸ GPU* (and *Automatic*) the card had to compile a program of several thousand lines before the first image, and since the last versions that took minutes: with the native engine nothing was drawn in *Full* meanwhile, and in most sessions the card never got to render. The program is now written for what the scene has, and compiles in seconds the first time; from then on it is kept on disk and the card draws about two seconds after the application opens.
