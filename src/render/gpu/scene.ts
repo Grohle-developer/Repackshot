@@ -16,6 +16,7 @@ import { MM2_TO_M2, causticBlock, causticSpheres, firstRadius, focusesLight, pix
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
 import { packPins, type GpuPin, type PinPack } from './pins';
+import { PORTAL_SHARE, packPortals, skyLuminance, type GpuPortal } from './portals';
 import { NOISE_PERMUTATION } from '../../core/patterns';
 import { sobolTable } from './sobol';
 import { isPatternKind, patternNumbers, placementRecord, placePattern, type GpuPattern } from './patterns';
@@ -101,6 +102,8 @@ export interface GpuScene {
   smoke?: { min: Vec; max: Vec; sigmaMax: number; albedo: Vec; g: number; frame: Uint8Array }[];
   /** G14, K8: the light group of every light, of every material's emission, of the environment and of the background (src/io/rsb.ts `RsbLightGroups`); absent: all in group 0. */
   lightGroups?: { environment: number; backdrop: number; lights: number[]; materials: number[] };
+  /** G16 (K4): the portals of the rooms (src/io/rsb.ts `RsbPortal`): the environment's next-event samples are drawn through them. */
+  portals?: GpuPortal[];
 }
 
 /** G12: where `expandEffects` put what the engine prepared, among the scene's instances. */
@@ -1042,6 +1045,8 @@ export interface GpuFeatures {
   GLASS_CLAMP: boolean;
   /** W1: the environment has pins: the shader adds them to the sky, samples them and weighs them (`pinsRadiance`, `pinsPdf`, `pinsSample`). */
   PINS: boolean;
+  /** G16: the environment's samples go through the portals of a room. */
+  PORTALS: boolean;
   /** G14: the render asks for the albedo, the coverage or the exact passes: a second look at the camera rays (the session's, not the scene's). */
   PASSES: boolean;
   /** G14: the render asks for the shadow, the reflection or the light groups: the shader splits the light of the paths. */
@@ -1678,6 +1683,9 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   // S8: the strands' numbers after the pins', at a multiple of 16 floats (the shader finds them by a number of those).
   const laidStrands = s.strandPlan && s.strands ? layStrands(s.strands, s.strandPlan.instances.map((i) => FIRST_RECORD + i)) : null;
   const strandAt = Math.ceil((pinsAt + pinTable.length) / 16) * 16;
+  // G16: the portals' frames and tables after everything else (K4: none for a black environment).
+  const portAt = laidStrands ? strandAt + laidStrands.block.length : pinsAt + pinTable.length;
+  const portals = l.envWeight > 0 ? packPortals(s.portals, skyLuminance(l.env.slice(0, 3), map ?? null, placing, l.pins)) : null;
   const uniforms = new Float32Array([
     ...v3(c.position), lens,
     ...forward, ortho ? 1 : 0,
@@ -1715,9 +1723,11 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     laidStrands ? strandAt / 16 : 0, s.strands?.length ?? 0, laidStrands ? (strandAt + (s.strands?.length ?? 0) * SET_FLOATS) / 16 : 0, laidStrands?.segments ?? 0,
     // W1: where the pins' numbers start in the tables, how many, their share of the samples, and the mass of the environment without them (the ramp's own).
     l.pins ? pinsAt : 0, l.pins?.count ?? 0, l.pins?.share ?? 0, l.baseMass,
+    // G16: where the portals start in the tables (0: none), how many, the share of the environment's samples drawn through them.
+    portals ? portAt : 0, portals?.count ?? 0, portals ? PORTAL_SHARE : 0, 0,
   ]);
   if (glass && !clearTables) throw new Error('no tables of the clear lobe');
-  const tables = new Float32Array(laidStrands ? strandAt + laidStrands.block.length : pinsAt + pinTable.length);
+  const tables = new Float32Array(portAt + (portals?.table.length ?? 0));
   tables.set(FIXED_TABLES);
   if (map) tables.set(map.table, FIXED_TABLES.length);
   tables.set(block, blockAt);
@@ -1726,9 +1736,10 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
   tables.set(volumes, volAt);
   tables.set(pinTable, pinsAt);
   if (laidStrands) tables.set(laidStrands.block, strandAt);
+  if (portals) tables.set(portals.table, portAt);
   return {
     width, height, surfaces: joined(Float32Array.from([surfaces, l.records, solids.records, blocks, laidPrograms, laidPatterns].flat()), tail), tables, uniforms, plate,
-    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, CATCHER: s.floor.mode === 2, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, GLASS_LOBE: glassDepth > 0, GLASS_BUDGET: glassDepth > 0, GLASS_CLAMP: glassDepth > 0, PASSES: false, SPLIT: false },
+    features: { ENV_MAP: !!map, PLATE: plate !== null, EMIT: emits, LINKS: l.links, SHAPES: l.shapes, TEXTURES: textures, PASSABLE: passable, GLASS: glass, PROGRAMS: laidPrograms.length > 0, SEE_PROGRAMS: seeThrough, PATTERNS: patterned, WOVEN: woven, FILM: filmed, MEDIA: solids.media, NESTED: solids.nested, IES: l.ies, HIDDEN: hidden, PANORAMA: pano, LENS: (parts & 1) !== 0, PANE: (parts & 8) !== 0, SECTION: sectionAt >= 0, WEATHER: weather, FLOORWET: floorRel >= 0, CATCHER: s.floor.mode === 2, EFFECTS: !!fxPlan && fxPlan.sets.length > 0, CAUSTICS: !!caustics, MOTION: movers.length > 0 || !!cameraClose, INSTANCED: geometry.tlas > 0, VOLUMES: volumes.length > 0, STRANDS: !!laidStrands, PINS: !!l.pins, PORTALS: !!portals, GLASS_LOBE: glassDepth > 0, GLASS_BUDGET: glassDepth > 0, GLASS_CLAMP: glassDepth > 0, PASSES: false, SPLIT: false },
     caustics,
   };
 }

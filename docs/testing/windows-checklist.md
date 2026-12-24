@@ -1,12 +1,14 @@
 # Windows test checklist
 
-A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 324) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
+A manual test plan for Repackshot on a real Windows machine (Windows 10 or 11, x64), for anyone who wants to try a release and report what they find. It is grouped by version, newest first, and the points are numbered globally (1 to 325) so a report can cite them. The checklist of each version covers what is new in it; earlier checklists still apply in full.
 
 Tick the points as you go. When reporting an issue, state the version and the number of the point that failed, and attach what the point says to record: the exact message, the `<data>\logs\` folder, screenshots, timings or the files involved. The logs are in `<data>\logs\` (in the portable build, `data\logs\` next to the program; installed, `%LOCALAPPDATA%\Repackshot\logs\`), and *Settings ▸ Desktop ▸ Logs* opens the folder.
 
 ## Unreleased
 
-Nothing yet: the next points start at 325.
+325. [ ] **The graphics card uses the window too.** Set up the room of point 320 (*Add ▸ Example room*, scene type *Interior*, every light and the floor lamp deleted, the environment's *Strength* at 1, the window's *Lets light in* on). In *Render settings* choose a fixed 64 samples and no denoise, and render a view of the room from inside, away from the window, once with *Render with ▸ GPU* and once with *Render with ▸ CPU*: the two pictures must be equally bright and **equally smooth** (before this version the GPU one was as grainy as the CPU's with the switch off). Switch *Lets light in* off and render with the GPU again: the same brightness, clearly grainier; *Ctrl+Z* puts it back. Record: the GPU and CPU renders at 64 samples side by side, and the graphics card's name (*Settings ▸ Engine*).
+
+The next points start at 326.
 
 ## v0.2.15
 

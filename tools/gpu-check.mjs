@@ -14,6 +14,9 @@
 //   --controls  (G4) also every feature of the shader switched off on the scene that is for it: that comparison must fail.
 //               (G6) And the shader with everything on three scenes that need none of it: the same picture.
 //   --without KEYS  (O7) the scenes of --only with those features of the shader switched off (NESTED, GLASS...): what a control does, on any scene.
+//   --noise  (G16) also the noise at equal samples: each side a second time with another seed, and the blocks' RMS of the two over the root
+//            of two (no reference in it). The card's must be at most 1.25 times the engine's: a sampling the engine does and the card does not
+//            (K4's portals, say) changes no mean, only the noise. A control (--controls, --without) then fails on the noise as well.
 //   --speed  also the example at 1920 × 1080: million samples a second of the GPU and of `rt` with every core.
 //   --adaptive  (G14) instead of the pictures: Finish by Noise by blocks, run by the page's own loop (render/schedule.ts, render/adaptive.ts) on the card
 //            and on the engine's module (one thread, tests/browser/gpu-adaptive.ts): the samples of every block, the rounds, the stop and the noise the
@@ -406,15 +409,25 @@ try {
     const c = compare(gpu, ref.image, r.width, r.height);
     // The blocks' noise falls with the square root of the samples (the fewest of the two): 2 % at 4096.
     const limit = 0.02 * Math.sqrt(4096 / (r.transparent ? Math.min(SAMPLES, Number(opt('wasm-samples', '512'))) : SAMPLES));
-    const same = r.gaps.length === 0 && c.bias.every((b) => Math.abs(b) < 0.005) && c.rms < limit;
+    // G16: the noise of each side against itself, at the same samples (--noise; not for the transparent scenes, whose reference is the module's).
+    let noise = null;
+    if (args.includes('--noise') && !r.transparent) {
+      const r2 = await page.evaluate(([n, s, w, e]) => window.gpuRun(n, s, null, w, e, 1000), [name, SAMPLES, without, everything]);
+      const gpu2 = floats(r2.sum).map((v) => v / r2.samples);
+      const ref2 = reference(`${name}-seed`, await page.evaluate(([n]) => window.gpuSeeded(n, 7777), [name]), SAMPLES, r.width, r.height);
+      const [card, engine] = [compare(gpu2, gpu, r.width, r.height).rms / Math.SQRT2, compare(ref2.image, ref.image, r.width, r.height).rms / Math.SQRT2];
+      noise = { card, engine, ratio: engine > 0 ? card / engine : card > 0 ? Infinity : 1 };
+    }
+    const same = r.gaps.length === 0 && c.bias.every((b) => Math.abs(b) < 0.005) && c.rms < limit && (!noise || noise.ratio <= 1.25);
+    const noiseText = noise ? `  noise: card ${(noise.card * 100).toFixed(2)}% engine ${(noise.engine * 100).toFixed(2)}% (×${noise.ratio.toFixed(2)})` : '';
     const good = without.length > 0 ? !same : same;
     ok &&= good;
-    results.cases[without.length > 0 ? `${name} without ${without}` : everything ? `${name} with everything` : name] = { ...c, gaps: r.gaps, gpuBegin: r.begin, gpuSeconds: r.seconds, cpuSeconds: ref.seconds };
+    results.cases[without.length > 0 ? `${name} without ${without}` : everything ? `${name} with everything` : name] = { ...c, gaps: r.gaps, gpuBegin: r.begin, gpuSeconds: r.seconds, cpuSeconds: ref.seconds, ...(noise ? { noise } : {}) };
     if (without.length > 0) {
-      console.log(`${good ? 'ok  ' : 'FAIL'} control: ${name} without ${without}: means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}%`);
+      console.log(`${good ? 'ok  ' : 'FAIL'} control: ${name} without ${without}: means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}%${noiseText}`);
       continue;
     }
-    console.log(`${good ? 'ok  ' : 'FAIL'} ${`${name}${everything ? ' (everything)' : ''}`.padEnd(9)} means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}% p99 ${(c.p99 * 100).toFixed(2)}%  gpu ${r.seconds.toFixed(1)} s cpu ${ref.seconds.toFixed(1)} s${r.gaps.length ? `  gaps ${r.gaps}` : ''}`);
+    console.log(`${good ? 'ok  ' : 'FAIL'} ${`${name}${everything ? ' (everything)' : ''}`.padEnd(9)} means ${c.bias.map((b) => `${(b * 100).toFixed(2)}%`).join(' ')}  blocks rms ${(c.rms * 100).toFixed(2)}% p99 ${(c.p99 * 100).toFixed(2)}%  gpu ${r.seconds.toFixed(1)} s cpu ${ref.seconds.toFixed(1)} s${noiseText}${r.gaps.length ? `  gaps ${r.gaps}` : ''}`);
     if (!everything && opt('sheet', '')) {
       // The three pictures of the sheet, as bytes: over the background they would be shown on, and their difference × 10.
       const enc = (v) => 255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * Math.min(1, v) ** (1 / 2.4) - 0.055);

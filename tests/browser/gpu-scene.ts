@@ -133,7 +133,7 @@ export function withCamera<T extends RsbScene>(scene: T, rt: object): T {
 }
 
 /** The controls (G4): the shader without a feature must not give the picture of the scene that is for it. */
-export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { CATCHER: 'catcher', ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch', PINS: 'pinHot', GLASS_LOBE: 'lensStack', GLASS_BUDGET: 'lensStack', GLASS_CLAMP: 'lensStackClamp' };
+export const GPU_CONTROLS: Record<Exclude<keyof GpuFeatures, 'PASSES' | 'SPLIT'>, string> = { CATCHER: 'catcher', ENV_MAP: 'sky', PLATE: 'fit', EMIT: 'emitters', TEXTURES: 'images', PASSABLE: 'cutouts', GLASS: 'glass', PROGRAMS: 'graphs2', SEE_PROGRAMS: 'outputs', PATTERNS: 'woods', WOVEN: 'woven', FILM: 'thinFilm', MEDIA: 'wax', NESTED: 'liquid', IES: 'ies', HIDDEN: 'hidden', PANORAMA: 'equirect', LENS: 'iris', PANE: 'drops', SECTION: 'sectionCut', WEATHER: 'wetParts', FLOORWET: 'wetFloor', EFFECTS: 'motes', CAUSTICS: 'causticTiny', MOTION: 'motionSpin', INSTANCED: 'scatterPebbles', LINKS: 'linkPart', SHAPES: 'goboSpot', VOLUMES: 'hazeStudio', STRANDS: 'furPatch', PINS: 'pinHot', PORTALS: 'portalRoom', GLASS_LOBE: 'lensStack', GLASS_BUDGET: 'lensStack', GLASS_CLAMP: 'lensStackClamp' };
 
 /** G7: a part of the app: a primitive in a catalogue material, and what is done to that material after (a graph, a wear). */
 interface Staged {
@@ -535,6 +535,66 @@ function windowRoom(sun: number[], haze: Partial<RsbVolume>, wall: number[][] = 
     render: { ...defaultRender(), width: 240, height: 180, seed: 7, pixelFilter: 0, maxDepth: 6 },
     bitmaps: [],
     volumes: [volume({ min: [-450, 0, 0], max: [450, 500, 600], sigmaT: 0.003, g: 0.6, ...haze })],
+  };
+}
+
+/**
+ * G16: K4's closed room (rt-core example.rs `k3_room`, `k4_window_room`): 4 x 3 m, 2.6 m high, walls 100 mm thick, lit by the daylight sky
+ * alone through two windows: K4's, 1.6 x 1.2 m on its 0.8 m sill in the wall at y = -1500 with a thin pane, and a small open one, 0.5 x 0.6 m,
+ * in the wall at x = -2000; a sofa, a table and a ball. With `portals` both windows are portals (src/io/rsb.ts `RsbPortal`, `u x v` into the
+ * room): the environment's next-event samples go through them. Seen from a corner at eye height with a wide lens.
+ */
+function portalRoom(portals: boolean): RsbScene {
+  const [x0, x1, y0, y1, h, t] = [-2000, 2000, -1500, 1500, 2600, 100];
+  const slabs: [number[], number[], number][] = [
+    [[x0 - t, y0 - t, -t], [x1 + t, y1 + t, 0], 1],
+    [[x0 - t, y0 - t, h], [x1 + t, y1 + t, h + t], 0],
+    [[x0 - t, y1, 0], [x1 + t, y1 + t, h], 0],
+    [[x1, y0 - t, 0], [x1 + t, y1, h], 0],
+    // The wall at y = -1500 round K4's window (x -800 to 800, z 800 to 2000).
+    [[x0, y0 - t, 0], [-800, y0, h], 0],
+    [[800, y0 - t, 0], [x1, y0, h], 0],
+    [[-800, y0 - t, 0], [800, y0, 800], 0],
+    [[-800, y0 - t, 2000], [800, y0, h], 0],
+    // The wall at x = -2000 round the small window (y 200 to 700, z 1000 to 1600).
+    [[x0 - t, y0 - t, 0], [x0, 200, h], 0],
+    [[x0 - t, 700, 0], [x0, y1, h], 0],
+    [[x0 - t, 200, 0], [x0, 700, 1000], 0],
+    [[x0 - t, 200, 1600], [x0, 700, h], 0],
+    // The sofa and the table.
+    [[-900, 600, 0], [900, 1400, 700], 3],
+    [[900, -300, 0], [1500, 300, 550], 4],
+  ];
+  const meshes = slabs.map(([lo, hi, m]) => ({ ...moved(box(lo as [number, number, number], hi as [number, number, number])), materialId: m }));
+  // K4's pane: one quad facing the room in the middle of the wall's thickness.
+  meshes.push({ positions: Float32Array.from([-800, y0 - 50, 800, 800, y0 - 50, 800, 800, y0 - 50, 2000, -800, y0 - 50, 2000]), normals: new Float32Array(0), indices: Uint32Array.from([0, 1, 2, 0, 2, 3]), uvs: new Float32Array(0), materialId: 2 });
+  const ball = sphere(250);
+  meshes.push({ ...ball, positions: ball.positions.map((v, i) => v + [-400, -300, 250][i % 3]), materialId: 5 });
+  return {
+    camera: { ...defaultCamera(), position: [1700, 1300, 1500], target: [-700, -1100, 600], up: [0, 0, 1], focalMm: 18, sensorMm: 36, fstop: 0, focusDist: 0, ortho: false, orthoWidth: 300 },
+    materials: ([
+      { baseColor: [0.85, 0.84, 0.82], roughness: 0.9 },
+      { baseColor: [0.55, 0.38, 0.24], roughness: 0.45, coat: 0.6, coatRoughness: 0.15 },
+      { kind: 1, baseColor: [0.96, 0.97, 0.98], roughness: 0, transmission: 1, ior: 1.5, flags: 2 },
+      { baseColor: [0.25, 0.34, 0.5], roughness: 0.95 },
+      { baseColor: [0.12, 0.11, 0.1], roughness: 0.2, coat: 1, coatRoughness: 0.05 },
+      { baseColor: [0.95, 0.75, 0.45], metallic: 1, roughness: 0.3 },
+    ] as Partial<RsbMaterial>[]).map(material),
+    meshes,
+    instances: meshes.map((m, mesh) => ({ mesh, transform: at(0, 0, 0), materialId: m.materialId, flags: 0 })),
+    lights: [],
+    environment: { ...defaultEnvironment(), kind: 2, sunAzimuthDeg: -100, sunElevationDeg: 30, floor: 0.25, strength: 0.6 },
+    floor: { mode: 0, z: 0, color: [0, 0, 0] },
+    render: { ...defaultRender(), width: 160, height: 120, seed: 7, pixelFilter: 0, maxDepth: 10 },
+    bitmaps: [],
+    ...(portals
+      ? {
+          portals: [
+            { corner: [800, y0, 800], u: [-1600, 0, 0], v: [0, 0, 1200] },
+            { corner: [x0, 700, 1000], u: [0, 0, 600], v: [0, -500, 0] },
+          ],
+        }
+      : {}),
   };
 }
 
@@ -1542,13 +1602,26 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
   causticSoft: () => caustic([CLEAR], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [SMALL(110, 4)] }, { ...PHOTONS, maxDepth: 3 }),
   /**
    * G15: a spot (a bulb of 8 mm) whose cone (14 degrees, its last 4 a smoothstep) is about as wide as the ball it lights: its photons take the cone where they meet the
-   * glass, and its bulb's light through the glass is the map's, not the paths'. The ball is a little rough (0.1, still a caster): on perfectly smooth glass a delta
-   * light's highlight is a spike smaller than a pixel, which the card shows dimmer than the engine (20 % in its block at 4096 samples, with or without photons: G15 notes it).
+   * glass, and its bulb's light through the glass is the map's, not the paths'. The ball is a little rough (0.1, still a caster): on perfectly smooth glass the
+   * highlight is a spike smaller than a pixel, whose block one render of 4096 samples gets 10 to 20 % wrong on either side (G15 took it for a bias of the card; G16
+   * measured it over 16 seeds on both sides: the same light within 3 %, TIMED_CASES `highlightSpot`).
    */
   causticSpot: () => caustic([{ ...CLEAR, roughness: 0.1 }], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [light({ kind: 4, position: [-140, -110, 250], direction: [140, 110, -225], up: [0, 0, 1], sizeX: 8, sizeY: 8, power: 6, spreadDeg: 14, angleDeg: 4 })] }),
   /** G15: a point light (no size) in a dim room: the path tracer finds it through the glass only by next-event estimation at the glass (the ball is a little rough), the photons bring the whole focus. */
   causticPoint: () => caustic([{ ...CLEAR, roughness: 0.1 }], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [light({ kind: 3, position: [-140, -110, 250], sizeX: 0, sizeY: 0, power: 12 })], environment: { ...defaultEnvironment(), strength: 0.15 } }),
+  /** G16: K4's room lit by the sky through two windows that are portals: the card draws the sky's samples through them as the engine does. */
+  portalRoom: () => portalRoom(true),
 };
+
+/**
+ * G16: a delta light's highlight on perfectly smooth glass (roughness 0, the engine's narrowest lobe, alpha 0.001): a point light over the
+ * ball, nothing else lit (a black surroundings, no floor), so the picture is the highlight and what the glass makes of it. The spike is
+ * smaller than a pixel: only the pixel's own jitter finds it, and one render of 4096 samples is off by 5 % in its block on either side.
+ * tools/gpu-seeds.mjs compares the card with the engine over many seeds.
+ */
+function highlight(m: Partial<RsbMaterial>, lamp: RsbLight): RsbScene {
+  return vessels([m], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [lamp], environment: { ...defaultEnvironment(), strength: 0, backgroundMode: 1, backgroundColor: [0, 0, 0] }, floor: { mode: 0, z: 0, color: [0, 0, 0] } });
+}
 
 /**
  * G15: scenes measured at equal time (tools/g15-equal-time.mjs) beside the caustic cases of GPU_CASES: the generated lens with its
@@ -1557,6 +1630,10 @@ export const GPU_CASES: Record<string, () => RsbScene> = {
  */
 export const TIMED_CASES: Record<string, () => RsbScene> = {
   lensCoated: () => lensScene(true),
+  /** G16: a point light's highlight on a smooth glass ball, alone (tools/gpu-seeds.mjs: the card against the engine over many seeds). */
+  highlightGlass: () => highlight({ ...CLEAR, roughness: 0 }, light({ kind: 3, position: [-140, -110, 250], sizeX: 0, sizeY: 0, power: 12 })),
+  /** G16: G15's `causticSpot` with a smooth ball and no photons: the highlight of its 8 mm bulb, which G15 measured 20 % dimmer on the card from one seed. */
+  highlightSpot: () => caustic([{ ...CLEAR, roughness: 0 }], [{ mesh: sphere(34), material: 0, at: [0, 0] }], { lights: [light({ kind: 4, position: [-140, -110, 250], direction: [140, 110, -225], up: [0, 0, 1], sizeX: 8, sizeY: 8, power: 6, spreadDeg: 14, angleDeg: 4 })] }, {}),
   projectCaustic: () => {
     let s = reduce(createInitialState(), { type: 'scene/addModel', payload: buildExample({} as never), replace: true });
     s = reduce(s, { type: 'camera/frame' });
