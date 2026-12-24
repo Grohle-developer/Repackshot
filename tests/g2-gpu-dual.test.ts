@@ -4,12 +4,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { createInitialState, type ProjectState } from '../src/core/store';
 import { DualEngine } from '../src/render/gpu/dual';
-import type { GpuReason } from '../src/render/gpu/choice';
+import { GpuLane, type GpuReason } from '../src/render/gpu/choice';
+import type { GpuScene } from '../src/render/gpu/scene';
+import type { GpuTracer } from '../src/render/gpu/tracer';
 import type { NativeEngine } from '../src/render/native';
 import type { PathTracerEngine } from '../src/render/pathtracer';
 import { gpuSumsProblem } from '../src/render/gpu/tracer';
 import { gpuNote } from '../src/ui/panels/viewport-overlays';
 import { getLang, setLang } from '../src/ui/strings';
+import { GPU_CASES } from './browser/gpu-scene';
 
 function fake(name: string) {
   const log: string[] = [];
@@ -125,6 +128,31 @@ describe('the native engine and the GPU', () => {
     await expect(dual.renderPixels({ ...opts, signal: abort.signal })).rejects.toThrow('card lost');
     gpu.gpuDown = false;
     await expect(dual.renderPixels(opts)).rejects.toThrow('card lost');
+  });
+});
+
+describe('G17: a card that failed', () => {
+  const lane = () => new GpuLane({ lost: false } as GpuTracer, 'GPU');
+  const scene: GpuScene = GPU_CASES.plastics();
+  const failed = (l: GpuLane, key?: string) => l.reasons(scene, key).includes('FAILED');
+
+  it('is tried again with other parts, when it was the parts it could not take', () => {
+    const l = lane();
+    l.fail(new Error('out of memory'), 'big');
+    expect(failed(l, 'big')).toBe(true);
+    expect(failed(l)).toBe(true);
+    expect(failed(l, 'small')).toBe(false);
+    expect(l.failed).toBeNull();
+    // Three scenes that do not fit: there is no room at all.
+    l.fail(new Error('out of memory'), 'a');
+    l.fail(new Error('out of memory'), 'b');
+    expect(failed(l, 'c')).toBe(true);
+  });
+
+  it('is not tried again when the failure is its own (a driver that computes the shader wrongly)', () => {
+    const l = lane();
+    l.fail(new Error('the graphics card returned an empty image'));
+    expect(failed(l, 'other')).toBe(true);
   });
 });
 

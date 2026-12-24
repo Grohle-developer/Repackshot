@@ -1093,14 +1093,16 @@ export class PathTracerEngine implements RenderEngine {
   viewReasons(state: ProjectState): GpuReason[] {
     if (!this.gpu || this.viewW <= 0) return ['NO_GPU'];
     const view = this.viewOf(state, 1, null);
-    return this.gpu.reasons(this.source.build(state, view).scene);
+    const built = this.source.build(state, view);
+    return this.gpu.reasons(built.scene, built.meshKey);
   }
 
   /** G2: why the GPU would not make this render (empty: it would). */
   renderReasons(opts: RenderOptions): GpuReason[] {
     const state = opts.state ?? this.state;
     if (!this.gpu || !state) return ['NO_GPU'];
-    return this.gpu.reasons(this.source.build(state, this.renderView(opts)).scene);
+    const built = this.source.build(state, this.renderView(opts));
+    return this.gpu.reasons(built.scene, built.meshKey);
   }
 
   /** G17: the card is compiling the shader of the view: someone else shows it meanwhile (gpu/dual.ts), or the workers do. */
@@ -1117,7 +1119,7 @@ export class PathTracerEngine implements RenderEngine {
     if (!card || this.viewW <= 0) return;
     const view = this.viewOf(state, 1, null);
     const built = this.source.build(state, view);
-    if (card.reasons(built.scene).length > 0) return;
+    if (card.reasons(built.scene, built.meshKey).length > 0) return;
     const asked = ++this.prepareSeq;
     card.tracer.begin(built.scene!, built.meshKey, { blocks: view.adaptive !== undefined, wait: false }).then(
       (session) => {
@@ -1126,8 +1128,11 @@ export class PathTracerEngine implements RenderEngine {
       },
       (err: unknown) => {
         if (asked !== this.prepareSeq || this.gpu !== card) return;
-        if (isPending(err)) this.awaitShader(card, err);
-        else card.fail(err);
+        if (isPending(err)) this.awaitShader(card, err, built.meshKey);
+        else {
+          this.compiling = null;
+          card.fail(err, built.meshKey);
+        }
       },
     );
   }
@@ -1135,13 +1140,13 @@ export class PathTracerEngine implements RenderEngine {
   private prepareSeq = 0;
 
   /** G17: the view goes to the card when `pending` is ready (or stays where it is, when the card refuses the shader). */
-  private awaitShader(card: GpuLane, pending: ShaderPending): void {
+  private awaitShader(card: GpuLane, pending: ShaderPending, meshKey: string): void {
     const { ready } = pending;
     this.compiling = ready;
     const over = (err?: unknown) => {
       if (this.compiling !== ready) return;
       this.compiling = null;
-      if (err !== undefined) card.fail(err);
+      if (err !== undefined) card.fail(err, meshKey);
       this.lastUpdate = null;
       this.restartWanted = true;
     };
@@ -1153,10 +1158,10 @@ export class PathTracerEngine implements RenderEngine {
     return card.tracer.begin(built.scene!, built.meshKey, opts).catch((err) => {
       if (isPending(err)) {
         this.prepareSeq++;
-        this.awaitShader(card, err);
+        this.awaitShader(card, err, built.meshKey);
         return null;
       }
-      card.fail(err);
+      card.fail(err, built.meshKey);
       return null;
     });
   }
@@ -1184,7 +1189,7 @@ export class PathTracerEngine implements RenderEngine {
     this.tileAt = this.startAt = t0;
     // G2: the graphics card, when the scene is its own (the workers then take the scene only for the denoise's guides);
     // if it fails, the CPU renders this very view.
-    const why = this.gpu ? this.gpu.reasons(built.scene) : [];
+    const why = this.gpu ? this.gpu.reasons(built.scene, built.meshKey) : [];
     const card = why.length === 0 ? this.gpu : null;
     if (card) this.compiling = null;
     const session = card ? await this.openGpu(card, built, { blocks: view.adaptive !== undefined, wait: false }) : null;
@@ -1761,7 +1766,7 @@ export class PathTracerEngine implements RenderEngine {
       // G2: the graphics card, when the scene and what is asked of the image are its own. If it fails, the CPU renders
       // (from the start when the card fails on the way: the samples of one and the other are not mixed).
       const lanePick = this.gpu;
-      if (lanePick && lanePick.reasons(built.scene).length === 0) {
+      if (lanePick && lanePick.reasons(built.scene, built.meshKey).length === 0) {
         // G14: the passes asked for are the card's too (render/gpu/passes.ts).
         session = await this.openGpu(lanePick, built, { passes: asked, blocks: view.adaptive !== undefined });
         if (!session && this.gpuOnly) throw new Error(lanePick.failed ?? 'the graphics card failed');

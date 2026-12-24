@@ -166,6 +166,8 @@ export class GpuTracer {
   private waiting = 0;
   /** G14: told when the shader a render or a warm-up waits for starts compiling (true) and when none is left (false). */
   onPreparing: ((on: boolean) => void) | null = null;
+  /** G17: told when the card is lost by itself (a driver reset, the computer slept): it can be opened again. */
+  onLost: ((message: string) => void) | null = null;
 
   /** True while something that was asked for waits for a shader to compile. */
   get preparing(): boolean {
@@ -204,7 +206,10 @@ export class GpuTracer {
     private readonly spawn: (() => Worker) | null,
     private readonly decode: DecodeHdri | null,
   ) {
-    void device.lost.then(() => (this.lost = true));
+    void device.lost.then((info) => {
+      this.lost = true;
+      if (info.reason !== 'destroyed') this.onLost?.(info.message);
+    });
   }
 
   /** A tracer on this computer's graphics card, or null: no WebGPU, no card (a software adapter is the CPU's work, slower), or a shader it refuses. */
