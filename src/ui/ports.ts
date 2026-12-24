@@ -27,7 +27,7 @@ import type { RenderPasses } from '../core/passes';
 import type { ColourSpace } from '../core/colour-space';
 import type { RenderRegion } from '../core/region';
 import type { AdvancedSettings, BitDepth, Destination, FinishBy, OutputFormat, RenderProgress, VideoCodec } from '../core/render';
-import type { ResultMeta } from '../core/results';
+import type { MadeBy, ResultMeta } from '../core/results';
 import type { ViewerLang } from '../core/viewer-output';
 import type { AreaReading } from '../core/zones';
 import type { NodeId } from '../core/scene';
@@ -512,6 +512,8 @@ export interface FrameResult {
   measured?: { offWhite: number | null; quality: number | null };
   /** How its file was converted from the render's light. */
   tone?: FrameTone;
+  /** G18: who rendered it. */
+  madeBy?: MadeBy;
   /** N2: the files beside the image: the pass files and the part-id legend, each with its whole name. */
   extras?: { name: string; blob: Blob }[];
 }

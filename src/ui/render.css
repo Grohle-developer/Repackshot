@@ -1017,8 +1017,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* The guard's report: its own line under the title and the toolbar, the whole width, one line (the tooltip has it
+/* G18: why the CPU made it, a sentence under the data. And the guard's report: its own line under the title and the toolbar, the whole width, one line (the tooltip has it
    all). What the guard did ("limited to 23 %", rejected) follows on the same line. */
+.rv-made,
 .rv-report {
   overflow: hidden;
   text-overflow: ellipsis;

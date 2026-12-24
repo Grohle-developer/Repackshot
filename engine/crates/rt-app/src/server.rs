@@ -326,6 +326,14 @@ impl App {
                 self.alive();
                 Response::empty(204)
             }
+            // G18: what the page has to say of the graphics card, in this log.
+            ("POST", ["log"]) => match read_text(req, body, crate::log::PAGE_LINE as u64) {
+                Ok(text) => {
+                    crate::log::from_page(&text);
+                    Response::empty(204)
+                }
+                Err(r) => r,
+            },
             ("GET", ["hardware"]) => {
                 let device = req.query("device").and_then(Device::parse);
                 let hw = self.hardware(req.query("refresh") == Some("1"));

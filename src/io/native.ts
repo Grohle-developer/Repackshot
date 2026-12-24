@@ -295,6 +295,11 @@ export class NativeClient {
     return this.json(`/api/hardware${s ? `?${s}` : ''}`);
   }
 
+  /** G18: a line for the launcher's log (`logs/repackshot.log`). One that cannot be written is let go. */
+  log(line: string): void {
+    void this.request('/api/log', { method: 'POST', body: line.slice(0, 2000) }).catch(() => undefined);
+  }
+
   /** P8: the command line of this copy (null where it has none) and the Node.js it would run with. */
   automation(): Promise<{ cli: string | null; script: string | null; rt: string | null; node: string | null }> {
     return this.json('/api/automation');

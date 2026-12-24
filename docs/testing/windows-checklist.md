@@ -8,7 +8,11 @@ Tick the points as you go. When reporting an issue, state the version and the nu
 
 325. [ ] **The graphics card uses the window too.** Set up the room of point 320 (*Add ▸ Example room*, scene type *Interior*, every light and the floor lamp deleted, the environment's *Strength* at 1, the window's *Lets light in* on). In *Render settings* choose a fixed 64 samples and no denoise, and render a view of the room from inside, away from the window, once with *Render with ▸ GPU* and once with *Render with ▸ CPU*: the two pictures must be equally bright and **equally smooth** (before this version the GPU one was as grainy as the CPU's with the switch off). Switch *Lets light in* off and render with the GPU again: the same brightness, clearly grainier; *Ctrl+Z* puts it back. Record: the GPU and CPU renders at 64 samples side by side, and the graphics card's name (*Settings ▸ Engine*).
 
-The next points start at 326.
+326. [ ] **The card stays.** With the native engine and *Render with ▸ GPU*, open the example, press *Full* and wait until the meter names your card. (a) Press *Win + Ctrl + Shift + B* (Windows restarts the graphics driver: the screen goes black for a moment): the view must go on, and the meter must name the card again within about fifteen seconds, without touching anything. (b) Start a render of 4000 samples and press the same keys halfway: the render must finish, and in *Results* its data must name your card, not *CPU*. (c) Hide every part, choose a transparent background and render: an empty image, with the card's name; show the parts again and the view must still be the card's. Record: the meter's text if it does not come back, and `repackshot.log`.
+
+327. [ ] **It is said who rendered.** Render the example once with *Render with ▸ GPU* and once with *CPU*, and open each in *Results*: the first names the card, the second *CPU*. Then choose *Automatic*, scatter a part over another (its material has a bevel) and press *Full*: the meter must say that the CPU renders and name the reason. Record: a reason that is blank or that you do not understand.
+
+The next points start at 328.
 
 ## v0.2.15
 

@@ -18,6 +18,7 @@ import { h, icon, isTyping } from '../dom';
 import type { Ctx, Scope } from '../reactive';
 import { outputIssueText } from '../output-text';
 import { formatClock, formatNumber, getLang, lbl, t } from '../strings';
+import { madeByName, madeByWhy } from '../made-by';
 
 async function bitmap(blob: Blob | null | undefined): Promise<SplitImage | null> {
   if (!blob) return null;
@@ -57,6 +58,7 @@ export function resultData(r: ResultMeta): string {
   const lang = getLang();
   const parts = [`${r.width} × ${r.height}`, `${r.dpi} ${t('rw.dpiUnit')}`, t('rw.summarySamples', { n: formatNumber(r.samples, lang, 0) }), formatClock(r.seconds), r.camera];
   if (r.stack) parts.push(t('rv.stack', { n: r.stack }));
+  if (r.madeBy) parts.push(madeByName(r.madeBy));
   if (r.partial) parts.push(t('rv.partial'));
   if (r.frames) parts.push(t('rv.frameOf', { i: r.frame ?? 1, n: r.frames }));
   return parts.join(' · ');
@@ -89,6 +91,9 @@ export function resultsViewer(ctx: Ctx, scope: Scope): HTMLElement {
           : t('rv.plugin', { plugin: prov.label?.plugin ?? prov.plugin, version: prov.version, source: fromName }),
       )
     : null;
+  // G18: why the CPU rendered it, when there was a card for it.
+  const why = meta?.madeBy ? madeByWhy(meta.madeBy) : '';
+  const made = why ? h('div', { class: 'rv-made', title: why, 'data-why': meta!.madeBy!.why!.join(' ') }, why) : null;
   // R1: what the image does not meet of the output template it was rendered for.
   const output = meta?.output
     ? h(
@@ -207,7 +212,7 @@ export function resultsViewer(ctx: Ctx, scope: Scope): HTMLElement {
       h(
         'div',
         { class: 'rv-top' },
-        h('div', { class: 'rv-info' }, title, data, output, provenance, memory),
+        h('div', { class: 'rv-info' }, title, data, made, output, provenance, memory),
         h('div', { class: 'rv-actions' }, compareBtn, h('span', { class: 'rv-sep' }), fitBtn, actualBtn, zoomText, h('span', { class: 'rv-sep' }), saveBtn, saveAiBtn, saveAllBtn, folderBtn, deleteBtn),
       ),
       reportEl,

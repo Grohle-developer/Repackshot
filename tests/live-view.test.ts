@@ -148,6 +148,8 @@ interface Fake {
   pass(samples: number): void;
   /** Lets the render in flight end. */
   finish(): void;
+  /** What the engine says more of the image it hands back. */
+  more: Partial<FrameResult>;
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -166,6 +168,7 @@ function makeCtx(): Fake {
     ctx: null as unknown as Ctx,
     req: null,
     made: 0,
+    more: {},
     pass(samples) {
       const req = fake.req;
       if (!req) throw new Error('no render in flight');
@@ -191,7 +194,7 @@ function makeCtx(): Fake {
         req.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
       });
       fake.req = null;
-      return { file: new Blob([new Uint8Array(10)]), display: null, width: req.width, height: req.height, samples: 8, seconds: 0.8 };
+      return { file: new Blob([new Uint8Array(10)]), display: null, width: req.width, height: req.height, samples: 8, seconds: 0.8, ...fake.more };
     },
     results: {
       persistent: async () => results.persistent,
@@ -338,6 +341,24 @@ describe('the queue’s tap (render-queue.ts liveTap) with a fake clock', () => 
 });
 
 describe('the queue with a render that delivers frames', () => {
+  it('G18: the result keeps who made it, of a stopped render too', async () => {
+    const f = makeCtx();
+    const { ctx } = f;
+    let at = 1000;
+    const run = async (more: Fake['more']) => {
+      f.more = more;
+      cmd.enqueue(ctx);
+      const done = runJob(ctx, jobs(f).at(-1)!, new AbortController().signal, () => at++).catch((err: unknown) => err);
+      await tick();
+      f.finish();
+      await done;
+      return (await ctx.services.results.list())[0].madeBy;
+    };
+    expect(await run({ madeBy: { gpu: 'Card' } })).toEqual({ gpu: 'Card' });
+    expect(await run({ madeBy: { why: ['SECTION'] }, partial: true })).toEqual({ why: ['SECTION'] });
+    expect(await run({})).toBeUndefined();
+  });
+
   it('the job in flight, selected, shows its frames with the engine’s samples; deselected, no more are made', async () => {
     const f = makeCtx();
     const { ctx } = f;

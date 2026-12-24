@@ -93,9 +93,12 @@ import { loadLightGobos, onGoboLoaded } from './io/gobo';
 import { onAperturePicture } from './core/aperture';
 import { NativeEngine } from './render/native';
 import { GpuLane } from './render/gpu/choice';
+import { CardKeeper } from './render/gpu/keeper';
+import { gpuLog, keepGpuLog } from './render/gpu/log';
 import { WarmUp } from './render/gpu/warm';
 import { DualEngine } from './render/gpu/dual';
 import type { GpuTracer } from './render/gpu/tracer';
+import type { MadeBy } from './core/results';
 import { loadEngineModule, PathTracerEngine, Pool, simdSupported, type RenderedPixels, type SceneSource } from './render/pathtracer';
 import { msaaSamples } from './core/antialias';
 import { PreviewEngine } from './render/preview';
@@ -154,6 +157,8 @@ const nativeReady = Promise.resolve(platform.native);
 // The launcher whose engine renders: the desktop's, or the Android app's (P11), which offers nothing else.
 const engineReady = Promise.resolve(platform.engine);
 platform.native?.startHeartbeat();
+// G18: what happens with the graphics card is in the launcher's log too, which a person can send.
+if (platform.engine) keepGpuLog((line) => platform.engine!.log(line));
 setStringsPlatform(platform.kind);
 // Repackshot's own window (P3c, WebView2): known at once, before the interface decides on beforeunload.
 // Null in a browser and in the browser's app window.
@@ -331,36 +336,32 @@ const cameraBlockOf = (rt: WebAssembly.Exports | null, scene: Parameters<typeof 
 let tracer: PathTracerEngine | NativeEngine | DualEngine | null = null;
 /** The launcher's engine, alone or with the GPU beside it (G2). */
 const nativeOf = (e: typeof tracer): NativeEngine | null => (e instanceof DualEngine ? e.native : e instanceof NativeEngine ? e : null);
-/** G2: the graphics card, opened the first time something may render on it (again if it was lost). */
-let gpuCard: Promise<GpuTracer | null> | null = null;
-/** G17: when the card was lost in the last ten minutes: one that goes on being lost (a scene its driver cannot take) is left alone. */
-let gpuLosses: number[] = [];
-const openGpuCard = async (): Promise<GpuTracer | null> => {
-  const held = await gpuCard;
-  if (!held || held.lost) {
-    // The card's shader sources and tracer are a chunk of their own: nothing needs them before the first render on the card.
-    gpuCard = (await import('./render/gpu/tracer')).GpuTracer.open({
-      spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
-      decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
-    });
-  }
-  const card = await gpuCard!;
-  // G14: the person is told while the shader of a Render's passes compiles.
-  if (card) {
-    card.onPreparing = (on) => ui.set({ gpuPreparing: on });
-    // G17: a driver reset or the computer's sleep takes the card away for a moment, not for the session.
-    card.onLost = (message) => {
-      const now = Date.now();
-      gpuLosses = [...gpuLosses.filter((t) => now - t < 600_000), now];
-      console.warn(`gpu: the card was lost (${message})${gpuLosses.length > 3 ? '; it is not opened again' : ''}`);
-      if (gpuLosses.length <= 3) window.setTimeout(() => tracer && !(tracer instanceof NativeEngine) && engineCfg && void applyDevice(tracer, engineCfg.device), 1000);
-    };
-  }
-  ui.set({ gpuCard: card?.name ?? null });
-  return card;
-};
+/** G2: the graphics card, opened the first time something may render on it; G18: and whenever it was lost or there was none (render/gpu/keeper.ts). */
+const gpuCard = new CardKeeper<GpuTracer>({
+  open: async () => {
+    try {
+      // The card's shader sources and tracer are a chunk of their own: nothing needs them before the first render on the card.
+      return await (await import('./render/gpu/tracer')).GpuTracer.open({
+        spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
+        decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
+      });
+    } catch (err) {
+      gpuLog(err instanceof Error ? err.message : String(err), true);
+      return null;
+    }
+  },
+  possible: () => 'gpu' in navigator && !!navigator.gpu,
+  wanted: () => engineCfg !== null && engineCfg.device !== 'CPU',
+  changed: (card) => {
+    // G14: the person is told while the shader of a Render's passes compiles.
+    if (card) card.onPreparing = (on) => ui.set({ gpuPreparing: on });
+    ui.set({ gpuCard: card?.name ?? null });
+    // A lost card stays with its engine, which says so, until there is another.
+    if (card) giveCard();
+  },
+});
 /** G14: the card starts compiling the shader of the passes a Render will ask for, when they are turned on or the render window opens with them on. */
-const warmUp = new WarmUp(async (mask) => void (await (await openGpuCard())?.prepare(mask)));
+const warmUp = new WarmUp(async (mask) => void (await (await gpuCard.card())?.prepare(mask)));
 const warmGpu = (): void => {
   const u = ui.get();
   const w = u.renderWindow;
@@ -371,11 +372,24 @@ const warmGpu = (): void => {
   warmUp.update({ device, open: true, passes: s.passes.keys });
 };
 
-/** G2: Settings ▸ Render engine ▸ Render with, on the engine that runs. */
-const applyDevice = async (t: PathTracerEngine | DualEngine, device: EngineConfig['device']): Promise<void> => {
-  const card = device === 'CPU' ? null : await openGpuCard();
-  if (tracer === t && engineCfg?.device === device) t.setGpu(card ? new GpuLane(card, device) : null);
+/** What the engine that runs was given: the card and the choice (a change of another setting leaves what it knows of the card). */
+let given: { engine: PathTracerEngine | DualEngine; card: GpuTracer | null; device: EngineConfig['device'] } | null = null;
+/** G2: Settings ▸ Render engine ▸ Render with, on the engine that runs, with the card there is. */
+const giveCard = (): void => {
+  if (!tracer || tracer instanceof NativeEngine || !engineCfg) return;
+  const { device } = engineCfg;
+  const card = device === 'CPU' ? null : gpuCard.current;
+  if (given && given.engine === tracer && given.card === card && given.device === device) return;
+  given = { engine: tracer, card, device };
+  tracer.setGpu(card && device !== 'CPU' ? new GpuLane(card, device) : null);
 };
+/** The same, and the card is opened when there is none yet (it is given to the engine when it opens). */
+const applyDevice = (): void => {
+  giveCard();
+  if (engineCfg && engineCfg.device !== 'CPU') void gpuCard.card();
+};
+/** G18: the wait for a card that was lost, for the render it was making. */
+const cardAgain = async (): Promise<boolean> => (await gpuCard.back(15_000)) !== null;
 const physicsClient = new PhysicsClient(
   async () => {
     const loaded = await loadEngineModule(base, { simd: false });
@@ -606,6 +620,9 @@ const useTracer = (t: PathTracerEngine | NativeEngine | DualEngine, cfg: EngineC
   t.sync(store.get(), null);
   t.onFrame(() => tracerFrames.forEach((fn) => fn()));
   tracer = t;
+  if (t instanceof DualEngine) t.gpu.cardAgain = cardAgain;
+  else if (t instanceof PathTracerEngine) t.cardAgain = cardAgain;
+  applyDevice();
   ui.set({ engine: 'READY', engineInfo: info });
   applyMode();
 };
@@ -637,23 +654,25 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
     const i = native.info;
     const n = new NativeEngine(native, sceneSource, i);
     // G2: the GPU beside it, with a few workers of the page's engine (its denoise, its guides, the exact 8 bits).
+    // G18: also while there is no card: it may come later (a driver being installed), and nothing waits long for one that takes its time.
     let t: NativeEngine | DualEngine = n;
-    const card = cfg.device === 'CPU' ? null : await openGpuCard();
-    if (card) {
+    const gpu = cfg.device !== 'CPU' && 'gpu' in navigator && !!navigator.gpu;
+    if (gpu) {
+      const opened = gpuCard.card(1500);
       try {
         const module = await loadEngineModule(base, { simd: cfg.simd !== 'OFF' });
         if ('error' in module) throw new Error(module.detail);
         const pool = await Pool.create(module.module, Math.min(4, poolSize(navigator.hardwareConcurrency)), () => new Worker(new URL('./render/worker.ts', import.meta.url), { type: 'module' }));
         t = new DualEngine(n, new PathTracerEngine(pool, sceneSource, module.simd));
       } catch (err) {
-        console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
+        gpuLog(`the engine beside the native one did not start: ${err instanceof Error ? err.message : String(err)}`, true);
       }
+      await opened;
     }
     if (gen !== engineGen) {
       t.dispose();
       return;
     }
-    if (t instanceof DualEngine && card && cfg.device !== 'CPU') t.setGpu(new GpuLane(card, cfg.device));
     poolCfg = { backend: 'native', threads: cfg.threads, simd: cfg.simd, gpu: cfg.device !== 'CPU' };
     useTracer(t, cfg, {
       backend: 'native',
@@ -697,7 +716,6 @@ async function startEngine(cfg: EngineConfig): Promise<void> {
     }
     const t = new PathTracerEngine(pool, sceneSource, loaded.simd);
     poolCfg = { backend: 'wasm', threads: cfg.threads, simd: cfg.simd, gpu: false };
-    void applyDevice(t, cfg.device);
     useTracer(t, cfg, { backend: 'wasm', version: t.version, build: loaded.simd ? 'rt-simd.wasm' : 'rt.wasm', workers: pool.size, autoThreads: auto, simd: loaded.simd, simdSupported: simdOk, cores, denoise: t.canDenoise, glassLayout: readsGlassLayout(t.features), wetParts: readsWetParts(t.features), wetFlight: readsWetFlight(t.features), wetShapes: readsWetShapes(t.features), wetFloor: readsWetFloor(t.features), wetMotes: readsWetMotes(t.features), nested: readsNested(t.features), volumes: readsVolumes(t.features), smoke: readsSmoke(t.features), pathPasses: readsPathPasses(t.features), lightGroups: readsLightGroups(t.features) });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
@@ -725,7 +743,7 @@ function configureEngine(cfg: EngineConfig): void {
   tracer?.setViewportLimit(cfg.viewportLimit);
   tracer?.setWhileRender(cfg.whileRender);
   tracer?.setPixelFilter(cfg.pixelFilter);
-  if (tracer && !(tracer instanceof NativeEngine)) void applyDevice(tracer, cfg.device);
+  applyDevice();
   void engineReady.then((native) => {
     const backend = native && cfg.backend !== 'WASM' ? 'native' : 'wasm';
     // The native engine's threads are the launcher's (--threads): only the backend restarts it.
@@ -1186,6 +1204,19 @@ function partLegendOf(project: ProjectState, camera?: string): LegendPart[] {
 /** K8: how a render of this exposure and curve shows a plane of light (its reflection pass). */
 const passLight = (ev: number, tonemap: number) => ({ gain: exposureGain(ev), words: (rgb: Float32Array) => rgbWords16(rgb, ev, tonemap) });
 
+/** G18: who rendered an image. */
+const madeByOf = (px: RenderedPixels): MadeBy => (px.gpu ? { gpu: px.gpu.name } : { ...(px.gpuWhy?.length ? { why: px.gpuWhy } : {}), ...(px.gpuFailure ? { failure: px.gpuFailure } : {}) });
+
+/** G18: the launcher's log says who renders: the first image, and then when it is another or a minute has gone by (a queue has thousands of frames). */
+let lastRenderLog = { who: '', at: -Infinity };
+const logRender = (px: RenderedPixels): void => {
+  const who = px.gpu ? `on ${px.gpu.name}` : `on the CPU${px.gpuWhy?.length ? ` (${px.gpuWhy.join(', ')}${px.gpuFailure ? `: ${px.gpuFailure}` : ''})` : ''}`;
+  const now = performance.now();
+  if (who === lastRenderLog.who && now - lastRenderLog.at < 60_000) return;
+  lastRenderLog = { who, at: now };
+  gpuLog(`rendered ${px.width} x ${px.height}, ${px.samples} samples in ${px.seconds.toFixed(1)} s ${who}`);
+};
+
 /** K7: the downloader of the sample assets; the cache is opened at the first use. */
 function assetsService(): AssetsPort {
   const cache = opfsAssetCache().then((c) => c ?? memoryCache());
@@ -1244,6 +1275,8 @@ const services: AppServices = {
     if (wanted && needsPathPasses(wanted.keys) && ui.get().engineInfo?.pathPasses === false) throw new Error(t('render.noPathPasses'));
     const passKeys = [...new Set([...(kept ? AI_GUARD_PASSES : []), ...(wanted ? enginePasses(wanted.keys) : [])])];
     const engine = tracer;
+    // G18: a card that is being opened (the app has just started, or it was lost) makes this render.
+    if (engineCfg && engineCfg.device !== 'CPU') await gpuCard.card(10_000);
     // E5b-2: the render region: the engine traces only it where the camera allows (a window of its sensor), the whole frame
     // otherwise; the file is the region, or the frame with the rest empty (render/region-image.ts). A focus stack and an
     // output template make whole frames: the queue does not hand them a region.
@@ -1363,6 +1396,7 @@ const services: AppServices = {
         onProgress: (p) => req.onProgress?.(p.progress, p.samples, p.seconds, p.adaptive, p.shot),
       });
     } else px = await engine.renderPixels(options);
+    logRender(px);
     if (region && rect) px = regionOutput(px, rect, req.width, req.height, region.output);
     const { file, display } = await encodeOutput(px, px.data, px.sum, true);
     // E5b-1, Also save without denoise: the same render before the engine's denoiser, in the same format.
@@ -1385,6 +1419,7 @@ const services: AppServices = {
       tone: { exposureEv: px.exposureEv, tonemap: px.tonemap, ...(fin ? { finish: fin } : {}) },
       ...(kept && px.renderId !== undefined ? { renderId: String(px.renderId) } : {}),
       ...(px.partial ? { partial: true } : {}),
+      madeBy: madeByOf(px),
       ...(px.denoised ? { denoised: true } : {}),
       ...(noisyFile ? { noisyFile } : {}),
       ...(measured ? { measured } : {}),

@@ -9,6 +9,7 @@ import type { PathTracerEngine, RenderedPixels } from '../pathtracer';
 import type { CameraState } from '../../core/camera';
 import type { ProjectState } from '../../core/store';
 import type { GpuLane, GpuReason } from './choice';
+import { gpuLog } from './log';
 
 export class DualEngine implements RenderEngine {
   readonly kind = 'pathtracer' as const;
@@ -138,7 +139,10 @@ export class DualEngine implements RenderEngine {
 
   status(): EngineStatus {
     const st = this.front.status();
-    return this.front === this.native && this.why.length > 0 ? { ...st, gpuWhy: this.why } : st;
+    if (this.front !== this.native || this.why.length === 0) return st;
+    // G18: and what the card said when it failed.
+    const failure = this.gpu.gpuFailure;
+    return { ...st, gpuWhy: this.why, ...(failure !== null ? { gpuFailure: failure } : {}) };
   }
 
   meteredExposure(): number | null {
@@ -160,15 +164,24 @@ export class DualEngine implements RenderEngine {
   }
 
   async renderPixels(opts: RenderOptions): Promise<RenderedPixels> {
-    if (!opts.passesInLauncher && this.gpu.renderReasons(opts).length === 0) {
+    // The AI wants the passes in the launcher: the native engine's.
+    if (opts.passesInLauncher) return this.native.renderPixels(opts);
+    let why = this.gpu.renderReasons(opts);
+    if (why.length === 0) {
       try {
         return await this.gpu.renderPixels(opts);
       } catch (err) {
-        // The card failed: the native engine makes it. A stop, or anything else, is what it is.
-        if (opts.signal?.aborted || !this.gpu.gpuDown) throw err;
+        if (opts.signal?.aborted) throw err;
+        // The card failed, or (G18) the page did beside it (its memory): the native engine, which needs neither, makes it.
+        gpuLog(`the render goes to the native engine: ${err instanceof Error ? err.message : String(err)}`, true);
+        why = this.gpu.gpuDown ? [] : this.gpu.renderReasons(opts);
+        if (why.length === 0) why = ['FAILED'];
       }
     }
-    return this.native.renderPixels(opts);
+    const px = await this.native.renderPixels(opts);
+    // G18: who made it, and why it was not the card.
+    const failure = why.includes('FAILED') ? this.gpu.gpuFailure : null;
+    return { ...px, gpuWhy: why, ...(failure !== null ? { gpuFailure: failure } : {}) };
   }
 
   async render(opts: RenderOptions): Promise<ImageBitmap> {

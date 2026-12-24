@@ -31,6 +31,7 @@ import { finishStackPick } from '../stack-commands';
 import { focusPlaneHint } from '../../core/focus-plane';
 import { kbdFor } from '../shortcuts';
 import { L, formatNumber, getLang, isaLabel, t } from '../strings';
+import { gpuWhyText } from '../made-by';
 import { drawAllGlyphs, type Tool } from '../ui-state';
 import type { EngineStatus } from '../ports';
 import { partMenu } from './part-menu';
@@ -187,10 +188,10 @@ export function gpuNote(st: Pick<EngineStatus, 'gpu' | 'gpuWhy' | 'gpuFailure'>,
   // Why, when it is known: what the person can pass on.
   if (why.includes('FAILED')) return st.gpuFailure ? t('viewport.gpuFailedWhy', { reason: st.gpuFailure }) : t('viewport.gpuFailed');
   if (why.includes('COMPILING')) return t('viewport.gpuCompiling');
-  if (choice !== 'GPU') return '';
-  if (card === null) return t('viewport.gpuNone');
-  const named = [...new Set(why.filter((w) => w !== 'NO_GPU').map((w) => t(dyn(`viewport.gpuWhy.${w}`))))];
-  return named.length > 0 ? t('viewport.gpuCpu', { list: named.join(', ') }) : '';
+  if (card === null) return choice === 'GPU' ? t('viewport.gpuNone') : '';
+  // G18: on Automatic too: a scene that leaves the card is many times slower, and the person can choose what makes it.
+  const list = gpuWhyText(why);
+  return list ? t('viewport.gpuCpu', { list }) : '';
 }
 
 function meter(ctx: Ctx, scope: Scope): HTMLElement {

@@ -193,5 +193,7 @@ export async function renderStack(job: StackJob): Promise<RenderedPixels> {
     ...(before ? { noisy: { data: await bytes(before), sum: before } } : {}),
     ...(partial ? { partial: true } : {}),
     ...(last?.gpu ? { gpu: last.gpu } : {}),
+    ...(last?.gpuWhy ? { gpuWhy: last.gpuWhy } : {}),
+    ...(last?.gpuFailure ? { gpuFailure: last.gpuFailure } : {}),
   };
 }

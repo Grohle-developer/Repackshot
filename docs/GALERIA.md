@@ -26,6 +26,12 @@ From newest to oldest: Unreleased and 51 versions, 41 of them with new screensho
 
 ### Unreleased
 
+#### G18 · The graphics card is not given up, and it is said who renders
+
+<a id="c-g18-who-rendered"></a><img src="ui/g18-who-rendered.png" width="480" alt="The application window in light theme with a result open: the example bottle cut by a plane, on a grey set. Under the file's name, the data of the image end in CPU, and a line below says: The CPU rendered it. Not on the GPU yet: caustics together with the section view, particles or drops.">
+
+A result made by the CPU with a graphics card in the computer, and why: the example with the section view and *Caustics ▸ On* (1920 × 1080, 32 samples).
+
 #### G16 · Portals on the graphics card
 
 <a id="c-g16-gpu-portals"></a><img src="ui/g16-gpu-portals.png" width="480" alt="Three pictures of the same dim room side by side: a wide window on the left, a small one on the right wall, a small brass ball, a dark table and a blue sofa. The first two are the same, with the same light grain; the third, their difference times ten, is an even coloured grain with no shape of light in it.">

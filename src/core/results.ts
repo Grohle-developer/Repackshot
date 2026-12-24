@@ -24,6 +24,13 @@ export interface AiResultInfo {
   report: GuardReport;
 }
 
+/** G18: who rendered an image: the graphics card, by its name, or the CPU, and why it was not the card (render/gpu/choice.ts `GpuReason`; what the card said when it failed). */
+export interface MadeBy {
+  gpu?: string;
+  why?: string[];
+  failure?: string;
+}
+
 /** One result: an image a job wrote, and its data. */
 export interface ResultMeta {
   id: string;
@@ -39,6 +46,8 @@ export interface ResultMeta {
   samples: number;
   /** Seconds the render took. */
   seconds: number;
+  /** G18: who rendered it (results of before, and what no render made, do not say). */
+  madeBy?: MadeBy;
   cameraId: string | null;
   /** The camera's name when it was rendered. */
   camera: string;
