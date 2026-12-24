@@ -190,7 +190,7 @@ function compare(a, b, w, h, perBlock = false, weights = null) {
   return { bias: means.map(([x, y]) => (y > 0 ? x / y - 1 : 0)), rms: Math.sqrt(errors.reduce((s, e) => s + e * e, 0) / errors.length), p99: errors[Math.floor(errors.length * 0.99)] };
 }
 
-const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false } });
+const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { host: '127.0.0.1', port: 0, hmr: false, watch: null } });
 await server.listen();
 const browser = await chromium.launch({ executablePath: process.env.REPACKSHOT_CHROMIUM, headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 const results = { samples: SAMPLES, cases: {} };

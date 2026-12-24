@@ -62,7 +62,7 @@ mkdirSync(SHOTS, { recursive: true });
 mkdirSync(OUT, { recursive: true });
 if (!process.env.REPACKSHOT_CHROMIUM) throw new Error('set REPACKSHOT_CHROMIUM to a Chromium with WebGPU');
 
-const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false } });
+const server = await createServer({ root: ROOT, configFile: false, logLevel: 'error', server: { middlewareMode: true, hmr: false, watch: null } });
 const load = (path) => server.ssrLoadModule(path);
 const { buildExample } = await load('/src/core/example.ts');
 const { createInitialState, reduce } = await load('/src/core/store.ts');
@@ -412,7 +412,7 @@ try {
     const cpu = await cells(page);
     await choose(page, 'GPU');
     const t0 = Date.now();
-    await page.waitForFunction(() => document.querySelector('.ov-bl')?.dataset.gpu || document.querySelector('.ov-bl')?.dataset.gpuWhy, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const d = document.querySelector('.ov-bl')?.dataset; return d?.gpu || (d?.gpuWhy && d.gpuWhy !== 'COMPILING'); }, null, { timeout: 240000 });
     const first = (Date.now() - t0) / 1000;
     await samples(page, 200);
     await page.waitForTimeout(2500);

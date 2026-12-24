@@ -9,17 +9,18 @@ import { GpuTracer } from '../src/render/gpu/tracer';
 
 /** A device whose pipelines take as long as the test lets them: `release` finishes the ones asked for so far. */
 function fakeGpu() {
-  const asked: Record<string, number>[] = [];
+  /** The features each pipeline's shader was written with (G17: they are constants of its source). */
+  const asked: string[][] = [];
   const waiting: (() => void)[] = [];
   let hold = false;
   const device = {
     lost: new Promise(() => undefined),
     limits: {},
     createBindGroupLayout: () => ({}),
-    createShaderModule: () => ({}),
+    createShaderModule: ({ code }: { code: string }) => ({ on: [...code.matchAll(/const (\w+): bool = true;/g)].map((m) => m[1]!) }),
     createPipelineLayout: () => ({}),
-    createComputePipelineAsync: (d: { compute: { constants: Record<string, number> } }) => {
-      asked.push(d.compute.constants);
+    createComputePipelineAsync: (d: { compute: { module: { on: string[] } } }) => {
+      asked.push(d.compute.module.on);
       return hold ? new Promise((done) => waiting.push(() => done({ id: asked.length }))) : Promise.resolve({ id: asked.length });
     },
     destroy: () => undefined,
@@ -35,7 +36,8 @@ describe('compiling the shader of the passes ahead of the render (G14)', () => {
   it('compiles a set once, however many ask, and says so while it does', async () => {
     const gpu = fakeGpu();
     const card = (await GpuTracer.open())!;
-    expect(gpu.asked).toHaveLength(1);
+    // G17: opening the card compiles nothing: a scene's shader is asked for with the scene.
+    expect(gpu.asked).toHaveLength(0);
     const told: boolean[] = [];
     card.onPreparing = (on) => told.push(on);
     gpu.hold(true);
@@ -43,22 +45,21 @@ describe('compiling the shader of the passes ahead of the render (G14)', () => {
     const a = card.prepare(mask);
     const b = card.prepare(mask);
     expect(card.preparing).toBe(true);
-    expect(gpu.asked).toHaveLength(2);
-    expect(gpu.asked[1]).toMatchObject({ PASSES: 1, SPLIT: 1 });
+    expect(gpu.asked).toEqual([['PASSES', 'SPLIT']]);
     gpu.release();
     await Promise.all([a, b]);
     expect(card.preparing).toBe(false);
     expect(told).toEqual([true, false]);
     // Compiled: asking again does not compile and does not say anything.
     await card.prepare(mask);
-    expect(gpu.asked).toHaveLength(2);
+    expect(gpu.asked).toHaveLength(1);
     expect(told).toEqual([true, false]);
-    // Another set is another shader; no passes is the one that is already there.
+    // Another set is another shader.
     gpu.hold(false);
     await card.prepare(passMask(['normal']));
-    expect(gpu.asked).toHaveLength(3);
+    expect(gpu.asked).toHaveLength(2);
     await card.prepare(0);
-    expect(gpu.asked).toHaveLength(3);
+    expect(gpu.asked).toEqual([['PASSES', 'SPLIT'], ['PASSES'], []]);
   });
 });
 

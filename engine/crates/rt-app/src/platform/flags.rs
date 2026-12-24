@@ -5,7 +5,8 @@
 //!   no translation offer, no language model, no autofill server, no media keys overlay, no
 //!   Privacy Sandbox notice, no Lens, no optimisation hints, no Edge mini menu on selections;
 //! * **[`browser::NO_THROTTLING_SWITCHES`]**: the page polls the native renderer and keeps the
-//!   heartbeat; a minimised or covered window must not slow its timers.
+//!   heartbeat; a minimised or covered window must not slow its timers;
+//! * **[`browser::WEBGPU_SWITCHES`]** (G17): the shaders of the graphics card compile sooner.
 //!
 //! `browser::HARDENING_SWITCHES` are not passed: they keep the *browser's* own interface away
 //! (first run, default-browser bar, sync, extensions, info bars, permission prompts, pinch and
@@ -20,6 +21,7 @@ pub fn switches() -> Vec<String> {
     all.extend(
         browser::NO_THROTTLING_SWITCHES
             .iter()
+            .chain(&browser::WEBGPU_SWITCHES)
             .map(|s| s.to_string()),
     );
     all
@@ -46,8 +48,11 @@ mod tests {
                 "{feature}"
             );
         }
-        for s in browser::NO_THROTTLING_SWITCHES {
-            assert!(args.split(' ').any(|a| a == s), "{s}");
+        for s in browser::NO_THROTTLING_SWITCHES
+            .iter()
+            .chain(&browser::WEBGPU_SWITCHES)
+        {
+            assert!(args.split(' ').any(|a| a == *s), "{s}");
         }
         // The app window passes the same features and the same throttling switches.
         let app: Vec<String> = browser::app_args("http://127.0.0.1:1/", std::path::Path::new("/p"))

@@ -186,6 +186,7 @@ export function gpuNote(st: Pick<EngineStatus, 'gpu' | 'gpuWhy' | 'gpuFailure'>,
   const why = st.gpuWhy ?? [];
   // Why, when it is known: what the person can pass on.
   if (why.includes('FAILED')) return st.gpuFailure ? t('viewport.gpuFailedWhy', { reason: st.gpuFailure }) : t('viewport.gpuFailed');
+  if (why.includes('COMPILING')) return t('viewport.gpuCompiling');
   if (choice !== 'GPU') return '';
   if (card === null) return t('viewport.gpuNone');
   const named = [...new Set(why.filter((w) => w !== 'NO_GPU').map((w) => t(dyn(`viewport.gpuWhy.${w}`))))];

@@ -333,19 +333,29 @@ let tracer: PathTracerEngine | NativeEngine | DualEngine | null = null;
 const nativeOf = (e: typeof tracer): NativeEngine | null => (e instanceof DualEngine ? e.native : e instanceof NativeEngine ? e : null);
 /** G2: the graphics card, opened the first time something may render on it (again if it was lost). */
 let gpuCard: Promise<GpuTracer | null> | null = null;
+/** G17: when the card was lost in the last ten minutes: one that goes on being lost (a scene its driver cannot take) is left alone. */
+let gpuLosses: number[] = [];
 const openGpuCard = async (): Promise<GpuTracer | null> => {
   const held = await gpuCard;
   if (!held || held.lost) {
     // The card's shader sources and tracer are a chunk of their own: nothing needs them before the first render on the card.
     gpuCard = (await import('./render/gpu/tracer')).GpuTracer.open({
-      warm: true,
       spawn: () => new Worker(new URL('./render/gpu/bvh-worker.ts', import.meta.url), { type: 'module' }),
       decode: async (bytes, format) => (await import('./io/hdri')).decodeInWorker(() => new Worker(new URL('./io/hdri-worker.ts', import.meta.url), { type: 'module' }), bytes, format),
     });
   }
   const card = await gpuCard!;
   // G14: the person is told while the shader of a Render's passes compiles.
-  if (card) card.onPreparing = (on) => ui.set({ gpuPreparing: on });
+  if (card) {
+    card.onPreparing = (on) => ui.set({ gpuPreparing: on });
+    // G17: a driver reset or the computer's sleep takes the card away for a moment, not for the session.
+    card.onLost = (message) => {
+      const now = Date.now();
+      gpuLosses = [...gpuLosses.filter((t) => now - t < 600_000), now];
+      console.warn(`gpu: the card was lost (${message})${gpuLosses.length > 3 ? '; it is not opened again' : ''}`);
+      if (gpuLosses.length <= 3) window.setTimeout(() => tracer && !(tracer instanceof NativeEngine) && engineCfg && void applyDevice(tracer, engineCfg.device), 1000);
+    };
+  }
   ui.set({ gpuCard: card?.name ?? null });
   return card;
 };

@@ -8,12 +8,14 @@
 
 import { decodeProgram, OUTPUT_KEYS, type Program } from '../../src/core/material-program';
 import { contractPoints, ProgramRunner, type ImagePixels } from '../../src/core/material-interp';
+import { PATTERN_WOVEN } from '../../src/core/pattern-recipe';
 import { f32Knot, recipeOf, sampleAt, type Placement, type V } from '../../src/core/patterns';
 import type { RsbScene } from '../../src/io/rsb';
 import { glassTables } from '../../src/render/gpu/glass-tables';
 import { patternNumbers, placePattern, type Placed } from '../../src/render/gpu/patterns';
 import { geometryJob, hasGlass, packGeometry, packScene, SURFACE_VEC4 } from '../../src/render/gpu/scene';
 import { packImages } from '../../src/render/gpu/textures';
+import { specialise } from '../../src/render/gpu/specialise';
 import { WGSL } from '../../src/render/gpu/wgsl';
 
 /** vec4s of an item of the probe. */
@@ -62,7 +64,7 @@ async function probe(device: GPUDevice, scene: RsbScene, items: Float32Array<Arr
   const layout = device.createBindGroupLayout({ entries: [...[0, 1, 2, 3, 4, 9].map((b) => buffer(b, 'read-only-storage')), buffer(5, 'storage'), buffer(8, 'storage'), buffer(6, 'uniform'), buffer(7, 'uniform'), image(10), image(11)] });
   const pipeline = await device.createComputePipelineAsync({
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-    compute: { module: device.createShaderModule({ code: WGSL }), entryPoint: 'probe', constants: { PROGRAMS: 1, PATTERNS: 1, TEXTURES: 1 } },
+    compute: { module: device.createShaderModule({ code: specialise(WGSL, ['PROGRAMS', 'PATTERNS', 'TEXTURES']) }), entryPoint: 'probe' },
   });
   const made: (GPUBuffer | GPUTexture)[] = [];
   const filled = (data: ArrayBuffer | ArrayBufferView<ArrayBuffer>, usage: number) => {
@@ -191,6 +193,8 @@ export async function crossScene(device: GPUDevice, scene: RsbScene, count: numb
     if (r[89] > 0) {
       // The material's own pattern, at points of the part's box, each with a normal of its own and another for its projections.
       const pattern = scene.patterns!.find((x) => x.material === inst.materialId)!;
+      // A fabric woven thread by thread (M5a) has no reference in the page, only the engine's: its pictures are compared (`woven`, `wovenClose`).
+      if (pattern.kind === PATTERN_WOVEN) return;
       const numbers = patternNumbers(pattern).map(Math.fround);
       const recipe = recipeOf(pattern.kind, numbers, 0)!;
       const at = placement(placePattern(mesh, inst.transform, pattern.kind, patternNumbers(pattern))!);

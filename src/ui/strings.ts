@@ -266,6 +266,7 @@ const TABLE = {
   'viewport.gpu': ['GPU · {name}', 'GPU · {name}'],
   'viewport.gpuFailed': ['The graphics card failed: the CPU renders', 'La tarjeta gráfica ha fallado: renderiza la CPU'],
   'viewport.gpuFailedWhy': ['The graphics card failed ({reason}): the CPU renders', 'La tarjeta gráfica ha fallado ({reason}): renderiza la CPU'],
+  'viewport.gpuCompiling': ['The graphics card is getting ready for this scene (first time only); the CPU renders meanwhile', 'La tarjeta gráfica se está preparando para esta escena (solo la primera vez); mientras tanto renderiza la CPU'],
   'viewport.gpuNone': ['No graphics card to render with here: the CPU renders', 'No hay tarjeta gráfica con la que renderizar: lo hace la CPU'],
   'viewport.gpuCpu': ['The CPU renders this scene. Not on the GPU yet: {list}', 'Esta escena la renderiza la CPU. Aún no en la GPU: {list}'],
 
@@ -280,7 +281,7 @@ const TABLE = {
   'viewport.gpuWhy.IES': ['an IES profile the card cannot read', 'un perfil IES que la tarjeta no puede leer'],
 
   'viewport.gpuWhy.INSTANCE_FLAGS': ['one-sided parts', 'piezas de una sola cara'],
-  'gpu.preparing': ['Preparing the graphics card for these passes (first time only)…', 'Preparando la tarjeta gráfica para estos pases (solo la primera vez)…'],
+  'gpu.preparing': ['Preparing the graphics card for this render (first time only)…', 'Preparando la tarjeta gráfica para este render (solo la primera vez)…'],
   'viewport.gpuWhy.EMPTY': ['an empty scene', 'una escena vacía'],
   'viewport.samples': ['{n} samples', '{n} muestras'],
   'viewport.sample': ['1 sample', '1 muestra'],

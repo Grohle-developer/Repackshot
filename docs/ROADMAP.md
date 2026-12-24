@@ -12811,6 +12811,42 @@ Not caught in the engine's tests: next-event estimation to a sphere not dropped 
 
 Tests: `tests/g15-gpu-converge.test.ts` (the Sobol table and layout pinned to `sampler.rs`, the published points, each dimension a (0,1)-sequence with the scramble, the table where the shader reads it, the dimensions each draw takes, the slots of the photon maps, the gather by slot, the point lights and spots as sources with the engine's weight, none from a dull or shaped light, the mask and the drop in the shader), `tests/g13-gpu-caustics.test.ts` (the four photon entry points; a point light now turns the caustics on), `tests/g1-gpu.test.ts` (the tables are 4096 floats longer), `tests/denoise.test.ts` (Automatic with a point light, a spot and an IES light), `rt-core` `caustics::tests::a_point_light_sends_photons_with_its_flux`, `a_spot_s_photons_take_its_cone_where_they_meet_the_glass` and `a_sphere_light_s_caustics_come_by_its_photons_without_counting_twice` (G13's `a_point_light_s_caustics_stay_with_the_path_tracer` turned round), and `light::tests` (an IES light's samples now say it sends photons).
 
+## G17 · Full on the graphics card works, and starts in seconds — **Opus** — done
+
+**What.** The owner (2026-12-24): *fix rendering in Full with the GPU, it is mandatory to have this working; today it does not work, and it is very slow*, meaning the **native engine with *Render with ▸ GPU***. On the desktop that is `DualEngine`: the native engine is the CPU's, and the card is driven by the page's WebGPU tracer beside it.
+
+**The cause.** The card never got to render. Its shader had grown to some 4 600 lines, and each part only some scenes need is behind an `override`, which the pipeline sets. Direct3D's compiler (DXC, called by Chromium's Dawn) is then given the code of every part, on or off. On this computer (GeForce RTX 5070 Ti, Chrome 159, WebView2 159) the shader of the simplest scene, with **every part off, was still compiling after 160 s**; a trace of Dawn shows all of it inside `CompileShaderDXC` (the older FXC does no better). The app made it worse three ways: `startEngine` waited for that first shader before it made any engine, so *Full* had none, not even the native one; the viewport's watchdog started a view again after 20 s without an image; and two shaders with everything were compiled in the background after the first.
+
+**Done.**
+
+- **The shader is written for the scene** (`render/gpu/specialise.ts`): each feature becomes a `const`, and the branches that are off are taken out of the source. The shadow catcher's floor, which writes the whole walk of the shadow rays out again, is a feature of its own (`CATCHER`).
+- **Nothing waits for a shader.** `GpuTracer.begin(…, { wait: false })` throws `ShaderPending`; the native engine (or the workers, in a browser) shows the view meanwhile, the meter says why, and the view goes to the card when it is ready. A Render waits and says so. Opening the card compiles nothing, and the shaders with everything are gone.
+- **The desktop window** passes `--enable-dawn-features=d3d_skip_shader_optimizations` (`browser::WEBGPU_SWITCHES`): the driver optimises again by itself.
+- **A failure is not for the whole session.** A scene that does not fit in the card's memory is the CPU's and the next one is tried (three that do not fit, and it stops); a card lost by a driver reset or by sleep is opened again (three times in ten minutes at most).
+- **Tools**: `tools/gpu-compile-bench.mjs` (what each pipeline takes to compile, in a clean profile, and the speed) and `tools/gpu-desktop-check.mjs` (the desktop program's own window, timed from its start; it fails if the card never draws).
+
+**Numbers** (this computer, with other programs using the card):
+
+| First time a shader is compiled | Before | Now, browser | Now, desktop window |
+| --- | --- | --- | --- |
+| `plastics` (no feature) | over 160 s, not finished | 11 s | 6.5 s |
+| `glass` | not measured (the same compiler, more code) | 16 s | 11 s |
+| `worn`, `woods`, `graphs` | — | — | 7.5 to 8.5 s |
+| `wax`, `causticBall`, `labels` | — | — | 5 to 6 s |
+
+(The last two rows were measured after `CATCHER`, the first two before it.) In the desktop program (`gpu-desktop-check`, the example, 1000 × 932 pixels of view): the native engine draws at 2.3 s and the card at 8.4 s; the second time the program opens, the card draws at 2 s (the shader is in the browser's disk cache). Turning the camera, 29 pictures a second.
+
+**The picture is the same.** The pruned shader against the same one with every branch in it, bit by bit: `plastics`, `glass`, `worn`, `catcher`, `shaftsWindow`, `filters`, `filters2` and `tracedFisheye` identical, `images` with 271 of 76 800 numbers apart by 6·10⁻⁶ at most. And `tools/gpu-check.mjs` over the 152 scenes against `rt`: at 1024 samples 149 agree; three have more noise than the check allows, with their means within 0.4 %: `filters` and `filters2`, noisier on the card since G11 (it has no light connections through a lens filter), and `tracedFisheye` (below); `filters` was repeated at 4096 samples and agrees, and `filters2` too. Every feature's control still fails when the feature is off (34 of 34), `--cross` agrees in its 52 comparisons, *Finish by Noise* in its four, and the passes in all but one number, the *reflection* of `glass` (1.19 % of noise at 4096 samples, for 1.18 %; 0.54 % at 16 384). In the app itself, glass, wood and caustics are the CPU's picture (`gpu-project-check`), and so is the desktop window's (`gpu-choice-check --desktop`).
+
+**What did not fit the plan.**
+
+- **`tracedFisheye` is over the check's limit, and not by this phase**: 2.25 % of noise in its blocks at 4096 samples, for 2 % (1.70 % in G11), with the means right (0.11 % at most). The pruned and the whole shader give the same bits there, so it was so before; it is left written down.
+- **`--cross` stopped at the woven fabrics** (M5a), which have no reference in the page: it goes past them now, and their pictures are what is compared (`woven`, `wovenClose`). And the check's Vite server no longer watches `out/`, where another program's browser profile could stop it.
+- **G16** (portals on the card, a point light's highlight on smooth glass) is still where it was: its work is in its own worktree, uncommitted, and goes on top of this.
+- The native engine itself still has no code for the card: *native with GPU* is the page's tracer beside it. A tracer inside the Rust program would be another engine, against rule 8b (no system interfaces in `rt-core`); not needed for this.
+
+Tests: `tests/g17-gpu-specialise.test.ts` (the source written for a set: the branches, the conditions, the chains, what an arm that leaves makes unreachable, no line lost with everything on), `tests/g2-gpu-dual.test.ts` (the view on the native engine while the card compiles, a card that failed on a scene), `tests/g14-gpu-warm.test.ts` (opening the card compiles nothing). Capture: `docs/ui/g17-gpu-full.png`.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

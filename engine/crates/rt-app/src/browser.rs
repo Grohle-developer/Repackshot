@@ -94,6 +94,13 @@ pub const NO_THROTTLING_SWITCHES: [&str; 3] = [
     "--disable-renderer-backgrounding",
 ];
 
+/// G17, the graphics card (WebGPU, `src/render/gpu`): the interface's shaders go to the driver as they
+/// are translated, without Direct3D's own optimiser in between (a toggle of Dawn, Chromium's WebGPU;
+/// `dawn/native/Toggles.cpp`). The driver optimises them again anyway: a scene's shader is ready in
+/// about two thirds of the time and renders as fast (`tools/gpu-compile-bench.mjs`). It does nothing
+/// where WebGPU is not on Direct3D 12.
+pub const WEBGPU_SWITCHES: [&str; 1] = ["--enable-dawn-features=d3d_skip_shader_optimizations"];
+
 /// `--disable-features=<DISABLED_FEATURES>`.
 pub fn disable_features_arg() -> String {
     format!("--disable-features={}", DISABLED_FEATURES.join(","))
@@ -108,6 +115,7 @@ pub fn app_args(url: &str, profile: &Path) -> Vec<OsString> {
     args.push(disable_features_arg().into());
     args.push("--window-size=1600,1000".into());
     args.extend(NO_THROTTLING_SWITCHES.iter().map(OsString::from));
+    args.extend(WEBGPU_SWITCHES.iter().map(OsString::from));
     if cfg!(target_os = "linux") {
         args.push("--class=Repackshot".into());
         // No keyring unlock dialog: the profile keeps no passwords anyway.

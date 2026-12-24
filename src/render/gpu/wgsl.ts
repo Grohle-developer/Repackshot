@@ -265,6 +265,8 @@ override PANE: bool = false;
 override SECTION: bool = false;
 override WEATHER: bool = false;
 override FLOORWET: bool = false;
+// G17: the floor is a shadow catcher (a path of shadow rays of its own, which the compilers write out again).
+override CATCHER: bool = false;
 override EFFECTS: bool = false;
 // G13: the scene renders caustics: a pass of photons for each sample, gathered by its paths.
 override CAUSTICS: bool = false;
@@ -2518,7 +2520,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (wk.kind == 1u) { exitEta2 = mIor * mIor; pdf = wk.pdf; offset = 0.0; scat = false; }
     } else { h = traceKind(o, d, FAR, false, select(select(KIND_ROUGH, KIND_SECONDARY, sharp), KIND_CAMERA, pdf < 0.0)); }
     var tf = FAR;
-    if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || (sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
+    if (exitEta2 == 0.0 && (sc.floor.x == 1.0 || ((CATCHER || SPLIT) && sc.floor.x == 2.0 && pdf < 0.0))) { if (d.z != 0.0) { let t = (sc.floor.y - o.z) / d.z; if (t > EPS) { tf = t; } } }
     let near = min(h.t, tf);
 //#passes
     if (PASSES && firstOnly) {
@@ -2675,10 +2677,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         if (!(lay.y > 0.0 || lay.z > 0.0 || lay.w > 0.0)) { lay = vec4f(0.0); }
       }
 //#passes
-      if (sc.floor.x == 2.0 || (SPLIT && shadowMode)) {
+      if ((CATCHER && sc.floor.x == 2.0) || (SPLIT && shadowMode)) {
 //#end
 //#plain
-      if (sc.floor.x == 2.0) {
+      if (CATCHER && sc.floor.x == 2.0) {
 //#end
         // Where dust and snow cover the catcher it shows them, and its water film reflects by Fresnel; the rest is the catcher (one choice by their shares).
 //#passes
