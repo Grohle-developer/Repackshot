@@ -7,6 +7,7 @@ import type { BvhReply, BvhRequest } from './bvh-worker';
 import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
 import { packImages, type GpuImage } from './textures';
 import { expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
+import { specialise } from './specialise';
 import { GROUP, WGSL, WGSL_PLAIN } from './wgsl';
 import { passFeatures, planPasses, type PassPlan } from './passes';
 import { PATH_BITS } from './pass-bits';
@@ -189,7 +190,6 @@ export class GpuTracer {
   private constructor(
     private readonly device: GPUDevice,
     private readonly layout: GPUBindGroupLayout,
-    private readonly module: GPUShaderModule,
     /** The graphics card, as the browser names it. */
     readonly name: string,
     /** Starts render/gpu/bvh-worker.ts; null: the BVH is made in this thread. */
@@ -216,21 +216,21 @@ export class GpuTracer {
         entries: [...[0, 1, 2, 3, 4, 9].map((b) => buffer(b, 'read-only-storage')), buffer(5, 'storage'), buffer(8, 'storage'), buffer(6, 'uniform'), buffer(7, 'uniform'), image(10), image(11)],
       });
       const i = adapter.info;
-      const tracer = new GpuTracer(device, layout, device.createShaderModule({ code: WGSL }), i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null, opts.warm ?? false);
-      await tracer.pipeline({});
-      return tracer;
+      return new GpuTracer(device, layout, i.description || [i.vendor, i.architecture].filter(Boolean).join(' ') || 'GPU', opts.spawn ?? null, opts.decode ?? null, opts.warm ?? false);
     } catch (err) {
       console.warn(`gpu: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
   }
 
-  private plainModule: GPUShaderModule | null = null;
+  private readonly modules = new Map<string, GPUShaderModule>();
 
-  /** G14: the shader without the passes' code for a set of features that has none of them (it compiles in less than half the time), the whole one otherwise. */
+  /** G17: the shader written for a set of features (specialise.ts: with the others' code in it, Direct3D's compiler takes minutes). G14: from the source without the passes' code when it has none of them. */
   private moduleFor(on: readonly (keyof GpuFeatures)[]): GPUShaderModule {
-    if (on.includes('PASSES') || on.includes('SPLIT')) return this.module;
-    return (this.plainModule ??= this.device.createShaderModule({ code: WGSL_PLAIN }));
+    const key = on.join();
+    let m = this.modules.get(key);
+    if (!m) this.modules.set(key, (m = this.device.createShaderModule({ code: specialise(on.includes('PASSES') || on.includes('SPLIT') ? WGSL : WGSL_PLAIN, on) })));
+    return m;
   }
 
   /** The shader for a scene with `features`, compiled the first time one asks for it. */
@@ -239,8 +239,7 @@ export class GpuTracer {
     const key = entry === 'main' ? on.join() : `${entry}:${on.join()}`;
     let p = this.pipelines.get(key);
     if (!p) {
-      const constants = Object.fromEntries(on.map((f) => [f, 1]));
-      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint: entry, constants } });
+      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint: entry } });
       this.pipelines.set(key, p);
       if (entry === 'main') p.then((pipeline) => this.ready.set(key, { on, pipeline })).catch(() => {});
     }
@@ -255,8 +254,7 @@ export class GpuTracer {
     const key = on.join();
     let p = this.photonPipelines.get(key);
     if (!p) {
-      const constants = Object.fromEntries(on.map((f) => [f, 1]));
-      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint, constants } });
+      const make = (entryPoint: string) => this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module: this.moduleFor(on), entryPoint } });
       p = Promise.all([make('photonClear'), make('photonTrace'), make('photonScan'), make('photonSort')]).then(([clear, trace, scan, sort]) => ({ clear, trace, scan, sort }));
       this.photonPipelines.set(key, p);
     }
