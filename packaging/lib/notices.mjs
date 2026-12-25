@@ -87,7 +87,7 @@ export function thirdPartyNotices(root, version) {
       for (const t of texts) out.push(`${t}\n`);
     }
   }
-  const engine = readFileSync(join(root, 'engine', 'README.md'), 'utf8');
+  const engine = readFileSync(join(root, 'engine', 'README.md'), 'utf8').replace(/\r\n/g, '\n');
   const sobol = /```text\n(Copyright \(c\) 2008, Frances Y\. Kuo and Stephen Joe[\s\S]*?)```/.exec(engine);
   if (!sobol) throw new Error('engine/README.md: the Sobol notice is missing');
   out.push(rule('Sobol direction numbers new-joe-kuo-6.21201 (compiled into the render engine)'));
