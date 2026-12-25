@@ -252,7 +252,7 @@ fn tracePhoton(index: u32) {
       if (dot(n, n) > 1e-12) {
         ns = normalize(n); if (dot(ns, ng) < 0.0) { ns = -ns; } if (dot(ns, d) >= -1e-4) { ns = ng; }
         let side = select(1.0, -1.0, dot(n, ng) < 0.0);
-        let n0 = t.n0.xyz * side; let n1 = t.n1.xyz * side; let n2 = t.n2.xyz * side;
+        let n0 = normalize(t.n0.xyz) * side; let n1 = normalize(t.n1.xyz) * side; let n2 = normalize(t.n2.xyz) * side;
         x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
       }
     }

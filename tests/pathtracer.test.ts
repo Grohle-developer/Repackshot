@@ -28,6 +28,7 @@ import { ImageTooLarge } from '../src/render/gpu/errors';
 import { GPU_CASES } from './browser/gpu-scene';
 import { AdaptiveState, rescaledSums, rescaledSumsTiles, type BlockWork } from '../src/render/adaptive';
 import { planPasses } from '../src/render/gpu/passes';
+import type { DenoiseAsk } from '../src/render/gpu/denoiser';
 import type { RenderProgress } from '../src/core/render';
 import type { LiveFrame } from '../src/core/live-frame';
 
@@ -1325,8 +1326,9 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     tone: () => ({ exposureEv: 0.5, tonemap: 2 }),
   });
   /** A card whose every sample is `value`, that may fail as it begins or at its nth pass. */
-  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number; noisy?: boolean; /** G18: as it fails it is lost. */ loses?: boolean; /** G18: it has no room for the image, known before it is begun or as it is. */ room?: 'NONE' | 'NOT_WITH_THE_SCENE' }) {
-    const log = { begun: 0, ended: 0, counts: [] as number[], blocks: [] as { work: BlockWork[]; iteration: number }[], asked: [] as number[] };
+  function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number; noisy?: boolean; /** G18: as it fails it is lost. */ loses?: boolean; /** G18: it has no room for the image, known before it is begun or as it is. */ room?: 'NONE' | 'NOT_WITH_THE_SCENE'; /** G20: its denoiser fails, or its shaders are not there while the samples come. */ denoiser?: 'FAILS' | 'LATE' }) {
+    // (G20: `denoised`: what it was asked to denoise, and whether the session was one of its own, begun for that.)
+    const log = { begun: 0, ended: 0, counts: [] as number[], blocks: [] as { work: BlockWork[]; iteration: number }[], asked: [] as number[], denoised: [] as (DenoiseAsk & { own: boolean })[], hold: null as Promise<void> | null, gone: false };
     const tracer = {
       name: 'Card',
       lost: false,
@@ -1334,6 +1336,9 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
       begin: async (_scene: unknown, _key: string, o: { passes?: number } = {}) => {
         log.begun++;
         log.asked.push(o.passes ?? 0);
+        // (Nobody asks this much: whoever does so without end is left waiting, so that the test can say it instead of never ending.)
+        if (log.begun > 200) await new Promise(() => undefined);
+        if (log.gone) throw new Error('the graphics card was lost');
         if (opts.begin === false) throw new Error('no memory');
         if (opts.room === 'NOT_WITH_THE_SCENE') throw new ImageTooLarge(2 ** 32);
         let done = 0;
@@ -1382,6 +1387,16 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
             return raw;
           },
           plan: planPasses(o.passes ?? 0),
+          // G20: a stand-in for its denoiser: the radiance halved, the coverage as it was, as the fake workers'.
+          denoiseReady: opts.denoiser !== 'LATE',
+          denoise: async (ask: DenoiseAsk) => {
+            await (log.hold ?? new Promise((r) => setTimeout(r, 1)));
+            if (ask.stopped?.()) return null;
+            log.denoised.push({ ...ask, own: done === 0 });
+            if (opts.denoiser === 'FAILS') throw new Error('no memory for the denoiser');
+            const from = ask.image?.sum ?? (opts.noisy ? sums().sum : new Float32Array(opts.pixels * 4).fill((opts.value ?? 0.25) * done));
+            return from.map((v, i) => (i % 4 === 3 ? v : v * 0.5));
+          },
           end: () => void log.ended++,
         };
       },
@@ -1409,6 +1424,74 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     expect(px.samples).toBe(7);
     expect(px.sum![0]).toBeCloseTo(0.25 * 7, 6);
     expect([...px.data]).toEqual([...exactBytes(new Float32Array(64 * 32 * 4).fill(0.25 * 7), 7, 0.5, 2)]);
+  });
+
+  // G20: the denoise of a Render is the card's too: with its session, the final preset, the samples it made; the workers do nothing.
+  it('G20: denoises the render on the card, and hands back the one before when asked', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const advanced = { ...DEFAULT_ADVANCED, denoise: 'RENDER' as const, saveNoisy: true, denoiseStrength: 60 };
+    const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true, advanced, passes: ['albedo'] });
+    expect([jobs(workers), workers.flatMap((w) => w.denoised)]).toEqual([[], []]);
+    expect(px).toMatchObject({ gpu: { name: 'Card' }, denoised: true, samples: 7 });
+    expect(c.log.denoised).toHaveLength(1);
+    expect(c.log.denoised[0]).toMatchObject({ preset: 'FULL', samples: 7, strength: 0.6, glass: true, own: false });
+    expect(c.log.denoised[0].counts).toBeUndefined();
+    expect([px.sum![0], px.sum![3], px.noisy!.sum![0]]).toEqual([0.25 * 7 * 0.5, 0.25 * 7, 0.25 * 7]);
+    // Only the passes asked for come back.
+    expect(Object.keys(px.passes!).sort()).toEqual(['albedo', 'height', 'width']);
+    // Finish by Noise: the card's sums are each block's own, and it is told how many samples each has.
+    const noisy = card({ pixels: 64 * 32, noisy: true });
+    engine.setGpu(noisy.lane('GPU'));
+    const by = await engine.renderPixels({ ...size, maxSamples: 96, finishBy: 'NOISE', adaptive: { noiseThreshold: 0.02 }, advanced });
+    expect(by.denoised).toBe(true);
+    const counts = Array.from(noisy.log.denoised[0].counts!);
+    expect([counts.length, Math.min(...counts), Math.max(...counts), noisy.log.denoised[0].samples]).toEqual([32, 16, 96, 96]);
+    expect(jobs(workers)).toEqual([]);
+  });
+
+  it('G20: when the card cannot denoise the render, the workers do, of the card’s own image', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32, denoiser: 'FAILS' });
+    const lane = c.lane('GPU');
+    engine.setGpu(lane);
+    engine.sync(exampleState(), null);
+    const advanced = { ...DEFAULT_ADVANCED, denoise: 'RENDER' as const };
+    for (const gpuOnly of [false, true]) {
+      engine.gpuOnly = gpuOnly;
+      workers.forEach((w) => ((w.got.length = 0), (w.denoised.length = 0)));
+      const px = await engine.renderPixels({ ...size, maxSamples: 7, keepLinear: true, advanced });
+      expect(px).toMatchObject({ gpu: { name: 'Card' }, denoised: true, samples: 7 });
+      expect([px.gpuWhy, lane.failure, c.log.begun]).toEqual([undefined, null, gpuOnly ? 2 : 1]);
+      const guides = jobs(workers) as Extract<WorkerRequest, { type: 'job' }>[];
+      expect(guides.length).toBeGreaterThan(0);
+      expect(guides.every((j) => j.count === LIVE_ALBEDO_SAMPLES && j.passes === GUIDES)).toBe(true);
+      expect(workers.flatMap((w) => w.denoised).every((m) => (m.preset ?? 'FULL') === 'FULL' && m.samples === 7)).toBe(true);
+      expect(px.sum![0]).toBe(0.25 * 7 * 0.5);
+    }
+  });
+
+  it('G20: a stop while the card denoises is a stop', async () => {
+    const { pool, workers } = await fakePool(2, 64);
+    const engine = new PathTracerEngine(pool, source(() => scene()), true);
+    const c = card({ pixels: 64 * 32 });
+    engine.setGpu(c.lane('GPU'));
+    engine.sync(exampleState(), null);
+    const abort = new AbortController();
+    let go = () => undefined as void;
+    c.log.hold = new Promise((r) => (go = r));
+    const run = engine.renderPixels({ ...size, maxSamples: 2, advanced: { ...DEFAULT_ADVANCED, denoise: 'RENDER' as const }, signal: abort.signal });
+    const seen = expect(run).rejects.toMatchObject({ name: 'AbortError' });
+    while (c.log.counts.reduce((a, b) => a + b, 0) < 2) await new Promise((r) => setTimeout(r, 1));
+    await new Promise((r) => setTimeout(r, 10));
+    abort.abort();
+    go();
+    await seen;
+    expect([c.log.denoised, jobs(workers), workers.flatMap((w) => w.denoised), c.log.ended]).toEqual([[], [], [], 1]);
   });
 
   // G14: Finish by Noise is the card's: the first round whole, then the blocks of each round, decided by the page's own port of the engine's decision.
@@ -1647,18 +1730,129 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
       return { st, engine, wait, workers, stop: () => (live.setActive(false), dom.restore()) };
     }
 
-    it('accumulates on the card and says so; the workers only make the denoise’s guides, once', async () => {
+    it('G20: accumulates on the card and denoises there, after each pass; the workers do nothing', async () => {
       const c = card({ pixels: 64 * 32 });
-      const v = await viewport(c, 'GPU', (st, workers) => st.samples > 1 && workers.some((w) => w.denoised.length > 0));
-      expect(v.st.samples).toBeGreaterThan(1);
+      const v = await viewport(c, 'GPU', (st) => st.denoised === true && (st.liveDenoise?.images ?? 0) > 2);
       expect(v.st.gpu).toEqual({ name: 'Card' });
+      expect([jobs(v.workers), v.workers.flatMap((w) => w.denoised)]).toEqual([[], []]);
+      // Each of the newest pass, with the view's own session, the viewport's preset, the project's strength and its guides through glass.
+      const asked = c.log.denoised;
+      expect(asked.length).toBeGreaterThan(2);
+      const passes = c.log.counts.map((_, k) => c.log.counts.slice(0, k + 1).reduce((a, n) => a + n, 0));
+      for (const ask of asked) {
+        expect(ask).toMatchObject({ preset: 'VIEWPORT', strength: 1, glass: true, own: false });
+        expect([ask.image, ask.counts, passes.includes(ask.samples)]).toEqual([undefined, undefined, true]);
+      }
+      expect(c.log.begun).toBe(1);
+      v.stop();
+    });
+
+    it('G20: turned on when the view is over, or with another strength, it is denoised at once, with no sample made again', async () => {
+      const c = card({ pixels: 64 * 32 });
+      const on = exampleState();
+      const patch = (p: object) => ({ ...on, render: { ...on.render, advanced: { ...on.render.advanced, ...p } } });
+      const off = patch({ denoise: 'OFF' });
+      const v = await viewport(c, 'GPU', (st) => st.converged === true, undefined, (engine) => {
+        engine.setViewportLimit({ by: 'SAMPLES', samples: 20, seconds: 120 });
+        const sync = engine.sync.bind(engine);
+        engine.sync = () => ((engine.sync = sync), sync(off, null));
+      });
+      expect([v.st.converged, v.st.denoised, c.log.denoised.length, c.log.begun]).toEqual([true, undefined, 0, 1]);
+      const made = c.log.counts.length;
+      v.engine.sync(on, off);
+      const st = await v.wait((s) => s.denoised === true);
+      expect(st).toMatchObject({ denoised: true, samples: 20, converged: true });
+      // A session of its own, given the image from here, and freed.
+      expect(c.log.denoised).toHaveLength(1);
+      expect(c.log.denoised[0]).toMatchObject({ own: true, samples: 20, strength: 1 });
+      expect(c.log.denoised[0].image!.sum[0]).toBeCloseTo(0.25 * 20, 5);
+      expect([c.log.begun, c.log.ended, c.log.counts.length, jobs(v.workers)]).toEqual([2, 2, made, []]);
+      v.stop();
+    });
+
+    it('G20: when the card cannot denoise, the workers do: the view goes on being the card’s', async () => {
+      const c = card({ pixels: 64 * 32, denoiser: 'FAILS' });
+      const v = await viewport(c, 'GPU', (st) => st.denoised === true && st.samples > 1);
+      expect(v.st).toMatchObject({ denoised: true, gpu: { name: 'Card' } });
+      expect([v.st.gpuWhy, v.engine.gpuFailure, v.engine.gpuDown]).toEqual([undefined, null, false]);
+      // Asked once, and not again in this view; the workers make the guides, once, and no sample of the image.
+      expect(c.log.denoised).toHaveLength(1);
       const guides = jobs(v.workers) as Extract<WorkerRequest, { type: 'job' }>[];
       expect(guides).toHaveLength(2);
       expect(guides.every((j) => j.first === 0 && j.count === LIVE_ALBEDO_SAMPLES && j.passes === GUIDES)).toBe(true);
-      // And their samples are not in the image: it is the card's, and the denoise was made of it.
-      const denoises = v.workers.flatMap((w) => w.denoised);
-      expect(denoises.length).toBeGreaterThan(0);
+      expect(v.workers.flatMap((w) => w.denoised).every((m) => m.preset === 'VIEWPORT')).toBe(true);
       expect(c.log.begun).toBe(1);
+      v.stop();
+    });
+
+    it('G20: while the denoiser’s shaders are not there the samples are shown as they come, and the end waits for them', async () => {
+      const c = card({ pixels: 64 * 32, denoiser: 'LATE' });
+      const v = await viewport(c, 'GPU', (st) => st.converged === true && st.denoised === true, undefined, (engine) => engine.setViewportLimit({ by: 'SAMPLES', samples: 20, seconds: 120 }));
+      expect(v.st).toMatchObject({ converged: true, denoised: true, samples: 20 });
+      expect(c.log.denoised.map((d) => [d.samples, d.own])).toEqual([[20, false]]);
+      expect(jobs(v.workers)).toEqual([]);
+      v.stop();
+    });
+
+    it.each([false, true])('G20: a view a Render paused does not ask the card for its denoise again and again (the card gone: %s)', async (gone) => {
+      const c = card({ pixels: 64 * 32 });
+      const on = exampleState();
+      const v = await viewport(c, 'GPU', (st) => st.denoised === true && st.samples > 1);
+      v.engine.setWhileRender('PAUSE');
+      // The Render waits at its own denoise.
+      let go = () => undefined as void;
+      c.log.hold = new Promise((r) => (go = r));
+      const run = v.engine.renderPixels({ ...size, maxSamples: 2, advanced: { ...DEFAULT_ADVANCED, denoise: 'RENDER' as const } });
+      for (const end = Date.now() + 5000; Date.now() < end && c.log.begun < 2; ) await new Promise((r) => setTimeout(r, 2));
+      await new Promise((r) => setTimeout(r, 30));
+      const begun = c.log.begun;
+      expect(begun).toBe(2);
+      c.log.gone = gone;
+      const at = (n: number) => ({ ...on, render: { ...on.render, advanced: { ...on.render.advanced, denoiseStrength: n } } });
+      v.engine.sync(at(40), on);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(c.log.begun).toBe(begun);
+      c.log.gone = false;
+      c.log.hold = null;
+      go();
+      expect((await run).denoised).toBe(true);
+      // The view goes on after it, and is denoised with the new strength.
+      await v.wait(() => c.log.denoised.some((d) => d.preset === 'VIEWPORT' && d.strength === 0.4));
+      expect(c.log.denoised.some((d) => d.preset === 'VIEWPORT' && d.strength === 0.4)).toBe(true);
+      v.stop();
+    });
+
+    it('G20: the image given back to the card has the samples it is said to have, though a pass came as the view was to start over', async () => {
+      const c = card({ pixels: 64 * 32, denoiser: 'LATE' });
+      const v = await viewport(c, 'GPU', (st) => st.samples > 1);
+      const passes = c.log.counts.length;
+      v.engine.beginGesture();
+      v.engine.endGesture();
+      // (No frame meanwhile: the pass on its way comes before the view looks at what changed.)
+      await new Promise((r) => setTimeout(r, 60));
+      expect(c.log.counts.length).toBeGreaterThan(passes);
+      for (const d of c.log.denoised) if (d.image) expect(d.image.sum[0]).toBeCloseTo(0.25 * d.samples, 4);
+      v.stop();
+    });
+
+    it('G20: a denoise of a strength that changed meanwhile is not shown, and another is made', async () => {
+      const c = card({ pixels: 64 * 32 });
+      const on = exampleState();
+      const v = await viewport(c, 'GPU', (st) => st.converged === true && st.denoised === true, undefined, (engine) => engine.setViewportLimit({ by: 'SAMPLES', samples: 20, seconds: 120 }));
+      const of = (n: number) => ({ ...on, render: { ...on.render, advanced: { ...on.render.advanced, denoiseStrength: n } } });
+      // The card's answers wait while the slider goes 50, 40.
+      let go = () => undefined as void;
+      c.log.hold = new Promise((r) => (go = r));
+      const before = c.log.denoised.length;
+      v.engine.sync(of(50), on);
+      await new Promise((r) => setTimeout(r, 20));
+      v.engine.sync(of(40), of(50));
+      go();
+      c.log.hold = null;
+      await v.wait(() => c.log.denoised.slice(before).some((d) => d.strength === 0.4));
+      const st = await v.wait((s) => s.denoised === true);
+      expect(st.denoised).toBe(true);
+      expect(c.log.denoised.slice(before).map((d) => d.strength)).toEqual([0.4]);
       v.stop();
     });
 
@@ -1676,10 +1870,10 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
     it('G18: an error of the page is the view’s, and the next view is the card’s again', async () => {
       const c = card({ pixels: 64 * 32 });
       const v = await viewport(c, 'GPU', (st) => st.issue?.kind === 'FAILED', undefined, (engine) => {
-        const it = engine as unknown as { pumpDenoise: () => void };
-        const real = it.pumpDenoise.bind(engine);
-        it.pumpDenoise = () => {
-          it.pumpDenoise = real;
+        const { watchdog } = engine as unknown as { watchdog: { progressed: () => void } };
+        const real = watchdog.progressed.bind(watchdog);
+        watchdog.progressed = () => {
+          watchdog.progressed = real;
           throw new RangeError('Array buffer allocation failed');
         };
       });

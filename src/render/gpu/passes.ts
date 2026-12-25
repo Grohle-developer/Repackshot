@@ -174,7 +174,7 @@ export const isLightPass = (k: PassKey): boolean => (passMask([k]) & LIGHTS_BITS
 /**
  * What the planes are read against, for the scene `page` the render was asked for and `scene` as the card has it (`expandEffects`: the weather's
  * meshes and the stand-ins of the particles among the instances). The number the engine gives a part: the file's instances, then the weather's
- * (the drops count as the part they lie on or left), then a number for each set of particles (the instances' count and the set's place).
+ * (the drops count as the part they lie on or left), then a number for each set of particles (the instances' count and the set's place) and each of strands.
  */
 export function passContext(page: GpuScene, scene: GpuScene): PassContext {
   const file = instancesOf(page).length;
@@ -183,6 +183,9 @@ export function passContext(page: GpuScene, scene: GpuScene): PassContext {
   const instances = instancesOf(scene);
   const engineCount = file + (fx?.meshes.length ?? 0);
   const setOf = new Map<number, number>((plan?.sets ?? []).map((p) => [p.instance, fx ? fx.sets.indexOf(p.set) : 0]));
+  // S8: the sets of strands come after those of particles, by their place in the file (the card has no part for one without strands).
+  const strandsAt = engineCount + (fx?.sets.length ?? 0);
+  const strandOf = new Map<number, number>((scene.strandPlan?.instances ?? []).map((i, k) => [i, (page.strands ?? []).indexOf(scene.strands![k]!)]));
   const c = scene.camera;
   return {
     width: scene.render.width,
@@ -191,12 +194,15 @@ export function passContext(page: GpuScene, scene: GpuScene): PassContext {
     materials: scene.materials.length,
     partOf: (instance, triangle) => {
       const set = setOf.get(instance);
+      const strand = strandOf.get(instance);
+      if (strand !== undefined) return strandsAt + strand;
       return set !== undefined ? engineCount + set : passInstance(fx?.owners ?? null, plan, instance, triangle);
     },
     materialOf: (instance) => {
       if (instance < engineCount) return instances[instance]?.materialId ?? -1;
       const set = fx?.sets[instance - engineCount];
-      return set ? set.material : -1;
+      if (set) return set.material;
+      return page.strands?.[instance - strandsAt]?.materialId ?? -1;
     },
   };
 }
