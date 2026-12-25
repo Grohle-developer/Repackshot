@@ -22,9 +22,19 @@ The screenshots in `docs/ui/` gathered by what each version brought, to have at 
 
 ## By version
 
-From newest to oldest: Unreleased and 51 versions, 41 of them with new screenshots. Within each version, by phase, in the order they landed.
+From newest to oldest: Unreleased and 52 versions, 42 of them with new screenshots. Within each version, by phase, in the order they landed.
 
 ### Unreleased
+
+Nothing yet.
+
+### v0.2.16 · 2026-12-25
+
+#### G20 · The denoiser on the graphics card
+
+<a id="c-g20-card-denoise"></a><img src="ui/g20-card-denoise.png" width="480" alt="Three rows of three pictures. In each row the first is grainy, the second and the third are clean and look the same: glass objects on a grey floor; a red box, a brass cylinder and a blue ball on a bed of white pebbles; the same objects in thick smoke.">
+
+Eight samples a pixel as they come, denoised by the graphics card, and by the CPU engine (`tools/gpu-denoise-check.mjs --sheet`): glasses, scattered pebbles and smoke.
 
 #### G19 · Rounded edges on scattered copies and moving parts, on the graphics card
 

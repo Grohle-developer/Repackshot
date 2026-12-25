@@ -5,8 +5,13 @@ roadmap phase (`ROADMAP.md`) each line comes from.
 
 ## Unreleased
 
+## v0.2.16 — 2026-12-25
+
 ### Rendering
 
+- **The graphics card denoises its own images (G20).** With *Render with ▸ GPU* the card made the picture and the CPU cleaned it, in the view and at the end of each Render. Now the card does both: a denoise of a 1920 × 1080 view takes a few hundredths of a second on a GeForce RTX 5070 Ti and the CPU is left free. The filter is the same as the CPU's and gives the same picture. If the card has no room for it, the CPU does it as before.
+- **The passes made by the graphics card are right behind smoke, fog and drops on the front glass (G20).** The part, material, normal and depth passes had wrong pixels there, up to 9 % of the image. The strands' material was missing from its pass.
+- **Stretched parts and copies are shaded on the card as on the CPU (G20).** On a smooth part scaled more along one axis than another, the card's normals were slightly off.
 - **Scattered copies and motion blur are the graphics card's with any material (G19).** Every material of the catalogue has rounded edges, and with them the card left to the CPU any scene with *Scatter* and any animation frame with a part in motion blur. Now the card draws them, rounded edges, wear and all, and the picture is the CPU's.
 - **Images, labels, wood, cloth and node materials turn with a part in motion blur on the card (G19).** On a part without rounded edges they were read where the part was when the shutter opened, so the pattern slid over it. The CPU's picture was right.
 - **The graphics card is no longer given up (G18).** Some things made Repackshot leave the graphics card aside until it was closed, usually without a word: an animation frame with nothing in it over a transparent background, a render too large for the card's memory, a driver that was restarting, a card that was not ready when the program opened. Now an empty frame is just a picture; an image that does not fit goes to the CPU by itself and the next one is the card's again; a card that fails is tried again a few seconds later, and at once when you press *Render*; and one that was not there, or was lost, is asked for again without restarting. If the driver resets in the middle of a render, the render waits for the card and starts again on it.
