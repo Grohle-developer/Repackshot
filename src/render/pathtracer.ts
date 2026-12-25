@@ -1408,6 +1408,9 @@ export class PathTracerEngine implements RenderEngine {
           this.lastPass = workersPass(acc, samples);
           this.pumpDenoise();
         }
+      } else if (onCardToo && !onCardToo.failed) {
+        // G20: the sums are the accumulation's own, which has this pass by now: the one before is not to be denoised with them.
+        this.lastPass = null;
       }
       this.passes++;
       this.watchdog.progressed();
@@ -1437,7 +1440,7 @@ export class PathTracerEngine implements RenderEngine {
     if (scale === 1) this.stoppedAt = performance.now();
     // Converged (or stopped by time): nothing more comes, and the watchdog has nothing to wait for.
     if (gen === this.viewGen) this.viewDone = true;
-    if (onCardToo && gen === this.viewGen) await this.denoiseOnCard(onCardToo);
+    if (onCardToo && !onCardToo.failed && gen === this.viewGen) await this.denoiseOnCard(onCardToo);
   }
 
   /** E5b-2: the tiles of the viewport's plan that the render region touches, when the viewport refines only the region; null: all of them. */
@@ -1501,8 +1504,9 @@ export class PathTracerEngine implements RenderEngine {
   private pumpDenoise(): void {
     const card = this.viewCard;
     if (card && !card.failed) {
-      // G20: while its passes go on, the card denoises after each (`accumulate`).
-      if (!card.session) this.denoiseOnCard(card).catch((err) => console.warn(`[viewport] denoise: ${err instanceof Error ? err.message : String(err)}`));
+      // G20: while its passes go on, the card denoises after each (`accumulate`). An image that is no longer the view's (a Render paused it, another is on its
+      // way) waits for the next: what a session of its own made would be dropped, and asked for again without end.
+      if (!card.session && this.accGen === this.viewGen) this.denoiseOnCard(card).catch((err) => console.warn(`[viewport] denoise: ${err instanceof Error ? err.message : String(err)}`));
       return;
     }
     const acc = this.acc;

@@ -1328,7 +1328,7 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
   /** A card whose every sample is `value`, that may fail as it begins or at its nth pass. */
   function card(opts: { value?: number; begin?: boolean; failAt?: number; pixels: number; noisy?: boolean; /** G18: as it fails it is lost. */ loses?: boolean; /** G18: it has no room for the image, known before it is begun or as it is. */ room?: 'NONE' | 'NOT_WITH_THE_SCENE'; /** G20: its denoiser fails, or its shaders are not there while the samples come. */ denoiser?: 'FAILS' | 'LATE' }) {
     // (G20: `denoised`: what it was asked to denoise, and whether the session was one of its own, begun for that.)
-    const log = { begun: 0, ended: 0, counts: [] as number[], blocks: [] as { work: BlockWork[]; iteration: number }[], asked: [] as number[], denoised: [] as (DenoiseAsk & { own: boolean })[], hold: null as Promise<void> | null };
+    const log = { begun: 0, ended: 0, counts: [] as number[], blocks: [] as { work: BlockWork[]; iteration: number }[], asked: [] as number[], denoised: [] as (DenoiseAsk & { own: boolean })[], hold: null as Promise<void> | null, gone: false };
     const tracer = {
       name: 'Card',
       lost: false,
@@ -1336,6 +1336,9 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
       begin: async (_scene: unknown, _key: string, o: { passes?: number } = {}) => {
         log.begun++;
         log.asked.push(o.passes ?? 0);
+        // (Nobody asks this much: whoever does so without end is left waiting, so that the test can say it instead of never ending.)
+        if (log.begun > 200) await new Promise(() => undefined);
+        if (log.gone) throw new Error('the graphics card was lost');
         if (opts.begin === false) throw new Error('no memory');
         if (opts.room === 'NOT_WITH_THE_SCENE') throw new ImageTooLarge(2 ** 32);
         let done = 0;
@@ -1788,6 +1791,47 @@ describe('G2: the GPU beside the workers', { timeout: 60000 }, () => {
       expect(v.st).toMatchObject({ converged: true, denoised: true, samples: 20 });
       expect(c.log.denoised.map((d) => [d.samples, d.own])).toEqual([[20, false]]);
       expect(jobs(v.workers)).toEqual([]);
+      v.stop();
+    });
+
+    it.each([false, true])('G20: a view a Render paused does not ask the card for its denoise again and again (the card gone: %s)', async (gone) => {
+      const c = card({ pixels: 64 * 32 });
+      const on = exampleState();
+      const v = await viewport(c, 'GPU', (st) => st.denoised === true && st.samples > 1);
+      v.engine.setWhileRender('PAUSE');
+      // The Render waits at its own denoise.
+      let go = () => undefined as void;
+      c.log.hold = new Promise((r) => (go = r));
+      const run = v.engine.renderPixels({ ...size, maxSamples: 2, advanced: { ...DEFAULT_ADVANCED, denoise: 'RENDER' as const } });
+      for (const end = Date.now() + 5000; Date.now() < end && c.log.begun < 2; ) await new Promise((r) => setTimeout(r, 2));
+      await new Promise((r) => setTimeout(r, 30));
+      const begun = c.log.begun;
+      expect(begun).toBe(2);
+      c.log.gone = gone;
+      const at = (n: number) => ({ ...on, render: { ...on.render, advanced: { ...on.render.advanced, denoiseStrength: n } } });
+      v.engine.sync(at(40), on);
+      await new Promise((r) => setTimeout(r, 60));
+      expect(c.log.begun).toBe(begun);
+      c.log.gone = false;
+      c.log.hold = null;
+      go();
+      expect((await run).denoised).toBe(true);
+      // The view goes on after it, and is denoised with the new strength.
+      await v.wait(() => c.log.denoised.some((d) => d.preset === 'VIEWPORT' && d.strength === 0.4));
+      expect(c.log.denoised.some((d) => d.preset === 'VIEWPORT' && d.strength === 0.4)).toBe(true);
+      v.stop();
+    });
+
+    it('G20: the image given back to the card has the samples it is said to have, though a pass came as the view was to start over', async () => {
+      const c = card({ pixels: 64 * 32, denoiser: 'LATE' });
+      const v = await viewport(c, 'GPU', (st) => st.samples > 1);
+      const passes = c.log.counts.length;
+      v.engine.beginGesture();
+      v.engine.endGesture();
+      // (No frame meanwhile: the pass on its way comes before the view looks at what changed.)
+      await new Promise((r) => setTimeout(r, 60));
+      expect(c.log.counts.length).toBeGreaterThan(passes);
+      for (const d of c.log.denoised) if (d.image) expect(d.image.sum[0]).toBeCloseTo(0.25 * d.samples, 4);
       v.stop();
     });
 

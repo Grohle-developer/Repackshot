@@ -15,7 +15,7 @@ import { photonSlots } from './caustics';
 import type { BlockWork } from '../adaptive';
 import { ImageTooLarge } from './errors';
 import { gpuLog } from './log';
-import { Bench, CardDenoiser, GUIDE_BYTES, cardBands, denoisedProblem, type DenoiseAsk } from './denoiser';
+import { Bench, CardDenoiser, GUIDE_BYTES, cardBands, denoisedProblem, hasLight, type DenoiseAsk } from './denoiser';
 import { GUIDE_FEATURES, GUIDE_SAMPLES, guideMask, ownersTable } from './guides';
 import type { DenoiseBand } from '../denoise';
 
@@ -767,7 +767,7 @@ export class GpuTracer {
       const wrong = gpuSumsProblem(got, done);
       if (wrong) throw new Error(wrong);
       uneven = false;
-      bright = got.sum.some((v) => v !== 0);
+      bright = hasLight(got.sum);
       return got;
     };
     // G14: the planes of the passes, on the page (the albedo and the exact passes are the first round's; the paths' go on).
@@ -901,7 +901,7 @@ export class GpuTracer {
       try {
         const clean = await this.denoiser.run(p.width, p.height, { ...ask, stopped }, { image: sums, squares: lum2 }, bench, bands, (band) => guideRows(band, wanted, ask.glass, room, stopped));
         if (this.lost) throw new Error('the graphics card was lost');
-        const wrong = clean && denoisedProblem(clean, ask.image ? ask.image.sum.some((v) => v !== 0) : bright);
+        const wrong = clean && denoisedProblem(clean, ask.image ? hasLight(ask.image.sum) : bright);
         if (wrong) throw new Error(wrong);
         return clean;
       } catch (err) {

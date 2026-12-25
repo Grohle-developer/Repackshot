@@ -52,6 +52,12 @@ export function cardBands(width: number, height: number, preset: DenoisePreset, 
   });
 }
 
+/** Whether the sums of an image have any light (its coverage is none). */
+export function hasLight(sum: ArrayLike<number>): boolean {
+  for (let i = 0; i < sum.length; i += 4) if (sum[i] !== 0 || sum[i + 1] !== 0 || sum[i + 2] !== 0) return true;
+  return false;
+}
+
 /** What is wrong with a denoised image, or null: numbers that are not finite, or a black image of one that was not (a driver that did not run the filter). */
 export function denoisedProblem(out: Float32Array, lit: boolean): string | null {
   let light = false;

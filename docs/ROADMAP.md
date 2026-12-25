@@ -12937,6 +12937,34 @@ The scenes of before (`scatterMix`, `worn`, `images`, `bevels`, `motionBoth`) gi
 
 Tests: `tests/s1-scatter.test.ts` and `tests/n5-motion.test.ts` (the gaps, each copy's radius and side, one set of edges a mesh, a hundred thousand copies, each moving part's record and its pose). Capture: `docs/ui/g19-copies-and-movers.png`.
 
+## G20 · The denoiser on the graphics card — **Opus** — done
+
+**Why.** With *Render with ▸ GPU* the card made the image and the CPU cleaned it: after each denoise the sums went to a few WebAssembly threads of the page, which first had to render the denoiser's guides (what each pixel sees: colour, normal, depth, part). So a scene was prepared twice, on the card and in the workers, to be denoised.
+
+**Done.**
+
+- **The filter is the card's** (`render/gpu/denoiser.ts`, `wgsl-denoise.ts`): the engine's, function by function (`rt-post` `denoise.rs`), with its two presets, its strength and the counts of *Finish by Noise*. It works by bands of rows with the filter's halo around them, so that an image of any size takes a bounded memory, and only the finished image comes back.
+- **So are its guides** (`wgsl-guides.ts`, `guides.ts`): the same camera rays as the image, what they meet first or through glass (E15), in a shader of their own made of the image's source without its light, which compiles on its own after the scene's and holds nobody up. They are kept from one pass of a view to the next, which adds only the samples that are missing.
+- **The view and the Render denoise with the card's session** (`pathtracer.ts`): the view after each pass, the Render at its end. The workers do nothing. Turned on when the view is over, or with another strength, the image goes back to the card and is denoised at once, with no sample made again.
+- **If the card cannot denoise, the CPU does**, of the card's own image, as before: nothing is rendered again and nothing is held against the card.
+
+**Numbers** (GeForce RTX 5070 Ti, Chrome, `tools/gpu-denoise-check.mjs`, against the engine's WebAssembly module). With the same image and guides, the filter's result differs in its last bits (0.002 % at most in the worst pixel). The guides are the same to a few pixels in a thousand, those of an edge. Against a finished picture, the card's denoised image is as near as the engine's own: 24 scenes with the final preset and 12 of them with the view's, with and without the guides through glass, and a few of them adaptive, by bands, at a strength of 50 % and with the image given back from the page. A denoise of 1920 × 1080 takes 23 ms with the view's preset and 41 ms with the final one (83 and 147 ms the first time, with its guides). In the desktop program, *Full* on the example reaches its 256 samples at 1000 × 932 in 4 s, denoised.
+
+**What the comparison of the guides found**, in the passes the card writes since G14, and is put right:
+
+- **The passes behind smoke and fog.** The air could scatter the ray that asks what the pixel sees, so part, material and normal were wrong in up to 9 % of the pixels. They are now the engine's in every one.
+- **The passes behind drops on the front glass.** In the pixels whose first sample a drop stops, the compiler gave another ray for the centre of the pixel (3.5 % of them; 6 % for the depth). Made before the sample's own ray it is right: no pixel differs.
+- **The normals of stretched parts and copies.** The engine blends the vertices' normals and then turns the blend; the card turned each and made it of length one. In a scatter of stretched pebbles a quarter of the normals were a little off, and with them the shading. They keep their proportion now.
+- **The strands' material and the side of their normal** in the passes.
+
+**What did not fit the plan.**
+
+- A review before the release found that a view paused by a Render could ask the card for its denoise again without end when the strength was changed meanwhile. It waits for the next image now, and a test holds a Render to see it.
+- The depth of a traced fisheye lens differs from the engine's in 0.26 % of the pixels, at its rim, where it is nearly zero. It was so before this phase and is left as it was.
+- The AI denoiser is another matter (X1) and still runs where it did.
+
+Tests: `tests/g20-gpu-denoise.test.ts` (the bands, what is refused, the engine's numbers, whose the drops are, what each surface does to a ray, what is in the guides' shader, the four faults above) and `tests/pathtracer.test.ts` (the view and the Render on the card, the switch and the strength at any moment, a card that cannot, a stop, a paused view). Broken on purpose, ten ways, each caught by a test. Capture: `docs/ui/g20-card-denoise.png`.
+
 ## N1 · Animation and video in the KeyShot style — **Opus** — done
 
 **What.** Replace the editor from U1 (shots + cards) with the model of

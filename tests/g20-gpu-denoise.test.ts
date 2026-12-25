@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DENOISE_PRESETS } from '../src/render/denoise';
-import { BAND_PIXELS, GUIDE_BYTES, cardBands, denoisedProblem } from '../src/render/gpu/denoiser';
+import { BAND_PIXELS, GUIDE_BYTES, cardBands, denoisedProblem, hasLight } from '../src/render/gpu/denoiser';
 import { NO_INSTANCE, passInstance, type FxOwners } from '../src/render/gpu/effects';
 import { GUIDE_FEATURES, deltaOf, ownersTable } from '../src/render/gpu/guides';
 import { passContext } from '../src/render/gpu/passes';
@@ -50,8 +50,10 @@ describe('G20: the denoiser of the card', () => {
     expect(denoisedProblem(Float32Array.of(0.5, 0, 0, 1), true)).toBeNull();
     expect(denoisedProblem(Float32Array.of(0, 0, 0, 1, 0, NaN, 0, 1), true)).toContain('not numbers');
     expect(denoisedProblem(Float32Array.of(0, 0, 0, 1), true)).toContain('empty');
-    // (A black scene is black.)
-    expect(denoisedProblem(Float32Array.of(0, 0, 0, 1), false)).toBeNull();
+    // (A black scene is black, though it covers the picture; so is the floor's shadow over a transparent background.)
+    const black = Float32Array.of(0, 0, 0, 1, 0, 0, 0, 0.4);
+    expect(denoisedProblem(black, hasLight(black))).toBeNull();
+    expect([hasLight(Float32Array.of(0, 0, 0, 1, 0, 0, 0.1, 1)), hasLight(new Float32Array(8))]).toEqual([true, false]);
   });
 
   it('has the numbers of the engine’s filter', () => {
@@ -202,6 +204,12 @@ describe('G20: what the guides found wrong in the passes', () => {
       expect(c.partOf(instance, 0)).toBe(count + k);
       expect(c.materialOf(count + k)).toBe(page.strands![k]!.materialId);
     });
+    // A set without a strand has no part on the card, and its number all the same.
+    const bald = { ...page.strands![0]!, ...Object.fromEntries(Object.entries(page.strands![0]!).filter(([, v]) => ArrayBuffer.isView(v)).map(([k, v]) => [k, (v as Float32Array).slice(0, 0)])) };
+    const two: GpuScene = { ...page, strands: [bald, page.strands![0]!] };
+    const laid = expandEffects(two);
+    expect(laid.strandPlan!.instances).toHaveLength(1);
+    expect(passContext(two, laid).partOf(laid.strandPlan!.instances[0]!, 0)).toBe(count + 1);
     // The parts are themselves.
     expect(c.partOf(0, 0)).toBe(0);
     expect(c.materialOf(0)).toBe(instancesOf(page)[0]!.materialId);
