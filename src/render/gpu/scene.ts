@@ -15,6 +15,7 @@ import { buildBvh, inOrder } from './bvh';
 import { MM2_TO_M2, causticBlock, causticSpheres, firstRadius, focusesLight, pixelFootprint, radiusTable, towards, type PhotonSource, type Sphere } from './caustics';
 import { EDGE_VEC4, edgeRecords, extractEdges, type MeshEdges } from './edges';
 import { envPlacing, hdriOf, unreadHdri, type EnvMap } from './environment';
+import { deltaOf } from './guides';
 import { packPins, type GpuPin, type PinPack } from './pins';
 import { PORTAL_SHARE, packPortals, skyLuminance, type GpuPortal } from './portals';
 import { NOISE_PERMUTATION } from '../../core/patterns';
@@ -500,7 +501,7 @@ export function surfaceRecord(m: GpuScene['materials'][number], axes: Axes | nul
     0, 0, 0, 0, // G8: its patterns' placements, and its material's own pattern (its numbers, its kind): packScene
     0, 0, 0, 0, // G12: its section flags, its particle set's flags, where its weather is, its drops' tip: packScene
     0, 0, 0, 0, // G12: its particles' forward lobe (share, asymmetry), its porosity: packScene
-    0, 0, 0, 0, // G14: the light group of its emission: packScene
+    0, 0, 0, 0, // G14: the light group of its emission; N5: its place among the parts that move; G20: what it does to a ray of the guides: packScene
     ...(edge ?? [0, 0, 0]), edge ? 1 : 0, // M4: the edge tint of its metal, and that it has one
     ...(film ?? [0, 0, 0, 0]), // M7: its thin film (d1, n1, d2, n2)
     ior, 0, 0, 0, // M7: the index of the dielectric under it
@@ -1105,7 +1106,7 @@ function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[], which?: number
     const co = [cross(rows[1], rows[2]), cross(rows[2], rows[0]), cross(rows[0], rows[1])];
     const turn = dot(rows[0], co[0]) < 0 ? -1 : 1;
     for (let i = 0; i + 2 < indices.length; i += 3, o += 24) {
-      let smooth = normals.length > 0;
+      const smooth: V3[] = [];
       for (let c = 0; c < 3; c++) {
         const v = indices[i + c] * 3;
         const [x, y, z] = [positions[v], positions[v + 1], positions[v + 2]];
@@ -1116,12 +1117,12 @@ function layGeometry(s: GeometryJob, edges: (MeshEdges | null)[], which?: number
           if (p > hi[a]) hi[a] = p;
         }
         raw[o + c * 4 + 3] = c === 0 ? FIRST_RECORD + k : c === 1 ? i / 3 : Math.min(1e30, edges[inst.mesh]?.clearance[i / 3] ?? 1e30);
-        if (!smooth) continue;
-        const n = unit([0, 1, 2].map((a) => turn * (co[a][0] * normals[v] + co[a][1] * normals[v + 1] + co[a][2] * normals[v + 2])));
-        smooth = dot(n, n) > 0;
-        raw.set([...n, 1], o + 12 + c * 4);
+        if (normals.length > 0) smooth.push([0, 1, 2].map((a) => turn * (co[a][0] * normals[v] + co[a][1] * normals[v + 1] + co[a][2] * normals[v + 2])) as V3);
       }
-      if (!smooth) raw.fill(0, o + 12, o + 24);
+      // G20: the engine blends the normals of the mesh and then turns the blend, so those of a stretched part are not of one length: they are kept in proportion, the longest of the triangle 1.
+      const longs = smooth.map((n) => Math.sqrt(dot(n, n)));
+      const most = Math.max(...longs);
+      if (longs.length > 0 && longs.every((l) => l > 0) && Number.isFinite(most)) smooth.forEach((n, c) => raw.set([n[0] / most, n[1] / most, n[2] / most, 1], o + 12 + c * 4));
     }
   });
   // G12: the particles go after the triangles, and are in no bounds (geometry/mod.rs: what lights the scene is framed by the parts).
@@ -1533,6 +1534,8 @@ export function packScene(s: GpuScene, geometry: Pick<PackedGeometry, 'lo' | 'hi
     // G14 (K8): what the material emits is the light of its group, an emitter's or an image's or a program's.
     record[100] = s.lightGroups?.materials[inst.materialId] ?? 0;
     record[101] = moverOf.get(k) ?? 0;
+    // G20: what it does to the rays of the denoiser's guides; a set of particles is the end of any chain.
+    record[102] = fxPlan?.sets.some((p) => p.instance === k) ? 0 : deltaOf(m);
     if (block > 0) {
       // Light goes through it without turning where it is not all there.
       // G12 (integrator `passable`): the drops' caps are crossed straight by shadow rays, so are small clear particles that cast shadows; a set with a disc is a thin wall.

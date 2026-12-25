@@ -594,6 +594,14 @@ const isPending = (err: unknown): err is ShaderPending => err instanceof Error &
 const viewAsk = (view: TracerView, meshKey: string): GpuAsk => ({ meshKey, pixels: view.width * view.height });
 const renderAsk = (opts: RenderOptions, meshKey: string): GpuAsk => ({ meshKey, pixels: opts.width * opts.height, passes: passMask(opts.passes ?? []), render: true });
 
+/** U11: a pass as the workers denoise it: a copy (the samples go on), an adaptive one (E10) rescaled to its most samples, with every pixel's own count. */
+function workersPass(acc: Accumulator, samples: number): LastPass {
+  if (!acc.adaptive) return { acc, samples, sum: acc.sum.slice(), lum2: acc.lum2.slice() };
+  const { width, height, blockSamples } = acc;
+  const counts = Float32Array.from({ length: width * height }, (_, p) => acc.samplesAt(p));
+  return { acc, samples, sum: rescaledSums(acc.sum, width, height, blockSamples, samples), lum2: rescaledPlane(acc.lum2, width, height, blockSamples, samples), counts };
+}
+
 /** Longest time `frame()` spends tone mapping tiles, so the interface stays responsive. */
 const PRESENT_BUDGET_MS = 8;
 /**
@@ -602,6 +610,29 @@ const PRESENT_BUDGET_MS = 8;
  * resolution and converges.
  */
 export const QUIET_MS = 250;
+
+/** U11: a pass of the view, for its denoise. `blocks` (G20): the sums are as the card holds them, each block's with its own samples (E10), not rescaled. */
+interface LastPass {
+  acc: Accumulator;
+  samples: number;
+  sum: Float32Array;
+  lum2: Float32Array;
+  counts?: Float32Array;
+  blocks?: Int32Array;
+}
+
+/** G20: the card of a view: what its session was begun with (another is, when the switch is turned on after the view ended), and whether the card failed to denoise (the workers do then). */
+interface ViewCard {
+  card: GpuLane;
+  built: BuiltScene;
+  update: Uint8Array;
+  /** While the view's samples come. */
+  session: GpuSession | null;
+  /** The denoise's guides go through glass; the mask of the workers' guides. */
+  glass: boolean;
+  mask: number;
+  failed: boolean;
+}
 
 export class PathTracerEngine implements RenderEngine {
   readonly kind = 'pathtracer' as const;
@@ -642,14 +673,18 @@ export class PathTracerEngine implements RenderEngine {
   cardAgain: (() => Promise<boolean>) | null = null;
   /** G18: the card did not take the view on screen (it failed, or has no room for the image): it is someone else's until another. */
   private viewRefused = false;
-  /** G2: the guides of a GPU view's denoise are whole. */
+  /** G2: the workers' guides of a GPU view's denoise are whole (G20: only when the card itself does not denoise it). */
   private guidesReady = false;
+  /** G20: the card that renders the view on screen, and denoises it. */
+  private viewCard: ViewCard | null = null;
+  /** U11: the view on screen can be denoised (it is at full resolution). */
+  private accDenoise = false;
   private accGpu: { name: string } | null = null;
   /** G17: what the card compiles for the view (null: nothing it waits for). */
   private compiling: Promise<unknown> | null = null;
   private accWhy: GpuReason[] = [];
   /** U11: the viewport's last pass, as the lane denoises it: its samples, sums and squared luminance (E10: rescaled to its samples, with each pixel's count). */
-  private lastPass: { acc: Accumulator; samples: number; sum: Float32Array; lum2: Float32Array; counts?: Float32Array } | null = null;
+  private lastPass: LastPass | null = null;
   /** E10: the adaptive sampling of the view on screen (null: every pixel alike), and its time estimate. */
   private accAdaptive: AdaptiveState | null = null;
   private adaptiveEta = -1;
@@ -1175,7 +1210,7 @@ export class PathTracerEngine implements RenderEngine {
   }
 
   /** G2: the scene on the card, or null when the card fails (it is said, and the CPU renders it) or (G18) has no room for the image. G17: a view does not wait for a shader: null too, and `awaitShader`. */
-  private openGpu(card: GpuLane, built: BuiltScene, ask: GpuAsk, opts: { blocks?: boolean; wait?: boolean }): Promise<GpuSession | null> {
+  private openGpu(card: GpuLane, built: BuiltScene, ask: GpuAsk, opts: { blocks?: boolean; wait?: boolean; denoise?: boolean }): Promise<GpuSession | null> {
     return card.tracer.begin(built.scene!, built.meshKey, { passes: ask.passes ?? 0, ...opts }).catch((err) => {
       if (isPending(err)) {
         this.prepareSeq++;
@@ -1218,7 +1253,7 @@ export class PathTracerEngine implements RenderEngine {
     const why = this.gpu ? this.gpu.reasons(built.scene, ask) : [];
     const card = why.length === 0 ? this.gpu : null;
     if (card) this.compiling = null;
-    const session = card ? await this.openGpu(card, built, ask, { blocks: view.adaptive !== undefined, wait: false }) : null;
+    const session = card ? await this.openGpu(card, built, ask, { blocks: view.adaptive !== undefined, wait: false, denoise: ((view.denoise ?? 0) & DENOISE_IMAGE) !== 0 }) : null;
     if (card && !session) why.push(this.gpuCompiling ? 'COMPILING' : card.down ? 'FAILED' : 'TOO_LARGE');
     if (gen !== this.viewGen) {
       session?.end();
@@ -1242,7 +1277,7 @@ export class PathTracerEngine implements RenderEngine {
     }
     if (gen !== this.viewGen) return;
     try {
-      await this.accumulate(gen, t0, state, view, built, update, scale, lane, session, why);
+      await this.accumulate(gen, t0, state, view, built, update, scale, lane, session, why, card);
       if (session && this.acc && this.acc.minSamples > 0) card?.worked();
     } catch (err) {
       if (!card || !session) throw err;
@@ -1260,13 +1295,17 @@ export class PathTracerEngine implements RenderEngine {
         this.lastUpdate = null;
         this.restartWanted = true;
       }
+      return;
     } finally {
+      if (session && this.viewCard?.session === session) this.viewCard.session = null;
       session?.end();
     }
+    // G20: the switch, or its strength, may have changed as the view ended.
+    if (session && gen === this.viewGen) this.pumpDenoise();
   }
 
   /** The samples of a view, pass by pass, on the workers of `lane` or (G2) on the GPU's `session`. */
-  private async accumulate(gen: number, t0: number, state: ProjectState, view: TracerView, built: BuiltScene, update: Uint8Array, scale: number, lane: readonly number[], session: GpuSession | null, why: GpuReason[]): Promise<void> {
+  private async accumulate(gen: number, t0: number, state: ProjectState, view: TracerView, built: BuiltScene, update: Uint8Array, scale: number, lane: readonly number[], session: GpuSession | null, why: GpuReason[], card: GpuLane | null): Promise<void> {
     this.failure = null;
     this.lastUpdate = update;
     // E5b-1, U11: a full-resolution view renders the guide passes and sums the squared luminance too, so its live
@@ -1276,8 +1315,12 @@ export class PathTracerEngine implements RenderEngine {
     // E10: adaptive sampling (a view that follows an output finishing by noise): rounds decided by the image.
     const adaptive = view.adaptive ? new AdaptiveState(view.width, view.height, { ev: this.source.tone(state).exposureEv, target: view.adaptive.noiseThreshold, cap: view.maxSamples }) : null;
     const acc = new Accumulator(view.width, view.height, undefined, { lum2: denoise, blocks: adaptive !== null });
-    this.accGuides = denoise ? new PassAccumulator(view.width, view.height, mask, acc.tiles, { gaps: true }) : null;
+    // G20: on the card, the guides are the card's too.
+    this.accGuides = denoise && !session ? new PassAccumulator(view.width, view.height, mask, acc.tiles, { gaps: true }) : null;
     this.guidesReady = false;
+    this.accDenoise = denoise;
+    const onCardToo: ViewCard | null = session && card && denoise ? { card, built, update, session, glass: (mask & GUIDE_GLASS_BIT) !== 0, mask, failed: false } : null;
+    this.viewCard = onCardToo;
     this.lastPass = null;
     this.clean = null;
     // A denoise of the view before may still come back: it is not this view's.
@@ -1294,8 +1337,6 @@ export class PathTracerEngine implements RenderEngine {
     this.accLane = lane;
     this.accGpu = session && this.gpu ? { name: this.gpu.tracer.name } : null;
     this.accWhy = why;
-    // G2: the guides of the denoise are the engine's: a few samples on the workers, beside the GPU's.
-    let guided = !session || !denoise;
     this.accKey = bytesKey(update);
     this.firstPassDone = false;
     this.dirty.clear();
@@ -1334,17 +1375,6 @@ export class PathTracerEngine implements RenderEngine {
       const p = denoise && !session && this.liveOn && msPerSample > 0 ? { first: next.first, count: Math.min(next.count, livePassCap(msPerSample, this.denoiseMs)) } : next;
       // The guides' albedo while the switch is on, and for the first samples while it is off.
       const passMask = denoise && !this.liveOn && p.first >= LIVE_ALBEDO_SAMPLES ? mask & ~ALBEDO_BIT : mask;
-      if (session && !guided && this.liveOn) {
-        guided = true;
-        void this.ensureScene(lane, built, update)
-          .then(() => gen === this.viewGen && this.pool.run(gen, acc.tiles, 0, LIVE_ALBEDO_SAMPLES, (r) => this.onGuide(gen, r), lane, mask))
-          .then((ok) => {
-            if (!ok || gen !== this.viewGen) return;
-            this.guidesReady = true;
-            this.pumpDenoise();
-          })
-          .catch((err) => console.warn(`[viewport] guides: ${err instanceof Error ? err.message : String(err)}`));
-      }
       const started = performance.now();
       const cost = adaptive ? adaptive.passCost(p.count) : 0;
       // E10: after the first round, only the round's blocks.
@@ -1368,11 +1398,16 @@ export class PathTracerEngine implements RenderEngine {
       // U11: the lane's newest pass (not an image a change is about to replace: the next view starts over). E10: an
       // adaptive image goes as sums rescaled to its most samples, with every pixel's own count.
       if (denoise && !this.restartWanted) {
-        if (adaptive) {
-          const s = adaptive.minMax().max;
-          this.lastPass = { acc, samples: s, sum: rescaledSums(acc.sum, acc.width, acc.height, acc.blockSamples, s), lum2: rescaledPlane(acc.lum2, acc.width, acc.height, acc.blockSamples, s), counts: adaptive.pixelCounts() };
-        } else this.lastPass = { acc, samples: done + p.count, sum: acc.sum.slice(), lum2: acc.lum2.slice() };
-        this.pumpDenoise();
+        const samples = adaptive ? adaptive.minMax().max : done + p.count;
+        if (onCardToo && !onCardToo.failed) {
+          // G20: on the card the denoise is a moment between two passes; until its shaders are there the samples are shown as they come.
+          this.lastPass = { acc, samples, sum: acc.sum, lum2: acc.lum2, ...(adaptive ? { blocks: acc.blockSamples } : {}) };
+          if (session!.denoiseReady) await this.denoiseOnCard(onCardToo);
+          if (gen !== this.viewGen) return;
+        } else {
+          this.lastPass = workersPass(acc, samples);
+          this.pumpDenoise();
+        }
       }
       this.passes++;
       this.watchdog.progressed();
@@ -1402,6 +1437,7 @@ export class PathTracerEngine implements RenderEngine {
     if (scale === 1) this.stoppedAt = performance.now();
     // Converged (or stopped by time): nothing more comes, and the watchdog has nothing to wait for.
     if (gen === this.viewGen) this.viewDone = true;
+    if (onCardToo && gen === this.viewGen) await this.denoiseOnCard(onCardToo);
   }
 
   /** E5b-2: the tiles of the viewport's plan that the render region touches, when the viewport refines only the region; null: all of them. */
@@ -1463,12 +1499,17 @@ export class PathTracerEngine implements RenderEngine {
    * time.
    */
   private pumpDenoise(): void {
+    const card = this.viewCard;
+    if (card && !card.failed) {
+      // G20: while its passes go on, the card denoises after each (`accumulate`).
+      if (!card.session) this.denoiseOnCard(card).catch((err) => console.warn(`[viewport] denoise: ${err instanceof Error ? err.message : String(err)}`));
+      return;
+    }
     const acc = this.acc;
     const guides = this.accGuides;
     const last = this.lastPass;
     if (this.accGpu && !this.guidesReady) return;
-    if (!this.liveOn || this.liveStrength <= 0 || this.denoising || !acc || !guides || !last || last.acc !== acc || this.accScale !== 1) return;
-    if (this.clean?.acc === acc && this.clean.samples >= last.samples) return;
+    if (!acc || !guides || !last || !this.denoiseDue()) return;
     const gen = this.accGen;
     const t0 = performance.now();
     const id = ++this.denoiseSeq;
@@ -1493,6 +1534,65 @@ export class PathTracerEngine implements RenderEngine {
         this.denoiseMs = performance.now() - t0;
         this.pumpDenoise();
       });
+  }
+
+  /** U11: the view's last pass is to be denoised: the switch is on and it is not yet (nor on its way). */
+  private denoiseDue(): boolean {
+    const [acc, last] = [this.acc, this.lastPass];
+    if (!this.liveOn || this.liveStrength <= 0 || this.denoising || !acc || !last || last.acc !== acc || this.accScale !== 1) return false;
+    return !(this.clean?.acc === acc && this.clean.samples >= last.samples);
+  }
+
+  /**
+   * G20: denoises the view's last pass on the card and shows it: with the view's session while its samples come, with one of its own when the view is
+   * over (the switch turned on then, another strength), which is given the image from here. If the card cannot, the workers do, from here on:
+   * the image is the card's either way, and nothing is held against it.
+   */
+  private async denoiseOnCard(v: ViewCard): Promise<void> {
+    const [acc, last] = [this.acc, this.lastPass];
+    if (!acc || !last || !this.denoiseDue()) return;
+    const [gen, id, strength, t0] = [this.accGen, ++this.denoiseSeq, this.liveStrength, performance.now()];
+    const over = () => gen !== this.viewGen || this.acc !== acc || strength !== this.liveStrength || !this.liveOn;
+    this.denoising = id;
+    let own: GpuSession | null = null;
+    try {
+      if (!v.session) own = await v.card.tracer.begin(v.built.scene!, v.built.meshKey, { denoise: true });
+      const sums = over() ? null : await (own ?? v.session!).denoise({ preset: 'VIEWPORT', samples: last.samples, strength, glass: v.glass, ...(last.blocks ? { counts: last.blocks } : {}), ...(own ? { image: last } : {}), stopped: over });
+      if (!sums || over()) return;
+      this.clean = { acc, samples: last.samples, sums };
+      acc.show(sums, last.samples);
+      this.cleanImages++;
+      this.cleanAt = performance.now();
+      this.redrawAll();
+    } catch (err) {
+      if (gen !== this.viewGen || this.acc !== acc) return;
+      gpuLog(`the view is not denoised on the card, the CPU does it: ${err instanceof Error ? err.message : String(err)}`, true);
+      v.failed = true;
+      this.lastPass = workersPass(acc, last.samples);
+      this.guideByWorkers(v, gen, acc);
+    } finally {
+      own?.end();
+      if (this.denoising === id) {
+        this.denoising = 0;
+        this.denoiseMs = performance.now() - t0;
+        // (What was dropped, of another strength, is asked for again.)
+        if (!v.session) this.pumpDenoise();
+      }
+    }
+  }
+
+  /** G2: the guides of a GPU view's denoise made by the engine, a few samples on the workers, when the card could not (G20). */
+  private guideByWorkers(v: ViewCard, gen: number, acc: Accumulator): void {
+    const lane = this.accLane;
+    this.accGuides = new PassAccumulator(acc.width, acc.height, v.mask, acc.tiles, { gaps: true });
+    void this.ensureScene(lane, v.built, v.update)
+      .then(() => gen === this.viewGen && this.pool.run(gen, acc.tiles, 0, LIVE_ALBEDO_SAMPLES, (r) => this.onGuide(gen, r), lane, v.mask))
+      .then((ok) => {
+        if (!ok || gen !== this.viewGen) return;
+        this.guidesReady = true;
+        this.pumpDenoise();
+      })
+      .catch((err) => console.warn(`[viewport] guides: ${err instanceof Error ? err.message : String(err)}`));
   }
 
   /** The watchdog: the viewport's generation must keep getting tiles and have them drawn; if not, it starts again. */
@@ -1694,7 +1794,7 @@ export class PathTracerEngine implements RenderEngine {
       ...(this.shownKey ? { shownKey: this.shownKey } : {}),
       ...(wantKey ? { wantKey } : {}),
       ...(denoised ? { denoised: true } : {}),
-      ...(full && this.accGuides ? { liveDenoise: { ms: this.denoiseMs, images: this.cleanImages, accumulated: this.lastPass?.acc === acc ? this.lastPass.samples : 0, at: this.cleanAt } } : {}),
+      ...(full && this.accDenoise ? { liveDenoise: { ms: this.denoiseMs, images: this.cleanImages, accumulated: this.lastPass?.acc === acc ? this.lastPass.samples : 0, at: this.cleanAt } } : {}),
       ...(caustics > 0 && acc ? { caustics } : {}),
       ...(full && this.accFilter ? { pixelFilter: { ...this.accFilter } } : {}),
       ...(range ? { adaptive: { min: range.min, max: range.max, noise: this.accAdaptive?.last?.maxError ?? -1, eta: this.adaptiveEta } } : {}),
@@ -1809,15 +1909,17 @@ export class PathTracerEngine implements RenderEngine {
       why = !lanePick ? [] : card ? lanePick.reasons(built.scene, ask) : ['FAILED'];
       if (lanePick && why.length === 0) {
         // G14: the passes asked for are the card's too (render/gpu/passes.ts).
-        session = await this.openGpu(lanePick, built, ask, { blocks: view.adaptive !== undefined });
+        session = await this.openGpu(lanePick, built, ask, { blocks: view.adaptive !== undefined, denoise });
         if (!session) {
           why = [lanePick.down ? 'FAILED' : 'TOO_LARGE'];
           if (lanePick.tracer.lost) throw new CardError(lanePick.failure ?? 'the graphics card was lost');
           if (this.gpuOnly) throw new Error(lanePick.failure ?? 'the image is too large for the graphics card');
         }
       }
-      // On the card, the workers only make the denoiser's guides; the passes of the render are the card's.
-      const mask = (session ? 0 : asked) | (denoise ? DENOISE_GUIDE_MASK | (((view.denoise ?? 0) & DENOISE_GLASS_GUIDES) !== 0 ? GUIDE_GLASS_BIT : 0) : 0);
+      // On the card, the passes of the render are the card's, and (G20) so are the denoiser's guides.
+      const throughGlass = ((view.denoise ?? 0) & DENOISE_GLASS_GUIDES) !== 0;
+      const guideMask = denoise ? DENOISE_GUIDE_MASK | (throughGlass ? GUIDE_GLASS_BIT : 0) : 0;
+      const mask = session ? 0 : asked | guideMask;
       const onGpu = session ? { name: lanePick!.tracer.name } : null;
       // E10: adaptive sampling (Finish by Noise): rounds decided by the image, at most its samples per pixel.
       const tone0 = this.source.tone(state);
@@ -1975,27 +2077,40 @@ export class PathTracerEngine implements RenderEngine {
       // The engine's denoiser on the finished image (all the workers; the viewport may have its share back).
       let image = sums;
       let denoised = false;
-      // G2: the denoiser's guides beside a GPU image: the engine's, a few samples.
-      if (session && denoise && passes && done > 0 && !signal?.aborted) {
-        const lane = this.finalLane();
-        this.finalPass = lane;
-        try {
-          await this.ensureScene(lane, built, update);
-          const guide = (r: TileResult) => {
-            if (r.albedo) passes.addAlbedo(r.index, r.first, r.count, r.albedo, r.guideAlbedo);
-            if (r.exact) passes.setExact(r.index, r.exact);
-            if (r.guideNormal) passes.setGuideNormal(r.index, r.guideNormal);
-          };
-          if (!signal?.aborted) await this.pool.run(gen, acc.tiles, 0, LIVE_ALBEDO_SAMPLES, guide, lane, mask);
-        } finally {
-          this.finalPass = null;
+      if (denoise && done > 0 && !signal?.aborted) {
+        let clean: Float32Array | null = null;
+        if (session) {
+          // G20: on the card, where the image is. If it cannot, the workers do: the image is there either way, and is not made again.
+          clean = await session.denoise({ preset: 'FULL', samples: done, strength, glass: throughGlass, ...(adaptive ? { counts: acc.blockSamples } : {}), stopped: () => signal?.aborted === true }).catch((err: unknown) => {
+            gpuLog(`the render is not denoised on the card, the CPU does it: ${err instanceof Error ? err.message : String(err)}`, true);
+            return null;
+          });
+          if (signal?.aborted) throw abortError();
         }
-      }
-      if (denoise && passes && done > 0 && !signal?.aborted) {
-        const clean = await this.pool.denoise(opts.width, opts.height, done, sums, lum2, passes.resolveForDenoise(), this.finalLane(), 'FULL', strength, counts).catch((err) => {
-          console.warn(`render: denoise: ${err instanceof Error ? err.message : String(err)}`);
-          return null;
-        });
+        const guides = clean ? null : (passes ?? new PassAccumulator(opts.width, opts.height, guideMask, acc.tiles));
+        let guided = guides !== null;
+        // G2: the guides beside a GPU image: the engine's, a few samples.
+        if (guides && session) {
+          const lane = this.finalLane();
+          this.finalPass = lane;
+          try {
+            await this.ensureScene(lane, built, update);
+            const guide = (r: TileResult) => {
+              if (r.albedo) guides.addAlbedo(r.index, r.first, r.count, r.albedo, r.guideAlbedo);
+              if (r.exact) guides.setExact(r.index, r.exact);
+              if (r.guideNormal) guides.setGuideNormal(r.index, r.guideNormal);
+            };
+            if (!signal?.aborted) guided = await this.pool.run(gen, acc.tiles, 0, LIVE_ALBEDO_SAMPLES, guide, lane, guideMask);
+          } finally {
+            this.finalPass = null;
+          }
+        }
+        if (guides && guided && !signal?.aborted) {
+          clean = await this.pool.denoise(opts.width, opts.height, done, sums, lum2, guides.resolveForDenoise(), this.finalLane(), 'FULL', strength, counts).catch((err) => {
+            console.warn(`render: denoise: ${err instanceof Error ? err.message : String(err)}`);
+            return null;
+          });
+        }
         if (signal?.aborted) throw abortError();
         if (clean) {
           image = clean;
@@ -2027,7 +2142,7 @@ export class PathTracerEngine implements RenderEngine {
         ...(partial ? { partial: true } : {}),
         ...(opts.keepLinear ? { sum: image } : {}),
         // A partial image carries no pass files: the queue saves only its main image (and main.ts skips their encoding).
-        ...(opts.passes?.length && !partial ? { passes: gpuPasses ? { ...(passes ? passes.resolve() : {}), ...gpuPasses } : passes!.resolve() } : {}),
+        ...(opts.passes?.length && !partial ? { passes: gpuPasses ?? passes!.resolve() } : {}),
         ...(denoised ? { denoised: true } : {}),
         ...(noisy ? { noisy } : {}),
         ...(onGpu ? { gpu: onGpu } : why.length > 0 ? { gpuWhy: why, ...(why.includes('FAILED') && lanePick?.failure ? { gpuFailure: lanePick.failure } : {}) } : {}),

@@ -6,15 +6,18 @@
 import type { BvhReply, BvhRequest } from './bvh-worker';
 import { envKey, makeEnvMap, type DecodeHdri, type EnvMap } from './environment';
 import { packImages, type GpuImage } from './textures';
-import { expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
+import { FIRST_RECORD, expandEffects, geometryJob, hasEnvMap, hasGlass, packGeometry, packScene, type GeometryJob, type GpuFeatures, type GpuScene, type PackedGeometry } from './scene';
 import { specialise } from './specialise';
-import { GROUP, WGSL, WGSL_PLAIN } from './wgsl';
+import { GROUP, WGSL, WGSL_GUIDES, WGSL_PLAIN } from './wgsl';
 import { passFeatures, planPasses, type PassPlan } from './passes';
 import { PATH_BITS } from './pass-bits';
 import { photonSlots } from './caustics';
 import type { BlockWork } from '../adaptive';
 import { ImageTooLarge } from './errors';
 import { gpuLog } from './log';
+import { Bench, CardDenoiser, GUIDE_BYTES, cardBands, denoisedProblem, type DenoiseAsk } from './denoiser';
+import { GUIDE_FEATURES, GUIDE_SAMPLES, guideMask, ownersTable } from './guides';
+import type { DenoiseBand } from '../denoise';
 
 /** What a dispatch is aimed to take, ms (Windows resets a driver after 2 s). */
 const TARGET_MS = 60;
@@ -22,6 +25,8 @@ const TARGET_MS = 60;
 const JOB_BYTES = 64;
 /** G18: a shader that takes this long to compile, ms, is told in the log. */
 const SLOW_SHADER_MS = 1000;
+/** G20: the samples of the guides of a view that is denoised by bands: they are made again for every denoise. */
+const BANDED_GUIDE_SAMPLES = 8;
 /** G15: the most bytes the photon maps the card holds at once take (their photons and grids). */
 const MAPS_BYTES = 256 * 2 ** 20;
 
@@ -57,6 +62,15 @@ export interface GpuSession {
   passes(): Promise<Float32Array | null>;
   /** The planes' layout. */
   readonly plan: PassPlan;
+  /**
+   * G20: the image as the engine's denoiser leaves it (render/gpu/denoiser.ts), as the sums of `ask.samples` samples: of the samples the card has, or of
+   * `ask.image`. Null when `ask.stopped` says so. It waits for its shaders when they are not there; not to be asked while a pass is on its way.
+   */
+  denoise(ask: DenoiseAsk): Promise<Float32Array | null>;
+  /** G20: the shaders of `denoise` are there: it starts at once (or fails at once, when the card refused one). */
+  readonly denoiseReady: boolean;
+  /** G20, for the checks: the guides of the whole image over `samples` samples, their two planes (wgsl-guides.ts). */
+  guides(samples: number, glass: boolean): Promise<Float32Array>;
   /** Frees the card's memory. */
   end(): void;
 }
@@ -208,6 +222,7 @@ export class GpuTracer {
     private readonly spawn: (() => Worker) | null,
     private readonly decode: DecodeHdri | null,
   ) {
+    this.denoiser = new CardDenoiser(device);
     void device.lost.then((info) => {
       this.lost = true;
       if (info.reason !== 'destroyed') this.onLost?.(info.message);
@@ -291,6 +306,27 @@ export class GpuTracer {
       p = Promise.all([make('photonClear'), make('photonTrace'), make('photonScan'), make('photonSort')]).then(([clear, trace, scan, sort]) => ({ clear, trace, scan, sort }));
       this.photonPipelines.set(key, p);
       this.watch(p, this.photonPipelines, key, `photons:${key}`);
+    }
+    return p;
+  }
+
+  /** G20: the shaders of the guides of the denoiser, by the features of the scene that change them, and the denoiser's. */
+  private readonly guidePipelines = new Map<string, Promise<GPUComputePipeline>>();
+  private readonly denoiser: CardDenoiser;
+
+  private guideKey(features: Partial<GpuFeatures>): (keyof GpuFeatures)[] {
+    return [...GUIDE_FEATURES.filter((k) => features[k] && !this.without.includes(k)), 'PASSES'];
+  }
+
+  private guide(features: Partial<GpuFeatures>): Promise<GPUComputePipeline> {
+    const on = this.guideKey(features);
+    const key = on.join();
+    let p = this.guidePipelines.get(key);
+    if (!p) {
+      const module = this.device.createShaderModule({ code: specialise(WGSL_GUIDES, on) });
+      p = this.device.createComputePipelineAsync({ layout: this.device.createPipelineLayout({ bindGroupLayouts: [this.layout] }), compute: { module, entryPoint: 'guides' } });
+      this.guidePipelines.set(key, p);
+      this.watch(p, this.guidePipelines, key, `guides:${key}`);
     }
     return p;
   }
@@ -433,9 +469,10 @@ export class GpuTracer {
   /**
    * Puts a scene without gaps (`gpuGaps`) on the card; `meshKey`: equal keys, equal meshes ('': not known). Throws when it does not fit.
    * `blocks`: it will be asked for blocks (Finish by Noise), whose shader is then compiled with the others. `wait: false` (G17): throws `ShaderPending`
-   * at once when a shader is still compiling, for who has another engine to show the picture meanwhile.
+   * at once when a shader is still compiling, for who has another engine to show the picture meanwhile. `denoise` (G20): it will be asked to denoise: the
+   * shaders of that start compiling once the scene's own are there (nothing waits for them here).
    */
-  async begin(page: GpuScene, pageKey = '', opts: { passes?: number; blocks?: boolean; wait?: boolean } = {}): Promise<GpuSession> {
+  async begin(page: GpuScene, pageKey = '', opts: { passes?: number; blocks?: boolean; wait?: boolean; denoise?: boolean } = {}): Promise<GpuSession> {
     const d = this.device;
     // G12: what the engine prepared of the effects is among the parts (the weather's meshes, the particles), and in their key.
     const scene = expandEffects(page);
@@ -502,9 +539,12 @@ export class GpuTracer {
       throw err;
     }
     let over = false;
+    // G20: what the denoises of the session use.
+    const bench = new Bench(d);
     const end = () => {
       if (over) return;
       over = true;
+      bench.free();
       made.splice(0).forEach((b) => b.destroy());
       letGo();
     };
@@ -532,17 +572,22 @@ export class GpuTracer {
       const job = buffer(JOB_BYTES, UNIFORM | COPY_DST);
       // G14: the list of blocks of an adaptive pass is after the tables (3 numbers each: the block, the sample its pixels start at, how many).
       const blockCount = Math.ceil(p.width / GROUP) * Math.ceil(p.height / GROUP);
-      const tablesBuffer = buffer(p.tables.byteLength + blockCount * 12, STORAGE | COPY_DST);
-      d.queue.writeBuffer(tablesBuffer, 0, p.tables);
+      // G20: whose each drop and each mote is, for the guides, after the list.
+      const owners = ownersTable(scene.fx?.owners, scene.fxPlan, FIRST_RECORD);
       const listAt = p.tables.length;
-      const group = d.createBindGroup({
-        layout: this.layout,
-        entries: [
-          ...[parts.nodes, parts.tris, filled(p.surfaces, STORAGE), pics?.texels ?? buffer(4, STORAGE), tablesBuffer, sums, filled(p.uniforms, UNIFORM), job, lum2, parts.edges].map((b, binding) => ({ binding, resource: { buffer: b } })),
-          ...[sky?.texture ?? none!, plate].map((t, k) => ({ binding: 10 + k, resource: t.createView() })),
-        ],
-      });
-      return { p, caustics, slots, planesAt, sums, lum2, out, job, tablesBuffer, listAt, group };
+      const ownersAt = owners ? listAt + blockCount * 3 : 0;
+      const tablesBuffer = buffer(p.tables.byteLength + blockCount * 12 + (owners?.byteLength ?? 0), STORAGE | COPY_DST);
+      d.queue.writeBuffer(tablesBuffer, 0, p.tables);
+      if (owners) d.queue.writeBuffer(tablesBuffer, ownersAt * 4, owners);
+      const buffers = [parts.nodes, parts.tris, filled(p.surfaces, STORAGE), pics?.texels ?? buffer(4, STORAGE), tablesBuffer, sums, filled(p.uniforms, UNIFORM), job, lum2, parts.edges];
+      const views = [sky?.texture ?? none!, plate].map((t) => t.createView());
+      // (G20: the guides are written where the image's sums are, in a buffer of their own.)
+      const grouped = (into: GPUBuffer): GPUBindGroup =>
+        d.createBindGroup({
+          layout: this.layout,
+          entries: [...buffers.map((b, binding) => ({ binding, resource: { buffer: binding === 5 ? into : b } })), ...views.map((resource, k) => ({ binding: 10 + k, resource }))],
+        });
+      return { p, caustics, slots, planesAt, sums, lum2, out, job, tablesBuffer, listAt, ownersAt, grouped, group: grouped(sums) };
     };
     let laid: ReturnType<typeof lay>;
     try {
@@ -554,7 +599,7 @@ export class GpuTracer {
       end();
       throw err;
     }
-    const { p, caustics, slots, planesAt, sums, lum2, out, job, tablesBuffer, listAt, group } = laid;
+    const { p, caustics, slots, planesAt, sums, lum2, out, job, tablesBuffer, listAt, ownersAt, grouped, group } = laid;
     const [memory, validation] = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
     const fault = memory ?? validation;
     if (fault) {
@@ -599,6 +644,9 @@ export class GpuTracer {
       end();
       throw err;
     }
+    // G20: a shader of the denoiser the card refused: the session does not wait for it.
+    let refused: Error | null = null;
+    if (opts.denoise) for (const making of [this.guide(p.features), this.denoiser.prepare()]) making.catch((err: unknown) => void (refused = new Error(`the denoiser's shader is refused: ${err instanceof Error ? err.message : String(err)}`)));
     // The workgroups of a dispatch of n threads in lines of 64.
     const groupsOf = (n: number): [number, number] => {
       const g = Math.ceil(n / 64);
@@ -606,9 +654,9 @@ export class GpuTracer {
       return [x, Math.ceil(g / x)];
     };
     // What a dispatch is told (wgsl.ts `Step`).
-    const step = (w: { sample: number; count?: number; row?: number; iteration?: number; list?: number; blocks?: number; mask?: number; mapBase?: number; maps?: number }): Uint32Array => {
+    const step = (w: { sample: number; count?: number; row?: number; iteration?: number; list?: number; blocks?: number; mask?: number; mapBase?: number; maps?: number; room?: number }): Uint32Array => {
       const out = new Uint32Array(JOB_BYTES / 4);
-      out.set([w.sample, w.count ?? 1, scene.render.seed >>> 0, w.row ?? 0, w.iteration ?? w.sample, w.list ?? 0, w.blocks ?? 0, w.mask ?? plan.mask, plan.albedoAt, plan.exactAt, plan.pathAt, plan.lightsAt, planesAt, w.mapBase ?? 0, w.maps ?? 1, slots]);
+      out.set([w.sample, w.count ?? 1, scene.render.seed >>> 0, w.row ?? 0, w.iteration ?? w.sample, w.list ?? 0, w.blocks ?? 0, w.mask ?? plan.mask, plan.albedoAt, plan.exactAt, plan.pathAt, plan.lightsAt, planesAt, w.mapBase ?? 0, w.maps ?? 1, w.room ?? slots]);
       return out;
     };
     // G15: the photon maps of the passes base .. base + maps, traced in one dispatch (their counts emptied before), and sorted by bucket.
@@ -635,8 +683,12 @@ export class GpuTracer {
     // G14: what a sample of a block of a round takes, ms (a block is 64 threads on a card of thousands).
     let blockMs = 0.05;
     let done = 0;
+    // G20: a pass is on its way, or was stopped there: not every pixel has the samples it should. And whether there is any light in the last sums that were read.
+    let uneven = false;
+    let bright = false;
     const pass = async (total: number, stopped?: () => boolean): Promise<GpuSums | null> => {
       const last = done + total;
+      uneven = true;
       // Its own shader may be there by now.
       pipeline = this.compiled(features) ?? pipeline;
       if (caustics && photon) {
@@ -714,6 +766,8 @@ export class GpuTracer {
       // render: its image is refused, and the CPU renders it, saying why.
       const wrong = gpuSumsProblem(got, done);
       if (wrong) throw new Error(wrong);
+      uneven = false;
+      bright = got.sum.some((v) => v !== 0);
       return got;
     };
     // G14: the planes of the passes, on the page (the albedo and the exact passes are the first round's; the paths' go on).
@@ -734,6 +788,7 @@ export class GpuTracer {
     // G14 (E10): the blocks of a round, a workgroup each, in dispatches of about the same time as the whole image's.
     const blocks = async (items: readonly BlockWork[], iteration: number, stopped?: () => boolean): Promise<GpuSums | null> => {
       if (items.length === 0) return read();
+      uneven = true;
       const list = new Float32Array(items.length * 3);
       items.forEach((b, k) => list.set([b.block, b.first, b.count], k * 3));
       d.queue.writeBuffer(tablesBuffer, listAt * 4, list);
@@ -792,7 +847,96 @@ export class GpuTracer {
       }
       return read();
     };
-    return { pass, blocks, passes: planes, plan, end };
+    // G20: the guides of the rows of a band, over at least `wanted` samples of the image's own camera rays: the ones there are, when they are of those rows, with the samples they lack.
+    let guideWork = 1 << 18;
+    let kept: { lo: number; hi: number; glass: boolean; samples: number; buffer: GPUBuffer; group: GPUBindGroup } | null = null;
+    const guideRows = async (band: Pick<DenoiseBand, 'lo' | 'hi'>, wanted: number, glass: boolean, room: number, stopped: () => boolean): Promise<{ buffer: GPUBuffer; samples: number } | null> => {
+      const pipeline = await this.guide(p.features);
+      if (stopped()) return null;
+      const rows = band.hi - band.lo;
+      const size = rows * p.width;
+      d.pushErrorScope('validation');
+      d.pushErrorScope('out-of-memory');
+      const into = bench.buffer('guides', room * GUIDE_BYTES, STORAGE | COPY_SRC);
+      if (!kept || kept.buffer !== into || kept.lo !== band.lo || kept.hi !== band.hi || kept.glass !== glass) kept = { lo: band.lo, hi: band.hi, glass, samples: 0, buffer: into, group: kept?.buffer === into ? kept.group : grouped(into) };
+      const faults = await Promise.all([d.popErrorScope(), d.popErrorScope()]);
+      const fault = faults[0] ?? faults[1];
+      if (fault) throw new Error(fault.message || 'out of memory');
+      const mine = kept;
+      while (mine.samples < wanted) {
+        const count = Math.min(wanted - mine.samples, Math.max(1, Math.floor(guideWork / size)));
+        const high = count > 1 ? rows : Math.min(rows, Math.max(GROUP, Math.floor(guideWork / p.width / GROUP) * GROUP));
+        for (let row = 0; row < rows; row += high) {
+          if (stopped()) {
+            kept = null;
+            return null;
+          }
+          if (this.lost) throw new Error('the graphics card was lost');
+          const h = Math.min(high, rows - row);
+          d.queue.writeBuffer(job, 0, step({ sample: mine.samples, count, row: band.lo + row, list: ownersAt, mask: guideMask(glass), mapBase: band.lo, maps: band.hi, room: size }));
+          const e = d.createCommandEncoder();
+          const c = e.beginComputePass();
+          c.setPipeline(pipeline);
+          c.setBindGroup(0, mine.group);
+          c.dispatchWorkgroups(Math.ceil(p.width / GROUP), Math.ceil(h / GROUP));
+          c.end();
+          const t = performance.now();
+          d.queue.submit([e.finish()]);
+          await d.queue.onSubmittedWorkDone();
+          const ms = Math.max(0.5, performance.now() - t);
+          guideWork = Math.min(2 ** 30, Math.max(p.width * GROUP, p.width * h * count * Math.min(4, Math.max(0.25, TARGET_MS / ms))));
+        }
+        mine.samples += count;
+      }
+      return mine;
+    };
+    const denoise = async (ask: DenoiseAsk): Promise<Float32Array | null> => {
+      if (refused) throw refused;
+      if (uneven && !ask.image) throw new Error('the image on the graphics card is half way through a pass');
+      const bands = cardBands(p.width, p.height, ask.preset, this.most);
+      if (!bands) throw new Error('the image is too wide for the denoiser of the graphics card');
+      const stopped = (): boolean => over || ask.stopped?.() === true;
+      const wanted = Math.min(Math.max(1, Math.floor(ask.samples)), bands.length > 1 && ask.preset === 'VIEWPORT' ? BANDED_GUIDE_SAMPLES : GUIDE_SAMPLES);
+      const room = Math.max(...bands.map((b) => b.hi - b.lo)) * p.width;
+      try {
+        const clean = await this.denoiser.run(p.width, p.height, { ...ask, stopped }, { image: sums, squares: lum2 }, bench, bands, (band) => guideRows(band, wanted, ask.glass, room, stopped));
+        if (this.lost) throw new Error('the graphics card was lost');
+        const wrong = clean && denoisedProblem(clean, ask.image ? ask.image.sum.some((v) => v !== 0) : bright);
+        if (wrong) throw new Error(wrong);
+        return clean;
+      } catch (err) {
+        // What is there may be what did not fit: nothing of it is used again.
+        kept = null;
+        bench.free();
+        throw err;
+      }
+    };
+    const guidesOf = async (samples: number, glass: boolean): Promise<Float32Array> => {
+      const bytes = pixels * GUIDE_BYTES;
+      const got = (await guideRows({ lo: 0, hi: p.height }, samples, glass, pixels, () => over))!;
+      const copy = buffer(bytes, MAP_READ | COPY_DST);
+      const e = d.createCommandEncoder();
+      e.copyBufferToBuffer(got.buffer, 0, copy, 0, bytes);
+      d.queue.submit([e.finish()]);
+      await copy.mapAsync(MAP_MODE_READ);
+      const all = new Float32Array(copy.getMappedRange().slice(0));
+      copy.destroy();
+      return all;
+    };
+    const guidesKey = `guides:${this.guideKey(p.features).join()}`;
+    const [denoiser, settled] = [this.denoiser, this.settled];
+    return {
+      pass,
+      blocks,
+      passes: planes,
+      plan,
+      denoise,
+      get denoiseReady() {
+        return refused !== null || (denoiser.ready && settled.has(guidesKey));
+      },
+      guides: guidesOf,
+      end,
+    };
   }
 
   dispose(): void {

@@ -15,6 +15,54 @@ import { passMask, PASS_KEYS, type PassKey } from '../../src/core/passes';
 import { passContext, resolvePasses } from '../../src/render/gpu/passes';
 import { expandEffects } from '../../src/render/gpu/scene';
 import type { RsbScene } from '../../src/io/rsb';
+import type { DenoisePreset } from '../../src/render/denoise';
+import { AdaptiveState } from '../../src/render/adaptive';
+import { FLOOR_ID } from '../../src/core/passes';
+import { FIRST_RECORD } from '../../src/render/gpu/scene';
+
+/** G20: what `gpuDenoise` is asked, and what it hands out (planes in base64, little-endian). */
+export interface DenoiseCheckAsk {
+  preset: DenoisePreset;
+  strength: number;
+  glass: boolean;
+  /** Finish by Noise: rounds by blocks after the first samples (their target of noise). */
+  adaptive?: number;
+  /** The guides' samples (0: none are read back). */
+  guides: number;
+  /** The image given back to the card from the page, over a session of its own. */
+  again?: boolean;
+  /** The card's buffers taken to be this small, MB (the bands of a large image, on a small one). */
+  buffersMB?: number;
+  /** The samples of the image it is compared with. */
+  far: number;
+  /** How many times the denoise is repeated for its time. */
+  times?: number;
+}
+export interface DenoiseCheck {
+  width: number;
+  height: number;
+  /** The samples of the sums below (with Finish by Noise, the most of a pixel, and every block's own). */
+  samples: number;
+  blocks: string | null;
+  sum: string;
+  lum2: string;
+  clean: string;
+  /** The part and the material of each pixel, as the engine numbers them; the guides' colour (a mean), normal and depth. */
+  part: string;
+  material: string;
+  albedo: string;
+  normal: string;
+  depth: string;
+  rsb: string;
+  gaps: string[];
+  /** Milliseconds: the first denoise with the shaders there, the next (the guides kept), a pass of one sample. */
+  first: number;
+  next: number;
+  pass: number;
+  compile: number;
+  /** The sums of `ask.far` samples: what the image tends to. */
+  far: string;
+}
 
 const base64 = (b: Uint8Array): string => {
   let s = '';
@@ -46,6 +94,8 @@ declare global {
     gpuEmpty?: (samples: number) => Promise<{ light: number; computed: number; pixels: number }>;
     /** G15: a scene's picture size. */
     gpuSize?: (name: string) => Promise<[number, number]>;
+    /** G20: a scene rendered and denoised on the card, with the guides it was denoised by. */
+    gpuDenoise?: (name: string, samples: number, size: [number, number] | null, ask: DenoiseCheckAsk, without?: (keyof GpuFeatures)[]) => Promise<DenoiseCheck>;
     gpuCases?: string[];
     gpuControls?: Record<string, string>;
   }
@@ -174,6 +224,87 @@ window.gpuPasses = async (name, samples, keys, size, grouped, without = [], seed
     if (plane) out[k] = base64(new Uint8Array(plane.buffer, plane.byteOffset, plane.byteLength));
   }
   return { width: scene.render.width, height: scene.render.height, sum: base64(new Uint8Array(r.sum.slice().buffer)), passes: out, rsb: base64(writeRsb(reference)), seconds, gaps: gpuGaps(scene) };
+};
+window.gpuDenoise = async (name, samples, size, ask, without = []) => {
+  Object.assign(tracer!, { without, everything: false });
+  let scene = (GPU_CASES[name] ?? TIMED_CASES[name])();
+  if (size) [scene.render.width, scene.render.height] = size;
+  const [width, height] = [scene.render.width, scene.render.height];
+  scene.render = { ...scene.render, exposureEv: 0, denoise: 0, adaptive: 0, edgeSupersample: 1, maxSeconds: 0 };
+  const reference = scene;
+  scene = withEffectsBlock(withCamera(scene, await rtWasm()), await rtWasm(), writeRsb(reference));
+  const c0 = performance.now();
+  let session = await tracer!.begin(scene, `denoise:${name}`, { denoise: true, blocks: ask.adaptive !== undefined });
+  while (!session.denoiseReady) await new Promise((r) => setTimeout(r, 20));
+  const compile = performance.now() - c0;
+  // (The first pass of a session is of a dispatch of unknown length.)
+  let r: { sum: Float32Array; lum2: Float32Array };
+  let most = samples;
+  let blocks: Int32Array | null = null;
+  const t0 = performance.now();
+  if (ask.adaptive !== undefined) {
+    const state = new AdaptiveState(width, height, { ev: 0, target: ask.adaptive, cap: samples });
+    const count = state.left;
+    r = (await session.pass(count))!;
+    state.advance(count);
+    for (state.decide(r.sum, 4, r.lum2); !state.converged; state.decide(r.sum, 4, r.lum2)) {
+      const n = state.left;
+      r = (await session.blocks(state.work(n), state.iteration))!;
+      state.advance(n);
+    }
+    most = state.minMax().max;
+    blocks = state.blockSamples();
+  } else r = (await session.pass(samples))!;
+  const pass = (performance.now() - t0) / most;
+  if (ask.again) {
+    session.end();
+    session = await tracer!.begin(scene, `denoise:${name}`, { denoise: true });
+  }
+  if (ask.buffersMB) Object.defineProperty(tracer!, 'most', { configurable: true, get: () => ask.buffersMB! * 2 ** 20 });
+  const wanted = { preset: ask.preset, samples: most, strength: ask.strength, glass: ask.glass, ...(blocks ? { counts: blocks } : {}), ...(ask.again ? { image: r } : {}) };
+  let clean: Float32Array;
+  let first = 0;
+  let next = 0;
+  try {
+    const d0 = performance.now();
+    clean = (await session.denoise(wanted))!;
+    first = performance.now() - d0;
+    const times = ask.times ?? 1;
+    const d1 = performance.now();
+    for (let k = 0; k < times; k++) await session.denoise(wanted);
+    next = (performance.now() - d1) / times;
+  } finally {
+    if (ask.buffersMB) delete (tracer as unknown as Record<string, unknown>).most;
+  }
+  const n = width * height;
+  const samplesOf = Math.max(1, ask.guides);
+  const raw = await session.guides(samplesOf, ask.glass);
+  session.end();
+  const end = await tracer!.begin(scene, `denoise:${name}`);
+  const far = (await end.pass(ask.far))!;
+  end.end();
+  // The surfaces as the engine numbers them (the check of the passes does the same with their own planes).
+  const context = passContext(scene, expandEffects(scene));
+  const [part, material, albedo, normal, depth] = [new Uint32Array(n), new Uint32Array(n), new Float32Array(n * 3), new Float32Array(n * 3), new Float32Array(n)];
+  for (let p = 0; p < n; p++) {
+    const mark = raw[p * 4 + 3];
+    for (let c = 0; c < 3; c++) {
+      albedo[p * 3 + c] = raw[p * 4 + c] / samplesOf;
+      normal[p * 3 + c] = raw[(n + p) * 4 + c];
+    }
+    depth[p] = mark === 0 ? Infinity : raw[(n + p) * 4 + 3];
+    if (mark === 0) continue;
+    if (mark < 0) {
+      part[p] = material[p] = FLOOR_ID;
+      continue;
+    }
+    const instance = context.partOf(mark - 1 - FIRST_RECORD, 0xffffffff);
+    part[p] = instance + 1;
+    const m = context.materialOf(instance);
+    material[p] = m >= 0 && m < context.materials ? m + 1 : 0;
+  }
+  const text = (a: ArrayBufferView) => base64(new Uint8Array(a.buffer, a.byteOffset, a.byteLength));
+  return { width, height, samples: most, blocks: blocks && text(blocks), sum: text(r.sum), lum2: text(r.lum2), clean: text(clean), part: text(part), material: text(material), albedo: text(albedo), normal: text(normal), depth: text(depth), rsb: base64(writeRsb(reference)), gaps: gpuGaps(scene), first, next, pass, compile, far: text(far.sum) };
 };
 window.gpuTogether = async (software) => {
   // The HDRI takes longer to read than the other parts to be made ready.

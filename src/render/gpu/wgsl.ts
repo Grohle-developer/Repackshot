@@ -16,6 +16,7 @@ import { wgslPatterns } from './wgsl-patterns';
 import { wgslPrograms } from './wgsl-programs';
 import { wgslVolumes } from './wgsl-volumes';
 import { wgslStrands } from './wgsl-strands';
+import { guideEntry } from './wgsl-guides';
 
 /** The traversal's stack. */
 export const STACK = 64;
@@ -42,25 +43,8 @@ const BLOCK_LOOP = `  // (In a block's pass the samples are those from job.sampl
   let samples = min(job.count, select(0u, limit - job.sample, limit > job.sample));
   for (var k = 0u; k < samples; k++) {`;
 
-const entry = (name: string, blocks: boolean): string => `
-@compute @workgroup_size(${GROUP}, ${GROUP})
-fn ${name}(@builtin(global_invocation_id) g: vec3u${blocks ? ', @builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u, @builtin(num_workgroups) groups: vec3u' : ''}) {
-  let size = vec2u(sc.size.zw);
-${blocks ? BLOCK_HEAD : '  let at = vec2u(g.x, g.y + job.row);'}
-  if (at.x >= size.x || at.y >= size.y) { return; }
-  let i = at.y * size.x + at.x;
-  lightsAt = u32(sc.cone.w);
-  var total = vec4f(0.0);
-  var squares = 0.0;
-  // G14: the passes' sums of this pixel's samples of the dispatch: albedo and coverage, reflection and shadow, the samples off the objects, and the light groups.
-//#passes
-  var pAlbedo = vec4f(0.0); var pRefl = vec4f(0.0); var pOpen = 0.0;
-  var pLights: array<vec3f, 8>;
-//#end
-${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
-    // Sample k of the dispatch: the pixel's own index of it, and the photon map's.
-    ${blocks ? 'var index = first + job.sample + k;' : 'let index = job.sample + k;'}
-    rng = mix32(i ^ mix32(index ^ mix32(job.seed)));
+/** The camera's ray of sample `index` of pixel `at` (its place in the picture `i`): `o`, `d`, its `weight`, and whether there is one (`skip`). The guides of the denoiser (G20) are of the same rays as the image. */
+const CAMERA = `    rng = mix32(i ^ mix32(index ^ mix32(job.seed)));
     sobKey = mix32(i ^ mix32(job.seed ^ 0x5851f42du)); sobIndex = index;
     // N5: the time of the sample in the exposure, for its whole path.
     if (MOTION) { shutterT = rnd(); }
@@ -125,7 +109,35 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
     if (MOTION && cameraOk && sc.mot.x > 0.5) { let m = moveCamera(o, d, shutterT); o = m[0]; d = m[1]; }
     let sampleT = shutterT;
     if (!cameraOk && !skip) { total += vec4f(0.0, 0.0, 0.0, select(1.0, 0.0, sc.back.w == 2.0)); skip = true; }
+`;
+
+const GUIDE_ENTRY = guideEntry(CAMERA, GROUP);
+
+const entry = (name: string, blocks: boolean): string => `
+@compute @workgroup_size(${GROUP}, ${GROUP})
+fn ${name}(@builtin(global_invocation_id) g: vec3u${blocks ? ', @builtin(workgroup_id) wg: vec3u, @builtin(local_invocation_id) lid: vec3u, @builtin(num_workgroups) groups: vec3u' : ''}) {
+  let size = vec2u(sc.size.zw);
+${blocks ? BLOCK_HEAD : '  let at = vec2u(g.x, g.y + job.row);'}
+  if (at.x >= size.x || at.y >= size.y) { return; }
+  let i = at.y * size.x + at.x;
+  lightsAt = u32(sc.cone.w);
+  var total = vec4f(0.0);
+  var squares = 0.0;
+  // G14: the passes' sums of this pixel's samples of the dispatch: albedo and coverage, reflection and shadow, the samples off the objects, and the light groups.
 //#passes
+  var pAlbedo = vec4f(0.0); var pRefl = vec4f(0.0); var pOpen = 0.0;
+  var pLights: array<vec3f, 8>;
+//#end
+${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
+    // Sample k of the dispatch: the pixel's own index of it, and the photon map's.
+    ${blocks ? 'var index = first + job.sample + k;' : 'let index = job.sample + k;'}
+//#passes
+    // The ray through the centre of the pixel, for the exact passes. (Before the sample's own: made after it, the compiler gave another ray to the pixels whose sample the front glass stops.)
+    let exactly = PASSES && index == 0u && (job.mask & ${EXACT_BITS}u) != 0u;
+    var centre = Centre(vec3f(0.0), vec3f(0.0, 0.0, 1.0), false);
+    if (exactly) { centre = centreRay(at); }
+//#end
+${CAMERA}//#passes
     // G14: the path for the image (phase 0), for the first hit of this sample's camera ray (1: albedo, coverage) and for the ray through the centre of the pixel (2: the exact passes) is one call, so that the compiler writes it out once.
     for (var phase = 0u; phase < select(select(1u, 3u, PASSES), 4u, SPLIT); phase++) {
       var po = o; var pd = d;
@@ -136,9 +148,9 @@ ${blocks ? BLOCK_LOOP : '  for (var k = 0u; k < job.count; k++) {'}
       if (PASSES) {
         if (phase == 1u) { live = live && (job.mask & ${SAMPLED_BITS}u) != 0u; }
         if (phase == 2u) {
-          exact = index == 0u && (job.mask & ${EXACT_BITS}u) != 0u;
+          exact = exactly;
           if (exact) {
-            let cr = centreRay(at); po = cr.o; pd = cr.d; live = cr.ok;
+            po = centre.o; pd = centre.d; live = centre.ok;
             // N5: the passes that do not depend on the sample are those of the middle of the exposure.
             if (MOTION) { shutterT = 0.5; if (sc.mot.x > 0.5) { let m = moveCamera(po, pd, 0.5); po = m[0]; pd = m[1]; } }
           } else { live = false; }
@@ -328,6 +340,16 @@ var<private> fhNormal: vec3f;
 var<private> fhId: u32;
 var<private> fhTri: u32;
 var<private> fhAlbedo: vec3f;
+//#guides
+// G20: what a ray of the guides met, for the chain through glass: the event it is at, the point, the surface's normals facing the ray, whether it came from outside, the material's block, and what the surface does to a ray (scene.ts \`deltaOf\`).
+var<private> guideEvent: u32;
+var<private> fhHit: vec3f;
+var<private> fhNs: vec3f;
+var<private> fhNg: vec3f;
+var<private> fhOut: bool;
+var<private> fhBlock: u32;
+var<private> fhCode: u32;
+//#end
 //#passes
 fn clearParts() { for (var g = 0u; g < 8u; g++) { partsG[g] = vec3f(0.0); } }
 fn tellPart(group: u32, c: vec3f) { if (SPLIT && tell) { partsG[group & 7u] += c; } }
@@ -570,9 +592,10 @@ fn instTri(h: Hit) -> Tri {
   t.p1 = vec4f(c0 * t.p1.x + c1 * t.p1.y + c2 * t.p1.z + tr, t.p1.w);
   t.p2 = vec4f(c0 * t.p2.x + c1 * t.p2.y + c2 * t.p2.z + tr, t.p2.w);
   if (t.n0.w > 0.5) {
-    t.n0 = vec4f(normalize(r0 * t.n0.x + r1 * t.n0.y + r2 * t.n0.z), 1.0);
-    t.n1 = vec4f(normalize(r0 * t.n1.x + r1 * t.n1.y + r2 * t.n1.z), 1.0);
-    t.n2 = vec4f(normalize(r0 * t.n2.x + r1 * t.n2.y + r2 * t.n2.z), 1.0);
+    // (Not made of length one each: hit_details turns the blend of the three.)
+    t.n0 = vec4f(r0 * t.n0.x + r1 * t.n0.y + r2 * t.n0.z, 1.0);
+    t.n1 = vec4f(r0 * t.n1.x + r1 * t.n1.y + r2 * t.n1.z, 1.0);
+    t.n2 = vec4f(r0 * t.n2.x + r1 * t.n2.y + r2 * t.n2.z, 1.0);
   }
   return t;
 }
@@ -641,9 +664,9 @@ fn movedTri(k: u32) -> Tri {
   if (t.n0.w > 0.5) {
     let kd = 1.0 / dot(p.r0, cross(p.r1, p.r2));
     let m0 = cross(p.r1, p.r2); let m1 = cross(p.r2, p.r0); let m2 = cross(p.r0, p.r1);
-    t.n0 = vec4f(normalize(vec3f(dot(m0, t.n0.xyz), dot(m1, t.n0.xyz), dot(m2, t.n0.xyz)) * kd), 1.0);
-    t.n1 = vec4f(normalize(vec3f(dot(m0, t.n1.xyz), dot(m1, t.n1.xyz), dot(m2, t.n1.xyz)) * kd), 1.0);
-    t.n2 = vec4f(normalize(vec3f(dot(m0, t.n2.xyz), dot(m1, t.n2.xyz), dot(m2, t.n2.xyz)) * kd), 1.0);
+    t.n0 = vec4f(vec3f(dot(m0, t.n0.xyz), dot(m1, t.n0.xyz), dot(m2, t.n0.xyz)) * kd, 1.0);
+    t.n1 = vec4f(vec3f(dot(m0, t.n1.xyz), dot(m1, t.n1.xyz), dot(m2, t.n1.xyz)) * kd, 1.0);
+    t.n2 = vec4f(vec3f(dot(m0, t.n2.xyz), dot(m1, t.n2.xyz), dot(m2, t.n2.xyz)) * kd, 1.0);
   }
   return t;
 }
@@ -2634,6 +2657,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
   linkKnown = false; linkShare = vec3f(0.0); castLink = 0u;
   var sum = vec3f(0.0); var through = vec3f(1.0); var alpha = 1.0;
   var pdf = -1.0; var prior = Chosen(o, -1.0);
+//#guides
+  // G20: past the first event of a chain through glass the ray is no camera ray any more.
+  if (guideEvent > 0u) { pdf = 1.0; }
+//#end
   let depth = u32(sc.floor.z);
   // Since the last vertex: the distance through what let the ray pass without turning. The cut-outs so far. The width of the path's cone at that vertex (G5).
   var offset = 0.0; var cutouts = 0u; var cone = sc.cone.z;
@@ -2667,7 +2694,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
 //#passes
     if (PASSES && firstOnly) {
       // G14 (integrator/mod.rs first_hit): what the camera ray meets first: nothing (or a light panel it sees), the floor, or a surface (below).
-      if (near >= FAR || panelSeen(o, d, near)) { fhKind = 0u; return vec4f(0.0); }
+      if (near >= FAR || (pdf < 0.0 && panelSeen(o, d, near))) { fhKind = 0u; return vec4f(0.0); }
       if (tf < h.t) { fhKind = 1u; fhT = tf; fhNormal = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); fhAlbedo = surfaces[0].xyz; return vec4f(0.0); }
     }
 //#end
@@ -2678,10 +2705,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (!(tf < h.t)) { return vec4f(0.0); }
     }
 //#end
+//#lit
     if (GLASS && near < FAR) { through *= exp(-inside * near); }
-    // S5: the ambient volumes (integrator/mod.rs): delta tracking along the segment decides whether the ray scatters in the air before the surface (or the sky); inside a solid the air is absent.
+    // S5: the ambient volumes (integrator/mod.rs): delta tracking along the segment decides whether the ray scatters in the air before the surface (or the sky); inside a solid the air is absent. What the camera ray meets first (G14) is behind it.
     var vHit = false; var vT = near;
-    if (VOLUMES && exitEta2 == 0.0 && !(MEDIA && scat) && !(GLASS && peak(inside) > 0.0)) { vHit = volFlight(o, d, near); if (vHit) { vT = evT; } }
+    if (VOLUMES && !(PASSES && firstOnly) && exitEta2 == 0.0 && !(MEDIA && scat) && !(GLASS && peak(inside) > 0.0)) { vHit = volFlight(o, d, near); if (vHit) { vT = evT; } }
     // G13: the photon map brings the light of the lights that send photons here.
     let dropped = CAUSTICS && cstate == 2u;
     // After a walk, the segment to its exit vertex crosses no light.
@@ -2743,6 +2771,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
       break;
     }
+//#unlit
     // S8: a strand hit scatters by its fibre's lobes (integrator/mod.rs, bsdf/fibre.rs): a vertex of its own, like the air's: next-event estimation, the lobes for the next direction, and the shadow and bounce rays start beyond the strand's own tube.
     if (STRANDS && tf >= h.t && h.tri != NONE && h.tri != CAP && tris[h.tri].n0.w < -2.5) {
       if (spent(diff, spec)) { break; }
@@ -2752,8 +2781,11 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       let fx = sh.tangent; let fy = cross(nrm, sh.tangent); let fz = nrm;
       let wo = vec3f(dot(-d, fx), dot(-d, fy), dot(-d, fz));
       let p = o + d * h.t;
+//#guides
+      fhCode = 0u;
+//#end
 //#passes
-      if (PASSES && firstOnly) { fhKind = 2u; fhT = h.t; fhNormal = nrm; fhId = rec; fhTri = 0u; fhAlbedo = load(rec).f0m; return vec4f(0.0); }
+      if (PASSES && firstOnly) { fhKind = 2u; fhT = h.t; fhNormal = select(nrm, -nrm, dot(nrm, d) > 0.0); fhId = rec; fhTri = 0u; fhAlbedo = load(rec).f0m; return vec4f(0.0); }
 //#end
       linkKnown = false; linkShare = vec3f(0.0);
       let here = choose(p);
@@ -2811,6 +2843,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
     var floorMat = false;
     var virt = false; var isPart = false; var pt = vec4f(0.0); var fs = 0.0; var fg = 0.0; var fa = vec3f(0.0); var mirror = false;
     if (tf < h.t) {
+//#lit
       x = o + d * tf; x.z = sc.floor.y;
       // S3e: the rain, dust and snow on the studio floor: (valid, wet, dust, snow).
       var lay = vec4f(0.0); var por = 0.0;
@@ -2850,6 +2883,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
         }
       } else if (lay.x > 0.5) { m = weathered(plainMat(surfaces[0].xyz, 1.0, 0.0), lay.yzw, por); floorMat = true; }
       ng = vec3f(0.0, 0.0, select(-1.0, 1.0, d.z < 0.0)); ns = ng; from0 = x;
+//#unlit
     } else {
       let t = hitTri(h, o, d); id = u32(t.p0.w);
       virt = h.tri == CAP || isParticle(h); isPart = EFFECTS && virt && h.tri != CAP;
@@ -2899,17 +2933,29 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       if (dot(ng, d) > 0.0) { ng = -ng; }
       let facing = ng;
       ns = ng; x = hit; from0 = hit;
+//#passes
+      // G20 (geometry/mod.rs hit_details): the blend of the vertex normals turned to the ray, whatever side the triangle is on: the passes' and the guides' normal where no bevel rounds the part.
+      var faced = ng;
+//#end
       if (GLASS || PROGRAMS) { outside = dot(wound, d) * surfaces[id * ${SURFACE_VEC4}u + 20u].y < 0.0; }
       if (t.n0.w > 0.5) {
         let n = t.n0.xyz * b.x + t.n1.xyz * b.y + t.n2.xyz * b.z;
         if (dot(n, n) > 1e-12) {
-          ns = normalize(n); if (dot(ns, ng) < 0.0) { ns = -ns; } if (dot(ns, d) >= -1e-4) { ns = ng; }
+          ns = normalize(n);
+//#passes
+          faced = select(ns, -ns, dot(ns, d) > 0.0);
+//#end
+          if (dot(ns, ng) < 0.0) { ns = -ns; } if (dot(ns, d) >= -1e-4) { ns = ng; }
           // Geometry::terminator_point: the hit lifted onto the smooth surface.
           let side = select(1.0, -1.0, dot(n, ng) < 0.0);
-          let n0 = t.n0.xyz * side; let n1 = t.n1.xyz * side; let n2 = t.n2.xyz * side;
+          let n0 = normalize(t.n0.xyz) * side; let n1 = normalize(t.n1.xyz) * side; let n2 = normalize(t.n2.xyz) * side;
           x -= n0 * (min(0.0, dot(hit - t.p0.xyz, n0)) * b.x) + n1 * (min(0.0, dot(hit - t.p1.xyz, n1)) * b.y) + n2 * (min(0.0, dot(hit - t.p2.xyz, n2)) * b.z);
         }
       }
+//#guides
+      // G20: what the chain through glass turns at: the point, the surface's own normals (without the bevel), the side.
+      fhHit = hit; fhNs = faced; fhNg = ng; fhOut = outside;
+//#end
       if (TEXTURES || PASSABLE || GLASS || PROGRAMS || PATTERNS || WEATHER || EFFECTS) {
         // G5: the material here.
         block = u32(surfaces[id * ${SURFACE_VEC4}u + 11u].w);
@@ -2954,7 +3000,7 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
       x = bent.point; ns = bent.normal; ng = bent.geometric;
 //#passes
-      let passNormal = ns;
+      let passNormal = select(faced, ns, surfaces[id * ${SURFACE_VEC4}u + 12u].x > 0.0);
 //#end
 //#plain
 //#end
@@ -3008,6 +3054,9 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
           if (lay.x > 0.0 || lay.y > 0.0 || lay.z > 0.0) { m = weathered(m, lay, surfaces[id * ${SURFACE_VEC4}u + 24u].z); tinted = true; }
         }
       }
+//#guides
+      fhBlock = block; fhCode = select(u32(surfaces[id * ${SURFACE_VEC4}u + 25u].z), 0u, isPart);
+//#end
 //#passes
       if (PASSES && firstOnly) {
         // G14: a surface: where, the shading normal of the bevel (not the program's or the image's), the part and its triangle, and the base colour there (a particle's before its tint).
@@ -3057,6 +3106,10 @@ fn radiance(o0: vec3f, d0: vec3f) -> vec4f {
       }
       if ((TEXTURES || PROGRAMS) && block > 0u && peak(m.emission) > 0.0) { let added = capped(through * m.emission, clampN >= 2u); sum += added; giveOne(added, reflShare, u32(surfaces[id * ${SURFACE_VEC4}u + 25u].x)); }
     }
+//#guides
+    // G20: the guides end at the first hit: what follows is not in their shader (specialise.ts leaves out what comes after a block that always leaves).
+    if (PASSES) { return vec4f(0.0); }
+//#end
     if (spent(diff, spec)) { break; }
     let onFirst = pdf < 0.0;
     var s = load(id);
@@ -3307,9 +3360,14 @@ fn writeExact(o: vec3f, d: vec3f, i: u32, size: vec2u) {
 }
 //#end
 
-${entry('main', false)}
-${entry('blocks', true)}
 `;
+
+/** The source with the lines of `parts` (between //#name and //#end), without the others', and with the light of the paths (//#lit to //#unlit) unless it is the guides'. */
+function variant(source: string, parts: readonly string[]): string {
+  return source
+    .replace(/\/\/#lit\n([\s\S]*?)\/\/#unlit\n/g, parts.includes('guides') ? '' : '$1')
+    .replace(/\/\/#(passes|plain|guides)\n([\s\S]*?)\/\/#end\n/g, (_, name: string, lines: string) => (parts.includes(name) ? lines : ''));
+}
 
 /**
  * G14: the passes' code is in the shader only when a render asks for them. An \`override\` that is false does not take its code out of a shader
@@ -3317,9 +3375,15 @@ ${entry('blocks', true)}
  * between //#passes and //#end are the full shader's (\`WGSL\`) and those between //#plain and //#end the plain one's (\`WGSL_PLAIN\`).
  */
 const made = (passes: boolean): string => {
-  const src = SOURCE.replace(/\/\/#passes\n([\s\S]*?)\/\/#end\n/g, passes ? '$1' : '').replace(/\/\/#plain\n([\s\S]*?)\/\/#end\n/g, passes ? '' : '$1');
+  const src = variant(SOURCE + entry('main', false) + entry('blocks', true), passes ? ['passes'] : ['plain']);
   // The plain shader is the one before the passes, line by line: the calls that tell the passes where light came from are not in it (their functions there do nothing).
   return passes ? src : src.replace(/^[ \t]*(?:tell = (?:SPLIT|false);|photonLight = li;|photonGroup = u32\(L\(photonLight, 8u\)\.z\);|tellPart\([^\n]*\);|giveParts\([^\n]*\);|giveBehind\([^\n]*\);)[ \t]*\n/gm, '').replace(/ ?(?:tellPart|giveOne)\([^\n;]*(?:\([^\n;]*\))*[^\n;]*\);/g, '').replace(/ tell = (?:SPLIT|false);/g, '').replace('vec4f(power, f32(photonGroup))', 'vec4f(power, 0.0)');
 };
 export const WGSL = made(true);
 export const WGSL_PLAIN = made(false);
+
+/**
+ * G20: the shader of the denoiser's guides: the camera rays of the image and what they meet first (or through glass), without its light. The
+ * lines between //#lit and //#unlit (the light of a path) are not in it, and every first hit ends the ray, so what follows is not compiled.
+ */
+export const WGSL_GUIDES = variant(SOURCE + GUIDE_ENTRY, ['passes', 'guides']).replaceAll('PASSES && firstOnly', 'PASSES');
